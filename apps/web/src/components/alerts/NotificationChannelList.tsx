@@ -51,6 +51,9 @@ type NotificationChannelListProps = {
   /** Offered from the empty state, so a list with no rows has the create
    *  action in front of it rather than only in the page header. */
   onCreate?: () => void;
+  /** True for a channel that is known to be selected nowhere. Absent while that is not known. */
+  getsNoAlerts?: (channel: NotificationChannel) => boolean;
+  onGoToRouting?: () => void;
   pageSize?: number;
 };
 
@@ -172,6 +175,8 @@ export default function NotificationChannelList({
   onDelete,
   onTest,
   onCreate,
+  getsNoAlerts,
+  onGoToRouting,
   pageSize = 10
 }: NotificationChannelListProps) {
   const { t } = useTranslation('alerts');
@@ -319,6 +324,7 @@ export default function NotificationChannelList({
             return (
               <div
                 key={channel.id}
+                data-channel={channel.id}
                 className={cn(
                   'rounded-lg border p-4 transition',
                   channel.enabled ? 'bg-card' : 'bg-muted/40 opacity-75'
@@ -361,6 +367,17 @@ export default function NotificationChannelList({
                 <p className="mt-3 text-sm text-muted-foreground truncate">
                   {getChannelDescription(channel, t)}
                 </p>
+
+                {getsNoAlerts?.(channel) && (
+                  <p data-testid="channel-gets-no-alerts" className="mt-2 text-xs text-warning-ink">
+                    {t('notificationChannelList.noAlertsYet')}{' '}
+                    {onGoToRouting && (
+                      <button type="button" onClick={onGoToRouting} className="font-medium underline">
+                        {t('notificationChannelList.goToRouting')}
+                      </button>
+                    )}
+                  </p>
+                )}
 
                 {/* Last Test Status.
                     The verdict used to live ONLY in the icon: the text beside
@@ -426,6 +443,7 @@ export default function NotificationChannelList({
                     type="button"
                     onClick={() => handleTest(channel)}
                     disabled={isTesting}
+                    aria-label={isTesting ? t('notificationChannelList.testingNamed', { name: channel.name }) : t('notificationChannelList.testNamed', { name: channel.name })}
                     className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
                   >
                     {isTesting ? (
@@ -445,7 +463,7 @@ export default function NotificationChannelList({
                     onClick={() => onEdit(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                     title={t('notificationChannelList.editChannel')}
-                    aria-label={t('notificationChannelList.editChannel')}
+                    aria-label={t('notificationChannelList.editNamed', { name: channel.name })}
                   >
                     <Pencil className="h-4 w-4" />
                   </button>}
@@ -454,7 +472,7 @@ export default function NotificationChannelList({
                     onClick={() => onDelete(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
                     title={t('notificationChannelList.deleteChannel')}
-                    aria-label={t('notificationChannelList.deleteChannel')}
+                    aria-label={t('notificationChannelList.deleteNamed', { name: channel.name })}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>}

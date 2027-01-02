@@ -1,19 +1,35 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 import { guardUnsavedWork, noteAddress } from '@/lib/unsavedWork';
 
 /**
  * Asks once before unsaved edits are discarded (spec §3.6), whichever way the
  * person leaves the page. How each way is caught: `lib/unsavedWork.ts`.
+ *
+ * The returned function says that the edits were saved or given up. It holds at
+ * once, before the next render, and until `isDirty` has been false: the next
+ * edits are asked about again.
+ *
+ * A function for `isDirty` is read when the person leaves: for input that changes
+ * without a render of its owner.
  */
-export function useUnsavedGuard(isDirty: boolean, confirmMessage: string): void {
+export function useUnsavedGuard(isDirty: boolean | (() => boolean), confirmMessage: string): () => void {
+  const released = useRef(false);
+  if (isDirty === false) released.current = false;
   const latest = useRef({ isDirty, confirmMessage });
   latest.current = { isDirty, confirmMessage };
   // Keyboard navigation chords stand down while a form is dirty.
-  useRegisterDirtyForm(isDirty);
+  useRegisterDirtyForm(isDirty === true);
   useEffect(noteAddress);
   useEffect(
-    () => guardUnsavedWork({ dirty: () => latest.current.isDirty, question: () => latest.current.confirmMessage }),
+    () => guardUnsavedWork({
+      dirty: () => {
+        const { isDirty: now } = latest.current;
+        return !released.current && (typeof now === 'function' ? now() : now);
+      },
+      question: () => latest.current.confirmMessage,
+    }),
     [],
   );
+  return useCallback(() => { released.current = true; }, []);
 }

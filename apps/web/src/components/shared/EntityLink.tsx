@@ -1,6 +1,7 @@
 import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
+import { titleWhileCut } from './titleWhileCut';
 
 export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel'
   | 'contract' | 'quote' | 'invoice' | 'agreementTemplate';
@@ -110,7 +111,7 @@ export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, c
       className={cn(ENTITY_LINK_CLASS, TONE_CLASS[tone], className)}
       onClick={handleClick}
     >
-      <span className="min-w-0 truncate">{name}</span>
+      <span className="min-w-0 truncate" onPointerEnter={titleWhileCut}>{name}</span>
     </a>
   );
 }

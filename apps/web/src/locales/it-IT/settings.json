@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Esecuzione",
@@ -211,6 +212,7 @@
     "retentionAboveCeiling": "Il tuo partner conserva gli output per al massimo {{days}} giorni.",
     "saved": "Policy sui dati IA salvata",
     "failedToSave": "Impossibile salvare la policy sui dati IA",
+    "failedToLoad": "Impossibile caricare la policy dei dati IA",
     "partnerInheritDefault": "Predefinito di Breeze: {{value}}",
     "readOnly": "Non hai l'autorizzazione per modificare questi valori predefiniti.",
     "retentionKeepDays": "Conserva per (giorni)",
@@ -224,7 +226,9 @@
     "transcriptClientLink": "Impostazioni di conservazione IA client",
     "transcriptAboveCeiling": "Il tuo partner conserva le conversazioni IA dei tecnici per al massimo {{days}} giorni.",
     "partnerTranscriptHelp": "Scegli per quanto tempo conservare le conversazioni IA dei tecnici, oppure conservale per sempre. Le organizzazioni possono solo ridurlo. Quando l'applicazione della conservazione è attiva, le conversazioni più vecchie perdono messaggi, titoli e dettagli degli strumenti nell'esecuzione notturna.",
-    "invalidDays": "Inserisci un numero intero di giorni."
+    "invalidDays": "Inserisci un numero intero di giorni.",
+    "save": "Salva policy sui dati",
+    "discard": "Annulla modifiche"
   },
   "partnerServicePrincipals": {
     "title": "Entità servizio",
@@ -1012,7 +1016,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Abilita l'invio centralizzato dei log eventi",
+    "enable": "Inoltra i log eventi di tutte le organizzazioni",
     "endpoint": "URL endpoint log",
     "indexPrefix": "Prefisso indice",
     "apiKey": "Chiave API",
@@ -1021,7 +1025,7 @@
     "notSet": "Non impostato - le organizzazioni configurano singolarmente",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Quando abilitato, tutte le organizzazioni figlie invieranno i log eventi all'endpoint configurato. Funziona con qualsiasi archivio compatibile con <bulk>_bulk</bulk> Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Lascia disabilitato per consentire a ogni organizzazione di configurarlo singolarmente."
+    "description": "Quando è attivo, i log eventi di tutte le organizzazioni vengono inoltrati a questo endpoint. Funziona con qualsiasi archivio compatibile con <bulk>_bulk</bulk> Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Lascialo disattivato per consentire a ogni organizzazione di impostare il proprio."
   },
   "savedSecret": {
     "savedPlaceholder": "Salvato: lascia vuoto per mantenerlo",
@@ -1065,7 +1069,7 @@
   },
   "partnerSettingsCard": {
     "title": "Impostazioni partner",
-    "description": "Configura valori predefiniti MSP, orari lavorativi e informazioni di contatto."
+    "description": "Configura valori predefiniti MSP e informazioni di contatto."
   },
   "partnerCompany": {
     "company": "Azienda",
@@ -1309,7 +1313,7 @@
       },
       "regional": {
         "label": "Area geografica",
-        "description": "Fuso orario, lingua, formati, orari"
+        "description": "Fuso orario, lingua e formati"
       },
       "defaults": {
         "label": "Predefiniti",
@@ -1317,7 +1321,7 @@
       },
       "security": {
         "label": "Sicurezza",
-        "description": "Password, sessioni, MFA e allowlist IP"
+        "description": "Password, sessioni, MFA, allowlist IP e sicurezza approvazioni"
       },
       "remoteAccess": {
         "label": "Accesso remoto",
@@ -1445,6 +1449,7 @@
       "retentionDays": "Inserisci un numero intero di giorni da 1 a 3650."
     },
     "unsavedConfirm": "Hai modifiche non salvate. Lasciare questa pagina e scartarle?",
+    "approvalOnly": "In questa scheda puoi modificare solo {{card}}.",
     "knownGuests": {
       "added": "Ospite noto aggiunto",
       "removed": "Ospite noto rimosso"
@@ -1600,6 +1605,7 @@
     "recordsFqdn": "Nome completo",
     "recordsValue": "Valore",
     "recordsPriority": "Priorità",
+    "recordsCopyOne": "Copia: {{type}} {{name}}",
     "recordsCopied": "Copiato negli appunti",
     "recordsCopyFailed": "Impossibile copiare. Seleziona il valore e copialo a mano.",
     "checkNow": "Controlla adesso",
@@ -1803,8 +1809,11 @@
     "createASite": "Crea un sito",
     "maxUsage": "Utilizzo massimo (opzionale)",
     "defaultDeviceLimit": "{{count}} (predefinito dell’organizzazione)",
+    "defaultDeviceLimitBreeze": "{{count}} (predefinito di Breeze)",
     "defaultDeviceLimitUnread": "Valore predefinito dell'organizzazione, o 1 dispositivo",
     "expiresAtHelp": "Lascia vuoto per {{duration}} (predefinito dell’organizzazione).",
+    "expiresAtHelpBreeze": "Lascia vuoto per {{duration}} (predefinito di Breeze).",
+    "expiresAtHelpCapped": "Lascia vuoto per {{duration}} (limitato dal partner).",
     "expiresAtHelpUnread": "Lascia vuoto per il valore predefinito dell'organizzazione o, se manca, quello di questo server.",
     "usageFromDefault": "predefinito",
     "usageFromDefaultTitle": "Il limite di dispositivi deriva dal valore predefinito dell’organizzazione.",
@@ -1837,7 +1846,8 @@
     "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
     "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
     "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
-    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
+    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?",
+    "newKeyLabel": "Nuova chiave, mostrata una sola volta"
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -1958,7 +1968,12 @@
     "localPart": "Parte locale dell'indirizzo in ingresso",
     "domainNotConfigured": "Il dominio in ingresso della piattaforma non è ancora configurato. Contatta l'amministratore.",
     "domainNotConfiguredSelfHosted": "Non è configurato alcun dominio in ingresso della piattaforma, quindi non è possibile generare un indirizzo in ingresso. Imposta <var>TICKETS_INBOUND_DOMAIN</var> sul tuo server Breeze e riavvia l'API — vedi <docs>Configurazione da e-mail a ticket</docs>. In alternativa, collega una cassetta postale condivisa Microsoft 365 — questo percorso non richiede alcun dominio in ingresso.",
-    "addressViaMailbox": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Microsoft 365 collegata qui sotto: quel percorso non richiede un dominio in ingresso.",
+    "addressViaMailbox": {
+      "any": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "m365": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Microsoft 365 collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "gmail": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite la casella di posta Google Workspace collegata qui sotto. Quel percorso non richiede un dominio in ingresso.",
+      "both": "Nessun indirizzo in ingresso nativo è configurato, ma le email continuano ad arrivare tramite le caselle di posta Microsoft 365 e Google Workspace collegate qui sotto. Quel percorso non richiede un dominio in ingresso."
+    },
     "triageOrganization": "Organizzazione di triage predefinita",
     "unknownSenders": "Mittenti sconosciuti",
     "unknownDescription": "Cosa fare con email il cui mittente non è un utente del portale, un dominio cliente mappato, un contatto di una sola organizzazione o una risposta a un ticket esistente.",
@@ -2002,7 +2017,16 @@
     },
     "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
     "changeAddress": "Cambia indirizzo",
-    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
+    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}.",
+    "off": {
+      "address": "Email-to-ticket è disattivato. Le email inviate a questo indirizzo non diventano ticket, e attivarlo più tardi non le recupera.",
+      "mailboxes": "Email-to-ticket è disattivato. Le email delle caselle di posta collegate non diventano ticket, e attivarlo più tardi non le recupera.",
+      "m365": "Email-to-ticket è disattivato. Le nuove email in questa casella vengono segnate come lette, ma non diventano ticket, e attivarlo più tardi non cambia nulla.",
+      "gmail": "Email-to-ticket è disattivato. Le nuove email in questa casella non diventano ticket, e attivarlo più tardi non cambia nulla.",
+      "turnOn": "Attiva email-to-ticket",
+      "turnedOn": "Email-to-ticket è attivo",
+      "askSomebody": "Chieda a chi può modificare queste impostazioni di attivarlo."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",
@@ -2146,6 +2170,12 @@
   "orgApprovalSecurityTab": {
     "title": "Sicurezza approvazioni",
     "description": "Richiedi ai tecnici di verificarsi con un dispositivo registrato durante l'approvazione. Puoi solo aumentare il livello di garanzia oltre il valore predefinito di Breeze — mai abbassarlo.",
+    "inForce": {
+      "device": "Dispositivo approvatore",
+      "required": "Obbligatorio per ogni livello di rischio.",
+      "requiredFrom": "Obbligatorio per ogni livello di rischio dal {{date}}.",
+      "levels": "Livello richiesto per un’approvazione"
+    },
     "riskTiers": {
       "low": "Rischio basso",
       "medium": "Rischio medio",
@@ -2176,11 +2206,10 @@
     },
     "errors": {
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
-      "save": "Impossibile salvare il criterio di sicurezza approvazioni.",
-      "unavailable": "Nessun criterio disponibile."
+      "save": "Impossibile salvare il criterio di sicurezza approvazioni."
     },
-    "scopeNote": "Queste impostazioni si applicano a tutte le organizzazioni del tuo account partner, non solo a questa.",
-    "partnerSettingsLink": "Apri la sezione sicurezza delle impostazioni partner"
+    "scopeNote": "Il tuo account partner imposta questa regola per tutte le organizzazioni. Si può modificare solo nelle impostazioni partner.",
+    "partnerSettingsLink": "Apri la sicurezza approvazioni nelle impostazioni partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Conservazione dei log di audit",
@@ -2319,13 +2348,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Inoltro log",
+    "title": "Log eventi",
     "description": "Inoltra i log eventi raccolti a uno store esterno compatibile con Elasticsearch o OpenSearch (Elasticsearch, OpenSearch, indicizzatore Wazuh, AWS OpenSearch Service) per archiviazione e analisi a lungo termine.",
     "save": "Salva impostazioni",
     "managedByPartner": "Gestito dal partner",
-    "disabledDescription": "Abilita l'inoltro log sopra per configurare le impostazioni di connessione.",
+    "partnerInForce": "I log eventi di questa organizzazione vanno alla destinazione definita nelle impostazioni partner. Qui è solo mostrata e si può modificare solo lì.",
+    "providerForwards": "Il tuo fornitore di servizi inoltra i log eventi di questa organizzazione. Qui non c’è nulla da impostare.",
+    "openPartnerSettings": "Apri Log eventi nelle impostazioni partner",
+    "disabledDescription": "Attiva l’inoltro qui sopra per configurare la connessione.",
     "enable": {
-      "title": "Abilita inoltro log",
+      "title": "Inoltra i log eventi",
       "description": "Quando abilitato, i log eventi vengono inoltrati al tuo log store man mano che ogni dispositivo li segnala."
     },
     "connection": {
@@ -2347,6 +2379,8 @@
       "password": "Password",
       "passwordPlaceholder": "Inserisci password",
       "savedSecretPlaceholder": "Salvato: lascia vuoto per mantenerlo",
+      "partnerSecretPlaceholder": "Salvato nelle impostazioni partner",
+      "notSet": "Non impostato",
       "credentialsDescription": "Le credenziali sono archiviate cifrate. Le credenziali esistenti vengono mascherate al caricamento."
     },
     "collection": {
@@ -2355,12 +2389,13 @@
       "link": "Vai a Criteri di configurazione"
     },
     "toasts": {
-      "saved": "Impostazioni di inoltro log salvate"
+      "saved": "Impostazioni dei log eventi salvate"
     },
     "errors": {
-      "loadForwarding": "Caricamento impostazioni di inoltro log non riuscito",
+      "loadForwarding": "Caricamento delle impostazioni dei log eventi non riuscito",
+      "loadPartner": "Breeze non è riuscito a leggere se il partner inoltra i log eventi",
       "load": "Caricamento impostazioni non riuscito",
-      "saveForwarding": "Salvataggio impostazioni di inoltro log non riuscito",
+      "saveForwarding": "Salvataggio delle impostazioni dei log eventi non riuscito",
       "save": "Salvataggio impostazioni non riuscito"
     }
   },
@@ -2505,7 +2540,7 @@
         },
         "enableAssetCheckout": {
           "label": "Check-out asset",
-          "description": "I clienti possono prendere in consegna e restituire dispositivi."
+          "description": "Aggiunge una pagina \"Equipment\" di sola lettura con i dispositivi in prestito alla persona che ha effettuato l'accesso. Nel portale non è ancora possibile prendere in consegna o restituire dispositivi."
         },
         "enableSelfService": {
           "label": "Self-service",
@@ -2521,6 +2556,13 @@
       "title": "Visibilità",
       "description": "Scegli quali informazioni sul servizio questo cliente può vedere nel portale.",
       "enableAll": "Abilita tutta la visibilità",
+      "notes": {
+        "needsOff": "Richiede \"{{parent}}\", che è disattivato. Attivalo prima.",
+        "needs": "Richiede \"{{parent}}\".",
+        "noEffect": "Attivo, ma senza effetto finché \"{{parent}}\" è disattivato.",
+        "alsoOff": "Disattivati anche questi, perché lo richiedono: {{names}}.",
+        "noPage": "Ancora nessun effetto visibile: il portale clienti non ha una pagina per questo. Finché è attivo, gli accessi al portale possono già leggere questi dati tramite l'interfaccia (API) del portale."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Dispositivi",
@@ -2560,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Stato dell'hardware",
-          "description": "Mostra lo stato dei componenti, gli eventi, i dischi e la batteria dei dispositivi del cliente."
+          "description": "Stato dei componenti, eventi, dischi e batteria dei dispositivi del cliente."
         },
         "enableHardwareInventory": {
           "label": "Inventario hardware",
-          "description": "Mostra produttore, modello, processore, memoria, schede di rete e numero di connessioni delle macchine del cliente."
+          "description": "Produttore, modello, processore, memoria, schede di rete e numero di connessioni dei dispositivi del cliente."
         },
         "enablePerformanceMetrics": {
           "label": "Metriche delle prestazioni",
-          "description": "Mostra in sola lettura le tendenze delle prestazioni di CPU, memoria, disco e rete dei dispositivi del cliente."
+          "description": "Tendenze in sola lettura delle prestazioni di CPU, memoria, disco e rete dei dispositivi del cliente."
         },
         "enableSoftwareInventory": {
           "label": "Inventario software",
-          "description": "Mostra nome, versione, fornitore, data di installazione e ultima rilevazione dei software sui dispositivi del cliente."
+          "description": "Nome, versione, fornitore, data di installazione e ultima rilevazione del software sui dispositivi del cliente."
         },
         "enableNetworkVisibility": {
           "label": "Visibilità di rete",
@@ -2584,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Avvisi di rete",
-          "description": "Mostra nel portale cliente il numero di avvisi attivi e i ticket aperti collegati agli asset di rete."
+          "description": "Numero di avvisi attivi e ticket aperti collegati degli asset di rete."
         },
         "enablePatchDetail": {
           "label": "Dettaglio patch",
-          "description": "Mostra a tutti gli accessi al portale di questa organizzazione le patch in sospeso, installate e non riuscite di ogni dispositivo (titolo, gravità, versione, link KB). Rivela quali macchine non hanno le patch. Non viene attivato da Abilita tutta la visibilità."
+          "description": "Patch in sospeso, installate e non riuscite di ogni dispositivo (titolo, gravità, versione, link KB), per tutti gli accessi al portale di questa organizzazione. Rivela quali macchine non hanno le patch. Non viene attivato da Abilita tutta la visibilità."
         },
         "enableVulnerabilityDetail": {
           "label": "Dettaglio vulnerabilità",
-          "description": "Mostra a ogni accesso al portale di questa organizzazione i riscontri CVE di ciascun dispositivo e la relativa gravità (ID CVE, descrizione, gravità, punteggio CVSS, disponibilità di patch, stato). Questo rivela quali macchine sono vulnerabili. Non viene attivato da Abilita tutta la visibilità."
+          "description": "Riscontri CVE di ogni dispositivo e relativa gravità (ID CVE, descrizione, gravità, punteggio CVSS, disponibilità di patch, stato), per tutti gli accessi al portale di questa organizzazione. Rivela quali macchine sono vulnerabili. Non viene attivato da Abilita tutta la visibilità."
         },
         "enablePhysicalPlacement": {
           "label": "Posizionamento fisico",
@@ -2600,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Ore di assistenza",
-          "description": "Mostra le ore prepagate del pacchetto utilizzate e rimanenti nella sezione Utilizzo assistenza del cliente. Richiede Utilizzo assistenza. Non viene attivato abilitando tutta la visibilità."
+          "description": "Mostra le ore prepagate del pacchetto utilizzate e rimanenti nella sezione Utilizzo assistenza del cliente. Non viene attivato abilitando tutta la visibilità."
         }
       }
     },
@@ -3142,7 +3184,73 @@
       "title": "Gli agenti IA sono disattivati su questo server",
       "envFlag": "Imposta {{flag}} per consentire l'esecuzione degli agenti. Fino ad allora ogni attivazione viene ignorata.",
       "killSwitch": "L'arresto di emergenza della piattaforma è inserito. Gli agenti non verranno eseguiti finché un amministratore non lo rilascia.",
-      "skips": "{{total}} attivazione/i ignorata/e di recente — {{reasons}}"
+      "skips": "{{total}} attivazione/i ignorata/e di recente — {{reasons}}",
+      "reasons": {
+        "kill_switch_off": "gli agenti erano disattivati su questo server",
+        "no_effective_agent": "non c'è alcun agente attivo di questo tipo valido per tutto il partner",
+        "agent_disabled": "l'agente è disattivato",
+        "mode_off": "la modalità dell'agente è «Disattivo»",
+        "circuit_open": "l'agente è stato messo in pausa dopo ripetute esecuzioni non riuscite o che richiedevano attenzione",
+        "trigger_filter_mismatch": "non rientra in ciò a cui l'agente reagisce",
+        "maintenance_window": "il dispositivo era in una finestra di manutenzione",
+        "cooldown": "l'attesa dell'agente non era ancora finita",
+        "max_concurrent_runs": "troppe esecuzioni simultanee",
+        "max_runs_per_hour": "raggiunto il limite di esecuzioni all'ora",
+        "org_budget_exceeded": "l'IA è disattivata per questa organizzazione, oppure il suo budget o i suoi crediti sono esauriti",
+        "agent_daily_budget_exceeded": "il budget giornaliero dell'agente è esaurito",
+        "duplicate": "esiste già un'esecuzione per la stessa attivazione",
+        "ownership_mismatch": "l'agente non può essere usato per questa esecuzione",
+        "device_not_in_org": "un dispositivo non è stato trovato in questa organizzazione",
+        "agent_profile_daily_budget_exceeded": "questo tipo di esecuzione ha esaurito la sua quota del budget giornaliero",
+        "max_concurrent_research_runs": "troppe ricerche simultanee",
+        "research_rate": "raggiunto il limite di ricerche all'ora",
+        "research_auto_cap": "raggiunto il limite di ricerche automatiche all'ora",
+        "max_concurrent_verdict_runs": "troppe verifiche di avvisi simultanee",
+        "verdict_rate": "raggiunto il limite di verifiche di avvisi all'ora",
+        "max_concurrent_sweep_runs": "troppe scansioni simultanee",
+        "sweep_rate": "raggiunto il limite di scansioni all'ora",
+        "max_concurrent_narrative_runs": "troppi report settimanali simultanei",
+        "narrative_rate": "raggiunto il limite di report settimanali all'ora",
+        "max_concurrent_triage_runs": "troppi triage di ticket simultanei",
+        "triage_rate": "raggiunto il limite di triage di ticket all'ora",
+        "max_concurrent_design_runs": "troppe progettazioni della flotta simultanee",
+        "design_rate": "raggiunto il limite giornaliero di progettazioni della flotta",
+        "max_concurrent_patch_runs": "troppe esecuzioni di patch simultanee",
+        "patch_rate": "raggiunto il limite giornaliero di esecuzioni di patch",
+        "max_concurrent_assessment_runs": "troppe valutazioni di Wisp simultanee",
+        "assessment_rate": "raggiunto il limite di valutazioni di Wisp all'ora",
+        "max_concurrent_troubleshoot_runs": "troppe diagnosi di dispositivi simultanee",
+        "troubleshoot_rate": "raggiunto il limite di diagnosi di dispositivi all'ora",
+        "troubleshoot_requires_grant": "la diagnosi dei dispositivi richiede un'autorizzazione di Wisp",
+        "max_concurrent_ticket_work_runs": "troppe esecuzioni sui ticket simultanee",
+        "ticket_work_rate": "raggiunto il limite di esecuzioni sui ticket all'ora",
+        "ticket_work_requires_ticket_device": "l'esecuzione non è partita da un ticket con un dispositivo",
+        "ticket_work_run_active": "un'altra esecuzione per il ticket è già in attesa o in corso",
+        "ticket_work_ceiling": "il ticket ha raggiunto il suo limite di esecuzioni",
+        "ticket_work_device_changed": "il ticket non esiste più o non è più collegato al dispositivo",
+        "assessment_requires_grant": "la valutazione richiede un'autorizzazione di Wisp",
+        "analysis_not_available": "questa analisi non è disponibile",
+        "external_processing_disabled": "l'elaborazione al di fuori di Breeze è disattivata",
+        "workspace_capability_missing": "l'agente non può usare gli strumenti di analisi",
+        "analysis_region_unavailable": "su questo server non è impostata una regione valida per l'analisi",
+        "max_concurrent_analysis_runs": "troppe analisi simultanee",
+        "analysis_rate": "raggiunto il limite di analisi all'ora",
+        "compute_budget_exceeded": "non resta abbastanza del budget giornaliero di calcolo",
+        "compute_credits_exhausted": "l'IA non è inclusa nel piano dell'organizzazione, oppure i suoi crediti sono esauriti",
+        "too_many_input_devices": "sono stati selezionati troppi dispositivi",
+        "frame_too_large": "l'analisi copre troppi dispositivi",
+        "site_not_in_scope": "la sede manca o è al di fuori di ciò che l'analisi può coprire",
+        "frame_empty": "non c'è alcun dispositivo da analizzare",
+        "analysis_continuation_not_found": "l'analisi precedente non può essere continuata",
+        "analysis_chain_too_long": "l'analisi ha raggiunto il limite di continuazioni, oppure la sua prima esecuzione non esiste più",
+        "analysis_chain_budget_exceeded": "non resta abbastanza budget per continuare l'analisi",
+        "workspace_unavailable": "l'area di lavoro di analisi non è disponibile al momento",
+        "model_unavailable": "il modello IA dell'agente non è utilizzabile al momento",
+        "proven_fix_available": "era già nota una soluzione comprovata",
+        "grant_inactive": "l'autorizzazione di Wisp non può essere usata",
+        "grant_org_out_of_ceiling": "l'autorizzazione di Wisp non copre questa organizzazione",
+        "alert_has_no_device": "l'avviso non riguarda un dispositivo"
+      }
     },
     "reenableNote": "Ripristinato, ma spento. Rivedi la sua policy prima di attivarlo.",
     "chipLabels": {
@@ -3304,7 +3412,7 @@
       "protectedPaths": "Percorsi protetti",
       "protectedRegistryKeys": "Chiavi di registro protette",
       "maxRunsPerHour": "Esecuzioni max per ora",
-      "maxBudgetCentsPerDay": "Budget giornaliero (centesimi)",
+      "maxBudgetCentsPerDay": "Budget giornaliero ($)",
       "wallClockSeconds": "Durata max dell’esecuzione (secondi)",
       "maxFleetPercentPerDay": "Quota max del parco al giorno (%)",
       "cooldownSeconds": "Attesa per dispositivo (secondi)",
@@ -3722,6 +3830,7 @@
           "decisionsToday": "{{count}} di {{max}} decisioni di policy oggi",
           "partialNote": "Contabilizzazione parziale finché l'autorizzazione delle policy non presidiate è disattivata — l'esposizione reale potrebbe essere sottostimata.",
           "unavailable": "Nessuna policy agente attiva per l'organizzazione di questa esecuzione.",
+          "loadFailed": "Impossibile caricare il budget.",
           "loading": "Caricamento del budget…"
         },
         "scope": {
@@ -5628,15 +5737,15 @@
           "hint": "Massimo di ricerche avviate automaticamente da avvisi alti e critici. 0 disattiva la ricerca automatica."
         },
         "researchQuickBudgetCentsPerRun": {
-          "label": "Budget ricerca rapida (centesimi)",
+          "label": "Budget ricerca rapida ($)",
           "hint": "Limite di spesa per una ricerca rapida."
         },
         "researchDeepBudgetCentsPerRun": {
-          "label": "Budget ricerca approfondita (centesimi)",
+          "label": "Budget ricerca approfondita ($)",
           "hint": "Limite di spesa per una ricerca approfondita."
         },
         "maxBudgetCentsPerDay": {
-          "label": "Spesa giornaliera di ricerca (centesimi)",
+          "label": "Spesa giornaliera di ricerca ($)",
           "hint": "Limite di spesa totale al giorno per tutte le esecuzioni di questo agente."
         }
       }
@@ -5716,6 +5825,16 @@
     "organization": "Organizzazione",
     "selectOrganization": "Seleziona un'organizzazione...",
     "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave",
+    "errors": {
+      "nameRequired": "Inserisci un nome",
+      "nameTooLong": "Il nome può avere al massimo 100 caratteri",
+      "expirationRequired": "Scegli una data di scadenza oppure «Non scade mai»",
+      "expirationInvalid": "Inserisci una data di scadenza valida",
+      "expirationPast": "La data di scadenza deve essere oggi o successiva",
+      "rateLimitInvalid": "Il limite di frequenza deve essere almeno 1",
+      "scopesRequired": "Seleziona almeno un ambito",
+      "rateLimitWhole": "Inserisci un numero intero, 1 o superiore"
+    },
     "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
     "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi",
     "closeWithoutCopying": "Chiudere senza copiare la chiave?"
@@ -5830,6 +5949,8 @@
     "signInOptionsChanged": "Le tue opzioni di accesso sono cambiate. Ricarica la pagina e riprova."
   },
   "cannedResponsesCard": {
+    "newTitle": "Nuova risposta predefinita",
+    "editTitle": "Modifica risposta predefinita",
     "cannedResponses": "Risposte predefinite",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Template di risposta riutilizzabili con variabili di unione. Condivisi con tutti i tuoi tecnici.",
     "new": "Nuova",
@@ -5909,8 +6030,10 @@
     "couldNotLoadThisBundleSComponentsReopenTheItemToRetrySav": "Impossibile caricare i componenti di questo bundle. Riapri l'articolo per riprovare: il salvataggio ora è disabilitato per evitare di cancellare il bundle.",
     "noComponentsYetAddTheItemsThisBundleIncludes": "Ancora nessun componente. Aggiungi gli articoli inclusi in questo bundle.",
     "selectItem": "Seleziona articolo…",
-    "quantity": "Quantità",
-    "removeComponent": "Rimuovi componente",
+    "componentNumber": "Componente {{number}}",
+    "quantityOf": "Quantità: {{item}}",
+    "removeComponentNamed": "Rimuovi componente: {{item}}",
+    "showThisLineOnTheInvoiceOf": "Mostra questa riga sulla fattura: {{item}}",
     "showThisLineOnTheInvoice": "Mostra questa riga sulla fattura",
     "perOrganizationPricing": "Prezzi per organizzazione",
     "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Sostituisci il prezzo unitario base per un’organizzazione. A tutte le altre viene fatturato il prezzo di catalogo.",
@@ -5954,10 +6077,13 @@
     "priceBook": "Listino prezzi",
     "addCurrencyPrice": "Aggiungi un prezzo in un’altra valuta…",
     "removePrice": "Rimuovi il prezzo in {{currency}}",
+    "unitPriceIn": "Prezzo unitario: {{currency}}",
+    "productImageUrl": "Indirizzo dell’immagine del prodotto",
     "priceCurrency": "Valuta del prezzo",
     "costCurrency": "Valuta del costo",
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
     "overrideCurrency": "Valuta del prezzo personalizzato",
+    "overrideOrganization": "Organizzazione del prezzo personalizzato",
     "noPricesYet": "Nessun prezzo ancora. Aggiungi almeno una valuta.",
     "loadingPartnerCurrency": "Caricamento della valuta del partner…",
     "partnerCurrencyUnavailable": "Impossibile caricare la valuta del partner.",
@@ -6100,8 +6226,6 @@
     "lastUsed": "Ultimo utilizzo",
     "never": "Mai",
     "requestFailed": "Richiesta non riuscita ({{status}})",
-    "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
-    "notEnabledBody": "MCP OAuth è disabilitato su questo server. Imposta MCP_OAUTH_ENABLED=true e riavvia l'API per consentire le app connesse.",
     "revokeConfirm": "Revocare l'accesso per {{name}}? Il relativo token di accesso smetterà di funzionare entro 10 minuti.",
     "revokeConfirmPeople_one": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e questa persona dovrà autorizzarla di nuovo per continuare a usarla.",
     "revokeConfirmPeople_other": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e ogni persona dovrà autorizzarla di nuovo per continuare a usarla.",
@@ -6303,6 +6427,7 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reimposta il tour del prodotto per vedere di nuovo la procedura guidata di benvenuto.",
     "restartTour": "Riavvia tour",
+    "tourReset": "Tour reimpostato. Apparirà al prossimo caricamento di una pagina.",
     "failedToLoadProfileData": "Caricamento dati profilo non riuscito",
     "profileUpdatedSuccessfully": "Profilo aggiornato correttamente",
     "avatarSavedButNameUpdateFailed": "La modifica dell'immagine è stata salvata, ma il nome non è stato aggiornato: {{error}}",
@@ -6622,6 +6747,8 @@
     "yourClientId": "your-client-id",
     "clientSecret": "Client Secret",
     "yourClientSecret": "il-tuo-client-secret",
+    "showClientSecret": "Mostra client secret",
+    "hideClientSecret": "Nascondi client secret",
     "leaveBlankToKeepExisting": "(lascia vuoto per mantenere quello esistente)",
     "scopes": "Ambiti",
     "openidProfileEmail": "openid profile email",
@@ -6791,6 +6918,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
+    "marginSummary": "Margine {{margin}} · Ricarico {{markup}} · Profitto {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "Impossibile caricare le impostazioni TD SYNNEX.",
     "tDSYNNEXSettingsSaved": "Impostazioni TD SYNNEX salvate",
     "tDSYNNEXConnectionTestSucceeded": "Test connessione TD SYNNEX riuscito",
@@ -6852,7 +6980,8 @@
     "lastTestSucceeded": "Ultimo test riuscito",
     "lastTestFailed": "Ultimo test non riuscito",
     "configured": "Configurato",
-    "notConfigured": "Non configurato"
+    "notConfigured": "Non configurato",
+    "belowCost": "{{summary}} — vendita sotto costo"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
@@ -6990,6 +7119,7 @@
     "languageLoadFailed": "Preferenza salvata, ma il caricamento della lingua non è riuscito — viene mostrato l'inglese. Controlla la connessione e riprova."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Inserisci un numero intero di minuti da 1 a 1440 oppure lascia il campo vuoto.",
     "defaultTimeEntryMinutes": "Registrazione del tempo predefinita (minuti)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "I minuti SLA e la tariffa oraria devono essere numeri.",
     "categoryUpdated": "Categoria aggiornata",
@@ -7031,7 +7161,6 @@
     "inactive": "Inattiva",
     "deactivate": "Disattiva",
     "activate": "Attiva",
-    "slaMinutesMustBeNumbers": "I minuti SLA devono essere numeri.",
     "categorySlaOverridesOrgNote": "Questo SLA ha la priorità su qualsiasi sostituzione dell'SLA a livello di organizzazione per i ticket in questa categoria."
   },
   "ticketPrioritiesTab": {
@@ -7107,6 +7236,7 @@
     "routing": "Instradamento"
   },
   "ticketFormsCard": {
+    "editTitle": "Modifica modulo di raccolta",
     "heading": "Moduli di raccolta",
     "subheading": "Campi personalizzati raccolti quando viene creato un ticket. Condividi un modulo tra tutte le organizzazioni o limitalo a una singola organizzazione.",
     "newForm": "Nuovo modulo",
@@ -7182,7 +7312,8 @@
     "categoryFallback": "Categoria",
     "edit": "Modifica",
     "delete": "Elimina",
-    "confirmDelete": "Conferma eliminazione",
+    "deleteTitle": "Eliminare il modulo di raccolta?",
+    "deleteMessage": "\"{{name}}\" non potrà più essere compilato nei nuovi ticket. I ticket che contengono già le sue risposte le mantengono. Non può essere ripristinato.",
     "validation": {
       "nameRequired": "Il nome è obbligatorio.",
       "selectOrgRequired": "Seleziona un'organizzazione per un modulo con ambito organizzazione.",
@@ -7313,18 +7444,18 @@
       "security": "Sicurezza",
       "securityDescription": "Criteri di accesso e MFA",
       "approvalSecurity": "Sicurezza approvazioni",
-      "approvalSecurityDescription": "Verifica step-up",
+      "approvalSecurityDescription": "La regola dell’intero account partner",
       "remoteAccess": "Accesso remoto",
       "remoteAccessDescription": "VNC, proxy, tunnel",
       "eventLogs": "Log eventi",
-      "eventLogsDescription": "Inoltro e conservazione",
+      "eventLogsDescription": "Inoltro al tuo log store",
       "auditRetention": "Conservazione audit",
       "auditRetentionDescription": "Per quanto tempo vengono conservati i log di audit",
       "communications": "Comunicazioni",
       "notifications": "Notifiche",
       "notificationsDescription": "email, Slack, webhook",
       "ticketing": "Ticketing",
-      "ticketingDescription": "Override SLA e fatturazione",
+      "ticketingDescription": "SLA, orario di lavoro e approvazione del cliente",
       "ai": "IA",
       "aiDescription": "Budget di Breeze AI, limiti di frequenza e modalità di approvazione"
     },
@@ -7494,6 +7625,7 @@
       "decreaseBlocked": "Questo impegno non consente riduzioni di quantità.",
       "cancelBlocked": "Questo impegno non consente annullamenti anticipati.",
       "confirmCancel": "Preparare l'annullamento per {{product}}?",
+      "confirmDetail": "Abbonamento {{subscription}}, quantità: {{quantity}}",
       "feeWarning": "Pax8 segnala che si applica una commissione di annullamento anticipato.",
       "confirm": "Prepara annullamento",
       "keep": "Mantieni abbonamento"
@@ -7530,7 +7662,7 @@
       "editProvisioning": "Dettagli provisioning",
       "saveDetails": "Salva dettagli",
       "cancelEdit": "Annulla",
-      "reviewSubmit": "Preflight e invia",
+      "reviewSubmit": "Verifica e invia",
       "reconcile": "Riconcilia",
       "completed": "Ordine completato"
     },
@@ -7549,7 +7681,6 @@
       "lineAdded": "Prodotto aggiunto all'ordine",
       "lineUpdated": "Dettagli provisioning salvati",
       "lineRemoved": "Riga ordine rimossa",
-      "preflightPassed": "Preflight Pax8 superato",
       "submitted": "Ordine Pax8 inviato",
       "submitNeedsAttention": "Ordine Pax8 concluso con elementi che richiedono attenzione",
       "reconciled": "Ordine Pax8 riconciliato"
@@ -7568,7 +7699,30 @@
       "removeLine": "Impossibile rimuovere la riga ordine.",
       "preflight": "Preflight Pax8 non riuscito.",
       "submit": "Impossibile inviare l'ordine Pax8.",
-      "reconcile": "Impossibile riconciliare l'ordine Pax8."
+      "reconcile": "Impossibile riconciliare l'ordine Pax8.",
+      "submitNotKnown": "Non si sa se Pax8 ha ricevuto questo ordine. Controlla questo ordine e gli ordini in Pax8 prima di inviarlo di nuovo.",
+      "orderChanged": "Questo ordine è cambiato da quando l'hai aperto. Controllalo di nuovo prima di inviarlo. Non è stato ordinato nulla.",
+      "notOrdered": "Impossibile rileggere l'ordine. Non è stato ordinato nulla. Riprova.",
+      "nothingOrdered": "Non è stato ordinato nulla.",
+      "submitRefused": {
+        "restage": "Una modifica di quantità non corrisponde più al contratto in Breeze. Rimuovila dall'ordine e preparala di nuovo.",
+        "contractLineChanged": "Un abbonamento di questo ordine è ora collegato a un'altra riga di contratto. Rimuovilo dall'ordine e preparalo di nuovo.",
+        "contractLineMissing": "La riga di contratto di un elemento di questo ordine non esiste più.",
+        "baseline": "Impossibile annotare la quantità del contratto prima dell'ordine. Riprova.",
+        "running": "Un altro invio di questo ordine è in corso o non è terminato."
+      }
+    },
+    "submitQuestion": {
+      "title": "Effettuare questo ordine su Pax8?",
+      "message": "L'ordine per {{customer}} va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "messageNoName": "L'ordine per questa organizzazione va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "confirm": "Effettua ordine",
+      "quantity": "Quantità: {{quantity}}",
+      "checked": "Pax8 ha controllato i nuovi abbonamenti e non ha trovato errori.",
+      "notChecked": "Pax8 controlla solo i nuovi abbonamenti prima di un ordine. Le quantità modificate e gli annullamenti non sono stati controllati.",
+      "noPrice": "Questa pagina non conosce il costo dell'intero ordine. Lo vedi in Pax8.",
+      "namesMissing": "Un abbonamento di cui non si conosce il nome è indicato con il suo ID Pax8.",
+      "quantityChange": "Quantità: {{quantity}} (prima: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -8272,6 +8426,7 @@
       "add": "Aggiungi campo personalizzato",
       "addFirst": "Aggiungi il primo campo personalizzato",
       "addChoice": "Aggiungi scelta",
+      "removeChoice": "Rimuovi la scelta {{number}}",
       "createField": "Crea campo",
       "saveChanges": "Salva modifiche",
       "deleteField": "Elimina campo",
@@ -8343,6 +8498,8 @@
       "dropdownChoices": "Scelte dropdown",
       "choiceLabel": "Etichetta",
       "choiceValue": "Valore",
+      "choiceLabelNumbered": "Etichetta della scelta {{number}}",
+      "choiceValueNumbered": "Valore della scelta {{number}}",
       "minValue": "Valore minimo (opzionale)",
       "maxValue": "Valore massimo (opzionale)",
       "maxLength": "Lunghezza massima (opzionale)",
@@ -8389,6 +8546,7 @@
     "object": "ospiti noti",
     "search": "Cerca per indirizzo MAC, etichetta o note",
     "empty": "Ancora nessun ospite noto.",
+    "removeGuest": "Rimuovi: {{label}}",
     "removeConfirm": {
       "title": "Rimuovere l'ospite noto?",
       "message": "Rimuovere {{label}} ({{mac}})? I dispositivi con questo indirizzo MAC non verranno più approvati automaticamente nelle tue organizzazioni gestite."
@@ -9205,7 +9363,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Scorciatoie a tasto singolo",
-    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K non è interessato.",
+    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K, le frecce, Home, Fine e Invio non sono interessati.",
     "label": "Attiva le scorciatoie a tasto singolo",
     "enabledToast": "Scorciatoie a tasto singolo attivate",
     "disabledToast": "Scorciatoie a tasto singolo disattivate",
@@ -9858,7 +10016,6 @@
       "addin_user": "Componente aggiuntivo AI for Office"
     },
     "selectAll": "Seleziona tutte le richieste",
-    "selectOne": "Seleziona la richiesta di {{email}}",
     "selectedElsewhere": "Selezionate in altre pagine: {{count}}",
     "failedElsewhere": "Non decise, in altre pagine: {{people}}",
     "accountExists": "Ha già un account — Rifiuta per chiudere la richiesta",
@@ -9866,9 +10023,7 @@
     "domainUnverifiedReason": "Impossibile approvare: invita direttamente questa persona se deve avere accesso.",
     "actions": {
       "approve": "Approva",
-      "deny": "Rifiuta",
-      "approveSelected": "Approva selezionate ({{count}})",
-      "denySelected": "Rifiuta selezionate ({{count}})"
+      "deny": "Rifiuta"
     },
     "results": {
       "accountExists": "Ha già un account",
@@ -10112,5 +10267,9 @@
     "savedToolGone": "Lo strumento salvato non è più disponibile, quindi le sessioni usano quello predefinito dell’organizzazione.",
     "saved": "Strumento remoto preferito salvato.",
     "saveFailed": "Impossibile salvare lo strumento remoto preferito"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Eliminare la data chiave?"
   }
 }

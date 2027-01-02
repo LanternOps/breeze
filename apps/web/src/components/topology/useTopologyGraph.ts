@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { graphResponseSchema } from '@breeze/shared/validators/topology';
 import type { GraphResponse, TopologyView } from '@breeze/shared';
@@ -38,7 +39,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
     const fail = (cause: unknown) => {
       if (!valid()) return;
       if (cause instanceof TopologyReadError && [401, 403, 404].includes(cause.status)) setGraph(null);
-      setError(cause instanceof Error ? cause.message : 'Unable to load topology');
+      setError(cause instanceof Error ? cause.message : i18n.t('topology:loadFailed'));
     };
     const structure = async () => {
       if (document.hidden || graphBusy) return;
@@ -90,7 +91,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
     try {
       const next = await topologyRead(`/topology/sites/${scope.siteId}/expansions/${encodeURIComponent(token)}`, graphResponseSchema);
       if (current()) { expansionRef.current = token; setExpansion(token); setGraph(next); }
-    } catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : 'Unable to expand topology'); }
+    } catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : i18n.t('topology:expandFailed')); }
   };
   return { graph, loading, error, refreshGraph, expand, expanded: expansion !== null,
     /** The active expansion token (null on the base read); changes on every expand and collapse so the canvas can re-fit. */

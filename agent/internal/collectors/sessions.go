@@ -69,6 +69,9 @@ type SessionCollector struct {
 	events   []UserSessionEvent
 	started  bool
 
+	// types is used by the collector's goroutine only, without mu.
+	types sessionTypeMemory
+
 	// principalReader is the collector-local injection point for tests. A nil
 	// reader means the production OS reader (principalForSession).
 	principalReader func(username, session string, uid uint32) *SessionPrincipal
@@ -271,6 +274,7 @@ func (c *SessionCollector) refreshSessions(now time.Time) {
 		return
 	}
 
+	types := c.types.resolve(sessions)
 	next := make(map[string]UserSession, len(sessions))
 
 	// Principal reads touch the OS (token lookups); do them before taking the
@@ -278,21 +282,21 @@ func (c *SessionCollector) refreshSessions(now time.Time) {
 	// only for sessions that do not already carry one.
 	principals := make(map[string]*SessionPrincipal, len(sessions))
 	c.mu.RLock()
-	for _, detected := range sessions {
+	for i, detected := range sessions {
 		if strings.TrimSpace(detected.Username) == "" {
 			continue
 		}
-		key := sessionKey(detected.Username, inferSessionType(detected), detected.Session)
+		key := sessionKey(detected.Username, types[i], detected.Session)
 		if existing, ok := c.sessions[key]; ok && existing.Principal != nil {
 			principals[key] = existing.Principal
 		}
 	}
 	c.mu.RUnlock()
-	for _, detected := range sessions {
+	for i, detected := range sessions {
 		if strings.TrimSpace(detected.Username) == "" {
 			continue
 		}
-		key := sessionKey(detected.Username, inferSessionType(detected), detected.Session)
+		key := sessionKey(detected.Username, types[i], detected.Session)
 		if _, ok := principals[key]; !ok {
 			principals[key] = c.readPrincipal(detected.Username, detected.Session, detected.UID)
 		}
@@ -301,13 +305,13 @@ func (c *SessionCollector) refreshSessions(now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	for _, detected := range sessions {
+	for i, detected := range sessions {
 		// Skip sessions with empty usernames (e.g. Windows Session 0 / services);
 		// the API requires username to be non-empty.
 		if strings.TrimSpace(detected.Username) == "" {
 			continue
 		}
-		key := sessionKey(detected.Username, inferSessionType(detected), detected.Session)
+		key := sessionKey(detected.Username, types[i], detected.Session)
 		existing, hasExisting := c.sessions[key]
 
 		loginAt := now
@@ -318,7 +322,7 @@ func (c *SessionCollector) refreshSessions(now time.Time) {
 		idleMinutes, lastActivityAt := idleFields(detected, now)
 		next[key] = UserSession{
 			Username:       detected.Username,
-			SessionType:    inferSessionType(detected),
+			SessionType:    types[i],
 			SessionID:      detected.Session,
 			LoginAt:        loginAt,
 			IdleMinutes:    idleMinutes,
@@ -357,7 +361,7 @@ func (c *SessionCollector) applyEvent(event sessionbroker.SessionEvent, now time
 		return
 	}
 
-	sessionType := inferSessionTypeFromEvent(event)
+	sessionType := c.types.eventType(event, c.detector)
 	key := sessionKey(event.Username, sessionType, event.Session)
 
 	// Login evidence is read before the lock (OS token lookup) and attached
@@ -422,7 +426,14 @@ func (c *SessionCollector) applyEvent(event sessionbroker.SessionEvent, now time
 	dropped = c.trimEventsLocked()
 }
 
+// inferSessionType is the type of a listed session as the system reports it
+// now; sessionTypeMemory keeps it for as long as a Windows session lasts.
 func inferSessionType(session sessionbroker.DetectedSession) string {
+	// Windows: the detector has asked WTS for the protocol of the session
+	// (WTSClientProtocolType) and says "console" when it could not read it.
+	if session.Type == "rdp" {
+		return "rdp"
+	}
 	if session.IsRemote {
 		display := strings.ToLower(strings.TrimSpace(session.Display))
 		if display == "" || display == "tty" || strings.HasPrefix(display, "pts") {

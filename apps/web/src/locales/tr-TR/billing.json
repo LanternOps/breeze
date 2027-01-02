@@ -250,7 +250,10 @@
         "qty": "Adet",
         "tax": "Vergi",
         "empty": "Henüz hat yok. Aşağıya yinelenen bir satır ekleyin.",
-        "edit": "Düzenle"
+        "edit": "Düzenle",
+        "editNamed": "Düzenle: {{item}}",
+        "removeNamed": "Kaldır: {{item}}",
+        "listName": "Sözleşme satırları"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Sözleşme oluştur",
         "activateContract": "Sözleşmeyi etkinleştir",
-        "activateHint": "Etkinleştirmek için en az bir satır ekleyin."
+        "activateHint": "Etkinleştirmek için en az bir satır ekleyin.",
+        "activateUnsaved": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Sözleşme bu değişiklik olmadan etkinleştirilsin mi?",
+        "activateUnread": "Sözleşme etkinleştirilmedi: son değişiklikten sonra okunamadı. Yeniden deneyin.",
+        "activeUnread": "Bu sözleşme etkin, ancak sayfa onu yeniden okuyamadı."
       },
       "removeLineConfirm": {
         "title": "Satırı kaldır",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",
@@ -603,6 +610,11 @@
         "version": "Bu metin, {{number}}. sürümün metninden başladı. Kaydetmek ondan yeni bir sürüm oluşturur.",
         "new": "Bu yeni bir metin. Kaydetmek ondan yeni bir sürüm oluşturur.",
         "empty": "Düzenleyicide boş bir metin var. Yeni bir sürüm oluşturmak için buraya yazıp kaydedin."
+      },
+      "reading": {
+        "source": "Bu, {{number}}. sürümün metnidir.",
+        "empty": "Bu şablonda yazılı metin yok.",
+        "showText": "Metni göster"
       },
       "previewExamples": "Bu önizlemedeki adlar, tarihler ve tutarlar örnektir. Teklif kendi değerlerini yazar.",
       "preview": "Önizleme",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Faturalandırma ayarları → Anlaşmalar bölümündeki varsayılanı kullanmak için boş bırakın.",
       "label": "Etiket (isteğe bağlı)",
       "labelHint": "Yalnızca dahili. Müşteriler şablon adını görür.",
+      "templatesUnpublished_one": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandığında gönderilebilir.",
+      "templatesUnpublished_other": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandıklarında gönderilebilirler.",
       "createDraft": "Taslak oluştur ve önizle",
       "creating": "Oluşturuluyor…",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Altyazı (isteğe bağlı)",
         "headingPlaceholder": "Başlık metni",
+        "imageFileLabel": "Görüntü dosyası",
         "imageHelp": "PNG veya JPEG, 5 MB'a kadar.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Bölüm ekle",
@@ -1146,14 +1161,14 @@
         "software": "Yazılım"
       },
       "confirm": {
-        "removeLineMessage": "Bu, \"{{name}}\" ifadesini alıntıdan kaldırır. Bu geri alınamaz.",
+        "removeLineMessage": "Bu, \"{{name}}\" satırını tekliften kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeLineTitle": "Satırı kaldır",
-        "removeSectionMessage": "Bu, bu bölümü kaldırır. Bu geri alınamaz.",
+        "removeSectionMessage": "Bu, bu bölümü kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeSectionTitle": "Bölümü kaldır",
-        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğesini kaldırır. Bu geri alınamaz.",
-        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğelerini kaldırır. Bu geri alınamaz.",
+        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
+        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "thisLine": "bu satır",
-        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Bu geri alınamaz."
+        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Birkaç saniye boyunca geri alabilirsiniz."
       },
       "customer": {
         "confirmLabel": "Alıntıyı taşı",
@@ -1382,7 +1397,7 @@
       "contract": {
         "templateLabel": "Anlaşma şablonu",
         "templatePlaceholder": "Bir şablon seçin…",
-        "noTemplates": "Henüz anlaşma şablonu yok. Sözleşmeler → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
+        "noTemplates": "Henüz anlaşma şablonu yok. Anlaşmalar → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
         "noPublishedVersion": "Bu şablonun henüz yayınlanmış bir sürümü yok. Bir teklife eklemeden önce yayınlayın.",
         "pinnedVersion": "v{{version}}'ye sabitlendi",
         "autoVariablesTitle": "Alıntıdan otomatik olarak doldurulur",
@@ -1491,7 +1506,7 @@
         "paymentNoteNoStripe": "Müşteri kabul ettiğinde çevrimiçi ödeme seçeneğine sahip olmayacaktır. Bir teklif sunmak için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın.",
         "paymentWarningDeposit": "Bu teklif bir depozito istiyor ancak müşteriler henüz çevrimiçi ödeme yapamıyor — <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın, böylece depozito kabul edildiğinde tahsil edilebilir.",
         "recipientRequired": "Gönderilecek en az bir alıcı girin.",
-        "signaturePreviewLabel": "İmza (Ayarlar → Markalama bölümünde ayarlanır):",
+        "signaturePreviewLabel": "İmza (Ayarlar → Ortak → Şirket bölümünde ayarlanır):",
         "subjectLabel": "Konu",
         "subjectPartnerFallback": "Şirketiniz",
         "subjectPlaceholder": "{{partner}} tarafından {{number}} teklifi",
@@ -1601,7 +1616,8 @@
           "newContract": "Bu tekliften oluşturulan yeni taslak",
           "existingContract": "Mevcut sözleşme",
           "done": "Tamam"
-        }
+        },
+        "signerNameHelp": "{{company}} adına kabul eden kişinin adı."
       },
       "declineOnBehalf": {
         "button": "Müşteri adına reddet",
@@ -2196,6 +2212,9 @@
       "tooManyRecipients": "En fazla {{max}} adres.",
       "recipientRequired": "En az bir alıcı ekleyin.",
       "noBillingContactHint": "Bu şirketin henüz bir fatura iletişim kişisi yok — <orgLink>bir tane ekleyin</orgLink> veya yukarıya bir adres yazın.",
+      "viewLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği ve indirebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
+      "connectPayments": "Müşterilerin çevrimiçi ödeme de yapabilmesi için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'ı bağlayın.",
+      "connectPaymentsAsk": "Müşterilerin çevrimiçi ödeme de yapabilmesi için bir yöneticiden Stripe'ı bağlamasını isteyin.",
       "payLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği, indirebileceği ve ödeyebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
       "deviceAppendixUnread": "Bunun için varsayılan ayarınız okunamadı. Fatura tam olarak bu kutunun gösterdiği şekilde gönderilir."
     },
@@ -2512,7 +2531,21 @@
     },
     "fromContract": "{{name}} sözleşmesinden"
   },
+  "missingRate": {
+    "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
+    "hours": "Saat: {{hours}}",
+    "setRate": "Ücret belirle",
+    "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
+    "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} zaman kaydı taslakta yok",
+      "title_other": "{{count}} zaman kaydı taslakta yok",
+      "explanation": "Taslak oluşturuldu, ancak bu işin saatlik ücreti olmadığı için taslakta yer almıyor ve hâlâ faturalanmadı. Önce bir ücret belirleyin. Ardından taslağı silip yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı ikinci bir fatura olarak oluşturun.",
+      "notAssembled": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için faturaya eklenmedi. Bir ücret belirleyin, ardından faturayı yeniden oluşturun.",
+      "openDraft": "Taslağı aç"
+    },
     "accessDenied": "Faturaları görüntüleme izniniz yok.",
     "bulk": {
       "deleteDrafts": "Taslakları sil",
@@ -2540,7 +2573,23 @@
       "title": "Seçilen faturalar düzenlensin mi?",
       "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
       "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
-      "confirm": "Faturaları kes"
+      "confirm": "Faturaları kes",
+      "notIssuedNamed": "Düzenlenmedi: {{names}}",
+      "hours": {
+        "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
+        "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
+        "intro": "Her taslak için hangi saatlerin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "forAll": "Tümü için:",
+        "choiceFor": "{{name}} için saatler",
+        "leaveOut": "Dışarıda bırak, şimdi düzenleme",
+        "tickHint": "İşaretli satırlar zaman çizelgesindeki saatleri alır. Diğerleri faturadaki saatleri korur.",
+        "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
+        "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
+        "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
@@ -2589,7 +2638,8 @@
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
+      "issuedNotSent": "Verildi, gönderilmedi"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2802,8 +2852,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Muhasebe",
-      "description": "Stripe, QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
+      "description": "QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
       "cta": "Muhasebe bağlantılarını yönet →"
+    },
+    "payments": {
+      "title": "Çevrimiçi ödemeler",
+      "description": "Stripe, faturalar için kart ödemelerini ve teklifler için ön ödemeleri alır. Bağlantı Entegrasyonlar altında kurulur.",
+      "cta": "Stripe bağlantısını aç →"
     },
     "catalog": {
       "title": "Katalog ve distribütörler",
@@ -3179,12 +3234,18 @@
     "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
+    "sendUnknown": "Yanıt gelmedi; bu yüzden isteğin şu kuruluşlara gönderilip gönderilmediği bilinmiyor: {{names}}. Yeniden göndermeden önce listedeki durumu kontrol edin.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "linkEnds": "Daha önce gönderilen bağlantılar artık çalışmaz."
     },
-    "selectFirst": "En az bir kuruluş seçin."
+    "selectFirst": "En az bir kuruluş seçin.",
+    "stripePermission": {
+      "write": "{{resource}} (yazma)",
+      "read": "{{resource}} (okuma)"
+    }
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",

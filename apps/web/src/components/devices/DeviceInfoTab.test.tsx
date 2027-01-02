@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { STATUS_PILL } from '../billing/shared/statusPillRoles';
 import DeviceInfoTab from './DeviceInfoTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -80,6 +81,21 @@ function answerNextSave(answer: () => Promise<Response>) {
     return answer();
   });
 }
+
+describe('DeviceInfoTab — status chip', () => {
+  it.each([
+    ['quarantined', 'Quarantined', STATUS_PILL.warning],
+    ['offline', 'Offline', STATUS_PILL.danger],
+    ['something-new', 'Something-new', STATUS_PILL.neutral],
+  ])('has the tone that the record header gives the state: %s', async (status, word, tone) => {
+    fetchWithAuthMock.mockImplementation(async (input) =>
+      String(input) === `/devices/${deviceId}`
+        ? makeJsonResponse({ ...baseDeviceInfoPayload, status })
+        : makeJsonResponse({ data: [] }, String(input) === '/custom-fields', String(input) === '/custom-fields' ? 200 : 404));
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    expect(await screen.findByText(word)).toHaveClass(...tone.split(' '));
+  });
+});
 
 describe('DeviceInfoTab — warranty section', () => {
   it('tells the page when a warranty lookup produced a new result, so the header chip follows', async () => {
@@ -636,9 +652,9 @@ describe('DeviceInfoTab — display name inline edit', () => {
     });
     fireEvent.click(screen.getByTitle('Save'));
 
-    // The hoisted role="alert" container should render the message regardless
+    // The hoisted container should render the message regardless
     // of whether the Custom Fields section is present.
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByTestId('device-info-save-error');
     expect(alert).toHaveTextContent('Conflict — name already used');
   });
 });

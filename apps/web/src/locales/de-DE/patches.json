@@ -841,6 +841,8 @@
     "noMatches": "Keine Übereinstimmungen.",
     "orEnterAPackageIDManually": "Oder geben Sie manuell eine Paket-ID ein",
     "removeRuleFor": "Regel für {{application}} entfernen",
+    "ruleFor": "Regel für {{application}}",
+    "maxVersionFor": "Höchstversion für {{application}}",
     "scopeNote": "Diese Regeln gelten für jedes Gerät, dessen Konfigurationsrichtlinie mit diesem Ring verknüpft ist.",
     "linuxPackage": "Linux-Paket",
     "appPackage": "App-Paket",

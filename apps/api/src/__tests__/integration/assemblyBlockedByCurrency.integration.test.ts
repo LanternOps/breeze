@@ -14,7 +14,7 @@ import type { InvoiceActor } from '../../services/invoiceTypes';
 
 const RUN = !!process.env.DATABASE_URL;
 
-interface Fixture { partnerId: string; orgId: string; userId: string; ticketId: string; entryId: string }
+interface Fixture { partnerId: string; orgId: string; userId: string; userName: string; ticketId: string; entryId: string }
 
 /**
  * Multi-currency wave 4 (#3776), spec §7/§14: a USD partner with an org that
@@ -51,7 +51,7 @@ async function seedFixture(): Promise<Fixture> {
     }).returning({ id: timeEntries.id });
     // Org currency change AFTER the snapshot: existing rows keep EUR.
     await db.update(organizations).set({ currencyCode: 'GBP' }).where(eq(organizations.id, orgId));
-    return { partnerId, orgId, userId, ticketId, entryId: te!.id };
+    return { partnerId, orgId, userId, userName: `Tech ${suffix}`, ticketId, entryId: te!.id };
   });
 }
 
@@ -67,12 +67,12 @@ async function addGbpPart(f: Fixture): Promise<string> {
 
 /** A billable hour in the org's CURRENT currency with NO rate — what
  *  match-or-skip stores when no rate exists in that currency (review #1). */
-async function addNullRateEntry(f: Fixture, currencyCode = 'GBP', now = new Date()): Promise<string> {
+async function addNullRateEntry(f: Fixture, currencyCode = 'GBP', now = new Date(), isApproved = true): Promise<string> {
   return withSystemDbAccessContext(async () => {
     const [te] = await db.insert(timeEntries).values({
       partnerId: f.partnerId, orgId: f.orgId, userId: f.userId, ticketId: f.ticketId, startedAt: now, endedAt: now,
       durationMinutes: 30, description: 'Unrated', isBillable: true,
-      hourlyRate: null, billingStatus: 'not_billed', isApproved: true, currencyCode
+      hourlyRate: null, billingStatus: 'not_billed', isApproved, currencyCode
     }).returning({ id: timeEntries.id });
     return te!.id;
   });
@@ -86,7 +86,7 @@ async function entryStatusById(id: string) {
 }
 
 function actor(f: Fixture): InvoiceActor {
-  return { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId] };
+  return { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId], seesAllTime: true };
 }
 function ctx(f: Fixture): DbAccessContext {
   return { scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [f.partnerId], userId: f.userId };
@@ -208,7 +208,7 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
     expect(out.invoice.total).toBe('80.00');
     expect(out.missingRate).toEqual([{
       timeEntryId: unratedId, ticketId: f.ticketId, description: 'Unrated', hours: '0.50',
-      day: startedAt.toISOString().slice(0, 10), technicianId: f.userId
+      isApproved: true, day: startedAt.toISOString().slice(0, 10), technicianId: f.userId, technicianName: f.userName
     }]);
     expect(out.blockedByCurrency).toEqual([{ currencyCode: 'EUR', count: 1, amount: '100.00' }]);
     expect(await entryStatusById(unratedId)).toEqual({ billingStatus: 'not_billed', hourlyRate: null });
@@ -221,5 +221,31 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
     expect(out2.missingRate).toEqual([]);
     const zeroLine = out2.lines.find((l) => l.sourceId === unratedId);
     expect(zeroLine).toMatchObject({ quantity: '0.50', unitPrice: '0.00', lineTotal: '0.00' });
+  });
+
+  it.each([
+    ['an organization', (f: Fixture) => svc.assembleDraftFromOrg(range(f), actor(f))],
+    ['a ticket', (f: Fixture) => svc.assembleDraftFromTicket(f.ticketId, actor(f))],
+  ])('(g) from %s: every entry without a rate says whose it is and whether it is approved', async (_from, assemble) => {
+    const f = await seedFixture();
+    const approvedId = await addNullRateEntry(f, 'GBP', new Date(), true);
+    const openId = await addNullRateEntry(f, 'GBP', new Date(), false);
+    const partId = await addGbpPart(f);
+    const out = await withDbAccessContext(ctx(f), () => assemble(f));
+    // What the draft charges is the part alone, as before.
+    expect(out.lines.map((l) => l.sourceId)).toEqual([partId]);
+    expect(out.invoice.total).toBe('80.00');
+    expect(new Map(out.missingRate.map((m) => [m.timeEntryId, m.isApproved]))).toEqual(new Map([[approvedId, true], [openId, false]]));
+    expect(out.missingRate.map((m) => [m.technicianId, m.technicianName])).toEqual([[f.userId, f.userName], [f.userId, f.userName]]);
+  });
+
+  it('(h) who sees only their own time gets the id of the technician and no name', async () => {
+    const f = await seedFixture();
+    await addNullRateEntry(f);
+    await addGbpPart(f);
+    const out = await withDbAccessContext(ctx(f), () => svc.assembleDraftFromOrg(range(f), { ...actor(f), seesAllTime: false }));
+    expect(out.missingRate).toHaveLength(1);
+    expect(out.missingRate[0]).toMatchObject({ technicianId: f.userId });
+    expect(out.missingRate[0]).not.toHaveProperty('technicianName');
   });
 });

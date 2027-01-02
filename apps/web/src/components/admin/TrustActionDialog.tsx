@@ -1,13 +1,29 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { needsSecondFactor, signInAgain } from './secondFactorNeeded';
 import { DialogError } from './useDialogAction';
 
 export type TrustAction = 'approve' | 'restrict' | 'suspend';
 
 /** As the server counts: without the spaces around it. */
 const LEAST: Record<TrustAction, number> = { approve: 8, restrict: 8, suspend: 10 };
-const LABEL: Record<TrustAction, string> = { approve: 'Approve', restrict: 'Restrict', suspend: 'Suspend' };
+
+type T = TFunction<'admin'>;
+
+const labelOf = (t: T, action: TrustAction): string => ({
+  approve: t('admin.trustQueue.actions.approve'),
+  restrict: t('admin.trustQueue.actions.restrict'),
+  suspend: t('admin.trustQueue.actions.suspend'),
+}[action]);
+const titleOf = (t: T, action: TrustAction, name: string): string => ({
+  approve: t('admin.trustQueue.dialog.title.approve', { name }),
+  restrict: t('admin.trustQueue.dialog.title.restrict', { name }),
+  suspend: t('admin.trustQueue.dialog.title.suspend', { name }),
+}[action]);
 
 interface TrustActionDialogProps {
   action: TrustAction;
@@ -18,22 +34,23 @@ interface TrustActionDialogProps {
   initialReason: string;
   busy: boolean;
   error: string | null;
+  /** The server's code of `error`: a missing second factor gets a button to sign in again. */
+  errorCode?: string;
   onClose: () => void;
   /** Both as they were typed; no email for an action that does not ask for it. */
   onConfirm: (reason: string, confirmEmail: string | null) => void;
 }
 
-function whatHappens(action: TrustAction, { name, deviceCount }: { name: string; deviceCount: number }, asksAgain: boolean): string {
-  if (action === 'suspend') {
-    return `${name} is suspended at once. Its users are signed out and disabled, its API keys are revoked, and its billing subscription, if it has one, is canceled. An uninstall is queued for its devices (${deviceCount}). One that does not collect it right away, such as one that is offline, keeps the agent but can no longer connect. A device that was uninstalled has to be enrolled again.`;
-  }
-  if (action === 'restrict') {
-    return `${name} stays in the queue as restricted. Where partner trust is enforced, it can enroll no devices and run nothing on them until it is approved, and its open checkouts are closed.`;
-  }
-  return asksAgain
-    ? `${name} is restricted. You are asked once more before it is approved.`
-    : `${name} becomes trusted and leaves the queue. The limits for new partners no longer apply to it.`;
+/** What an action does, in the words of the queue's question; the page of the trust mail says the same. */
+export function whatHappens(t: T, action: TrustAction, { name, deviceCount }: { name: string; deviceCount: number }, asksAgain: boolean): string {
+  if (action === 'suspend') return t('admin.trustQueue.dialog.happens.suspend', { name, devices: formatNumber(deviceCount) });
+  if (action === 'restrict') return t('admin.trustQueue.dialog.happens.restrict', { name });
+  return asksAgain ? t('admin.trustQueue.dialog.happens.approveAsksAgain', { name }) : t('admin.trustQueue.dialog.happens.approve', { name });
 }
+
+/** Signing in again leaves the page, and a typed reason with it. Says so wherever `DialogError` offers the button. */
+export const withReasonLost = (t: T, error: string | null, code: string | undefined): string | null =>
+  error && needsSecondFactor(403, code) && signInAgain() ? `${error} ${t('admin.trustQueue.dialog.reasonLost')}` : error;
 
 /**
  * One window for each action on a partner of the trust queue: what it does, the
@@ -41,7 +58,8 @@ function whatHappens(action: TrustAction, { name, deviceCount }: { name: string;
  * no form around the fields, so Enter in one of them sends nothing. Mount it per
  * question: what is typed lives in it.
  */
-export function TrustActionDialog({ action, partner, asksAgain, initialReason, busy, error, onClose, onConfirm }: TrustActionDialogProps) {
+export function TrustActionDialog({ action, partner, asksAgain, initialReason, busy, error, errorCode, onClose, onConfirm }: TrustActionDialogProps) {
+  const { t } = useTranslation('admin');
   const id = useId();
   const [reason, setReason] = useState(initialReason);
   const [email, setEmail] = useState('');
@@ -63,9 +81,9 @@ export function TrustActionDialog({ action, partner, asksAgain, initialReason, b
         onClose={requestClose}
         onConfirm={() => onConfirm(reason, suspends ? email : null)}
         variant={suspends ? 'destructive' : 'warning'}
-        title={`${LABEL[action]} ${partner.name}?`}
-        message={<p className="[overflow-wrap:anywhere]">{whatHappens(action, partner, asksAgain)}</p>}
-        confirmLabel={asksAgain ? 'Continue' : LABEL[action]}
+        title={titleOf(t, action, partner.name)}
+        message={<p className="[overflow-wrap:anywhere]">{whatHappens(t, action, partner, asksAgain)}</p>}
+        confirmLabel={asksAgain ? t('admin.trustQueue.dialog.continue') : labelOf(t, action)}
         confirmDisabled={reason.trim().length < LEAST[action] || (suspends && email.trim() === '')}
         isLoading={busy}
         dialogTestId="trust-queue-action-dialog"
@@ -73,7 +91,7 @@ export function TrustActionDialog({ action, partner, asksAgain, initialReason, b
       >
         <div className="space-y-3 text-sm">
           <div className="space-y-1">
-            <label htmlFor={`${id}-reason`} className="block font-medium">Reason</label>
+            <label htmlFor={`${id}-reason`} className="block font-medium">{t('admin.trustQueue.dialog.reason')}</label>
             <textarea
               id={`${id}-reason`}
               ref={reasonRef}
@@ -86,11 +104,11 @@ export function TrustActionDialog({ action, partner, asksAgain, initialReason, b
               data-testid="trust-queue-action-reason"
               className="w-full rounded-md border bg-background p-2 focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
-            <p id={`${id}-least`} className="text-xs text-muted-foreground">At least {LEAST[action]} characters.</p>
+            <p id={`${id}-least`} className="text-xs text-muted-foreground">{t('admin.trustQueue.dialog.least', { least: LEAST[action] })}</p>
           </div>
           {suspends && (
             <div className="space-y-1">
-              <label htmlFor={`${id}-email`} className="block font-medium">Your own account email</label>
+              <label htmlFor={`${id}-email`} className="block font-medium">{t('admin.trustQueue.dialog.email')}</label>
               {/* Not type="email": that drops spaces, and the server is to get what was typed. */}
               <input
                 id={`${id}-email`}
@@ -107,10 +125,10 @@ export function TrustActionDialog({ action, partner, asksAgain, initialReason, b
                 data-testid="trust-queue-action-email"
                 className="w-full rounded-md border bg-background p-2 focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
-              <p id={`${id}-why`} className="text-xs text-muted-foreground">The email you are signed in with, to confirm the suspension.</p>
+              <p id={`${id}-why`} className="text-xs text-muted-foreground">{t('admin.trustQueue.dialog.emailWhy')}</p>
             </div>
           )}
-          <DialogError message={error} />
+          <DialogError message={withReasonLost(t, error, errorCode)} code={errorCode} />
         </div>
       </ConfirmDialog>
       {discardDialog}

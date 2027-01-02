@@ -88,7 +88,7 @@ describe('DELETE /backup/configs/:id', () => {
     const body = await res.json();
     expect(body.error).toContain(noun);
     expect(body.error).not.toContain('other records');
-    expect(body.error).toContain('Disable');
+    expect(body.error).toContain('Choose another destination');
     expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
@@ -98,7 +98,7 @@ describe('DELETE /backup/configs/:id', () => {
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error).toContain('other records');
-    expect(body.error).toContain('Disable it instead');
+    expect(body.error).toContain('Choose another destination');
   });
 
   it('still surfaces non-FK errors', async () => {

@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "No se puede mostrar “{{tab}}”: su rol no permite leer las sesiones de IA de otras personas. Pida acceso a un administrador si lo necesita.",
     "aiRiskEngine": "Gobernanza de IA",
     "analytics": "Analítica",
     "approvals": "Aprobaciones",
@@ -219,6 +220,7 @@
     "adminAccountAudit": "Auditoría de cuenta de administrador",
     "administrators": "Administradores",
     "allAccounts": "Todas las cuentas",
+    "anyIssue": "Cualquier incidencia",
     "namesNotSent": "Nombre no enviado",
     "noAdministrators": "Este dispositivo no tiene administradores",
     "numberUnknown": "Número de administradores desconocido",
@@ -309,7 +311,8 @@
     "realTimeProtection": "Protección en tiempo real",
     "reviewThreats": "Revisar amenazas",
     "running": "En ejecución",
-    "threatsDetectedCount": "amenazas {{count}}",
+    "threatsDetectedCount_one": "{{count}} amenaza",
+    "threatsDetectedCount_other": "{{count}} amenazas",
     "unknownProvider": "Proveedor desconocido",
     "unknownVendor": "Proveedor desconocido",
     "unknown": "Desconocido"
@@ -668,16 +671,7 @@
     "org": "Organización: {{name}}"
   },
   "securityScoreDetailPage": {
-    "a": "A",
-    "a2": "A+",
-    "a3": "A-",
     "affected": "Afectado",
-    "b": "B",
-    "b2": "B+",
-    "b3": "B-",
-    "c": "C",
-    "c2": "C+",
-    "c3": "C-",
     "category": "Categoría",
     "devicesAudited": "Dispositivos auditados",
     "grade": "Calificación",
@@ -703,20 +697,18 @@
     "critical": "Crítico",
     "dataUnavailable": "Datos no disponibles",
     "defaultAdmins": "Administradores predeterminados",
-    "devicesAudited": "Dispositivos {{count}} auditados",
+    "devicesAudited_one": "{{countLabel}} dispositivo auditado",
+    "devicesAudited_other": "{{countLabel}} dispositivos auditados",
     "devicesReviewed_one": "{{countLabel}} dispositivo revisado",
     "devicesReviewed_other": "{{countLabel}} dispositivos revisados",
-    "devicesTracked": "Dispositivos {{count}} rastreados",
-    "disabled": "Desactivado",
+    "devicesTracked_one": "{{countLabel}} dispositivo supervisado",
+    "devicesTracked_other": "{{countLabel}} dispositivos supervisados",
     "diskProtection": "Protección de disco",
-    "elevated": "Elevado",
-    "enabled": "Activado",
     "encryptionStatus": "Estado de cifrado",
     "encryptedShare": "{{percent}} % cifrado",
     "firewallStatus": "Estado del cortafuegos",
     "goToDevices": "Ir a dispositivos",
     "high": "Alto",
-    "highRisk": "Alto riesgo",
     "low": "Bajo",
     "medium": "Medio",
     "moreDevices": "+{{count}} más",
@@ -731,7 +723,6 @@
     "passwordPolicy": "Política de contraseñas",
     "policyAdherence": "Cumplimiento de la política",
     "privilegedAccess": "Acceso privilegiado",
-    "protected": "Protegido",
     "realTimeProtection": "Protección en tiempo real",
     "refresh": "Actualizar",
     "remediationGuidance": "Guía de remediación",
@@ -744,23 +735,19 @@
     "securityScore": "Puntuación de seguridad",
     "securityScoreTrend": "Tendencia de puntuación de seguridad",
     "someSecurityDataCouldNotBeLoaded": "No se pudieron cargar algunos datos de seguridad. Los valores mostrados pueden estar incompletos.",
-    "strong": "Fuerte",
     "trackProtectionCoverageVulnerabilitiesAndPolicyCompliance": "Realice un seguimiento de la cobertura de protección, las vulnerabilidades y el cumplimiento de las políticas.",
     "trendInsights": "Información sobre tendencias",
-    "unprotected": "Desprotegido",
     "updated": "Actualizado {{time}}",
     "viewDetails": "Ver detalles",
     "vulnerabilities": "Vulnerabilidades",
     "weakAdmins": "Contraseñas de más de 180 días",
     "accessDeniedMessage": "No tienes permiso para ver los datos de seguridad de esta organización.",
     "someSecurityDataPermissionDenied": "Algunos datos de seguridad no son visibles para ti. Consulta a un administrador si necesitas acceso.",
-    "unknown": "Desconocido",
     "refreshTooltip": "Vuelve a cargar la última instantánea de seguridad. Las puntuaciones se recalculan según un calendario, no al hacer clic.",
     "devicesFlagged_one": "{{countLabel}} dispositivo marcado",
     "devicesFlagged_other": "{{countLabel}} dispositivos marcados",
     "devicesFlaggedAtLeast_one": "Al menos {{countLabel}} dispositivo marcado",
     "devicesFlaggedAtLeast_other": "Al menos {{countLabel}} dispositivos marcados",
-    "viewAllFlagged": "Ver todos los dispositivos marcados",
     "adminReportingUnknown": "No se sabe cuántos dispositivos han informado sus cuentas de administrador.",
     "adminNotReported_one": "{{countLabel}} dispositivo no ha informado sus cuentas de administrador.",
     "adminNotReported_other": "{{countLabel}} dispositivos no han informado sus cuentas de administrador.",
@@ -768,11 +755,7 @@
     "compliantDevices": "Dispositivos conformes",
     "passwordCompliantOf_one": "{{compliant}} de {{measured}} dispositivo medido",
     "passwordCompliantOf_other": "{{compliant}} de {{measured}} dispositivos medidos",
-    "passwordNoData": "Ningún dispositivo ha enviado aún datos de la política de contraseñas.",
-    "passwordNotReported_one": "{{countLabel}} dispositivo no envió datos",
-    "passwordNotReported_other": "{{countLabel}} dispositivos no enviaron datos",
-    "passwordUnknown_one": "{{countLabel}} dispositivo con una política de contraseñas ilegible",
-    "passwordUnknown_other": "{{countLabel}} dispositivos con una política de contraseñas ilegible"
+    "passwordNoData": "Ningún dispositivo ha enviado aún datos de la política de contraseñas."
   },
   "securitySecurityPageHeader": {
     "refresh": "Actualizar"
@@ -838,8 +821,13 @@
     "scanAlreadyEnded": "El análisis ya terminó.",
     "scanOfSweep": "Este análisis forma parte de un barrido. Cancele el barrido.",
     "partOfSweep": "Parte de un barrido",
+    "failedOfSweep": "Solo los escaneos fallidos de un barrido. Los dispositivos eliminados desde entonces no aparecen.",
+    "showAllScans": "Mostrar todos los escaneos",
+    "noFailedOfSweep": "Este barrido no tiene escaneos fallidos para mostrar.",
+    "noFailedOfSweepOnDevice": "Este dispositivo no tiene escaneos fallidos de este barrido para mostrar.",
     "customPath": "Ruta personalizada",
     "customScan": "Escaneo personalizado",
+    "pathNeeded": "Un escaneo personalizado necesita un archivo o una carpeta. Ingrese el archivo o la carpeta que desea escanear.",
     "device": "Dispositivo",
     "devices": "Dispositivos",
     "devicesSelected": "dispositivos {{count}} seleccionados",
@@ -1115,7 +1103,20 @@
     "searchUsers": "Buscar usuarios",
     "scoringQuality_one": "Calidad de la puntuación, último {{count}} día",
     "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
-    "scoresEvidenceAndLabelsWillAppearHere": "Las puntuaciones, la evidencia y las etiquetas aparecerán aquí cuando el productor v0 de riesgo de usuario esté habilitado.",
+    "switchedOff": {
+      "onServer": "El riesgo del usuario está desactivado en este servidor de Breeze para todas las organizaciones. Puede activarlo la persona que administra el servidor.",
+      "inSettings": "El riesgo del usuario está desactivado en la configuración que se aplica a esta organización. Ninguna página de configuración tiene este interruptor: pida a la persona que administra su servidor de Breeze que lo active."
+    },
+    "judgement": {
+      "last": "Última evaluación",
+      "older": "Evaluación anterior",
+      "forScore": "para la puntuación {{score}}",
+      "noScore": "puntuación no registrada",
+      "by": "por {{name}}",
+      "byUnknown": "por una persona cuyo nombre no se puede mostrar aquí",
+      "change": "Cambiar a: {{outcome}}",
+      "judgeAgain": "Desde entonces, el riesgo pasó a otro nivel. Evalúe la puntuación actual."
+    },
     "selectAUserToInspectRiskEvidence": "Seleccione un usuario para inspeccionar la evidencia de riesgo.",
     "topDrivers": "Mejores conductores",
     "trainingCompletion": "Finalización de la formación",
@@ -1166,6 +1167,11 @@
         "label": "Eventos de riesgo recientes",
         "description": "Eventos de riesgo registrados para este usuario en los últimos días."
       }
+    },
+    "riskStart": {
+      "own": "Esta organización considera un riesgo una puntuación de {{score}} o más.",
+      "standard": "Se muestran todas las organizaciones. Aquí se considera un riesgo una puntuación de {{score}} o más, el umbral estándar. Una organización puede tener el suyo.",
+      "unread": "No se pudo leer el umbral de riesgo de esta organización. En su lugar se usa el estándar, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2084,7 +2090,9 @@
       "httpBasicUsername": "HTTP Nombre de usuario básico",
       "httpBasicPassword": "HTTP Contraseña básica",
       "piholeVersion": "Versión de Pi-hole",
-      "appPassword": "Contraseña de aplicación"
+      "appPassword": "Contraseña de aplicación",
+      "syncIntervalOptional": "Intervalo de sincronización en minutos (opcional)",
+      "syncIntervalHint": "De {{min}} a {{max}}. Vacío: {{standard}}. Breeze revisa cada {{check}} minutos qué integraciones deben sincronizarse, por lo que una sincronización puede empezar hasta {{check}} minutos más tarde de lo que indica el intervalo. El intervalo no se puede cambiar después de agregar la integración."
     },
     "placeholders": {
       "displayName": "p.ej. Puerta de enlace Acme HQ",
@@ -3550,8 +3558,8 @@
     },
     "scoreStatus": {
       "good": "Bueno",
-      "warning": "Advertencia",
-      "critical": "Crítico",
+      "warning": "Necesita mejoras",
+      "critical": "En riesgo",
       "noData": "Sin datos"
     },
     "trend": {
@@ -3570,5 +3578,12 @@
     "confirm": "Crear incidente",
     "created": "Se creó el incidente de seguridad.",
     "open": "Abrir incidente"
+  },
+  "vulnExplanations": {
+    "risk": "Puntuación de prioridad de Breeze (0–100): la puntuación CVSS llevada a una escala de 100, más un aumento por la probabilidad de explotación (EPSS). Las CVE con explotación conocida (KEV) nunca bajan de 85. Cuanto más alta, antes hay que corregir.",
+    "cvss": "Puntuación de gravedad estándar del sector (0–10): indica cuánto daño causaría una explotación, no qué tan probable es.",
+    "epss": "Probabilidad de explotación en los próximos 30 días (EPSS de FIRST.org).",
+    "kev": "Figura en el catálogo Known Exploited Vulnerabilities de CISA: se explota activamente en ataques reales.",
+    "patch": "Listo: hay un parche gestionado pendiente en el dispositivo y aprobado; Remediar lo instala. Actualizar a la última versión: el proveedor tiene una solución, pero no hay ningún parche gestionado aprobado pendiente; actualice el software directamente. —: todavía no se conoce ninguna solución."
   }
 }

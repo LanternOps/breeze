@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Calendar, Check, ChevronDown, Loader2, Search, User, X } from 'lucide-react';
+import { Calendar, Search, User, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
 import { AUDIT_RESULTS, type AuditResult } from '@breeze/shared';
 import { useAuditResultLabels } from './AuditResultChip';
+import { AuditUserPicker, useAuditUsers, type UserOption } from './AuditUserPicker';
 import { auditActionFilterOptions, auditPrefixLabel } from '@/lib/auditFormat';
 import type { ActiveFilters, DatePreset } from './auditFilterParams';
 
@@ -17,12 +17,6 @@ type AuditFiltersProps = {
   initialFilters?: ActiveFilters | null;
   onApply?: (filters: ActiveFilters) => void;
   onClear?: () => void;
-};
-
-type UserOption = {
-  id: string;
-  name: string;
-  email: string;
 };
 
 // #9672: options are real server-side values. Actions are dotted-code prefixes
@@ -56,49 +50,18 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   const [customStart, setCustomStart] = useState(initialFilters?.startDate ?? '');
   const [customEnd, setCustomEnd] = useState(initialFilters?.endDate ?? '');
   const [userSearch, setUserSearch] = useState('');
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [userNotPicked, setUserNotPicked] = useState(false);
   const userErrorId = useId();
+  // A picker that is open keeps the text in its search box, so Clear All draws a new one.
+  const [timesCleared, setTimesCleared] = useState(0);
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(initialFilters?.userId);
   const [selectedActions, setSelectedActions] = useState<string[]>(initialFilters?.actions ?? []);
   const [selectedResources, setSelectedResources] = useState<string[]>(initialFilters?.resources ?? []);
   const [selectedResults, setSelectedResults] = useState<AuditResult[]>(initialFilters?.results ?? []);
   const resultLabels = useAuditResultLabels();
   const [detailsSearch, setDetailsSearch] = useState(initialFilters?.search ?? '');
-  const [users, setUsers] = useState<UserOption[]>([]);
-  const [loadingUsers, setLoadingUsers] = useState(false);
-
-  const fetchUsers = useCallback(async () => {
-    setLoadingUsers(true);
-    try {
-      const response = await fetchWithAuth('/api/users');
-      if (response.ok) {
-        const json = await response.json();
-        const data = json.data || json.users || json;
-        if (Array.isArray(data)) {
-          setUsers(data.map((u: Record<string, unknown>) => ({
-            id: String(u.id || ''),
-            name: String(u.name || u.fullName || ''),
-            email: String(u.email || '')
-          })));
-        }
-      }
-    } catch {
-      // Keep empty users array on error
-    } finally {
-      setLoadingUsers(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
-
-  const filteredUsers = useMemo(() => {
-    const search = userSearch.toLowerCase();
-    return users.filter(user =>
-      user.name.toLowerCase().includes(search) || user.email.toLowerCase().includes(search));
-  }, [userSearch, users]);
+  const { read: usersRead, denied: usersDenied } = useAuditUsers();
+  const users = usersRead.data ?? [];
 
   const selectedUser = users.find(user => user.id === selectedUserId);
   // The applied user's email, while the reopened panel's user is still the one
@@ -106,7 +69,12 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   // an applied user filter is neither hidden nor dropped on re-apply (#9941).
   const appliedUserEmail =
     selectedUserId && selectedUserId === initialFilters?.userId ? initialFilters.userEmail : undefined;
-  const selectedUserLabel = selectedUser?.name || selectedUser?.email || appliedUserEmail || selectedUserId;
+
+  const selectUser = (id: string | undefined) => {
+    setSelectedUserId(id);
+    setUserSearch('');
+    setUserNotPicked(false);
+  };
 
   const toggleSelection = <T extends string>(value: T, list: T[], setter: (next: T[]) => void) => {
     if (list.includes(value)) {
@@ -126,7 +94,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   };
 
   const handleApply = () => {
-    const typed = userSearch.trim() !== '';
+    const typed = !usersDenied && userSearch.trim() !== '';
     const user = typed ? typedUser() : selectedUser;
     if (typed && !user) {
       setUserNotPicked(true);
@@ -149,9 +117,8 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
     setDatePreset('any');
     setCustomStart('');
     setCustomEnd('');
-    setUserSearch('');
-    setUserNotPicked(false);
-    setSelectedUserId(undefined);
+    selectUser(undefined);
+    setTimesCleared((n) => n + 1);
     setSelectedActions([]);
     setSelectedResources([]);
     setSelectedResults([]);
@@ -220,83 +187,41 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
             <User className="h-4 w-4 text-muted-foreground" />
             {t('audit.auditFilters.user')}
           </div>
-          <div className="relative">
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2">
-              <Search className="h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                value={userSearch}
-                onChange={event => {
-                  setUserSearch(event.target.value);
-                  setUserNotPicked(false);
-                }}
-                aria-label={t('audit.auditFilters.searchUsers')}
-                aria-invalid={userNotPicked || undefined}
-                aria-describedby={userNotPicked ? userErrorId : undefined}
-                onFocus={() => setUserMenuOpen(true)}
-                onBlur={() => setTimeout(() => setUserMenuOpen(false), 150)}
-                placeholder={t('audit.auditFilters.searchUsers')}
-                className="w-full bg-transparent text-sm text-foreground outline-hidden"
-              />
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            </div>
-            {userMenuOpen && (
-              <div className="absolute z-10 mt-2 w-full rounded-md border bg-card shadow-lg">
-                {loadingUsers && (
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t('audit.auditFilters.loadingUsers')}
-                  </div>
-                )}
-                {!loadingUsers && filteredUsers.length === 0 && (
-                  <div className="px-3 py-2 text-sm text-muted-foreground">{t('audit.auditFilters.noUsersFound')}</div>
-                )}
-                {filteredUsers.map(user => (
-                  <button
-                    key={user.id}
-                    type="button"
-                    onMouseDown={event => {
-                      event.preventDefault();
-                      setSelectedUserId(user.id);
-                      setUserSearch(user.name);
-                      setUserNotPicked(false);
-                      setUserMenuOpen(false);
-                    }}
-                    className={cn(
-                      'flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-muted/60',
-                      selectedUserId === user.id && 'bg-muted/60'
-                    )}
-                  >
-                    <span>
-                      <span className="font-medium text-foreground">{user.name}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">{user.email}</span>
-                    </span>
-                    {selectedUserId === user.id && <Check className="h-4 w-4 text-primary" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {usersDenied ? (
+            <p data-testid="audit-users-denied" className="text-sm text-muted-foreground">
+              {t('audit.auditFilters.usersDenied')}
+            </p>
+          ) : (
+            <AuditUserPicker
+              key={timesCleared}
+              read={usersRead}
+              selectedId={selectedUserId}
+              selectedFallback={appliedUserEmail}
+              typed={userSearch}
+              onTyped={(text) => {
+                setUserSearch(text);
+                setUserNotPicked(false);
+              }}
+              onSelect={selectUser}
+              errorId={userNotPicked ? userErrorId : undefined}
+            />
+          )}
           {userNotPicked && (
             <p id={userErrorId} role="alert" data-testid="audit-user-not-picked" className="text-sm text-destructive-ink">
               {t('audit.auditFilters.userNotPicked')}
             </p>
           )}
-          {selectedUserLabel && (
+          {usersDenied && selectedUserId && (
             <div
               data-testid="audit-user-filter-chip"
               className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm"
             >
               <span className="text-muted-foreground">
-                {t('audit.auditFilters.filteringBy')} <span className="font-medium text-foreground">{selectedUserLabel}</span>
+                {t('audit.auditFilters.filteringBy')} <span className="font-medium text-foreground">{appliedUserEmail ?? selectedUserId}</span>
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedUserId(undefined);
-                  setUserSearch('');
-                  setUserNotPicked(false);
-                }}
+                onClick={() => selectUser(undefined)}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />

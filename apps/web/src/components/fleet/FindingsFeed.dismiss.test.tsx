@@ -380,18 +380,91 @@ describe('the ticks and the question belong to the list on screen', () => {
     expect(screen.getByTestId('findings-bulk-action-dismiss')).not.toHaveAttribute('aria-disabled');
   });
 
-  it('the question goes when one of its findings left the list meanwhile', async () => {
-    render(<FindingsFeed />);
-    await tick('f1', 'f2');
-    // A refresh that is on its way while the question is asked.
-    server = server.filter((f) => f.id !== 'f1');
+  /** A read that answers after the question was asked, with `change` made on the server meanwhile. */
+  const askDuringRead = (change: () => void) => {
+    change();
     fireEvent.click(screen.getByTestId('findings-refresh'));
     ask();
-    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+  };
+  const reason = () => screen.getByTestId<HTMLTextAreaElement>('findings-dismiss-note');
+
+  it('the question stays for the findings that are left, with the typed reason, and says that some are gone', async () => {
+    server = rows(4);
+    otherOrg.add('f1');
+    render(<FindingsFeed />);
+    await tick('f1', 'f2', 'f3');
+    askDuringRead(() => { server = server.filter((f) => f.id !== 'f1'); });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 3 findings?');
+    expect(screen.queryByText(/left the list/)).toBeNull();
+    fireEvent.change(reason(), { target: { value: 'known noise' } });
+
     await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    expect(reason()).toHaveValue('known noise');
+    // The hint is about the findings that are left, which are of one organization now.
+    expect(reason()).toHaveAccessibleDescription('The reason is stored on every finding that is dismissed.');
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent('1 selected finding left the list or was closed meanwhile. It is not dismissed.');
+    expect(showToast).not.toHaveBeenCalled();
+
+    // A second read that takes another one: both are counted.
+    server = server.filter((f) => f.id !== 'f2');
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 1 finding?'));
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent('2 selected findings left the list or were closed meanwhile. They are not dismissed.');
+
+    confirm();
+    await toast();
+    expect(patched).toEqual([{ id: 'f3', body: { action: 'dismiss', notes: 'known noise' } }]);
+  });
+
+  it('a finding that somebody acknowledged meanwhile is still asked about', async () => {
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    askDuringRead(() => { server = server.map((f) => (f.id === 'f1' ? { ...f, status: 'acknowledged' } : f)); });
+    await waitFor(() => expect(screen.getByTestId('finding-row-f1')).toHaveAccessibleName(expect.stringContaining('Acknowledged')));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('a finding that was closed but stays in the list is gone from the question', async () => {
+    window.history.replaceState(null, '', link('status', ['open', 'dismissed'], 'in'));
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    askDuringRead(() => { server = server.map((f) => (f.id === 'f1' ? { ...f, status: 'dismissed' } : f)); });
+    await waitFor(() => expect(box('f1')).toBeDisabled());
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 1 finding?');
+  });
+
+  it('the question closes when none of its findings is left, and a message says why', async () => {
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    screen.getByTestId('findings-bulk-action-dismiss').focus();
+    askDuringRead(() => { server = server.filter((f) => f.id === 'f3'); });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(showToast).mock.calls).toEqual([[
+      { type: 'warning', message: 'Nothing was dismissed: every selected finding left the list or was closed meanwhile.' },
+    ]]);
     expect(patched).toEqual([]);
-    expect(screen.getByTestId('findings-bulk-count')).toHaveTextContent('1 selected');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus());
+  });
+
+  it('a read that answers while the findings are dismissed changes nothing in the question', async () => {
+    let answer!: (r: Response) => void;
+    answers.f1 = () => new Promise((r) => { answer = r; });
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    confirm();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    server = server.filter((f) => f.id === 'f3');
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('finding-row-f2')).toBeNull());
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => { answer(json(full({ id: 'f1', title: 'Finding 1', status: 'dismissed' }))); });
+    expect(await toast()).toEqual([[expect.objectContaining({ type: 'success', message: '2 findings dismissed' })]]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('a filter that is held leaves nothing to act on', async () => {

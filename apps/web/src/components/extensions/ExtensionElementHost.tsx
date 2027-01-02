@@ -6,7 +6,9 @@
 // (registry.ts — the actual trust boundary), then imperatively creates and
 // mounts the declared element outside of React's reconciliation so a
 // misbehaving extension element can't corrupt React's owned tree.
+import '@/lib/i18n';
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import * as Sentry from '@sentry/astro';
 import {
   EXTENSION_HOST_API_PROPERTY,
@@ -43,13 +45,14 @@ function ExtensionUnavailable({
   extensionName: string;
   elementName: string;
 }) {
+  const { t } = useTranslation('common');
   return (
     <div
       data-testid="extension-element-unavailable"
       role="alert"
       className="rounded-lg border border-dashed border-destructive/40 bg-destructive/5 px-4 py-6 text-center text-sm text-muted-foreground"
     >
-      <p>This extension is unavailable right now.</p>
+      <p>{t('extensionHost.unavailable')}</p>
       <p className="mt-1 text-xs text-muted-foreground/80">
         {extensionName} / {elementName}
       </p>

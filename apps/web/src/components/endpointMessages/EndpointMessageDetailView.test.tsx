@@ -52,6 +52,21 @@ describe('EndpointMessageDetailView delivery rows', () => {
   });
 });
 
+describe('EndpointMessageDetailView reasons', () => {
+  it('a refused delivery says nothing about what the reader may do', () => {
+    render(
+      <EndpointMessageDetailView
+        detail={{ ...detail, deliveries: [delivery({ status: 'failed', errorCode: 'no_permission' }), delivery({ id: 'd2', deviceId: 'dev-2', status: 'failed', errorCode: 'agent_unsupported' })] }}
+        canSend busy={false} onRetract={vi.fn()} onResend={vi.fn()}
+      />,
+    );
+    const refused = screen.getByTestId('endpoint-delivery-row-d1');
+    expect(refused).toHaveTextContent('Sending to this device was not permitted.');
+    expect(refused).not.toHaveTextContent(/you do not have permission/i);
+    expect(screen.getByTestId('endpoint-delivery-row-d2')).toHaveTextContent('The agent on this device does not support messages yet.');
+  });
+});
+
 describe('EndpointMessageDetailView dates', () => {
   afterEach(async () => { window.localStorage.removeItem(LOCALE_STORAGE_KEY); await act(() => i18n.changeLanguage('en')); });
 
@@ -60,5 +75,24 @@ describe('EndpointMessageDetailView dates', () => {
     await act(() => i18n.changeLanguage('de-DE'));
     renderView();
     expect(screen.getByTestId('endpoint-message-detail')).toHaveTextContent('10.10.2026');
+  });
+});
+
+describe('EndpointMessageDetailView failures', () => {
+  it.each([
+    ['agent_unsupported', 'The agent on this device does not support messages yet.'],
+    ['no_helper', 'No user session on the device could show the message.'],
+    ['undelivered', 'The device could not show the message.'],
+    ['retracted', 'The message was retracted before it reached this device.'],
+    ['a_code_of_a_newer_server', 'The device could not show the message.'],
+  ])('says %s in words', (errorCode, words) => {
+    render(
+      <EndpointMessageDetailView
+        detail={{ ...detail, deliveries: [delivery({ status: 'failed', errorCode })] }}
+        canSend={false} busy={false} onRetract={vi.fn()} onResend={vi.fn()}
+      />,
+    );
+    expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(errorCode)).toBeNull();
   });
 });

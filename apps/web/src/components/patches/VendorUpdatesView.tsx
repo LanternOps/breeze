@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { OEM_DISPLAY_STATES, type DeviceListQuery, type OemDisplayState, type OemLane } from '@breeze/shared';
-import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,7 +10,7 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceAction } from '../devices/list/deviceActions';
-import type { ActionTargets } from '../shared/list/types';
+import { opensPage } from '../shared/list/opensPage';
 import { VENDOR_UPDATES_LIST_HASH_PREFIX } from './patchesHash';
 import {
   VENDOR_UPDATES_DEFAULT_COLUMNS,
@@ -190,10 +189,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
     return () => { triggerSeq.current += 1; };
   }, [runTrigger, listReady]);
 
-  // Every row the list has shown, by row id: what a row action acts on.
-  const seenRows = useRef(new Map<string, DeviceRow>());
   const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
-    for (const row of rows) seenRows.current.set(row.rowId, row);
     // The list has written its filter, search and class to the URL by the time a page arrives.
     const view = fleetCountsView(window.location.hash);
     setCountsView((prev) => (prev.apply === view.apply && prev.lane === view.lane ? prev : view));
@@ -218,8 +214,6 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
   // button and widened the sticky actions column over the last data column.
   const pageActions = useMemo<DeviceAction[]>(() => {
     const isAgent = (row: DeviceRow) => row.class === 'agent';
-    const rowOf = (targets: ActionTargets<DeviceListQuery>) =>
-      targets.mode === 'ids' ? seenRows.current.get(targets.ids[0] ?? '') : undefined;
     return [
       {
         id: 'view-vendor-updates',
@@ -227,10 +221,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
         appliesTo: () => true,
         visibleFor: isAgent,
         surfaces: ['row'],
-        run: async (targets) => {
-          const row = rowOf(targets);
-          if (row && isAgent(row)) await navigateTo(`/devices/${row.id}#patches`);
-        },
+        ...opensPage((row) => `/devices/${row.id}#patches`),
       },
     ];
   }, [t]);

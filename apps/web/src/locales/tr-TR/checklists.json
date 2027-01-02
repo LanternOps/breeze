@@ -17,7 +17,11 @@
     "edit": "Düzenle",
     "save": "Kaydet",
     "cancel": "Vazgeç",
-    "retry": "Yeniden dene"
+    "retry": "Yeniden dene",
+    "moveUpStep": "Yukarı taşı: {{step}}",
+    "moveDownStep": "Aşağı taşı: {{step}}",
+    "editStep": "Düzenle: {{step}}",
+    "deleteStep": "Sil: {{step}}"
   },
   "source": {
     "manual": "Manuel",

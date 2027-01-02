@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Desbloquear",
-        "blockOrgWide": "Bloquear en toda la organización"
+        "blockOrgWide": "Bloquear en toda la organización",
+        "unblockApp": "Desbloquear: {{name}}",
+        "blockAppOrgWide": "Bloquear en toda la organización: {{name}}"
       },
       "blockDialog": {
         "title": "¿Bloquear {{name}}?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "No se pudo aprobar el dispositivo",
-        "deny": "No se pudo denegar el dispositivo"
+        "deny": "No se pudo denegar el dispositivo",
+        "noLongerQuarantined": "Este dispositivo ya no está en cuarentena, así que no se cambió nada. Es posible que alguien ya haya decidido."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificado mTLS caducado"
       },
       "empty": {
         "title": "No hay dispositivos en cuarentena",
@@ -195,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Denegar dispositivo",
-        "descriptionPrefix": "¿Está seguro de que desea negarlo?",
+        "descriptionPrefix": "¿Está seguro de que desea denegar",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
         "confirm": "Denegar y desmantelar"
@@ -288,6 +294,7 @@
         "defaultSeverity": "Gravedad predeterminada",
         "breezeTested": "Probado por Breeze",
         "homepageUrl": "Página de inicio URL",
+        "osvEcosystem": "Ecosistema de OSV",
         "notes": "Notas"
       },
       "placeholders": {
@@ -303,6 +310,8 @@
         "low": "bajo",
         "unknown": "desconocido"
       },
+      "osvEcosystemNone": "Ninguno",
+      "osvEcosystemHint": "Dónde busca Breeze las vulnerabilidades conocidas (OSV.dev). El paquete debe tener allí este ID de paquete, y una prueba de verificación debe haber registrado una versión. Sin ecosistema, no se busca nada.",
       "packageIdLocked": "El paquete ID no se puede cambiar una vez guardado.",
       "cancel": "Cancelar",
       "saveChanges": "Guardar cambios",
@@ -315,9 +324,10 @@
       "unknownDevice": "Dispositivo desconocido",
       "thisUser": "este usuario",
       "blockThisDevice": "Bloquear este dispositivo",
+      "blockNamedDevice": "Bloquear este dispositivo: {{name}}",
       "empty": "Este usuario no tiene dispositivos emparejados.",
-      "auditLink": "Ver eventos de auditoría relacionados",
-      "auditSuffix": "para obtener un historial completo de aprobaciones, inicios de sesión y bloqueos.",
+      "auditLink": "Ver los eventos de auditoría de esta persona",
+      "auditSuffix": "de las organizaciones seleccionadas en el encabezado. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
       "errors": {
         "missingUserId": "Falta identificación de usuario",
         "requestFailed": "Solicitud fallida ({{status}})",
@@ -708,6 +718,10 @@
         "errors": {
           "load": "No se pudo cargar el estado del trabajo en segundo plano."
         },
+        "platformAdmin": {
+          "title": "Se requiere acceso de administrador de plataforma",
+          "description": "El procesamiento en segundo plano abarca toda la implementación, por lo que solo los administradores de plataforma pueden verlo."
+        },
         "status": {
           "operational": "Operativo",
           "degraded": "Degradado",
@@ -895,6 +909,13 @@
         "trusted": "de confianza",
         "restricted": "restringido"
       },
+      "autoReasons": {
+        "tor_signup": "Automático: se registró a través de Tor",
+        "fraud_identity_match": "Automático: coincide con una identidad conocida por fraude",
+        "corroborated_suspended_network": "Automático: comparte una red con un partner suspendido",
+        "recidivist_endpoint": "Automático: tiene un dispositivo de un partner suspendido",
+        "card_testing": "Automático: sospecha de prueba de tarjetas"
+      },
       "accountStates": {
         "pending": "Cuenta pendiente",
         "suspended": "Cuenta suspendida",
@@ -915,6 +936,35 @@
         "baseline": "datos base sin conexión",
         "torOnly": "sin conexión: solo lista de Tor",
         "privateAddress": "dirección privada, no verificada"
+      },
+      "classifier": {
+        "provider": "Clasificación de IP: proveedor <strong>{{provider}}</strong>",
+        "offline": "Clasificación de IP: <strong>datos base sin conexión</strong> (salidas de Tor y ASN de alojamiento; sin proveedor configurado)",
+        "noRun": "No se ha ejecutado ninguna clasificación desde que se inició el proceso, así que aún no hay estado de los datos.",
+        "names": {
+          "tor": "Lista de salidas de Tor",
+          "hosting": "ASN de alojamiento",
+          "asn": "Base de datos de ASN"
+        },
+        "entries": {
+          "tor": "{{entries}} direcciones",
+          "hosting": "{{entries}} ASN",
+          "asn": "{{entries}} rangos"
+        },
+        "loaded": "{{source}}: {{entries}} ({{state}})",
+        "unavailable": "{{source}}: no disponible",
+        "origins": {
+          "snapshot": "copia incluida",
+          "disk": "descarga en caché",
+          "download": "descargado"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}}; falló la última actualización: {{error}}",
+        "degraded": {
+          "noStatus": "El proceso de clasificación no informa su estado. Hasta que informe datos recientes, las IP de registro quedan sin clasificar e impiden la aprobación automática.",
+          "noAsn": "La base de datos de ASN no está disponible, así que solo se detectan las salidas de Tor. Las demás IP de registro quedan sin clasificar e impiden la aprobación automática hasta que se cargue.",
+          "notCurrent": "Los datos sin conexión no están al día (una copia incluida o una descarga demasiado antigua). Las IP de registro quedan sin clasificar e impiden la aprobación automática hasta que se actualicen todas las fuentes."
+        }
       },
       "notAvailable": "No disponible",
       "notRequested": "No solicitada",
@@ -968,6 +1018,25 @@
         "suspend": "Suspender",
         "restore": "Restaurar"
       },
+      "dialog": {
+        "title": {
+          "approve": "¿Aprobar {{name}}?",
+          "restrict": "¿Restringir {{name}}?",
+          "suspend": "¿Suspender {{name}}?"
+        },
+        "happens": {
+          "approve": "{{name}} pasa a ser de confianza y sale de la cola. Los límites para partners nuevos dejan de aplicarse.",
+          "approveAsksAgain": "{{name}} está restringido. Se le preguntará una vez más antes de aprobarlo.",
+          "restrict": "{{name}} permanece en la cola como restringido. Donde se exige la confianza de partners, no puede inscribir dispositivos ni ejecutar nada en ellos hasta que se apruebe, y se cierran sus pagos abiertos.",
+          "suspend": "{{name}} se suspende de inmediato. Se cierra la sesión de sus usuarios y se desactivan, se revocan sus claves de API y se cancela su suscripción de facturación, si tiene una. Se pone en cola una desinstalación para sus dispositivos ({{devices}}). Un dispositivo que no la reciba enseguida, por ejemplo porque está sin conexión, conserva el agente pero ya no puede conectarse. Un dispositivo desinstalado debe inscribirse de nuevo."
+        },
+        "reason": "Motivo",
+        "least": "Al menos {{least}} caracteres.",
+        "reasonLost": "Después tendrá que escribir el motivo de nuevo.",
+        "email": "Correo de su propia cuenta",
+        "emailWhy": "El correo con el que inició sesión, para confirmar la suspensión.",
+        "continue": "Continuar"
+      },
       "done": {
         "approve": "Partner aprobado",
         "restrict": "Partner restringido",
@@ -999,6 +1068,27 @@
         "message": "{{name}} vuelve al estado «{{state}}». Los objetos de facturación que causaron esta restricción no lo restringirán de nuevo. Los pagos cerrados por la restricción no se vuelven a abrir."
       }
     },
+    "secondFactorNeeded": "Esto requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+    "signInAgain": "Iniciar sesión de nuevo",
+    "trustAct": {
+      "loading": "Cargando la acción de confianza…",
+      "loadFailed": "No se pudo cargar esta acción de confianza",
+      "description": "Revise la evidencia del partner antes de confirmar esta acción.",
+      "summary": "Resumen del partner",
+      "identity": "Identidad y facturación",
+      "asn": "ASN de registro",
+      "ipSource": "IP de registro clasificada por",
+      "code": "Código de seis dígitos de su aplicación de autenticación",
+      "openQueue": "Abrir la cola de confianza de partners",
+      "refused": "No se aceptó. Es posible que el código sea incorrecto o ya se haya usado, que haya habido demasiados intentos o que este enlace ya no sea válido. Espere unos minutos antes de ingresar un código nuevo o decida en la cola de confianza de partners.",
+      "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte la cola de confianza de partners antes de intentarlo de nuevo.",
+      "invalid": {
+        "expired": "Este enlace venció",
+        "used": "Este enlace ya se usó",
+        "operator_mismatch": "Este enlace se emitió para otro administrador",
+        "bad_signature": "Este enlace no es válido"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Dominios de envío de los partners",
       "object": "dominios de envío",
@@ -1013,6 +1103,27 @@
         "bounceRate": "Tasa de rebote",
         "complaints": "Quejas"
       },
+      "statuses": {
+        "provisioning": "en preparación",
+        "pending": "pendiente",
+        "verified": "verificado",
+        "at_risk": "en riesgo",
+        "failed": "fallido",
+        "suspended": "suspendido",
+        "removing": "en eliminación"
+      },
+      "statusReasons": {
+        "provider_conflict": "ya registrado en Breeze o en el proveedor de correo",
+        "provider_rejected": "rechazado por el proveedor de correo",
+        "quota_exhausted": "límite de dominios del proveedor de correo alcanzado",
+        "dns_not_detected": "registros DNS no encontrados a tiempo",
+        "dns_removed": "se quitaron los registros DNS",
+        "platform_suspended": "por un administrador",
+        "abuse_auto": "automáticamente, tras un problema de entrega",
+        "failed_expired": "no verificado a tiempo",
+        "user_removed": "quitado por el partner",
+        "partner_released": "la cuenta del partner está en proceso de baja"
+      },
       "sortNotHere": "Las cifras de un partner no se pueden ordenar. Ordene por partner, dominio o estado.",
       "olderServer": {
         "note": "El servidor es anterior a esta página. Muestra como máximo {{limit}} dominios, los que cambiaron de estado más recientemente, y no se pueden buscar ni ordenar.",
@@ -1026,7 +1137,9 @@
       "errors": {
         "suspend": "No se pudo suspender {{domain}}",
         "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
-        "forceRelease": "No se pudo liberar {{domain}} de forma forzada"
+        "forceRelease": "No se pudo liberar {{domain}} de forma forzada",
+        "notFound": "Este dominio ya no está aquí. Es posible que ya se haya liberado.",
+        "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte el estado de {{domain}} en la lista antes de intentarlo de nuevo."
       },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",
@@ -1550,6 +1663,10 @@
       "searchUsers": "Buscar usuarios",
       "loadingUsers": "Cargando usuarios...",
       "noUsersFound": "No se encontraron usuarios",
+      "keepText": "Conservar el texto «{{text}}»",
+      "allUsers": "Todos los usuarios",
+      "usersFailed": "No se pudieron cargar los usuarios.",
+      "usersDenied": "No tiene acceso a la lista de usuarios.",
       "filteringBy": "Filtrar por",
       "clear": "Limpiar",
       "actionTypes": "Tipos de acción",

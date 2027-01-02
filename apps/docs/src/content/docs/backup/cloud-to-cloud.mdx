@@ -26,8 +26,8 @@ Two authentication modes are available depending on your Breeze deployment:
     If your Breeze instance has `C2C_M365_CLIENT_ID` and `C2C_M365_CLIENT_SECRET` configured, the one-click consent flow is available.
 
     <Steps>
-    1. Go to the **C2C** section in Breeze.
-    2. Click **Grant Access** (or **Connect Microsoft 365**).
+    1. Go to **Backup > Cloud Backup** and click **Add Connection**.
+    2. Choose **Microsoft 365** and click **Next**. Enter a name, tick what to back up and click **Next**. Then click **Grant Access with Microsoft**.
     3. You're redirected to Microsoft's admin consent screen.
     4. Sign in with a Microsoft 365 admin account and grant the requested permissions.
     5. Microsoft sends you to a sign-in for the tenant you just consented for. Sign in with a Global Administrator or Privileged Role Administrator account in that tenant.
@@ -41,13 +41,13 @@ Two authentication modes are available depending on your Breeze deployment:
     For the sign-in step the app registration needs the **delegated** permission `Directory.Read.All`. The step uses the same redirect URI as the consent step, and that URI must be registered under the **Web** platform of the app registration (see [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365)).
   </TabItem>
   <TabItem label="Manual credentials">
-    If the platform app isn't configured, the connection wizard prompts you to register an Azure AD app manually.
+    If the platform app isn't configured, the connection wizard asks for the credentials of your own Azure AD app. If it is configured, open **Or use your own app registration** and click **Switch to manual credential entry**.
 
     <Steps>
     1. In the Azure portal, register a new app and grant the required Graph API permissions.
-    2. In Breeze, open the C2C connection wizard.
-    3. Enter the **Client ID**, **Client Secret**, and **Tenant ID** from your Azure AD app.
-    4. Click **Connect**.
+    2. In Breeze, go to **Backup > Cloud Backup**, click **Add Connection**, choose **Microsoft 365** and click **Next**.
+    3. Enter the **Tenant ID**, **Client ID** and **Client Secret** from your Azure AD app and click **Next**.
+    4. Tick what to back up, click **Next**, then click **Save Connection**. Breeze does not test the credentials when it saves them.
     </Steps>
   </TabItem>
 </Tabs>
@@ -61,20 +61,19 @@ Google Workspace backup requires a service account with domain-wide delegation.
 <Steps>
 1. In the Google Cloud Console, create a service account and enable domain-wide delegation.
 2. In your Google Workspace admin console, authorize the service account's client ID with the required scopes.
-3. In Breeze, open the C2C connection wizard and select **Google Workspace**.
-4. Upload the service account key file.
-5. Click **Connect**.
+3. In Breeze, go to **Backup > Cloud Backup**, click **Add Connection**, choose **Google Workspace** and click **Next**.
+4. Enter the **Client ID** and **Client Secret** and click **Next**. The wizard has no upload for a key file.
+5. Tick what to back up, click **Next**, then click **Save Connection**.
 </Steps>
 
 ---
 
 ## Managing Connections
 
-Once connected, your C2C connections appear in the connections list showing:
-- Provider (Microsoft 365 or Google Workspace)
-- Connection status
-- Last sync time
-- Number of accounts/sites backed up
+Once connected, your connections appear on the **Connections** tab with their name, provider, status, last sync and creation date.
+
+- **Test** checks a connection. For a connection made with the one-click consent, Breeze checks that it has or can get an access token. For any other connection it looks only at the stored status.
+- **Remove** marks the connection as revoked. It stays in the list, its configurations are not changed, and the access at the provider is not withdrawn: withdraw it there yourself. A removal cannot be undone.
 
 ---
 
@@ -83,14 +82,14 @@ Once connected, your C2C connections appear in the connections list showing:
 After connecting, create a backup configuration to define what gets backed up:
 
 <Steps>
-1. Click **Add Backup Config** in the C2C section.
-2. Select the connection to use.
-3. Choose what to include:
-   - **Mailboxes** — select specific users or all users
-   - **OneDrive / Google Drive** — file storage for selected users
-   - **SharePoint sites** — select specific sites (Microsoft 365 only)
-4. Set a sync schedule (how often to pull changes).
-5. Click **Save**.
+1. Go to **Backup > Cloud Backup**, open the **Configs** tab and click **New configuration**.
+2. Enter a name and select the connection to use.
+3. Choose one entry under **What to back up**:
+   - Microsoft 365: **Mail**, **Calendar**, **Contacts**, **OneDrive**, **SharePoint** or **Microsoft Teams**
+   - Google Workspace: **Gmail**, **Google Drive**, **Google Calendar** or **Google Contacts**
+4. Under **Users**, enter one whole email address per line.
+5. Choose the **Storage**, the **Schedule** (**Hourly**, **Daily** or **Weekly**; the time is in UTC), and the days or versions to keep.
+6. Click **Create**. The configuration is active at once.
 </Steps>
 
 ---
@@ -98,7 +97,7 @@ After connecting, create a backup configuration to define what gets backed up:
 ## Running a Sync
 
 <Aside type="caution">
-  Sync execution is not yet implemented. Clicking **Run Now** (or waiting for the schedule) creates a sync job, but that job immediately fails with `c2c_sync_not_implemented`. No mailbox, OneDrive, SharePoint, or Google Workspace data is actually transferred by a C2C sync today.
+  Sync execution is not yet implemented. **Sync** in a connection's row cannot be clicked. A schedule (or `POST /c2c/configs/:id/run`) creates a sync job, but that job immediately fails with `c2c_sync_not_implemented`. The **Jobs** tab then reads "Sync is not available yet, so nothing was backed up." No mailbox, OneDrive, SharePoint, or Google Workspace data is actually transferred by a C2C sync today.
 </Aside>
 
 ---
@@ -106,5 +105,5 @@ After connecting, create a backup configuration to define what gets backed up:
 ## Restoring C2C Data
 
 <Aside type="caution">
-  Restore execution is not yet implemented. Triggering a restore creates a job that immediately fails with `c2c_restore_not_implemented`. There is currently no way to recover C2C data through Breeze.
+  Restore execution is not yet implemented, and the console offers no restore. A restore started through the API (`POST /c2c/restore`) creates a job that immediately fails with `c2c_restore_not_implemented`. There is currently no way to recover C2C data through Breeze.
 </Aside>

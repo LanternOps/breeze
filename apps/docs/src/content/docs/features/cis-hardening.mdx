@@ -13,7 +13,7 @@ The system supports Windows, macOS, and Linux benchmarks at both Level 1 (essent
 
 ## Using the Console
 
-Open **CIS Benchmarks** from the Security section of the left sidebar. Summary cards at the top show fleet compliance, active baselines, and pending remediations, above three tabs. The numbers of active baselines and pending remediations open the lists they count:
+Open **CIS Benchmarks** from the Security section of the left sidebar. Four cards at the top, **Average Score**, **Failing Devices**, **Active Baselines** and **Pending Remediations**, stand above three tabs. The numbers of active baselines and pending remediations open the lists they count:
 
 | Tab | What it shows |
 |-----|---------------|
@@ -64,7 +64,7 @@ Each individual CIS check produces one of these results:
 |--------|-------------|
 | `pass` | The device meets the benchmark requirement |
 | `fail` | The device does not meet the benchmark requirement -- remediation recommended |
-| `not_applicable` | The check does not apply to this device (e.g., a domain-specific check on a standalone workstation) |
+| `not_applicable` | The check does not apply to this device (e.g., an SSH check on a Linux device without SSH) |
 | `error` | The check could not be evaluated (e.g., insufficient permissions, missing utility) |
 
 ### Check Severities
@@ -152,8 +152,8 @@ Authorization: Bearer <token>
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `enabled` | boolean | Whether scheduled scanning is enabled |
-| `intervalHours` | integer | Scan interval in hours (1 to 168 / one week) |
+| `enabled` | boolean | Whether scheduled scanning is enabled (default `true`) |
+| `intervalHours` | integer | Scan interval in hours (1 to 168 / one week, default 24) |
 | `nextScanAt` | ISO 8601 | Next scheduled scan time (null to let the system calculate) |
 
 ### Updating a Baseline
@@ -175,6 +175,8 @@ Content-Type: application/json
   "isActive": true
 }
 ```
+
+An update replaces the saved settings. Without `customExclusions` the exclusions are cleared, and without `scanSchedule` the baseline scans every 24 hours, so send both each time. Without `isActive` the saved value stays.
 
 ### Listing Baselines
 
@@ -349,7 +351,7 @@ Each finding in a scan result contains:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `checkId` | string | CIS check identifier (e.g., `1.1.1`, `2.3.17.1`) |
+| `checkId` | string | CIS check identifier (e.g., `1.1.1`, `2.3.1`) |
 | `title` | string | Human-readable check title |
 | `severity` | string | `low`, `medium`, `high`, `critical` |
 | `status` | string | `pass`, `fail`, `not_applicable`, `error` |
@@ -375,7 +377,7 @@ Authorization: Bearer <token>
   "deviceId": "device-uuid",
   "baselineId": "baseline-uuid",
   "baselineResultId": "result-uuid",
-  "checkIds": ["2.3.17.1", "2.3.17.2", "18.9.4.1"],
+  "checkIds": ["1.1.1", "2.3.1", "9.1.1"],
   "action": "apply",
   "reason": "Quarterly hardening pass for production servers"
 }
@@ -454,7 +456,7 @@ An approved remediation is dispatched under its approver's authority. It returns
 - the approver is no longer active or no longer holds `devices:execute`; or
 - it was approved more than 7 days ago and still has not been dispatched.
 
-Someone with `devices:execute` and MFA, other than the person who requested it, must approve it again. The **Remediations** tab says which of the two it was.
+Someone with `devices:execute` and MFA must approve it again. This can be the person who requested it. The **Remediations** tab says which of the two it was.
 
 An approved remediation that was not dispatched, for example because Breeze restarted at that moment, is tried again every hour as long as the approval is good.
 
@@ -547,7 +549,7 @@ Breeze includes 15 CIS checks aligned with the **CIS Apple macOS Benchmark Level
 | Screen Sharing | Whether Screen Sharing is disabled (CIS recommends off unless actively needed) |
 | Remote Login (SSH) | Whether Remote Login is disabled for all users |
 | File Sharing (SMB) | Whether the built-in SMB file sharing service is disabled |
-| AirDrop Discoverability | Whether AirDrop is restricted to contacts only or fully disabled |
+| AirDrop Discoverability | Whether AirDrop is disabled. Contacts only does not pass |
 | Remote Management | Whether Apple Remote Desktop remote management is disabled |
 | Remote Apple Events | Whether Remote Apple Events are disabled |
 | Internet Sharing | Whether Internet Sharing (NAT gateway) is disabled on all interfaces |
@@ -589,4 +591,4 @@ If the BullMQ dispatch fails for approved actions, their status is automatically
 Verify the `scanSchedule.enabled` field is `true` and `intervalHours` is set to a valid value (1-168). The `nextScanAt` timestamp indicates when the next scan is expected. If the scan scheduler is not running, scans will not trigger automatically -- check that the BullMQ scheduler worker is active.
 
 **Device report shows old results but device was recently scanned.**
-The device report returns results ordered by `checkedAt` descending. If the latest scan failed or is still in progress, results from previous scans will be shown. Check `GET /cis/compliance` to see the latest result status for the device.
+The device report returns results ordered by `checkedAt` descending. While a scan is still in progress, results from previous scans are shown. A failed scan is a result of its own: score 0 with the finding **CIS collector execution**. Check `GET /cis/compliance` to see the latest result status for the device.

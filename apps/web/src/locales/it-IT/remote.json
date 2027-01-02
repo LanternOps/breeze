@@ -58,7 +58,13 @@
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
       "title": "Il visualizzatore non si è aperto?",
-      "viewerDescription": "Se il visualizzatore si è aperto, puoi chiudere questo messaggio. In caso contrario, scaricalo qui sotto.",
+      "viewerDescription": "Se il visualizzatore si è aperto, puoi chiudere questo messaggio. In caso contrario, installalo su questo computer:",
+      "installWindows": "Apri il file scaricato e segui il programma di installazione.",
+      "installMacos": "Apri il file scaricato, trascina Breeze Viewer in Applicazioni e aprilo una volta.",
+      "installOther": "Su Windows e macOS, apri il file scaricato e installa il visualizzatore.",
+      "connectAgain": "Premi di nuovo “{{action}}”.",
+      "chooseAgain": "Scegli di nuovo “{{choice}}”.",
+      "attemptEnded": "Questo tentativo di connessione è terminato. L'ultimo passaggio ne avvia uno nuovo.",
       "vncDescription": "Apri invece la sessione VNC nel browser."
     },
     "launcherSkip": {
@@ -107,7 +113,7 @@
       "missingEntitlement": "Il desktop nella finestra di login è bloccato finché l'autorizzazione Apple richiesta non viene approvata",
       "missingPermission": "Mancano ancora le autorizzazioni macOS necessarie per l'accesso desktop non presidiato",
       "noDisplaySession": "Nessuna sessione grafica attiva: accedi prima a una sessione desktop dalla console del dispositivo",
-      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "unsupportedOs": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non può controllare questo Mac in quella schermata. Abilita il relay VNC nel criterio di configurazione del dispositivo per connetterti dalla schermata di login.",
       "virtualDisplay": "Non è disponibile alcuno schermo acquisibile per questo Mac. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
       "waylandUnsupported": "Il desktop remoto non è ancora supportato nelle sessioni Wayland",
@@ -233,7 +239,8 @@
       "olderFailed": "Impossibile caricare gli eventi meno recenti",
       "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
       "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
-    }
+    },
+    "showDetails": "Mostra dettagli: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -361,11 +368,15 @@
     },
     "errors": {
       "handlerNotConfigured": "Il gestore di terminazione processi non è configurato",
-      "killFailed": "Impossibile terminare il processo"
+      "notChecked": "Non è stato possibile verificare se si tratta ancora dello stesso processo, quindi non è stato inviato nulla. Riprova."
     },
-    "killConfirm": "Conferma terminazione",
     "killProcess": "Termina processo",
-    "killing": "Terminazione in corso",
+    "question": {
+      "title": "Terminare questo processo?",
+      "body": "A \"{{name}}\" (PID {{pid}}) su {{device}} verrà chiesto di terminare. Il lavoro non salvato andrà perso."
+    },
+    "toldToEnd": "A {{name}} (PID {{pid}}) è stato chiesto di terminare.",
+    "alreadyEnded": "{{name}} (PID {{pid}}) era già terminato.",
     "loadingDetails": "Caricamento dettagli",
     "noData": "Nessun dato",
     "noMatches": "Nessuna corrispondenza",
@@ -375,8 +386,6 @@
     "showing": "Visualizzazione di {{shown}} processi su {{total}}",
     "title": "Gestione processi",
     "totalCpu": "CPU totale",
-    "pid": "PID",
-    "cpu": "CPU",
     "monitorThis": "Monitora questo",
     "listedOf": "{{listed}} di {{total}}",
     "listedCpu": "CPU di quelli elencati",
@@ -507,10 +516,13 @@
     "hexadecimal": "Esadecimale",
     "key": "Chiave",
     "keyName": "Nome chiave",
+    "keys": "Chiavi del Registro di sistema",
+    "keysIn": "Chiavi in {{name}}",
     "newKey": "Nuova chiave",
     "newValue": "Nuovo valore",
     "noMatchingValues": "Nessun valore corrispondente",
     "noValues": "Nessun valore",
+    "numberBase": "Base numerica",
     "parentPath": "Percorso padre",
     "root": "Root",
     "searchPlaceholder": "Cerca valori...",
@@ -530,7 +542,14 @@
     "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
     "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",
     "valuesTruncated_other": "Il dispositivo ha elencato solo {{count}} valori. Questa chiave ne contiene altri.",
-    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente."
+    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente.",
+    "unsaved": {
+      "title": "Eliminare le modifiche non salvate?",
+      "message": "Le modifiche a «{{name}}» non sono salvate. Chiudendo questa finestra vanno perse.",
+      "messageNew": "Il nuovo valore non è salvato. Chiudendo questa finestra va perso.",
+      "discard": "Elimina le modifiche",
+      "keep": "Continua a modificare"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Azione",
@@ -539,6 +558,7 @@
       "loadDevices": "Impossibile caricare i dispositivi"
     },
     "lastSeen": "Ultima connessione",
+    "loadMore": "Carica altri",
     "modes": {
       "files": {
         "action": "Apri file",
@@ -628,6 +648,15 @@
     "agentRestartingDescription": "L'agente Breeze si sta riavviando. Il dispositivo si riconnetterà automaticamente...",
     "agentRestartingTitle": "Riavvio dell'agente",
     "deviceRegion": "Dispositivo",
+    "done": {
+      "agentRestarting": "L'agente Breeze si sta riavviando.",
+      "serviceRestarted": "Servizio riavviato: {{service}}.",
+      "serviceStarted": "Servizio avviato: {{service}}.",
+      "serviceStopped": "Servizio arrestato: {{service}}.",
+      "taskDisabled": "Attività disabilitata: {{task}}.",
+      "taskEnabled": "Attività abilitata: {{task}}.",
+      "taskStarted": "Attività avviata: {{task}}."
+    },
     "errors": {
       "actionUnverified": "Non si sa se l'azione sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare.",
       "createRegistryKey": "Impossibile creare la chiave del registro",
@@ -673,6 +702,8 @@
       "tasks": "Attività pianificate",
       "terminal": "Terminale"
     },
+    "terminalRunning": "Una sessione è in corso",
+    "thisDevice": "questo dispositivo",
     "title": "Strumenti remoti",
     "restartGaveUp": {
       "title": "La pagina ha smesso di attendere l’agente",
@@ -681,11 +712,6 @@
     }
   },
   "scheduledTasks": {
-    "action": {
-      "restart": "Riavvia",
-      "start": "Avvia",
-      "stop": "Arresta"
-    },
     "adjustSearch": "Prova a modificare la ricerca",
     "arguments": "Argomenti",
     "author": "Autore",
@@ -703,6 +729,12 @@
     "noneInFolder": "Nessuna attività pianificata in questa cartella",
     "notLoaded": "Non è stata caricata alcuna attività pianificata per questo dispositivo",
     "programScript": "Programma/script",
+    "question": {
+      "runTitle": "Eseguire ora questa attività?",
+      "runBody": "\"{{task}}\" su {{device}} verrà avviata subito, al di fuori della sua pianificazione.",
+      "disableTitle": "Disabilitare questa attività?",
+      "disableBody": "\"{{task}}\" su {{device}} non verrà eseguita finché non verrà abilitata di nuovo."
+    },
     "runNow": "Esegui ora",
     "searchPlaceholder": "Cerca attività...",
     "startProgram": "Avvia un programma",
@@ -755,21 +787,19 @@
   },
   "servicesManager": {
     "account": "Account",
-    "action": {
-      "restart": "Riavvia",
-      "start": "Avvia",
-      "stop": "Arresta"
-    },
-    "actionBlocked": "Azione bloccata",
     "adjustHint": "Prova a modificare la ricerca o i filtri.",
-    "agentRestartConfirm": "Il riavvio dell'agente Breeze disconnetterà brevemente questo dispositivo da Breeze. Continuare?",
+    "agentRestartConfirm": "L'agente Breeze su {{device}} verrà riavviato. Il dispositivo si disconnetterà da Breeze per breve tempo e poi si riconnetterà da solo.",
     "agentStopBlocked": "L'agente Breeze non può essere arrestato da qui: così si interromperebbe la gestione remota del dispositivo.",
+    "question": {
+      "stopTitle": "Arrestare questo servizio?",
+      "stopBody": "\"{{service}}\" su {{device}} resterà arrestato finché non verrà avviato di nuovo. Ciò che ne dipende potrebbe smettere di funzionare.",
+      "restartTitle": "Riavviare questo servizio?",
+      "restartBody": "\"{{service}}\" su {{device}} verrà arrestato e avviato di nuovo. Chi lo sta usando ora verrà interrotto."
+    },
     "allStatus": "Tutti gli stati",
     "cannotStartMasked": "Le unità mascherate non possono essere avviate. Rimuovi prima il mascheramento dell'unità sul dispositivo.",
-    "cannotStopAgent": "Impossibile arrestare l'agente",
     "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece “Riavvia servizio”.",
     "changeStartupType": "Modifica tipo di avvio",
-    "confirmAction": "Conferma azione",
     "dependencies": "Dipendenze",
     "displayName": "Nome visualizzato",
     "executablePath": "Percorso eseguibile",
@@ -777,12 +807,10 @@
     "noDescription": "Nessuna descrizione disponibile",
     "noServicesAvailable": "Nessun servizio disponibile",
     "noServicesFound": "Nessun servizio trovato",
-    "ok": "OK",
     "page": "Pagina {{current}} di {{total}}",
     "refreshHint": "Aggiorna per verificare i servizi.",
     "restartService": "Riavvia servizio",
     "searchPlaceholder": "Cerca servizi...",
-    "serviceConfirm": "Vuoi davvero {{action}} il servizio {{service}}?",
     "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
     "startService": "Avvia servizio",
     "startup": "Avvio",
@@ -1169,7 +1197,7 @@
     "failed": {
       "title": "Connessione non riuscita",
       "deviceStatus": "Questo dispositivo non può avviare una sessione in questo momento. Potrebbe essere offline, in aggiornamento o in manutenzione. Controlla il suo stato nella pagina del dispositivo.",
-      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "policy": "L'accesso remoto a questo dispositivo non è consentito in questo momento. Riprova tra poco. Se la situazione non cambia, chiedi a un amministratore di controllare il criterio di accesso remoto.",
       "noAccess": "Questo dispositivo non esiste o non hai accesso. Chiedi l'accesso a un amministratore.",
       "refused": "Breeze ha rifiutato questa sessione per motivi di sicurezza. Chiedi a un amministratore di controllare il tuo account e i tuoi accessi.",
@@ -1201,5 +1229,6 @@
     "explanationUpload": "I file sostituiti non possono essere recuperati.",
     "replace": "Sostituisci",
     "skip": "Ignora questi"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

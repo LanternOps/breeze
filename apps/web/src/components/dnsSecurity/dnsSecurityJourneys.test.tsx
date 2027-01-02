@@ -16,7 +16,7 @@ import DnsSecurityPage from './DnsSecurityPage';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 import { parseDomains } from './dnsView';
 import { answer, deferred, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 const EVENTS = '/dns-security/events';
 const STATS = '/dns-security/stats';

@@ -384,7 +384,11 @@ describe('invoice validators derive from the enum SSOT', () => {
       expect(listInvoicesQuerySchema.safeParse({ to: bad }).success, bad).toBe(false);
     }
   });
+  it.each(['open', 'issued_not_emailed', 'issued_emailed'])('listInvoicesQuerySchema takes the list value %s', (status) => {
+    expect(listInvoicesQuerySchema.parse({ status }).status).toBe(status);
+  });
   it('listInvoicesQuerySchema rejects an unknown status', () => {
+    expect(listInvoicesQuerySchema.safeParse({ status: 'awaiting' }).success).toBe(false);
     expect(() => listInvoicesQuerySchema.parse({ status: 'archived' })).toThrow();
   });
 });

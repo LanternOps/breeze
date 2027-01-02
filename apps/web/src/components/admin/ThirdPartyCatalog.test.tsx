@@ -444,6 +444,14 @@ describe('ThirdPartyCatalog', () => {
     expect((screen.getByTestId('catalog-editor-vendor') as HTMLInputElement).value).toBe('Mozilla');
   });
 
+  it('opens an entry with its stored ecosystem (#14905)', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ items: [{ ...sampleItems[0]!, osvEcosystem: 'npm' }], total: 1 }));
+    render(<ThirdPartyCatalog />);
+    await listRow('catalog', '1');
+    await pressRowAction('catalog', '1', 'edit');
+    expect((screen.getByTestId('catalog-editor-ecosystem') as HTMLSelectElement).value).toBe('npm');
+  });
+
   it('POSTs new entry when editor submitted', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

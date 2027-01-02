@@ -50,7 +50,7 @@
       "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
       "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
-      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_one": "Monitor {{name}} deaktivieren?",
       "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
       "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
       "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
@@ -62,10 +62,14 @@
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
-      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
+      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen.",
+      "notAttachedFor": "Nicht angehängt für: {{names}}",
+      "notAttachedForMore_one": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisation",
+      "notAttachedForMore_other": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisationen"
     },
     "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
     "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "attachedUnknown": "Es konnte nicht geprüft werden, an wie viele Konfigurationsrichtlinien er angehängt ist: Seine Alarme enden auf den Geräten jeder dieser Richtlinien.",
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
     "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
@@ -284,8 +288,7 @@
     },
     "load": {
       "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
-      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
-      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor."
     },
     "pickers": {
       "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
@@ -459,7 +462,8 @@
     "levels": {
       "organization": "diese Organisation",
       "site": "einen Standort",
-      "device_group": "eine Gerätegruppe"
+      "device_group": "eine Gerätegruppe",
+      "partner": "alle Organisationen"
     },
     "selectPolicy": "Konfigurationsrichtlinie",
     "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",
@@ -503,7 +507,10 @@
       "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
-    "organizationGroups": "Organisationsgruppen"
+    "organizationGroups": "Organisationsgruppen",
+    "inactiveOption": "{{name}} ({{owner}}, inaktiv)",
+    "inactivePolicy": "Diese Konfigurationsrichtlinie ist inaktiv. Bis sie aktiv ist, wird nichts überwacht.",
+    "openPolicy": "Konfigurationsrichtlinie öffnen"
   },
   "policyTab": {
     "title": "Monitore",

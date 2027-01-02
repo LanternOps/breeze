@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { getDocsForPath, DOCS_BASE_URL } from './docsMapping';
+import { docsTargets, getDocsForPath, DOCS_BASE_URL } from './docsMapping';
 
 describe('getDocsForPath', () => {
   describe('exact matches', () => {
@@ -361,7 +363,8 @@ describe('getDocsForPath', () => {
     it('/ matches Getting Started', () => {
       const result = getDocsForPath('/');
       expect(result.label).toBe('Getting Started');
-      expect(result.url).toContain('/getting-started/quickstart/');
+      // The dashboard is the first page after sign-in: what Breeze is, not how to install a server.
+      expect(result.url).toBe(`${DOCS_BASE_URL}/getting-started/introduction/`);
     });
   });
 
@@ -570,16 +573,24 @@ describe('getDocsForPath', () => {
       expect(result.label).toBe('Organizations');
     });
 
-    it('/operator/tasks/:id maps to the AI Operator section', () => {
-      const result = getDocsForPath('/operator/tasks/9f1c0c8e-0000-4000-8000-000000000000');
-      expect(result.label).toBe('AI Operator Tasks');
-      expect(result.url).toContain('/features/ai-agents/#ai-operator-preview');
-    });
+    it.each(['/operator', '/operator/tasks', '/operator/tasks/9f1c0c8e-0000-4000-8000-000000000000'])(
+      '%s opens the AI tasks doc',
+      (path) => {
+        expect(getDocsForPath(path)).toEqual({ url: `${DOCS_BASE_URL}/features/ai-tasks/`, label: 'AI Tasks' });
+      },
+    );
+  });
 
-    it('/operator maps to the AI Operator section', () => {
-      const result = getDocsForPath('/operator');
-      expect(result.label).toBe('AI Operator');
-      expect(result.url).toContain('/features/ai-agents/#ai-operator-preview');
+  describe('pages that opened the wrong doc, or the front page of the documentation', () => {
+    it.each([
+      ['/ai-risk', '/features/ai/', 'AI Governance'],
+      ['/flows', '/features/flows/', 'Flows'],
+      ['/flows/runs/abc-123', '/features/flows/', 'Flows'],
+      ['/endpoint-messages', '/features/endpoint-messaging/', 'Messages'],
+      ['/onedrive', '/features/onedrive-helper/', 'OneDrive'],
+      ['/ai-for-office', '/features/ai-for-office/', 'Breeze AI for Office'],
+    ])('%s opens %s', (path, docsPath, label) => {
+      expect(getDocsForPath(path)).toEqual({ url: `${DOCS_BASE_URL}${docsPath}`, label });
     });
   });
 
@@ -649,5 +660,61 @@ describe('getDocsForPath', () => {
       expect(getDocsForPath('/devices/abc', '#monitoring').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
       expect(getDocsForPath('/configuration-policies/abc', '#monitoring').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
     });
+  });
+});
+
+/**
+ * The anchors of a docs page, as Starlight makes them from its headings
+ * (github-slugger): lower case, punctuation dropped, spaces to hyphens, and a
+ * counter behind a repeated one. Code blocks hold no headings.
+ */
+function anchorsOf(source: string): Set<string> {
+  const anchors = new Set<string>();
+  let fence: string | null = null;
+  for (const line of source.split('\n')) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark) {
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1];
+    if (!heading) continue;
+    const slug = heading
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+      .replace(/\s/g, '-');
+    let anchor = slug;
+    for (let n = 1; anchors.has(anchor); n += 1) anchor = `${slug}-${n}`;
+    anchors.add(anchor);
+  }
+  return anchors;
+}
+
+const docsDirectory = new URL('../../../../apps/docs/src/content/docs/', import.meta.url);
+const docsFile = (page: string) => fileURLToPath(new URL(`${page}.mdx`, docsDirectory));
+
+describe('every target of the list exists in the documentation', () => {
+  const targets = [...new Set(docsTargets())];
+
+  it('reads the whole list', () => {
+    expect(targets.length).toBeGreaterThan(90);
+    expect(targets.filter((target) => target.includes('#')).length).toBeGreaterThan(5);
+  });
+
+  it.each(targets)('%s', (target) => {
+    const [path, anchor] = target.split('#') as [string, string | undefined];
+    expect(path, 'a target starts and ends with a slash').toMatch(/^\/.+\/$/);
+    const file = docsFile(path.slice(1, -1));
+    expect(existsSync(file), `no page for ${path}`).toBe(true);
+    if (anchor !== undefined) expect([...anchorsOf(readFileSync(file, 'utf8'))]).toContain(anchor);
+  });
+
+  it('makes the anchors that the documentation site makes', () => {
+    expect([...anchorsOf('## AI Operator (preview, off by default)\n```\n# no heading\n```\n### `a_b` & [link](/x/)\n## Same\n## Same')]).toEqual([
+      'ai-operator-preview-off-by-default', 'a_b--link', 'same', 'same-1',
+    ]);
   });
 });

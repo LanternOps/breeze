@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => ({ hasPassword: undefined as boolean | undefined }));
@@ -75,7 +76,7 @@ describe('AccountDeletionPage', () => {
     serve(null, () => answer({ error: 'Invalid password' }, 400));
     render(<AccountDeletionPage />);
     await fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid password');
+    expect((await screen.findByText(/Invalid password/)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.getByLabelText('Reason (optional)')).toHaveValue(' moving on ');
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -84,7 +85,7 @@ describe('AccountDeletionPage', () => {
     serve(null, () => Promise.reject(new Error('Failed to fetch')));
     render(<AccountDeletionPage />);
     await fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('We could not submit your request. Please try again.');
+    expect((await screen.findByText(/We could not submit your request\. Please try again\./)).closest('[role="alert"]')).not.toBeNull();
     await waitFor(() => expect(gets()).toHaveLength(2));
   });
 
@@ -103,12 +104,12 @@ describe('AccountDeletionPage', () => {
     // The cancellation arrives without its answer as well: "none waiting" could also
     // mean approved, so the request stays until the server says which.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('We could not cancel your request.');
+    expect((await screen.findByText(/We could not cancel your request\./)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.queryByLabelText('Confirm your password')).toBeNull();
     serve(null, () => answer({ error: 'Cannot cancel a request in status "cancelled"' }, 409));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion request' }));
     expect(await screen.findByLabelText('Confirm your password')).toHaveValue('');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryAllByRole('alert').map((el) => el.textContent).join('')).toBe('');
   });
 
   it('a status read before the request was sent does not take the request away again', async () => {
@@ -119,7 +120,7 @@ describe('AccountDeletionPage', () => {
     fetchMock.mockImplementation((_url, init) => (init?.method ? Promise.reject(new Error('Failed to fetch')) : new Promise((resolve) => { older = resolve; })));
     await fillAndSubmit();
     await waitFor(() => expect(gets()).toHaveLength(2));
-    await screen.findByRole('alert');
+    await screen.findByText(/could not submit your request/);
     serve(request, () => answer(request, 201));
     fireEvent.click(screen.getByRole('button', { name: 'Request account deletion' }));
     await screen.findByText('Deletion request received');
@@ -171,7 +172,7 @@ describe('AccountDeletionPage', () => {
     });
     render(<AccountDeletionPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel deletion request' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Conflict');
+    expect((await screen.findByText(/Conflict/)).closest('[role="alert"]')).not.toBeNull();
     expect(screen.getByText('Deletion request received')).toBeInTheDocument();
     expect(screen.queryByLabelText('Confirm your password')).toBeNull();
   });
@@ -205,5 +206,42 @@ describe('AccountDeletionPage for an account without a password', () => {
     render(<AccountDeletionPage />);
     expect(await screen.findByLabelText('Confirm your password')).toBeInTheDocument();
     expect(screen.queryByText(WHOM)).toBeNull();
+  });
+});
+
+describe('AccountDeletionPage says its result by focus', () => {
+  it('on the request that was received', async () => {
+    serve(null, () => {
+      serve(request);
+      return answer(request, 201);
+    });
+    const user = userEvent.setup();
+    render(<AccountDeletionPage />);
+    await user.type(await screen.findByLabelText('Confirm your password'), 'secret');
+    await user.type(screen.getByLabelText(/to confirm/), 'DELETE');
+    screen.getByRole('button', { name: 'Request account deletion' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Deletion request received' })).toHaveFocus();
+  });
+
+  it('not on a request that was there when the page opened', async () => {
+    serve(request);
+    render(<AccountDeletionPage />);
+    expect(await screen.findByRole('heading', { name: 'Deletion request received' })).not.toHaveFocus();
+  });
+
+  it.each([
+    ['cancelled', () => answer({ ...request, status: 'cancelled' }), 'Delete your account'],
+    ['approved meanwhile', () => answer({ error: 'Cannot cancel a request in status "processing"' }, 409), 'Deletion request approved'],
+  ])('on a heading when the request was %s', async (_what, reply, title) => {
+    serve(request, () => {
+      serve(null);
+      return reply();
+    });
+    const user = userEvent.setup();
+    render(<AccountDeletionPage />);
+    (await screen.findByRole('button', { name: 'Cancel deletion request' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { name: title })).toHaveFocus());
   });
 });

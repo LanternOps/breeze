@@ -23,10 +23,10 @@ Self-hosters can point the published iOS app at their own server, but password-m
 
 | Platform | Minimum Version | Bundle Identifier |
 |----------|----------------|-------------------|
-| iOS | iOS 13+ (with Expo SDK 57) | `com.breeze.rmm` |
-| Android | Android 5.0+ (API 21, with Expo SDK 57) | `com.breeze.rmm` |
+| iOS | iOS 16.4+ (with Expo SDK 57) | `com.breeze.rmm` |
+| Android | Android 7.0+ (API 24, with Expo SDK 57) | `com.breeze.rmm` |
 
-The app uses the Expo managed workflow and supports automatic light/dark theming based on the system color scheme. The interface orientation is locked to portrait mode.
+The app uses the Expo managed workflow. Its screens use a dark theme. The interface orientation is locked to portrait mode.
 
 <Aside type="note">
   **Self-hosters building their own iOS app:** the published build is tied to the hosted regions' domains, so password managers only offer saved credentials (and their one-time codes) on those. Apple bakes associated domains into the signed entitlement at build time, so this cannot be a runtime setting -- set `BREEZE_ASSOCIATED_DOMAINS=breeze.example.com` before running the iOS prebuild. A bare hostname or a full URL both work; an invalid entry fails the build rather than quietly producing an app without your domain.
@@ -47,18 +47,16 @@ An optional `orgId` query parameter allows partner-scoped users to filter the su
 
 ### Device Monitoring
 
-Devices live under the **Systems** tab. Tap **View all devices** to open a browsable list of managed devices; each device card displays:
+Devices live under the **Systems** tab. Tap **All devices** (**View**) to open a browsable list of managed devices; each row displays:
 
 - Device name (display name or hostname)
-- Operating system with platform-specific icon (Windows, macOS, Linux)
-- Online/offline/warning status badge
-- Last seen timestamp
-- Live resource metrics (CPU, memory, disk usage) for online devices with progress bar indicators
-- Organization and site context
+- A colored status dot
+- Organization and site
+- **online**, or how long ago the device was last seen
 
 The device list supports pull-to-refresh, a free-text filter over name, hostname, site, and operating system, and **All / Online / Offline** chips (a device in a warning state counts as offline). Offline machines are sorted first so problems surface at the top. Decommissioned devices are excluded by default unless explicitly filtered.
 
-The list holds one page of devices at a time rather than the entire fleet, so a filter that finds nothing means nothing matched *on the loaded page* -- the screen says so explicitly instead of implying the fleet is empty.
+The list holds at most 100 devices rather than the entire fleet, so **No devices match that filter.** means nothing matched *in the loaded devices*. To reach another device, open its organization's devices or use search.
 
 Tapping a device opens a detail screen with the following rows (a field with no value renders as `—`, never blank):
 
@@ -81,7 +79,7 @@ Below the fields, live **CPU**, **memory**, and **disk** metrics are retrieved f
 
 The Systems tab's **Active Issues** list is not alerts alone. It also rolls up your fleet's open [Fleet Hygiene findings](/features/fleet-hygiene/) -- the same VSS, Universal Print, Intel ME, and SCEP checks the AI assistant's fleet-findings tool reports -- as one summary row per organization, appended below the alert rows: **"N open findings"** with the org name underneath.
 
-A findings row is display-only for now: there's no severity dot (a small "Finding" tag instead) and no swipe-to-acknowledge or tap-through to a findings detail screen -- act on a finding from Breeze AI or the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
+A findings row has a small "Finding" tag instead of a severity dot, and no swipe-to-acknowledge. Tap it to list the organization's findings, then tap a finding to open it. There you can **Acknowledge**, **Dismiss** (a reason is required) or **Reopen** it. To run a fix, use the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
 
 <Aside type="note">
   The findings counts endpoint (`GET /fleet/findings/counts`) doesn't exist on servers older than v0.111.0. Against an older server the findings row is silently omitted rather than shown as an error -- everything else on the Systems tab (alerts, devices, orgs) still loads normally.
@@ -89,19 +87,21 @@ A findings row is display-only for now: there's no severity dot (a small "Findin
 
 ### Alert Inbox
 
-The Alerts tab displays an inbox of alerts fetched from `GET /alerts/inbox`. Alerts are sorted by trigger time (newest first) and include:
+There is no separate Alerts tab: alerts are on the **Systems** tab, under **Active issues** and **Recent (24h)**. They come from `GET /alerts/inbox`, and each alert includes:
 
-- Severity badge (critical, high, medium, low)
+- Severity (critical, high, medium, low, info)
 - Alert title and message
 - Associated device hostname and OS type
 - Timestamps for triggered, acknowledged, and resolved events
 
-The alert list supports pull-to-refresh, severity filtering (`all`, `critical`, `high`, `medium`, `low`), and status filtering (`active`, `acknowledged`, `resolved`, `suppressed`) via query parameters.
+The list supports pull-to-refresh. Swipe an alert left to acknowledge it, or press and hold to select several. The endpoint filters by `status` (`active`, `acknowledged`, `resolved`, `suppressed`, `dismissed`) and `orgId`; it has no severity filter.
 
 From the alert detail screen, technicians can:
 
 - **Acknowledge** an active alert with a single tap (`POST /alerts/:id/acknowledge`).
-- **Resolve** an alert with an optional resolution note (`POST /alerts/:id/resolve`).
+- **Reboot now** on an alert about a pending restart. The app asks you to confirm with **Restart now**. The alert stays open.
+
+The app has no Resolve button; resolve an alert in the web dashboard. The API has `POST /alerts/:id/resolve`, with an optional note.
 
 Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the event bus and write audit log entries. Resolving a monitor alert applies its configured cooldown period. Historical alerts from retired policy rules can still be resolved; they no longer set a policy-rule cooldown.
 
@@ -113,11 +113,11 @@ Tap **Unread replies** to find tickets with reply notifications you haven't read
 
 Tapping a ticket opens the detail view, which shows the full activity stream -- comments alongside status changes, assignment changes, and logged time. From there a technician can:
 
-- Post a **public** comment that the requester sees.
+- Post a **Reply** that the requester sees, or an **Internal note** that only your team sees. The composer opens on **Internal note**, so select **Reply** first to answer the requester.
 - Change status to **Open**, **Pending**, or **Resolved**. Only transitions the service desk allows from the ticket's current status are offered, and resolving prompts for a resolution note first.
 
 - Attach files to a comment -- up to 5 per comment, 10 MB each, in JPEG, PNG, WebP or PDF. Files already on a ticket open in a full-screen viewer.
-- Start and stop a timer against the ticket, or log time manually.
+- Start and stop a timer against the ticket. To edit an entry afterwards, open the **Time** tab. To log time without a timer, use the web app.
 
 Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back. If the server refuses such an entry -- for example, a timer that was only on the phone and ran for more than [24 hours](/features/ticketing/#limits-on-time-entries) -- the phone does not send it again. The timesheet lists it under **Not saved** with its times and the reason, so you can log it in the web app and then remove it from the phone.
 
@@ -142,7 +142,7 @@ When you open the app at a client site, Breeze can suggest starting a timer: *"L
 
 **Two opt-ins are required.** Neither one alone does anything:
 
-1. **Your partner turns it on** under **Settings > Ticketing > Time Tracking** (off by default), and can set a default arrival radius.
+1. **Your partner turns it on** under **Settings > Ticketing > Time capture**, with **Suggest a timer when a technician arrives at a client site** (off by default), and can set a **Default arrival radius (m)**.
 2. **You turn it on** on your phone. The first time, the Time tab shows a short explanation and a **Turn on** button; only that tap raises the system location prompt. **Not now** hides the card for 30 days, and you can change your mind later in the app's **Settings > Location suggestions** row.
 
 **What is and is not sent.** The app compares your position with the saved site locations *on the phone* and discards it. Your position is never sent to Breeze, and is never part of analytics or logs. The one exception is deliberate: when you tap **Save my current location as \<site\>** (below), that single reading becomes the site's saved location.
@@ -172,7 +172,7 @@ The app asks for foreground ("While Using") access only. Background location is 
 
 ### Remote Actions
 
-The device detail screen exposes quick-action buttons that dispatch commands to agents through the command queue:
+The device detail screen has **Reboot**, **Shutdown** and, for a device that is not online, **Wake**. Reboot and Shutdown are sent as soon as you tap them, with no confirmation. The app has no button for running a script. The mobile actions endpoint supports:
 
 | Action | Description | Availability |
 |--------|-------------|-------------|
@@ -184,7 +184,7 @@ Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/
 
 #### Wake-on-LAN pre-flight
 
-The offline target can't execute its own wake, so the API selects an online peer agent at the same `site_id` whose most recent active IPv4 subnet matches the target's, and dispatches the magic packet from that relay. The dashboard mobile UI hits the core `POST /devices/:id/commands` endpoint with `{ "type": "wake" }`; the API translates it to a `wake_on_lan` command addressed to the relay. On success the response is 202 with the relay hostname, computed broadcast address, target MACs, and a `wakeAttemptId`. Pre-flight failures return 412 with one of these codes so the UI can surface a specific reason:
+The offline target can't execute its own wake, so the API selects an online peer agent at the same `site_id` whose most recent active IPv4 subnet matches the target's, and dispatches the magic packet from that relay. The mobile app calls the core `POST /devices/:id/commands` endpoint with `{ "type": "wake" }`; the API translates it to a `wake_on_lan` command addressed to the relay. On success the response is 202 with the relay hostname, computed broadcast address, target MACs, and a `wakeAttemptId`. Pre-flight failures return 412 with one of these codes so the UI can surface a specific reason:
 
 | Code | Meaning |
 |------|---------|
@@ -200,7 +200,7 @@ A target that is already online returns `TARGET_ONLINE` and nothing is sent (v0.
 The agent's WoL handler sends three rounds of magic packets to UDP ports 7 and 9 spaced 500 ms apart, one per known MAC. Typical resume time is 30 s to 5 min. From v0.127.0, Breeze records each sent wake and resolves it within about 12 minutes as `came_online`, `timed_out`, `send_failed` or `unknown`; see [Wake-on-LAN](/features/remote-access/#wake-on-lan).
 
 <Aside type="caution">
-  The `shutdown` and `lock` actions visible in the mobile UI are dispatched through the core commands endpoint (`POST /devices/:id/commands`) rather than the mobile actions endpoint, as the mobile actions schema does not currently accept those command types.
+  The **Shutdown** button uses the core commands endpoint (`POST /devices/:id/commands`) rather than the mobile actions endpoint, whose schema does not accept `shutdown`.
 </Aside>
 
 ---
@@ -221,12 +221,15 @@ The app uses Expo Notifications (`expo-notifications`) with platform-specific pu
 ### Registration Flow
 
 <Steps>
-1. On app startup, `registerForPushNotifications()` is called automatically.
+1. After you sign in, and on each app start while you are signed in, `registerForPushNotifications()` is called automatically.
 2. The service checks that the app is running on a physical device (push notifications are not supported on simulators).
 3. Notification permissions are requested from the OS if not already granted.
 4. An Expo push token is obtained and registered with the backend via `POST /notifications/register`.
-5. On Android, two notification channels are configured:
+5. On Android, five notification channels are configured:
    - **alerts** -- MAX importance, custom vibration pattern `[0, 250, 250, 250]`, sound enabled.
+   - **approvals** -- MAX importance, vibration pattern `[0, 200, 100, 200]`, sound enabled.
+   - **tickets** -- HIGH importance, vibration pattern `[0, 200]`, sound enabled.
+   - **wisp** -- DEFAULT importance, vibration pattern `[0, 150]`, sound enabled.
    - **default** -- DEFAULT importance, vibration pattern `[0, 250]`.
 </Steps>
 
@@ -252,7 +255,7 @@ Technicians can receive three categories of ticket push.
 
 Tapping a notification opens that ticket's detail screen, from a cold start as well as from the background. A reply notification takes you to the message without joining live. If the composer is empty, it switches to **Reply**. An unsent **Internal note** stays internal.
 
-On a phone registered for push, open **Settings** and use **A person replies** to turn reply pushes on or off. It's on by default. Turning it off leaves your console bell notifications in place.
+On a phone registered for push, open **Settings** (tap your avatar at the top left of **Home**) and use **A person replies** to turn reply pushes on or off. It's on by default. Turning it off leaves your console bell notifications in place.
 
 Notification bodies are lock-screen safe: they carry the ticket number and the customer organization only, never the ticket subject. The subject loads after you unlock and the app authenticates.
 
@@ -262,7 +265,7 @@ Additional delivery rules:
 
 - **Quiet hours** configured on the device suppress ticket pushes outright; they are dropped, not deferred.
 - A **per-user burst cap** (20 pushes per 5 minutes) protects against bulk reassignment. Capped pushes are dropped; the in-app rows are still written.
-- `All tickets` fans out to at most 500 opted-in technicians per breach event.
+- **All tickets** fans out to at most 500 opted-in technicians per breach event. You choose **Off**, **My tickets** or **All tickets** under **SLA breaches** in the app's **Settings**.
 
 ### Notification Settings
 
@@ -274,7 +277,7 @@ Users can configure notification preferences per mobile device through `PATCH /d
 | `severities` | `string[]` | Filter notifications by severity: `critical`, `high`, `medium`, `low`, `info` |
 | `quietHours` | `object \| null` | Suppress notifications during specified hours with `start`, `end`, and optional `timezone` |
 
-The Settings screen in the app shows a **Notifications** row that reports the real push-registration state for this phone, and links out to system Settings when the OS permission is the actual control. It is a status readout, not a toggle -- the app has no code path that could honour an in-app on/off for OS-presented pushes, and the earlier "Push Notifications" / "Critical Alerts Only" switches only wrote AsyncStorage keys that nothing consumed.
+The Settings screen in the app shows a **Notifications** row that reports the real push-registration state for this phone, and links out to system Settings when the OS permission is the actual control. It is a status readout, not a toggle: turn pushes on or off in the phone's system Settings.
 
 Ticket push categories are a **per-user** preference (they follow you across every phone you sign in on), configured from **Settings** in the app or through the API:
 
@@ -328,7 +331,7 @@ A request moves through one of the following **statuses**:
 
 2. The user opens the notification. The approval screen shows the requesting client, the requesting machine (when known), a plain-language description of the action, and the risk tier.
 
-3. The user authenticates with biometrics, then **Approves** or **Denies**. A denial can include an optional reason.
+3. The user taps **Approve** and confirms with biometrics or the phone's passcode, or taps **Deny**, which can include an optional reason. A Windows elevation request shows **Allow** instead of **Approve**. A critical request also asks for the account password or an authenticator code.
 
 4. On approval, the blocked action resumes immediately. On denial or expiry, the action fails and the reason is recorded.
 
@@ -340,11 +343,11 @@ When the request was initiated by the user's *own* mobile app for that same user
 
 ### Reporting a Suspicious Request
 
-If the user does not recognise a request, they can **Report** it instead of denying it. Reporting marks the request `reported` and immediately revokes the requesting OAuth client — deleting its grant and revoking its refresh tokens — so a compromised or unrecognised client cannot continue to act. A security event is written to the audit log with the client and action details.
+If the user does not recognise a request, they can tap **Report** and then **Revoke and sign out the requester** instead of denying it. Reporting marks the request `reported` and immediately revokes the requesting OAuth client — deleting its grant and revoking its refresh tokens — so a compromised or unrecognised client cannot continue to act. A security event is written to the audit log with the client and action details.
 
 ### Trusted Devices
 
-Approvals are only delivered to **trusted devices** — mobile devices the user has signed in to and registered (see [Mobile Device Registration](#mobile-device-registration)). Users manage their trusted devices from **Account → Trusted devices** in the web dashboard, where a device can be revoked. With the current version of the app, signing out stops push notifications to that phone until you sign in there again. Revoking a device clears its push tokens immediately so it can no longer receive approvals; signing in again from the app re-registers it.
+Approvals are only delivered to **trusted devices** — mobile devices the user has signed in to and registered (see [Mobile Device Registration](#mobile-device-registration)). Users manage their trusted devices from **Trusted devices** in the web dashboard's account menu (top right), or under **This phone + others** in the app's **Settings**. A device can be revoked in both, except the phone you are using. With the current version of the app, signing out stops push notifications to that phone until you sign in there again. Revoking a device clears its push tokens immediately so it can no longer receive approvals. It stays blocked: signing in again on the same installation does not bring it back.
 
 <Aside type="caution">
 If a user has no active trusted device — or push delivery is disabled on the device — approval requests cannot be delivered and will simply expire. Keep at least one trusted device registered with notifications enabled if you rely on approval mode.
@@ -409,7 +412,7 @@ The mobile app authenticates through the core Breeze auth endpoints:
 5. Non-GET requests include a CSRF header (`x-breeze-csrf: 1`).
 </Steps>
 
-If the login response indicates `mfaRequired: true`, the app surfaces an error prompting the user to complete MFA. Token refresh is handled via `POST /api/v1/auth/refresh`.
+If the account uses MFA, the app asks for the second factor: an **Authenticator** code, a **Text message** code or a **Recovery code**. Passkeys are not supported in the app; an account with only a passkey sees **Continue on the web**. If MFA is required but not set up, **Open web setup** takes the user to the browser. Token refresh is handled via `POST /api/v1/auth/refresh`.
 
 ### Biometric Authentication
 
@@ -422,7 +425,7 @@ The app supports biometric unlock via `expo-local-authentication`:
 | Fingerprint | Android |
 | Iris | Android |
 
-Biometric authentication is opt-in. When enabled in Settings, the user must authenticate with their biometric before the preference is stored. On subsequent app launches, `authenticateIfEnabled()` prompts the biometric check before granting access. The biometric prompt includes a "Use Passcode" fallback option.
+The app lock is always on for a signed-in user; there is nothing to enable. Unlock with your biometric, or with the phone's passcode as the fallback.
 
 The lock survives process death. A cold launch, or a return to the foreground after more than 60 seconds in the background, requires device authentication before the session is restored -- previously this depended on whether the operating system happened to keep the process alive. While the app is in the app switcher a privacy cover hides its contents, and any lock state the app cannot read is treated as locked rather than unlocked.
 
@@ -445,7 +448,7 @@ On logout, `clearAuthData()` removes the token, user data and other account-scop
 
 ### Password Management
 
-Users can change their password from the Settings screen. The change-password modal enforces client-side validation rules:
+Users can change their password in **Settings** > **Change password**. The change-password modal enforces client-side validation rules:
 
 - Minimum 8 characters
 - At least one uppercase letter, one lowercase letter, and one number
@@ -621,7 +624,7 @@ The mobile app follows a standard React Native architecture with Redux state man
 
 ### State Management
 
-The app uses Redux Toolkit (`@reduxjs/toolkit`) with two slices:
+The app uses Redux Toolkit (`@reduxjs/toolkit`). Its slices also cover approvals, AI chat, tickets, time, time suggestions, notification preferences, Wisp preferences and account lifecycle. The two core ones are:
 
 - **authSlice** -- manages `user`, `token`, `isLoading`, and `error` state. The `loginAsync` thunk calls the API, stores credentials in SecureStore, and updates the Redux store. The `logoutAsync` thunk clears both server and local session data.
 - **alertsSlice** -- manages the alerts list, loading state, severity filter, and last-fetched timestamp. Supports real-time updates via `addAlert`, `updateAlert`, `removeAlert`, and `markAlertAsAcknowledged` actions.
@@ -633,19 +636,16 @@ Selectors are provided for filtered alerts (`selectFilteredAlerts`), unacknowled
 The app uses React Navigation with the following structure:
 
 - **RootNavigator** -- checks stored credentials on startup and renders either the auth flow or the main app.
-- **AuthNavigator** -- single-screen stack containing the `LoginScreen`.
-- **MainNavigator** -- bottom tab navigator with three tabs:
+- **AuthNavigator** -- the sign-in flow: server choice, login and MFA screens.
+- **MainNavigator** -- bottom tab navigator with four tabs:
   - **Home** -- the assistant and fleet summary.
   - **Systems** -- fleet health, with the device list, device detail, and alert detail screens in its stack.
-  - **Tickets** -- the ticket queue and ticket detail.
+  - **Tickets** -- the ticket queue, ticket detail and new ticket form.
+  - **Time** -- your timesheet and unlogged remote sessions.
 
 ### UI Framework
 
-The app uses a shared dark palette and type scale with custom light and dark theming. Key shared components include:
-
-- **AlertCard** -- displays alert severity, title, message, associated device, and relative timestamp.
-- **DeviceCard** -- shows device name, OS icon, status badge, last-seen time, metrics progress bars, and organization context.
-- **StatusBadge** -- color-coded pill badge for both alert severities and device statuses.
+The app uses a shared dark palette and type scale. The AI chat shows alerts and devices as cards (**AlertCard**, **DeviceCard**).
 
 ---
 
@@ -684,19 +684,20 @@ All mutating operations performed through the mobile API are recorded in the aud
 - If biometric authentication is locked out due to too many failed attempts, the device passcode fallback will be offered.
 - On iOS, confirm the `NSFaceIDUsageDescription` permission is declared in the app's `Info.plist`.
 
-### Login fails with "MFA is required"
+### Sign-in stops at MFA
 
-The mobile app detects when the server returns `mfaRequired: true` in the login response and displays an error. MFA verification (TOTP) must currently be completed through the web dashboard. Once authenticated there, the resulting session can be used via token refresh.
+- **Continue on the web** means the account only has a passkey, which the app cannot use. Add an authenticator app or text message as a second factor in the web dashboard, then sign in again.
+- **MFA setup required** means the account must set up MFA first. Tap **Open web setup**, finish there, then sign in again.
 
 ### Alerts or devices not loading
 
 - Pull down to refresh the list to trigger a new API request.
-- Verify network connectivity and confirm the API server URL is correct (set via `EXPO_PUBLIC_API_URL` environment variable, defaults to `http://localhost:3001`).
+- Verify network connectivity and confirm the server is correct: it is shown under **Server** on the sign-in screen. (In your own build, `EXPO_PUBLIC_API_URL` sets the default server; a release build fails without it.)
 - Check that the user's JWT token has not expired. The app will attempt a token refresh via `POST /api/v1/auth/refresh` automatically, but if the refresh token is also expired, the user must log in again.
 
 ### Systems shows "Some data could not be refreshed."
 
-One of the fleet queries behind the Systems tab failed while the others succeeded. The app now says so rather than rendering a partially loaded fleet as if it were complete. Pull to refresh; if the message persists, check connectivity to the API.
+One of the fleet queries behind the Systems tab failed while the others succeeded. Pull to refresh; if the message persists, check connectivity to the API.
 
 ### Device actions fail
 

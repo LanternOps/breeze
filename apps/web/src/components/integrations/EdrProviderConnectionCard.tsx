@@ -160,6 +160,8 @@ export default function EdrProviderConnectionCard({
   const detection = parseInterval(detectionInterval);
   const inventory = parseInterval(inventoryInterval);
   const enteredCreds = editingCredentials && fields.some((f) => (creds[f.name] ?? "").trim() !== "");
+  // The test uses what is stored, so its answer would not be about these.
+  const credentialsTyped = enteredCreds || (editingCredentials && baseUrl.trim() !== "");
   const missingRequired = enteredCreds && fields.some((f) => f.required && (creds[f.name] ?? "").trim() === "");
   const saveDisabled = busy !== null || !name.trim() || detection === undefined || inventory === undefined || missingRequired;
   const actions = Array.isArray(connection.capabilitiesSnapshot?.actions)
@@ -613,11 +615,16 @@ export default function EdrProviderConnectionCard({
             </div>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" data-testid="edr-connection-test" disabled={busy !== null} onClick={() => void handleTest()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" data-testid="edr-connection-test" disabled={busy !== null || credentialsTyped} aria-describedby={credentialsTyped ? `edr-test-needs-save-${connection.id}` : undefined} onClick={() => void handleTest()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Activity className="h-4 w-4" />}
               {t("edrProviders.test")}
             </button>
+            {credentialsTyped && (
+              <p id={`edr-test-needs-save-${connection.id}`} data-testid="edr-connection-test-needs-save" className="text-xs text-muted-foreground">
+                {t("connectionCard.testNeedsSave")}
+              </p>
+            )}
             <button type="button" data-testid="edr-connection-sync" disabled={busy !== null} onClick={() => void handleSync()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               <RefreshCw className="h-4 w-4" /> {t("edrProviders.syncNow")}
             </button>

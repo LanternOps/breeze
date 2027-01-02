@@ -2616,7 +2616,7 @@ describe('TicketWorkbench due-date editor', () => {
     expect(screen.getByTestId('ticket-workbench-due')).toBeInTheDocument();
   });
 
-  it('PATCHes dueDate when the date input changes', async () => {
+  it('PATCHes dueDate when the date input is left', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ dueDate: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -2624,6 +2624,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '2026-07-15' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(
@@ -2644,6 +2645,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(
@@ -3386,6 +3388,7 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
   // Review #1 (#3776): rate-less entries are never billed at zero; the response
   // lists them under missingRate so the tech can set a rate and try again.
   it('lists missingRate entries from a partial success with a link to set a rate', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3405,13 +3408,22 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await clickCreateInvoice();
     const row = await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(row.textContent).toContain('Unrated work');
-    expect(row.textContent).toContain('1.50');
+    expect(row).toHaveTextContent('Hours: 1.5');
     expect(navigateTo).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+    // The draft exists: creating the invoice again alone would put the same work on a second one.
+    const dialog = screen.getByTestId('ticket-invoice-blocked');
+    expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
+    expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
+    // A press beside it keeps the list: reading it again would make a second draft.
+    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByTestId('ticket-invoice-blocked')).toBeInTheDocument();
   });
 
   it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3429,12 +3441,13 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
-    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4&entry=te-9');
+    // Several entries need a rate, and the list stands only here.
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9')).toHaveAttribute('target', '_blank');
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {
+  it('on 409 ALL_MISSING_RATE says who can set the rate to a person who may not, and links to no draft', async () => {
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3452,7 +3465,10 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-invoice-set-rate-te-9')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-rate-rights')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/set a rate and create the invoice again/);
+    expect(screen.getByTestId('ticket-invoice-blocked')).not.toHaveTextContent(/delete the draft/);
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
     expect(screen.queryByTestId(/^ticket-assemble-in-/)).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
@@ -3923,7 +3939,8 @@ describe('TicketWorkbench — Offboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders on the real workbench and opens the form with the person empty and the requester only suggested', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat' }), { flag: true });
@@ -4011,7 +4028,8 @@ describe('TicketWorkbench — Onboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders beside the offboard launcher and opens the onboarding form with the requester as manager', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat Requester' }), { flag: true });

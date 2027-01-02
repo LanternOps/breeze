@@ -243,6 +243,9 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
             <tbody className="divide-y">
               {state.clients.map((client) => {
                 const blocked = !!client.block;
+                // Two apps can have one name.
+                const sameName = state.clients.some((c) => c !== client && c.displayName === client.displayName);
+                const name = sameName ? `${client.displayName} (${client.clientId})` : client.displayName;
                 return (
                   <tr key={client.clientId}>
                     <td className="px-4 py-3">
@@ -290,6 +293,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                         <button
                           type="button"
                           onClick={() => ask({ action: 'unblock', client })}
+                          aria-label={t('admin.orgConnectedAppsPage.actions.unblockApp', { name })}
                           className="whitespace-nowrap inline-flex h-9 items-center gap-1 rounded-md border border-emerald-500/40 px-3 text-sm font-medium text-emerald-700 transition hover:bg-emerald-500/10 dark:text-emerald-400"
                         >
                           <Undo2 className="h-3.5 w-3.5" /> {t('admin.orgConnectedAppsPage.actions.unblock')}
@@ -298,6 +302,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                         <button
                           type="button"
                           onClick={() => ask({ action: 'block', client })}
+                          aria-label={t('admin.orgConnectedAppsPage.actions.blockAppOrgWide', { name })}
                           className="whitespace-nowrap inline-flex h-9 items-center gap-1 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                         >
                           <Ban className="h-3.5 w-3.5" /> {t('admin.orgConnectedAppsPage.actions.blockOrgWide')}

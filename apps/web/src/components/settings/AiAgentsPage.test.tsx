@@ -1901,7 +1901,59 @@ describe('AiAgentsPage running-state badge (#4187 UI critique 3)', () => {
 });
 
 describe('AiAgentsPage findings-to-review badge (#4187 UI critique 3, P0)', () => {
-  it('renders a warning badge naming how many findings need review, linking to the agent\'s runs', async () => {
+  const LAST_RUN = {
+    lastRunAt: '2026-08-30T12:00:00.000Z',
+    lastRunStatus: 'completed' as const,
+    lastRunFindingsToReview: 3,
+    lastRunId: 'run-9',
+    lastRunOrgId: 'org-1',
+  };
+
+  it('opens the run itself from the findings and from the last run', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, ...LAST_RUN }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByRole('link', { name: '3 findings to review' })).toHaveAttribute('href', '/ai-agents/runs/run-9');
+    expect(screen.getByRole('link', { name: /^Last run / })).toHaveAttribute('href', '/ai-agents/runs/run-9');
+  });
+
+  it('names the organization of the run while the header names another one', async () => {
+    orgState.current = {
+      ...orgState.current,
+      currentOrgId: 'org-2',
+      allOrgs: false,
+      organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }],
+    };
+    mockEndpoints([{ ...PARTNER_AGENT, ...LAST_RUN }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agent-lastrun-org-a1')).toHaveTextContent('Acme');
+    expect(screen.getByRole('link', { name: '3 findings to review' })).toHaveAttribute('href', '/ai-agents/runs/run-9');
+  });
+
+  it('names no organization where the header or the row names it already', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
+    mockEndpoints([{ ...PARTNER_AGENT, ...LAST_RUN }]);
+    const { unmount } = render(<AiAgentsPage />);
+    await screen.findByTestId('ai-agent-lastrun-a1');
+    expect(screen.queryByTestId('ai-agent-lastrun-org-a1')).toBeNull();
+    unmount();
+
+    orgState.current = { ...orgState.current, currentOrgId: null, allOrgs: true };
+    mockEndpoints([{ ...ORG_AGENT, ...LAST_RUN }]);
+    render(<AiAgentsPage />);
+    await screen.findByTestId('ai-agent-lastrun-a2');
+    expect(screen.queryByTestId('ai-agent-lastrun-org-a2')).toBeNull();
+  });
+
+  it('says "Blocked" for a last run that was blocked', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, ...LAST_RUN, lastRunStatus: 'blocked' }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByLabelText('Last run outcome: Blocked')).toHaveTextContent(/^Blocked$/);
+  });
+
+  it('keeps the link to the agent\'s runs when the server names no run', async () => {
     mockEndpoints([{
       ...PARTNER_AGENT,
       lastRunAt: '2026-08-30T12:00:00.000Z',
@@ -2142,9 +2194,44 @@ describe('AiAgentsPage — subsystem disabled (#5380)', () => {
     render(<AiAgentsPage />);
 
     const skips = await screen.findByTestId('ai-agents-skip-trace');
-    expect(skips.textContent).toContain('17');
-    expect(skips.textContent).toContain('kill_switch_off');
-    expect(skips.textContent).toContain('15');
+    expect(skips).toHaveTextContent(
+      '17 trigger(s) skipped recently — agents were switched off on this server (15), the agent was still in its cooldown (2)',
+    );
+  });
+
+  it('names every cause of a skip reason that the server gives for several', async () => {
+    mockEndpoints([PARTNER_AGENT], {
+      ...SYSTEM_OFF,
+      skips: {
+        retentionHours: 48,
+        total: 6,
+        reasons: [
+          { reason: 'org_budget_exceeded', count: 3, firstAt: null, lastAt: null },
+          { reason: 'workspace_capability_missing', count: 2, firstAt: null, lastAt: null },
+          { reason: 'analysis_region_unavailable', count: 1, firstAt: null, lastAt: null },
+        ],
+      },
+    });
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agents-skip-trace')).toHaveTextContent(
+      '— AI is off for this organization, or its budget or credits are used up (3), '
+      + 'the agent may not use the analysis tools (2), this server has no valid region set for analysis (1)',
+    );
+  });
+
+  it('shows a skip reason this page has no words for as readable text', async () => {
+    mockEndpoints([PARTNER_AGENT], {
+      ...SYSTEM_OFF,
+      skips: {
+        retentionHours: 48,
+        total: 4,
+        reasons: [{ reason: 'some_later_reason', count: 4, firstAt: null, lastAt: null }],
+      },
+    });
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agents-skip-trace')).toHaveTextContent('— some later reason (4)');
   });
 
   it('renders no skip trace when the counter store could not answer', async () => {

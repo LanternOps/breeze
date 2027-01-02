@@ -282,3 +282,22 @@ describe('OrgServiceTab', () => {
     });
   });
 });
+
+describe('the upcoming list on a small screen', () => {
+  it('gives the name a line of its own below sm, with the contract under it, and never cuts it', async () => {
+    const name = `Restore test ${'x'.repeat(50)}`;
+    const row = deliverable({ name, contractId: 'c-1', contractName: 'Managed services', nextDue: isoDaysFromToday(5) });
+    render(<OrgServiceTab orgId={ORG_ID} orgFetch={fetchFor([row])} />);
+
+    const button = await screen.findByRole('button', { name });
+    const item = button.closest('li')!;
+    // Side by side, a long contract leaves the name no width at all: that starts at sm.
+    expect(item).toHaveClass('flex-col', 'sm:flex-row');
+    expect(item.firstElementChild).toBe(button);
+    expect(item.lastElementChild).toHaveTextContent('Managed services');
+    // jsdom has no layout: these are what lets one long word break and keeps the contract to its half.
+    expect(button).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+    expect(button).not.toHaveClass('truncate');
+    expect(item.lastElementChild).toHaveClass('sm:max-w-[50%]');
+  });
+});

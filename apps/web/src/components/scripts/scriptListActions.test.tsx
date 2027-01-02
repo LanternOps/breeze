@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -48,7 +48,7 @@ function setup(opts: Partial<ScriptListActionOptions> = {}) {
   const options: ScriptListActionOptions = {
     scripts: [script(), script({ id: 's2', name: 'Other' })],
     categories: ['maintenance', 'security'],
-    onRun: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
+    onRun: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
     ...opts,
   };
   const hook = renderHook(() => useScriptListActions(options));
@@ -62,7 +62,19 @@ function setup(opts: Partial<ScriptListActionOptions> = {}) {
   return { options, hook, action, rerenderDialogs };
 }
 
+/** Answers the question with yes and lets the time for Undo go by. */
+async function confirmDelete() {
+  vi.useFakeTimers();
+  act(() => { fireEvent.click(screen.getByTestId('script-bulk-delete-confirm')); });
+  expect(fetchMock).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+}
+const deleted = vi.fn();
+window.addEventListener('breeze:scripts-deleted', deleted);
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
+  deleted.mockReset();
   fetchMock.mockReset();
   showToastMock.mockReset();
   runActionSpy.calls = [];
@@ -80,11 +92,9 @@ describe('useScriptListActions', () => {
   it('row actions hand the page the script of the row', async () => {
     const { action, options } = setup({ onDuplicate: vi.fn() });
     await action('run').run({ mode: 'ids', ids: ['s2'], facts: [] });
-    await action('edit').run({ mode: 'ids', ids: ['s1'], facts: [] });
     await action('delete').run({ mode: 'ids', ids: ['s2'], facts: [] });
     await action('duplicate').run({ mode: 'ids', ids: ['s1'], facts: [] });
     expect(options.onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
-    expect(options.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
     expect(options.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
     expect(options.onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
   });
@@ -112,22 +122,43 @@ describe('useScriptListActions', () => {
     });
     rerenderDialogs();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId('script-bulk-delete-dialog')).toBeInTheDocument();
+    const question = screen.getByTestId('script-bulk-delete-dialog');
+    expect(question).toHaveTextContent('Delete these 2 scripts?');
+    expect(question).toHaveTextContent('Cleanup, Other');
+    expect(question).toHaveTextContent('Jobs and flows that use them can no longer run them. You can undo this for 20 seconds after you confirm.');
+  });
+
+  it('one ticked script is asked about in the words of its row', async () => {
+    const { action, rerenderDialogs } = setup();
+    await act(async () => { await action('bulkDelete').run({ mode: 'ids', ids: ['s2'], facts: [] }); });
+    rerenderDialogs();
+    expect(screen.getByTestId('script-bulk-delete-dialog')).toHaveTextContent('Delete “Other”?');
+  });
+
+  it('Undo stops a confirmed bulk Delete', async () => {
+    const { action, rerenderDialogs } = setup();
+    await act(async () => { await action('bulkDelete').run({ mode: 'ids', ids: ['s1', 's2'], facts: [] }); });
+    rerenderDialogs();
+    vi.useFakeTimers();
+    act(() => { fireEvent.click(screen.getByTestId('script-bulk-delete-confirm')); });
+    const undo = showToastMock.mock.calls.map(([toast]) => toast).find((toast) => toast.type === 'undo');
+    expect(undo.message).toBe('Deleting 2 scripts…');
+    act(() => undo.onUndo());
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('confirming bulk Delete posts the ids through runAction and reports the result', async () => {
     fetchMock.mockResolvedValue(json(bulkResult({
       total: 3, succeeded: 2, skipped: 1, skippedReasons: { SYSTEM_SCRIPT_READ_ONLY: 1 },
     })));
-    const { action, rerenderDialogs, options } = setup();
+    const { action, rerenderDialogs } = setup();
     await act(async () => {
       await action('bulkDelete').run({ mode: 'ids', ids: ['s1', 's2', 's3'], facts: [] });
     });
     rerenderDialogs();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('script-bulk-delete-confirm'));
-    });
-    await waitFor(() => expect(options.onChanged).toHaveBeenCalled());
+    await confirmDelete();
+    expect(deleted).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('/scripts/bulk');
     expect(init.method).toBe('POST');
@@ -171,17 +202,14 @@ describe('useScriptListActions', () => {
 
   it('a refused request is toasted by runAction and does not refresh the list', async () => {
     fetchMock.mockResolvedValue(json({ error: 'Nope', code: 'FORBIDDEN' }, 403));
-    const { action, rerenderDialogs, options } = setup();
+    const { action, rerenderDialogs } = setup();
     await act(async () => {
       await action('bulkDelete').run({ mode: 'ids', ids: ['s1'], facts: [] });
     });
     rerenderDialogs();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('script-bulk-delete-confirm'));
-    });
-    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
-    expect(showToastMock.mock.calls[0]![0].type).toBe('error');
-    expect(options.onChanged).not.toHaveBeenCalled();
+    await confirmDelete();
+    expect(showToastMock.mock.calls.map(([toast]) => toast.type)).toEqual(['undo', 'error']);
+    expect(deleted).not.toHaveBeenCalled();
   });
 
   it('refuses an all-matching target: scripts bulk takes ticked rows only', async () => {

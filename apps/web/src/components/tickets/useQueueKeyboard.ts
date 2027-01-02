@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { isFormDirtyBlocking, shouldHandleBareKey } from '@/lib/keyboard/bareKeyGuard';
+import { isFormDirtyBlocking, isPrintableKey, isTypingContext, shouldHandleBareKey } from '@/lib/keyboard/bareKeyGuard';
 import { QUEUE_SHORTCUTS, type QueueAction } from './queueShortcuts';
 
 export interface QueueKeyboardHandlers {
@@ -54,7 +54,11 @@ export function useQueueKeyboard(handlers: QueueKeyboardHandlers): void {
       const h = latest.current;
       // j/k only move the selection and must keep working when held down, so
       // they skip the typing-cadence check (they still feed the clock).
-      const bare = shouldHandleBareKey(e, { ignoreCadence: e.key === 'j' || e.key === 'k' });
+      // The "Character-key shortcuts" setting is for letters, digits and signs:
+      // with it off, the arrows and Enter are the only way through the queue.
+      const bare = isPrintableKey(e)
+        ? shouldHandleBareKey(e, { ignoreCadence: e.key === 'j' || e.key === 'k' })
+        : !isTypingContext(e);
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') { h.onEscape(e); return; } // Escape works even from inputs (blur + back)
       // A widget already handled this key (a queue row's own Enter, a menu):

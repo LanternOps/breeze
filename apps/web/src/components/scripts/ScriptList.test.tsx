@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -43,6 +43,7 @@ function json(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
 }
 
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   fetchMock.mockReset();
   showToastMock.mockReset();
@@ -95,15 +96,13 @@ describe('ScriptList on the shared list', () => {
   it('keeps Run inline and Edit, Delete in the row menu', async () => {
     const user = userEvent.setup();
     const onRun = vi.fn();
-    const onEdit = vi.fn();
     const onDelete = vi.fn();
-    render(<ScriptList scripts={[script(1)]} onRun={onRun} onEdit={onEdit} onDelete={onDelete} />);
+    render(<ScriptList scripts={[script(1)]} onRun={onRun} onDelete={onDelete} />);
     await user.click(await inTable().findByTestId('script-inline-run-script-1'));
     await waitFor(() => expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
     await user.click(inTable().getByTestId('script-menu-script-1'));
-    await user.click(await screen.findByTestId('script-action-edit-script-1'));
-    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
-    await user.click(inTable().getByTestId('script-menu-script-1'));
+    expect(await screen.findByTestId('script-action-edit-script-1')).toHaveAttribute('href', '/scripts/script-1');
+    expect(screen.getByTestId('script-action-runs-script-1')).toHaveAttribute('href', '/scripts/script-1/executions');
     await user.click(await screen.findByTestId('script-action-delete-script-1'));
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
   });
@@ -133,18 +132,20 @@ describe('ScriptList on the shared list', () => {
     fetchMock.mockResolvedValue(json({
       batchId: 'b', total: 2, succeeded: 2, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [],
     }));
-    const onChanged = vi.fn();
-    render(<ScriptList scripts={[script(1), script(2), script(3)]} onChanged={onChanged} />);
+    render(<ScriptList scripts={[script(1), script(2), script(3)]} />);
     fireEvent.click(await screen.findByTestId('script-table-select-script-1'));
     fireEvent.click(screen.getByTestId('script-table-select-script-2'));
     fireEvent.click(await screen.findByTestId('script-bulk-action-bulkDelete'));
     expect(fetchMock).not.toHaveBeenCalled();
     const dialog = await screen.findByTestId('script-bulk-delete-dialog');
-    expect(within(dialog).getByText(/\(2\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Delete these 2 scripts?')).toBeInTheDocument();
+    vi.useFakeTimers();
     await act(async () => {
       fireEvent.click(screen.getByTestId('script-bulk-delete-confirm'));
     });
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    vi.useRealTimers();
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ action: 'delete', ids: ['script-1', 'script-2'] });
   });
 

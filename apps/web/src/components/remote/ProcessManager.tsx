@@ -1,12 +1,9 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Search,
   RefreshCw,
   X,
-  ChevronUp,
-  ChevronDown,
   AlertCircle,
-  AlertTriangle,
   Cpu,
   HardDrive,
   Activity,
@@ -15,9 +12,11 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { Dialog } from '../shared/Dialog';
+import { SortableTh } from '../shared/SortableTh';
+import { useListFocus } from '../shared/list/useListFocus';
+import { useRetrying } from './useRetrying';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
-import { UnverifiedOperationError } from './fileOperations';
+import { useDeviceQuestion } from './useDeviceQuestion';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -50,12 +49,16 @@ export type ProcessManagerProps = {
   /** How many processes the device has, when it listed only a part of them. */
   totalOnDevice?: number | null;
   onRefresh?: () => void;
-  onKillProcess?: (pid: number) => Promise<void>;
+  /** Checks with the device that it is still this process. Ends once the list was read again. */
+  onKillProcess?: (pid: number, name: string) => Promise<void>;
   onGetProcess?: (pid: number) => Promise<Process>;
 };
 
 type SortField = 'pid' | 'name' | 'user' | 'cpuPercent' | 'memoryMb';
 type SortOrder = 'asc' | 'desc';
+
+/** A device gives the number of an ended process to another one, so the name is part of it. */
+const keyOf = (proc: Process) => `${proc.pid}:${proc.name}`;
 
 function formatMemory(mb: number): string {
   if (mb < 1) return formatNumber(mb * 1024, { maximumFractionDigits: 0 }) + ' KB';
@@ -75,7 +78,7 @@ function formatStartTime(dateString?: string): string {
 
 export default function ProcessManager({
   deviceId,
-  deviceName = 'Device',
+  deviceName,
   processes: externalProcesses,
   loading: externalLoading,
   loadError,
@@ -90,14 +93,14 @@ export default function ProcessManager({
   const [query, setQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('cpuPercent');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
-  const [selectedPid, setSelectedPid] = useState<number | null>(null);
-  const [expandedPid, setExpandedPid] = useState<number | null>(null);
-  const [processDetails, setProcessDetails] = useState<Record<number, Process>>({});
-  const [detailLoading, setDetailLoading] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [processDetails, setProcessDetails] = useState<Record<string, Process>>({});
+  const [detailLoading, setDetailLoading] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const [showKillModal, setShowKillModal] = useState(false);
-  const [killingPid, setKillingPid] = useState<number | null>(null);
-  const [killError, setKillError] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { ask, running: killing, dialog: question } = useDeviceQuestion(rootRef);
+  useListFocus(rootRef, t('processManager.title'));
 
   // Use external data if provided, otherwise use internal state
   const processes = externalProcesses ?? internalProcesses;
@@ -172,77 +175,66 @@ export default function ProcessManager({
     // No-op when onRefresh is not provided; process data comes from external props
   }, [onRefresh]);
 
-  // Handle kill process
-  const handleKillProcess = useCallback(async (pid: number) => {
-    setKillingPid(pid);
-    setKillError(null);
-
-    try {
-      if (onKillProcess) {
-        await onKillProcess(pid);
-      } else {
-        throw new Error(t('processManager.errors.handlerNotConfigured'));
-      }
-      setShowKillModal(false);
-      setSelectedPid(null);
-      setExpandedPid(null);
-    } catch (error) {
-      // The page has said that nobody knows, and read the list again: the
-      // question on screen is about a process that may be gone.
-      if (error instanceof UnverifiedOperationError) {
-        setShowKillModal(false);
-        return;
-      }
-      setKillError(error instanceof Error ? error.message : t('processManager.errors.killFailed'));
-    } finally {
-      setKillingPid(null);
-    }
-  }, [onKillProcess, t]);
+  const askKill = (proc: Process) => {
+    setSelected(keyOf(proc));
+    ask({
+      title: t('processManager.question.title'),
+      message: t('processManager.question.body', { name: proc.name, pid: proc.pid, device: deviceName ?? t('remoteToolsPage.thisDevice') }),
+      confirmLabel: t('processManager.killProcess'),
+      variant: 'destructive',
+      row: keyOf(proc),
+      run: async () => {
+        if (!onKillProcess) throw new Error(t('processManager.errors.handlerNotConfigured'));
+        await onKillProcess(proc.pid, proc.name);
+        setSelected(null);
+        setExpanded(null);
+      },
+    });
+  };
 
   // Auto-refresh effect
   useEffect(() => {
-    if (!autoRefresh) return;
+    // Not while a process is ended: that reads the list itself, and the question waits for it.
+    if (!autoRefresh || killing) return;
 
     const interval = setInterval(() => {
       handleRefresh();
     }, 5000);
 
     return () => clearInterval(interval);
-  }, [autoRefresh, handleRefresh]);
+  }, [autoRefresh, killing, handleRefresh]);
 
   // Row click handler — fetches full process details on expand
   const handleRowClick = useCallback((proc: Process) => {
-    if (expandedPid === proc.pid) {
-      setExpandedPid(null);
+    const key = keyOf(proc);
+    if (expanded === key) {
+      setExpanded(null);
     } else {
-      setExpandedPid(proc.pid);
-      if (onGetProcess && !processDetails[proc.pid]) {
-        setDetailLoading(proc.pid);
+      setExpanded(key);
+      if (onGetProcess && !processDetails[key]) {
+        setDetailLoading(key);
         onGetProcess(proc.pid)
-          .then(detail => setProcessDetails(prev => ({ ...prev, [proc.pid]: detail })))
+          .then(detail => {
+            // The device goes by the number alone, which another process may have by now.
+            if (detail.name === proc.name) setProcessDetails(prev => ({ ...prev, [key]: detail }));
+          })
           .catch((err) => {
             console.error(`Failed to fetch process details for PID ${proc.pid}:`, err);
           })
-          .finally(() => setDetailLoading(null));
+          // The row opened next may still wait for its own.
+          .finally(() => setDetailLoading(prev => (prev === key ? null : prev)));
       }
     }
-    setSelectedPid(proc.pid);
-  }, [expandedPid, onGetProcess, processDetails]);
+    setSelected(key);
+  }, [expanded, onGetProcess, processDetails]);
 
-  // Sort indicator component
-  const SortIndicator = ({ field }: { field: SortField }) => {
-    if (sortField !== field) return null;
-    return sortOrder === 'asc' ? (
-      <ChevronUp className="h-3 w-3 inline ml-1" />
-    ) : (
-      <ChevronDown className="h-3 w-3 inline ml-1" />
-    );
-  };
+  const refresh = () => { if (!loading) void handleRefresh(); };
+  const { retrying, startRetry } = useRetrying(loading);
 
-  const processToKill = processes.find(p => p.pid === selectedPid);
+  const sortHead = { activeSort: sortField, direction: sortOrder, onSort: handleSort, namespace: 'common', className: 'px-4' };
 
   return (
-    <div className="rounded-lg border bg-card shadow-xs">
+    <div ref={rootRef} className="rounded-lg border bg-card shadow-xs">
       {/* Header */}
       <div className="border-b bg-muted/40 px-4 py-3">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -250,7 +242,7 @@ export default function ProcessManager({
             <Activity className="h-5 w-5 text-muted-foreground" />
             <div>
               <h2 className="text-lg font-semibold">{t('processManager.title')}</h2>
-              <p className="text-sm text-muted-foreground">{deviceName}</p>
+              {deviceName && <p className="text-sm text-muted-foreground">{deviceName}</p>}
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -280,9 +272,9 @@ export default function ProcessManager({
             {/* Refresh button */}
             <button
               type="button"
-              onClick={handleRefresh}
-              disabled={loading}
-              className="flex h-10 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              onClick={refresh}
+              aria-disabled={loading || undefined}
+              className="flex h-10 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
               {t('common:actions.refresh')}
@@ -294,7 +286,7 @@ export default function ProcessManager({
       {/* Resource Summary — a failed fetch yields no counts, so the tiles must
           not print the zeroes they are initialised with: "Processes 0" next to
           an offline device is the exact misread #4935 is about. */}
-      <div className="grid grid-cols-3 gap-4 border-b px-4 py-3" data-testid="processes-tiles">
+      <div className="grid gap-4 border-b px-4 py-3 sm:grid-cols-3" data-testid="processes-tiles">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
             <Activity className="h-5 w-5 text-blue-500" />
@@ -335,76 +327,26 @@ export default function ProcessManager({
       {/* Process Table */}
       <div className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y">
+          <table className="min-w-full divide-y" aria-busy={loading || undefined}>
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="w-8 px-4 py-3" />
-                <th
-                  className="cursor-pointer px-4 py-3 hover:text-foreground"
-                  onClick={() => handleSort('pid')}
-                >
-                  PID
-                  <SortIndicator field="pid" />
-                </th>
-                <th
-                  className="cursor-pointer px-4 py-3 hover:text-foreground"
-                  onClick={() => handleSort('name')}
-                >
-                  {t('processManager.columns.processName')}
-                  <SortIndicator field="name" />
-                </th>
-                <th
-                  className="cursor-pointer px-4 py-3 hover:text-foreground"
-                  onClick={() => handleSort('user')}
-                >
-                  {t('common:labels.user')}
-                  <SortIndicator field="user" />
-                </th>
-                <th
-                  className="cursor-pointer px-4 py-3 text-right hover:text-foreground"
-                  onClick={() => handleSort('cpuPercent')}
-                >
-                  CPU %
-                  <SortIndicator field="cpuPercent" />
-                </th>
-                <th
-                  className="cursor-pointer px-4 py-3 text-right hover:text-foreground"
-                  onClick={() => handleSort('memoryMb')}
-                >
-                  {t('processManager.columns.memory')}
-                  <SortIndicator field="memoryMb" />
-                </th>
-                <th className="px-4 py-3">{t('common:labels.actions')}</th>
+                <SortableTh label="PID" sortKey="pid" {...sortHead} />
+                <SortableTh label={t('processManager.columns.processName')} sortKey="name" {...sortHead} />
+                <SortableTh label={t('common:labels.user')} sortKey="user" {...sortHead} />
+                <SortableTh label="CPU %" sortKey="cpuPercent" align="right" {...sortHead} />
+                <SortableTh label={t('processManager.columns.memory')} sortKey="memoryMb" align="right" {...sortHead} />
+                <th className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading && filteredProcesses.length === 0 ? (
+              {loading && !loadError && processes.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
                   </td>
                 </tr>
-              ) : loadError ? (
-                // Same shape and ordering as the File Browser tab's failure
-                // pane (loading → error → empty → rows). Checked BEFORE the
-                // empty state so a failed fetch can never fall through to
-                // "No Data" (#4935).
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center">
-                    <div className="flex flex-col items-center gap-2">
-                      <AlertCircle className="h-6 w-6 text-red-500" />
-                      <p className="text-sm text-red-500">{loadError}</p>
-                      <button
-                        type="button"
-                        onClick={handleRefresh}
-                        className="text-xs text-primary hover:underline"
-                      >
-                        {t('common:actions.retry')}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : processes.length === 0 ? (
+              ) : loadError ? null : processes.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t('processManager.noData')}
@@ -418,26 +360,41 @@ export default function ProcessManager({
                 </tr>
               ) : (
                 filteredProcesses.map(proc => (
-                  <>
+                  // The key keeps the focus on the same process when a new list moves its row.
+                  <Fragment key={keyOf(proc)}>
                     <tr
-                      key={proc.pid}
+                      data-focus-row={keyOf(proc)}
                       onClick={() => handleRowClick(proc)}
                       className={cn(
                         'cursor-pointer transition hover:bg-muted/40',
-                        selectedPid === proc.pid && 'bg-primary/5',
-                        expandedPid === proc.pid && 'bg-muted/20'
+                        selected === keyOf(proc) && 'bg-primary/5',
+                        expanded === keyOf(proc) && 'bg-muted/20'
                       )}
                     >
                       <td className="px-4 py-3">
                         <ChevronRight
                           className={cn(
                             'h-4 w-4 text-muted-foreground transition-transform',
-                            expandedPid === proc.pid && 'rotate-90'
+                            expanded === keyOf(proc) && 'rotate-90'
                           )}
                         />
                       </td>
                       <td className="px-4 py-3 text-sm font-mono">{proc.pid}</td>
-                      <td className="px-4 py-3 text-sm font-medium">{proc.name}</td>
+                      <td className="px-4 py-3 text-sm font-medium">
+                        <button
+                          type="button"
+                          data-row={keyOf(proc)}
+                          data-focus-first=""
+                          aria-expanded={expanded === keyOf(proc)}
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleRowClick(proc);
+                          }}
+                          className="rounded-sm text-left hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {proc.name}
+                        </button>
+                      </td>
                       <td className="px-4 py-3 text-sm text-muted-foreground">{proc.user}</td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-2">
@@ -462,14 +419,14 @@ export default function ProcessManager({
                       <td className="px-4 py-3 text-right text-sm">
                         {formatMemory(proc.memoryMb)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card">
                         <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=process&processName=${encodeURIComponent(proc.name)}`}
                           onClick={e => e.stopPropagation()}
                           data-testid="monitor-this-process"
                           title={t('processManager.monitorThis')}
-                          aria-label={t('processManager.monitorThis')}
+                          aria-label={t('rowAction', { action: t('processManager.monitorThis'), name: `${proc.name} (PID ${proc.pid})` })}
                           className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
                         >
                           <BellPlus className="h-4 w-4" />
@@ -478,11 +435,11 @@ export default function ProcessManager({
                           type="button"
                           onClick={e => {
                             e.stopPropagation();
-                            setSelectedPid(proc.pid);
-                            setShowKillModal(true);
+                            askKill(proc);
                           }}
                           className="flex h-8 w-8 items-center justify-center rounded-md text-red-500 hover:bg-red-500/10"
                           title={t('processManager.killProcess')}
+                          aria-label={t('rowAction', { action: t('processManager.killProcess'), name: `${proc.name} (PID ${proc.pid})` })}
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -490,11 +447,11 @@ export default function ProcessManager({
                       </td>
                     </tr>
                     {/* Expanded Details Row */}
-                    {expandedPid === proc.pid && (() => {
-                      const detail = processDetails[proc.pid];
-                      const isLoading = detailLoading === proc.pid;
+                    {expanded === keyOf(proc) && (() => {
+                      const detail = processDetails[keyOf(proc)];
+                      const isLoading = detailLoading === keyOf(proc);
                       return (
-                      <tr key={proc.pid + '-details'} className="bg-muted/10">
+                      <tr data-focus-row={keyOf(proc)} className="bg-muted/10">
                         <td colSpan={7} className="px-4 py-4">
                           {isLoading ? (
                             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -533,11 +490,33 @@ export default function ProcessManager({
                       </tr>
                       );
                     })()}
-                  </>
+                  </Fragment>
                 ))
               )}
             </tbody>
           </table>
+          {/* A failed read shows here and never as an empty list (#4935). Always here,
+              so that it is read out once, when it comes. */}
+          <div role="status">
+            {loadError && (
+              <div className="flex flex-col items-center gap-2 px-4 pt-8 text-center">
+                <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
+                <p className={cn('text-sm', retrying ? 'text-muted-foreground' : 'text-destructive')}>{retrying ? t('common:states.loading') : loadError}</p>
+              </div>
+            )}
+          </div>
+          {loadError && (
+            <div className="flex justify-center px-4 pb-8 pt-2">
+              <button
+                type="button"
+                onClick={() => { startRetry(); refresh(); }}
+                aria-disabled={loading || undefined}
+                className="text-xs text-primary hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              >
+                {t('common:actions.retry')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -555,84 +534,7 @@ export default function ProcessManager({
         </div>
       )}
 
-      {/* Kill Confirmation Modal */}
-      {showKillModal && processToKill && (
-        <Dialog
-          open
-          onClose={() => {
-            if (killingPid !== null) return;
-            setShowKillModal(false);
-            setKillError(null);
-          }}
-          title={t('processManager.killProcess')}
-          maxWidth="md"
-          className="p-6"
-        >
-            <div className="flex items-center gap-3 text-red-500">
-              <AlertTriangle className="h-6 w-6" />
-              <h3 className="text-lg font-semibold">{t('processManager.killProcess')}</h3>
-            </div>
-            <p className="mt-4 text-sm text-muted-foreground">
-              {t('processManager.killConfirm')}
-            </p>
-            <div className="mt-4 rounded-md border bg-muted/40 p-3">
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div>
-                  <span className="text-muted-foreground">{t('processManager.pid')}:</span>{' '}
-                  <span className="font-mono">{processToKill.pid}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">{t('common:labels.name')}:</span>{' '}
-                  <span className="font-medium">{processToKill.name}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">{t('common:labels.user')}:</span>{' '}
-                  <span>{processToKill.user}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">{t('processManager.cpu')}:</span>{' '}
-                  <span>{formatPercent(processToKill.cpuPercent / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
-                </div>
-              </div>
-            </div>
-            {killError && (
-              <div className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">
-                {killError}
-              </div>
-            )}
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowKillModal(false);
-                  setKillError(null);
-                }}
-                disabled={killingPid !== null}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleKillProcess(processToKill.pid)}
-                disabled={killingPid !== null}
-                className="flex items-center gap-2 rounded-md bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
-              >
-                {killingPid !== null ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t('processManager.killing')}
-                  </>
-                ) : (
-                  <>
-                    <X className="h-4 w-4" />
-                    {t('processManager.killProcess')}
-                  </>
-                )}
-              </button>
-            </div>
-        </Dialog>
-      )}
+      {question}
     </div>
   );
 }

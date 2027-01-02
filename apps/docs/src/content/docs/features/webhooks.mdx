@@ -11,6 +11,28 @@ Webhooks let you push real-time event notifications from Breeze to any external 
 
 ## Creating a Webhook
 
+You need `organizations:write` and a session with MFA. Users limited to certain sites cannot create or change webhooks.
+
+### In the dashboard
+
+<Steps>
+1. Open **Settings → Integrations → Webhooks**. The bar above the list shows the organization you are working in; **Change** switches it.
+
+2. Click **New Webhook**.
+
+3. If **Ownership** is shown, choose **All organizations** or **This organization only**. Only partner administrators with access to all organizations see it.
+
+4. Enter the **Webhook name** and the **Endpoint URL**, and tick at least one event under **Events**. The form lists the most common events; the API accepts all of them. The form calls `alert.triggered` **Alert Created**.
+
+5. Leave **Payload version** on **v2 (recommended)** unless your receiver expects the original format.
+
+6. Under **Authentication**, choose **HMAC signature** and enter a **Signing secret**, or choose **Bearer token** and enter the token. **Auto-generate** fills in a random value. Copy it now: it is not shown again after you save.
+
+7. Add **Custom Headers** if the receiver needs them, then click **Create Webhook**.
+</Steps>
+
+### Through the API
+
 <Steps>
 1. Choose the events you want to subscribe to (see [Event Types](#event-types) below).
 
@@ -67,14 +89,15 @@ Webhooks let you push real-time event notifications from Breeze to any external 
 | `events` | string[] | Yes | Subscribed event types; `*` receives all events |
 | `payloadVersion` | `1` or `2` | No | Payload version; defaults to `2` |
 | `secret` | string | With HMAC | Signing secret; use a Bearer token header instead when appropriate |
-| `headers` | array of key/value objects | No | Custom request headers |
+| `headers` | array of key/value objects | No | Custom request headers. Names that Breeze or the HTTP client sets (such as `Content-Type`, `User-Agent`, `Host` and any `X-Breeze-…`) are refused |
+| `status` | `active` or `paused` | No | Defaults to `active` |
 | `ownerScope` | `organization` or `partner` | No | Owner of the webhook; defaults to `organization` |
 | `orgId` | UUID string | For organization webhooks created in partner or system scope | Organization that owns the webhook; omit for partner webhooks |
 | `partnerId` | UUID string | For partner webhooks created in system scope | Partner that owns the webhook; partner sessions use their authenticated partner |
 
 ### Organization Scoping
 
-Webhooks belong to one organization or to a partner. Organization webhooks receive that organization's events. Organization sessions use their authenticated organization; partner and system sessions supply `orgId` when creating an organization webhook.
+Webhooks belong to one organization or to a partner. Organization webhooks receive that organization's events. Organization sessions use their authenticated organization; partner and system sessions supply `orgId` when creating an organization webhook (a partner session with a single organization may omit it).
 
 Partner administrators with access to **all** of their partner's organizations can choose **All organizations** when creating a webhook (`ownerScope: "partner"`, without `orgId`). System sessions also supply `partnerId`. Ownership cannot be changed after creation. Organization users and partner users with access to selected organizations cannot see partner webhooks or their delivery history.
 
@@ -88,7 +111,7 @@ An organization's tenant export includes delivery metadata for its own events se
 
 ## Event Types
 
-Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more event type strings in the `events` array when creating or updating a webhook. Use `*` to receive every event. The API rejects an event type that Breeze never publishes with a `400`, so a typo cannot save a webhook that silently never fires. The legacy name `alert.created` is accepted and stored as `alert.triggered`.
+Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more event type strings in the `events` array when creating or updating a webhook. Use `*` to receive every event. The API rejects an unknown event type with a `400`, so a typo cannot save a webhook that silently never fires. It also accepts `script.started`, `patch.available`, `patch.approved`, `patch.rollback`, `remote.session.started`, `remote.session.ended`, `user.login` and `user.logout`, but Breeze does not send these events. The legacy name `alert.created` is accepted and stored as `alert.triggered`.
 
 ### Device Events
 
@@ -115,7 +138,6 @@ Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more e
 
 | Event | Description |
 |-------|-------------|
-| `script.started` | Script execution has begun on a device |
 | `script.completed` | Script execution finished successfully |
 | `script.failed` | Script execution failed or timed out (a cancelled run emits neither) |
 
@@ -126,6 +148,9 @@ Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more e
 | `automation.started` | An automation workflow has begun |
 | `automation.completed` | An automation workflow completed successfully |
 | `automation.failed` | An automation workflow failed |
+| `automation.cancelled` | An automation workflow was cancelled |
+| `flow.run.completed` | A Flow run completed |
+| `flow.run.failed` | A Flow run failed or expired |
 
 ### Policy Events
 
@@ -133,18 +158,15 @@ Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more e
 |-------|-------------|
 | `policy.evaluated` | A configuration policy has been evaluated against a device |
 | `policy.violation` | A device is non-compliant with a policy |
-| `policy.compliant` | A device has returned to compliance |
+| `policy.compliant` | A device was evaluated and is compliant. Sent on every such evaluation, not only when the result changes. Neither this event nor `policy.violation` is sent for a policy that targets devices by tag |
 | `policy.not_assessed` | A compliance rule was not assessed on a device because its organization's probe limit is full |
 
 ### Patch Events
 
 | Event | Description |
 |-------|-------------|
-| `patch.available` | New patches are available for a device |
-| `patch.approved` | A patch has been approved for installation |
 | `patch.installed` | A patch was installed successfully |
 | `patch.failed` | A patch installation failed |
-| `patch.rollback` | A patch has been rolled back |
 
 ### Backup Seeding Events
 
@@ -210,12 +232,14 @@ Integration events report the health of an organization's own connections: an in
 | Event | Description |
 |-------|-------------|
 | `security.score_changed` | A device's security posture score has changed |
-| `remote.session.started` | A remote access session has begun |
-| `remote.session.ended` | A remote access session has ended |
-| `user.login` | A user logged in |
-| `user.logout` | A user logged out |
 | `session.login` | A device user session started |
 | `session.logout` | A device user session ended |
+| `device.isolated`, `device.isolation_released`, `device.isolation_failed` | Result of isolating a device from the network |
+| `incident.created`, `incident.contained`, `incident.escalated`, `incident.closed` | A security incident changed state |
+| `vulnerability.critical_detected`, `vulnerability.remediated` | A critical vulnerability was found, or a finding was fixed |
+| `edr.detection_detected`, `edr.detection_escalated`, `edr.endpoint_unhealthy`, `edr.endpoint_recovered` | Detections and endpoint health from a connected EDR provider |
+| `huntress.incident_created`, `huntress.incident_updated`, `huntress.agent_offline` | Changes synced from Huntress |
+| `backup.verification_failed`, `backup.verification_passed`, `backup.sla_breach` | Backup verification results and missed backup SLAs |
 
 ---
 
@@ -480,7 +504,7 @@ Deliveries use these headers; signature and replay headers apply as noted:
 |--------|-------------|
 | `Content-Type` | `application/json` |
 | `User-Agent` | `Breeze-Webhooks/1.0` |
-| `X-Breeze-Delivery-Id` | Unique ID for this delivery attempt |
+| `X-Breeze-Delivery-Id` | ID of the delivery record. Automatic retries of the same delivery keep it; a manual retry gets a new one |
 | `X-Breeze-Event-Id` | The event ID from the payload |
 | `X-Breeze-Event-Type` | The event type string |
 | `X-Breeze-Timestamp` | Unix timestamp (milliseconds) of the delivery attempt |
@@ -488,7 +512,7 @@ Deliveries use these headers; signature and replay headers apply as noted:
 | `X-Breeze-Signature-Timestamp` | Timestamp used in the signature computation |
 | `X-Breeze-Replay-Of` | Original event id on a manual retry, in either payload version; absent on original deliveries |
 
-Any custom headers configured on the webhook are merged into the request after the standard headers.
+Any custom headers configured on the webhook are sent as well. They cannot replace the headers above.
 
 ---
 
@@ -630,9 +654,9 @@ This outline uses a low-code automation platform such as Rewst between Breeze an
 
 Every webhook maintains a paginated delivery history. Each delivery record captures the event type, payload, response details, and retry state. The list returns status and timing only; the event payload and the receiver's response body are not included. Reading the history requires `webhooks:read`.
 
-On **Settings → Integrations → Webhooks**, select a webhook to see its deliveries, newest first, 50 on a page. **Columns** chooses what the table shows. **Retry** stands beside each delivery and is available for failed ones, with `organizations:write`.
+On **Settings → Integrations → Webhooks**, select a webhook to see its deliveries, newest first, 50 on a page. **Columns** chooses what the table shows. **Retry** stands beside each delivery and is available for failed ones, with `organizations:write`, while the webhook is active. The list shows the statuses **Success**, **Failed**, **Pending** and **Waiting to try again** (the API's `scheduled`).
 
-From v0.124.0, delivered and failed records are kept for **90 days** by default and then removed by a nightly job; records that are still pending, scheduled or retrying are never removed. Self-hosters can change the window with the webhook delivery retention variables in [Environment Variables](/deploy/environment/). A webhook whose delivery ends `failed` after its last attempt, with no later success, opens a connection-health incident on **Settings → Integrations**. For a dead endpoint, that is about 21 hours after the first failed attempt, rather than minutes. Decrypt failures open an incident immediately. See [Connection Health Checks](/features/notifications/#connection-health-checks).
+From v0.124.0, delivered and failed records are kept for **90 days** by default and then removed by a nightly job; records that are still pending, scheduled or retrying are never removed, and the latest failure is kept until the webhook delivers again. Self-hosters can change the window with the webhook delivery retention variables in [Environment Variables](/deploy/environment/). A webhook whose delivery ends `failed` after its last attempt, with no later success, opens a connection-health incident on **Settings → Integrations → Connection health**. For a dead endpoint, that is about 21 hours after the first failed attempt, rather than minutes. Decrypt failures open an incident immediately. See [Connection Health Checks](/features/notifications/#connection-health-checks).
 
 ### Listing Deliveries
 
@@ -722,14 +746,18 @@ Response (202 Accepted):
 ```
 
 <Aside>
-  Only deliveries with status `failed` can be retried. Attempting to retry a delivery with any other status returns a `400` error.
+  Only deliveries with status `failed` can be retried. Attempting to retry a delivery with any other status returns a `400` error. A webhook that is not active returns `409`.
 </Aside>
 
 ---
 
 ## Testing a Webhook
 
-Send a test delivery to verify that your endpoint is reachable and correctly processing payloads:
+Send a test delivery to verify that your endpoint is reachable and correctly processing payloads.
+
+In the dashboard, select the webhook, choose a **Test event** under **Webhook details** and click **Test webhook**. The test carries the name of the chosen event, but its data is a fixed test message, not the data of a real event. The result appears in **Delivery History**. The webhook must be active.
+
+Through the API:
 
 ```bash
 POST /webhooks/:id/test
@@ -766,7 +794,9 @@ The test endpoint returns 202 Accepted even when queuing fails: the delivery sta
 
 ## Updating a Webhook
 
-Update any combination of name, URL, secret, events, headers, status, or payload version:
+In the dashboard, select the webhook and click **Edit webhook**, change the fields and click **Save Changes**. To stop deliveries, click the status in the list: it switches between **Active** and **Disabled**.
+
+Through the API, update any combination of name, URL, secret, events, headers, status, or payload version:
 
 ```bash
 PATCH /webhooks/:id
@@ -794,16 +824,18 @@ All update fields are optional.
 | Status Value | Description |
 |--------------|-------------|
 | `active` | Webhook is enabled and will receive deliveries |
-| `paused` | Webhook is temporarily disabled; no deliveries are sent |
-| `failed` | Webhook has been marked as failed (can be set manually or by the system) |
+| `paused` | Webhook is temporarily disabled; no deliveries are sent. Shown as **Disabled** in the dashboard |
+| `failed` | Set through the API only; no deliveries are sent. Shown as **Disabled** in the dashboard |
 
 <Aside>
-  When you update the `url` field, the new URL goes through the same SSRF safety validation (see [URL Safety Validation](#url-safety-validation)) as during creation.
+  When you update the `url` field, the new URL goes through the same SSRF safety validation (see [URL Safety Validation](#url-safety-validation)) as during creation. If the new URL has a different origin (scheme, host or port), enter every custom header value and the bearer token again in the same update; stored values are not sent to a new origin.
 </Aside>
 
 ---
 
 ## Deleting a Webhook
+
+In the dashboard, click the trash icon in the webhook's row and confirm. Through the API:
 
 ```bash
 DELETE /webhooks/:id
@@ -828,7 +860,7 @@ Breeze validates webhook URLs at both creation time and delivery time to prevent
 
 **Self-hosted deployments** (`IS_HOSTED=false`) may point webhooks at private RFC 1918/ULA addresses on their own network — an on-prem SIEM or ticketing system, for example — and plain `http://` is permitted **only** when the target resolves to such a private address. Public destinations still require HTTPS, and cloud-metadata, loopback, and link-local addresses are blocked in every configuration.
 
-**At delivery time**, the worker re-validates the URL before every delivery attempt. If the URL has become unsafe (e.g., DNS now resolves to a private IP), the delivery fails immediately without making an HTTP request.
+**At delivery time**, the worker re-validates the URL before every delivery attempt. If the URL has become unsafe (e.g., DNS now resolves to a private IP), the attempt fails without making an HTTP request and follows the normal [retry schedule](#retry-logic).
 
 ---
 
@@ -836,7 +868,7 @@ Breeze validates webhook URLs at both creation time and delivery time to prevent
 
 | Method | Path | Description |
 |--------|------|-------------|
-| **GET** | `/webhooks` | List accessible webhooks (paginated, filterable by `status`, `ownerScope`, and `orgId`; an `orgId` filter returns only that organization's own webhooks) |
+| **GET** | `/webhooks` | List accessible webhooks (paginated, filterable by `status`, `ownerScope`, and `orgId`; an `orgId` filter returns that organization's own webhooks, plus the partner's webhooks when you may manage those) |
 | **POST** | `/webhooks` | Create a new webhook |
 | **GET** | `/webhooks/:id` | Get webhook details including delivery statistics |
 | **PATCH** | `/webhooks/:id` | Update webhook name, URL, secret, events, headers, status, or payload version |
@@ -848,9 +880,9 @@ Breeze validates webhook URLs at both creation time and delivery time to prevent
 All webhook routes require authentication and are scoped to `organization`, `partner`, or `system` roles. They also require a permission:
 
 - **Reading** (`GET /webhooks`, `GET /webhooks/:id`, `GET /webhooks/:id/deliveries`) requires `webhooks:read`. The AI assistant's `query_webhooks` tool requires the same permission.
-- **Managing** (create, update, delete, test, retry) requires `organizations:write`.
+- **Managing** (create, update, delete, test, retry) requires `organizations:write` and a session with MFA. Users limited to certain sites are refused.
 
-`webhooks:read` is granted by default to Org Admin, Org Technician and Partner Technician; Partner Admin holds it through `*:*`. In the dashboard, a user without `webhooks:read` does not see the Webhooks tab under Integrations, and a user without `organizations:write` sees webhooks and their delivery history without the create, edit, delete, test, pause/resume or retry controls. See [Users & Roles](/reference/users-and-roles/#permission-model) to grant either permission to a role.
+`webhooks:read` is granted by default to Org Admin, Org Technician and Partner Technician; Partner Admin holds it through `*:*`. In the dashboard, a user without `webhooks:read` does not see **Webhooks** in the Integrations menu, and a user without `organizations:write` sees webhooks and their delivery history without the create, edit, delete, test, pause/resume or retry controls. See [Users & Roles](/reference/users-and-roles/#permission-model) to grant either permission to a role.
 
 <Aside type="caution" title="Upgrading to v0.122.1: some roles lose webhook visibility">
   Before v0.122.1, `organizations:read` was enough to view webhooks. The upgrade grants `webhooks:read` to the built-in roles above and to every custom role that holds `organizations:write`, but not to viewer, billing or security-approver roles. **Partner Viewer** and **Partner Security Approver** no longer see webhooks, and a **custom role with `organizations:read` but not `organizations:write` loses access to webhooks and their delivery history until an administrator adds `webhooks:read` to it** under **Settings → Roles**. Self-hosters can find those roles in the upgrade log: the migration logs a `webhooks-read-permission:` warning with their count and up to 20 names.
@@ -865,7 +897,8 @@ All webhook routes require authentication and are scoped to `organization`, `par
 | Column | Type | Description |
 |--------|------|-------------|
 | `id` | UUID | Primary key |
-| `org_id` | UUID | Organization this webhook belongs to |
+| `org_id` | UUID, nullable | Organization this webhook belongs to; null for partner webhooks |
+| `partner_id` | UUID, nullable | Partner this webhook belongs to; null for organization webhooks |
 | `name` | varchar(255) | Display name |
 | `url` | text | Destination URL (HTTPS; self-hosted deployments may use HTTP to private addresses); encrypted at rest using AES. GET responses strip any credentials embedded in the URL (HTTP basic-auth userinfo and signed query tokens) before returning it. |
 | `secret` | text | Encrypted HMAC signing secret (AES-256-GCM) |
@@ -888,6 +921,7 @@ All webhook routes require authentication and are scoped to `organization`, `par
 |--------|------|-------------|
 | `id` | UUID | Primary key |
 | `webhook_id` | UUID | Foreign key to `webhooks` |
+| `org_id` | UUID, nullable | Organization the event belongs to; null for partner-webhook test sends |
 | `event_type` | varchar(100) | The event type that triggered this delivery |
 | `event_id` | varchar(100) | The unique event ID |
 | `payload` | JSONB | The stored event data sent to the endpoint |
@@ -914,7 +948,7 @@ All webhook routes require authentication and are scoped to `organization`, `par
 On hosted Breeze, the URL must use HTTPS and must not resolve to a private, loopback, or link-local IP address (on self-hosted deployments, private RFC 1918/ULA targets are allowed — see [URL Safety Validation](#url-safety-validation)). Hostnames like `localhost`, `*.localhost`, and `*.local` are always blocked. If the hostname cannot be resolved via DNS, creation will fail.
 
 **Webhook is not receiving events.**
-Check the webhook status -- if it is `paused` or `failed`, deliveries are not processed. Verify that the `events` array includes the event types you expect. Use `POST /webhooks/:id/test` to confirm the endpoint is reachable.
+Check the webhook status: if it is **Disabled** (`paused` or `failed` in the API), deliveries are not processed. Verify that the `events` array includes the event types you expect. Use `POST /webhooks/:id/test` to confirm the endpoint is reachable.
 
 **Deliveries remain in `scheduled` status.**
 Check `nextAttemptAt`: retries wait 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours, then 12 hours, each with ±20% jitter. The recovery sweep re-drives deliveries more than 15 minutes overdue. After the seventh failed attempt the delivery becomes `failed`; use manual retry once the endpoint is repaired.
@@ -928,8 +962,8 @@ The worker re-validates the URL before each delivery attempt. On hosted Breeze, 
 **"Only failed deliveries can be retried" error.**
 The manual retry endpoint (`POST /webhooks/:id/retry/:deliveryId`) only accepts deliveries with status `failed`. Deliveries that are `pending`, `scheduled`, `retrying`, or already `delivered` cannot be retried through this endpoint.
 
-**"Organization context required" error.**
-For an organization webhook created in partner or system scope, include `orgId` in the request body. For a partner webhook, use `ownerScope: "partner"` without `orgId`; system sessions must also provide `partnerId`. A list request with an `orgId` filter returns only that organization's own webhooks. Omit that filter to include partner webhooks your session can manage.
+**"orgId is required" error.**
+For an organization webhook created in partner or system scope, include `orgId` in the request body. For a partner webhook, use `ownerScope: "partner"` without `orgId`; system sessions must also provide `partnerId`. To list only an organization's own webhooks, add `ownerScope=organization` to the request.
 
 **Response body is truncated.**
 Webhook delivery response bodies are truncated to 1,000 characters to prevent excessive storage consumption. If you need the full response for debugging, check your endpoint's own logs.

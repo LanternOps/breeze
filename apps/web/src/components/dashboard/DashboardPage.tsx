@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
-import { RefreshCw } from 'lucide-react';
+import { LayoutDashboard, Puzzle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
 import { hasPermission } from '../../lib/permissions';
@@ -13,6 +13,16 @@ import { useTranslation } from 'react-i18next';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useDashboardQuery } from '../../hooks/useDashboardQuery';
+import { useNavViewer } from '../../lib/navVisibility';
+import { isNavGateVisible, navItemHref } from '../../lib/navGates';
+import { isNavEntryVisible } from '../../lib/paletteIndex';
+import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
+import { getPartnersMe } from '../../lib/api/partnersMe';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { useAiOperatorTasksGate, useFlowsGate } from '../../stores/featuresStore';
+import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
+import { EXTENSION_NAV_FEATURE, footerNav, navSections, topLevelNav } from '../layout/Sidebar';
+import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import KpiStrip from './KpiStrip';
 import AlertsFeed from './AlertsFeed';
@@ -69,6 +79,79 @@ const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
   pageSize: 25,
   includeTotal: false,
 });
+
+/** The pages of the left menu, in its order, without this page; Settings stands at its foot. */
+const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.items)].filter((item) => item.href !== '/');
+
+/** The permissions that the cards' routes ask for. Tickets have a tile beside the devices, not a card. */
+const CARD_PERMISSIONS = [['devices', 'read'], ['alerts', 'read'], ['audit', 'read']] as const;
+
+/**
+ * In place of the cards when the role may read none of them (Partner Billing):
+ * the pages of the left menu that this person can open.
+ */
+function NoCardsState() {
+  const { t } = useTranslation('common');
+  const viewer = useNavViewer();
+  const { enabled: flowsEnabled } = useFlowsGate();
+  const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
+  const autopayEnabled = useKnownAutopayEnabled();
+  const extensions = useExtensionNavigation();
+  // What the partner has switched on; the route answers partner users only, as for the menu.
+  const scope = viewer.getScope();
+  const [partner, setPartner] = useState({ wispEnabled: false, aiForOfficeEnabled: false });
+  useEffect(() => {
+    if (scope !== 'partner') return;
+    let live = true;
+    getPartnersMe()
+      .then(({ data }) => {
+        const answer = data as { wispEnabled?: unknown; aiForOfficeEnabled?: unknown } | null;
+        if (live) setPartner({ wispEnabled: answer?.wispEnabled === true, aiForOfficeEnabled: answer?.aiForOfficeEnabled === true });
+      })
+      .catch((err: unknown) => console.warn('[dashboard] reading what the partner has switched on failed', err));
+    return () => { live = false; };
+  }, [scope]);
+
+  const context = { ...viewer, ...partner, flowsEnabled, aiOperatorTasksEnabled, autopayEnabled };
+  const linkOf = (item: (typeof MENU_PAGES)[number]) => ({
+    href: navItemHref(item, flowsEnabled),
+    icon: item.icon,
+    name: t(/* i18n-dynamic */ item.labelKey ?? '', { defaultValue: item.name }),
+  });
+  const visible = (item: (typeof MENU_PAGES)[number]) => isNavEntryVisible(item.href, context);
+  const links = [
+    ...MENU_PAGES.filter(visible).map(linkOf),
+    ...extensions
+      .filter(({ href }) => isNavGateVisible({ feature: EXTENSION_NAV_FEATURE[href.split('/')[2] ?? ''] }, context))
+      .map((link) => ({ ...link, icon: Puzzle })),
+    ...footerNav.filter(visible).map(linkOf),
+  ];
+  return (
+    <EmptyState
+      testId="dashboard-no-cards"
+      headingLevel={2}
+      icon={<LayoutDashboard className="h-7 w-7" />}
+      title={t('dashboard.noCards.title')}
+      description={t('dashboard.noCards.description')}
+      action={
+        <ul className="flex max-w-2xl flex-wrap justify-center gap-2">
+          {links.map((link) => (
+            <li key={link.href}>
+              <a
+                href={link.href}
+                onClick={(event) => claimSamePageHashClick(event)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                <link.icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                {link.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      }
+    />
+  );
+}
 
 export default function DashboardPage() {
   const { t } = useTranslation('common');
@@ -203,6 +286,14 @@ export default function DashboardPage() {
   const refreshFailed = allQueries.some((q) => q.error != null && q.data != null);
   const showPosture = !(security.unavailable && patch.unavailable && vulns.unavailable);
   const showSideColumn = !dashboardGroups.unavailable || showRecentlyViewed;
+  // The role decides, not the refusals: a 403 can have another cause (an address
+  // that is not allowed), and a failed read is no card for a role without one.
+  // The first answers are awaited, since the stored permissions may be out of date.
+  const noCards =
+    user?.permissions !== undefined &&
+    !CARD_PERMISSIONS.some(([resource, action]) => hasPermission(user.permissions, resource, action)) &&
+    [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => !q.isLoading && !q.data) &&
+    !showRecentlyViewed;
 
   return (
     <div className="space-y-6">
@@ -233,53 +324,59 @@ export default function DashboardPage() {
         }
       />
 
-      <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
+      {noCards ? (
+        <NoCardsState />
+      ) : (
+        <>
+          <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
-      {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
-          <AlertsFeed
-            alerts={alerts}
-            summary={alertsSummary}
-            devices={devices}
-            showOrg={currentOrgId === null}
-            onRetry={refresh}
-          />
-        </div>
-        <FleetStatusCard
-          devices={devices}
-          offline={offline}
-          alerts={alertsSummary}
-          showOrg={currentOrgId === null}
-          onChanged={refresh}
-        />
-      </div>
-
-      {showPosture && (
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-          <SecurityPostureCard security={security} />
-          <PatchComplianceCard patch={patch} />
-          <VulnerabilitiesCard vulns={vulns} devices={devices} />
-        </div>
-      )}
-
-      <div className={cn('grid grid-cols-1 items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
-        <div className={cn('min-w-0', showSideColumn && 'lg:col-span-2')}>
-          <RecentActivity activity={activity} onRetry={refresh} />
-        </div>
-        {showSideColumn && (
-          <div data-testid="dashboard-side-column" className="flex min-w-0 flex-col gap-6">
-            <DashboardGroupsCard
-              groups={dashboardGroups}
-              counts={groupCounts}
-              currentOrgId={currentOrgId}
-              onGroupsChanged={rereadGroups}
-              onRetry={refresh}
+          {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
+              <AlertsFeed
+                alerts={alerts}
+                summary={alertsSummary}
+                devices={devices}
+                showOrg={currentOrgId === null}
+                onRetry={refresh}
+              />
+            </div>
+            <FleetStatusCard
+              devices={devices}
+              offline={offline}
+              alerts={alertsSummary}
+              showOrg={currentOrgId === null}
+              onChanged={refresh}
             />
-            {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
           </div>
-        )}
-      </div>
+
+          {showPosture && (
+            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <SecurityPostureCard security={security} />
+              <PatchComplianceCard patch={patch} />
+              <VulnerabilitiesCard vulns={vulns} devices={devices} />
+            </div>
+          )}
+
+          <div className={cn('grid grid-cols-1 items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
+            <div className={cn('min-w-0', showSideColumn && 'lg:col-span-2')}>
+              <RecentActivity activity={activity} onRetry={refresh} />
+            </div>
+            {showSideColumn && (
+              <div data-testid="dashboard-side-column" className="flex min-w-0 flex-col gap-6">
+                <DashboardGroupsCard
+                  groups={dashboardGroups}
+                  counts={groupCounts}
+                  currentOrgId={currentOrgId}
+                  onGroupsChanged={rereadGroups}
+                  onRetry={refresh}
+                />
+                {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

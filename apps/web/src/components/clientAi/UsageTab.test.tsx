@@ -120,6 +120,19 @@ describe('UsageTab', () => {
     expect(screen.getByText('ap.clerk@contoso.com')).toBeInTheDocument();
   });
 
+  it('opens and closes an organization from the keyboard, and says which it is', async () => {
+    mockApi();
+    render(<UsageTab />);
+    const button = await screen.findByRole('button', { name: 'Contoso Accounting' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button); // what Enter and Space do on a button
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTestId('ai-office-usage-user-row')).toHaveLength(2);
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByTestId('ai-office-usage-user-row')).toHaveLength(0);
+  });
+
   it('re-queries when the month range changes (YYYY-MM params)', async () => {
     mockApi();
     render(<UsageTab />);

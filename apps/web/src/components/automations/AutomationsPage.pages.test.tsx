@@ -16,7 +16,7 @@ vi.mock('./AutomationRunHistory', () => ({
 
 import AutomationsPage from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
-import { jobAction, jobRow, jobSwitch, listsJob } from './jobsListTestKit';
+import { jobRow, jobSwitch, listsJob, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -113,7 +113,7 @@ describe('AutomationsPage reads every job', () => {
     const second = deferred();
     gate[2] = second.wait;
     list = [job(1, { name: 'Renamed' }), ...jobs(230).slice(1)];
-    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
+    await runJob(await jobRow('Job 1'));
     await waitFor(() => expect(listReads()).toHaveLength(5));
     expect(listsJob('Job 1')).toBe(true);
     expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe('AutomationsPage reads every job', () => {
         return normal(input, init);
       });
     }
-    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
+    await runJob(await jobRow('Job 1'));
     expect(await screen.findByTestId('automations-refresh-failed')).toBeInTheDocument();
     expect(listsJob('Job 1')).toBe(true);
     expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
@@ -169,11 +169,11 @@ describe('AutomationsPage reads every job', () => {
     const slow = deferred();
     gate[1] = slow.wait;
     list = [job(1, { name: 'Older answer' })];
-    fireEvent.click(jobAction(await jobRow('Job 1'), 'run')!);
+    await runJob(await jobRow('Job 1'));
     await waitFor(() => expect(listReads()).toHaveLength(2));
     gate = {};
     list = [job(1, { name: 'Newer answer' }), job(2)];
-    fireEvent.click(jobAction(await jobRow('Job 2'), 'run')!);
+    await runJob(await jobRow('Job 2'));
     expect(await jobRow('Newer answer')).toBeInTheDocument();
     await act(async () => slow.open());
     expect(listsJob('Newer answer')).toBe(true);

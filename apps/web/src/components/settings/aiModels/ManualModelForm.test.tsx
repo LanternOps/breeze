@@ -15,6 +15,17 @@ beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
 
 const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
 
+/** What happened, in order; the read of the list never ends. */
+const inOrder = () => {
+  const steps: string[] = [];
+  showToast.mockImplementation((toast: { type: string }) => { steps.push(toast.type); });
+  return {
+    steps,
+    onClose: vi.fn(() => { steps.push('closed'); }),
+    onSaved: vi.fn(() => { steps.push('read'); return new Promise<void>(() => {}); }),
+  };
+};
+
 describe('ManualModelForm', () => {
   it('disables Save for an empty or invalid model id', () => {
     render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} />);
@@ -104,5 +115,17 @@ describe('ManualModelForm', () => {
     const footer = screen.getByTestId('ai-manual-model-drawer-footer');
     expect(body.contains(footer)).toBe(false);
     expect(footer.contains(screen.getByTestId('ai-manual-model-save'))).toBe(true);
+  });
+});
+
+describe('after the model was added', () => {
+  it('closes, says so, and only then has the list read', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: 'o1' }, 201));
+    const { steps, onClose, onSaved } = inOrder();
+    render(<ManualModelForm connectionId={GW} onSaved={onSaved} onClose={onClose} />);
+    fill('ai-manual-model-id', 'm1');
+    fireEvent.click(screen.getByTestId('ai-manual-model-save'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(steps).toEqual(['closed', 'success', 'read']);
   });
 });

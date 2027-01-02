@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import PatchTab from './PatchTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
@@ -1105,4 +1106,35 @@ describe('PatchTab — the clock of the installation schedule', () => {
       expect(screen.getByTestId('patch-schedule-time')).toHaveAccessibleDescription(/time zone of each device's site/);
     },
   );
+});
+
+describe('PatchTab: a ring that could not be saved', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in the language of the page when the server gives no reason', async () => {
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'POST'
+      ? new Response('{}', { status: 500 })
+      : new Response(JSON.stringify({ data: [] }))));
+    render(<PatchTab {...baseProps} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Neuer Ring' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getAllByRole('textbox')[0]!, { target: { value: 'Pilot' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect(await screen.findByText('Der Update-Ring konnte nicht erstellt werden')).toBeInTheDocument();
+  });
+
+  it('says so for a ring that was open for editing', async () => {
+    const ring = { id: 'ring-1', name: 'Pilot', enabled: true, ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 };
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'PATCH'
+      ? new Response('{}', { status: 500 })
+      : new Response(JSON.stringify({ data: [ring] }))));
+    render(<PatchTab {...baseProps} existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: { sources: ['os'] } }} />);
+    fireEvent.click(await screen.findByTestId('patch-edit-ring'));
+    fireEvent.submit((await screen.findByRole('dialog')).querySelector('form')!);
+    expect(await screen.findByText('Der Update-Ring konnte nicht aktualisiert werden')).toBeInTheDocument();
+  });
 });

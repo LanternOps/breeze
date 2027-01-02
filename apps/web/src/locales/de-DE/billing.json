@@ -250,7 +250,10 @@
         "qty": "Menge",
         "tax": "Steuer",
         "empty": "Noch keine Positionen. Fügen Sie unten eine wiederkehrende Position hinzu.",
-        "edit": "Bearbeiten"
+        "edit": "Bearbeiten",
+        "editNamed": "Bearbeiten: {{item}}",
+        "removeNamed": "Entfernen: {{item}}",
+        "listName": "Vertragspositionen"
       },
       "addLine": {
         "integrationHint": "Aus einer Integration hinzufügen – eine Position wird vorab ausgefüllt.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
-        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu."
+        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu.",
+        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?",
+        "activateUnread": "Der Vertrag wurde nicht aktiviert: Er konnte nach der letzten Änderung nicht gelesen werden. Versuchen Sie es erneut.",
+        "activeUnread": "Dieser Vertrag ist aktiv, aber die Seite konnte ihn nicht erneut lesen."
       },
       "removeLineConfirm": {
         "title": "Position entfernen",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
@@ -603,6 +610,11 @@
         "version": "Ausgangspunkt ist der Text von Version {{number}}. Beim Speichern entsteht daraus eine neue Version.",
         "new": "Dies ist ein neuer Text. Beim Speichern entsteht daraus eine neue Version.",
         "empty": "Der Editor enthält einen leeren Text. Schreiben und speichern Sie hier, um eine neue Version zu erstellen."
+      },
+      "reading": {
+        "source": "Dies ist der Text von Version {{number}}.",
+        "empty": "Diese Vorlage hat keinen verfassten Text.",
+        "showText": "Text anzeigen"
       },
       "previewExamples": "Die Namen, Daten und Beträge in dieser Vorschau sind Beispiele. Ein Angebot setzt seine eigenen ein.",
       "preview": "Vorschau",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Leer lassen, um Ihren Standard aus Abrechnungseinstellungen → Vereinbarungen zu verwenden.",
       "label": "Bezeichnung (optional)",
       "labelHint": "Nur intern. Kunden sehen den Namen der Vorlage.",
+      "templatesUnpublished_one": "{{count}} Vorlage hat keine veröffentlichte Version. Sie kann gesendet werden, sobald sie veröffentlicht ist.",
+      "templatesUnpublished_other": "{{count}} Vorlagen haben keine veröffentlichte Version. Sie können gesendet werden, sobald sie veröffentlicht sind.",
       "createDraft": "Entwurf erstellen und Vorschau anzeigen",
       "creating": "Wird erstellt …",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Bildunterschrift (optional)",
         "headingPlaceholder": "Überschriftentext",
+        "imageFileLabel": "Bilddatei",
         "imageHelp": "PNG oder JPEG, bis zu 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Abschnitt hinzufügen",
@@ -1138,14 +1153,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeLineTitle": "Position entfernen",
-        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeSectionTitle": "Abschnitt entfernen",
-        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}}-Position entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}}-Positionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}} Position entfernt. Sie können es einige Sekunden lang rückgängig machen.",
+        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}} Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "thisLine": "diese Position",
-        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Dies kann nicht rückgängig gemacht werden."
+        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen."
       },
       "customer": {
         "confirmLabel": "Angebot verschieben",
@@ -1374,7 +1389,7 @@
       "contract": {
         "templateLabel": "Vereinbarungsvorlage",
         "templatePlaceholder": "Vorlage auswählen…",
-        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Verträge → Vereinbarungsvorlagen.",
+        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Vereinbarungen → Vereinbarungsvorlagen.",
         "noPublishedVersion": "Diese Vorlage hat noch keine veröffentlichte Version. Veröffentlichen Sie sie, bevor Sie sie einem Angebot hinzufügen.",
         "pinnedVersion": "Angeheftet an v{{version}}",
         "autoVariablesTitle": "Automatisch aus dem Angebot ausgefüllt",
@@ -1491,7 +1506,7 @@
         "paymentNoteNoStripe": "Bei Annahme hat der Kunde keine Online-Zahlungsoption. Verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, um eine anzubieten.",
         "paymentWarningDeposit": "Für dieses Angebot ist eine Anzahlung konfiguriert, aber Kunden können noch nicht online zahlen – verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, damit die Anzahlung bei Annahme eingezogen werden kann.",
         "recipientRequired": "Geben Sie mindestens einen Empfänger ein, um zu senden.",
-        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Branding):",
+        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Partner → Unternehmen):",
         "subjectLabel": "Betreff",
         "subjectPartnerFallback": "Ihrem Unternehmen",
         "subjectPlaceholder": "Angebot {{number}} von {{partner}}",
@@ -1601,7 +1616,8 @@
           "newContract": "Neuer Entwurf aus diesem Angebot",
           "existingContract": "Bestehender Vertrag",
           "done": "Fertig"
-        }
+        },
+        "signerNameHelp": "Der Name der Person bei {{company}}, die zugestimmt hat."
       },
       "declineOnBehalf": {
         "button": "Im Auftrag ablehnen",
@@ -2196,6 +2212,9 @@
       "tooManyRecipients": "Maximal {{max}} Adressen.",
       "recipientRequired": "Mindestens einen Empfänger angeben.",
       "noBillingContactHint": "Dieses Unternehmen hat noch keinen Rechnungskontakt – <orgLink>einen hinzufügen</orgLink> oder oben eine Adresse eingeben.",
+      "viewLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen und herunterladen kann — ohne Anmeldung.",
+      "connectPayments": "Damit Kunden auch online bezahlen können, verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>.",
+      "connectPaymentsAsk": "Damit Kunden auch online bezahlen können, bitten Sie einen Administrator, Stripe zu verbinden.",
       "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung.",
       "deviceAppendixUnread": "Ihre Standardeinstellung hierfür konnte nicht gelesen werden. Die Rechnung wird genau so versendet, wie dieses Kästchen es zeigt."
     },
@@ -2512,7 +2531,21 @@
     },
     "fromContract": "Aus Vertrag {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Zeiteinträge ohne Stundensatz",
+    "hours": "Stunden: {{hours}}",
+    "setRate": "Satz festlegen",
+    "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
+    "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} Zeiteintrag steht nicht im Entwurf",
+      "title_other": "{{count}} Zeiteinträge stehen nicht im Entwurf",
+      "explanation": "Der Entwurf wurde erstellt, aber für diese Arbeit fehlt der Stundensatz. Sie steht deshalb nicht darin und ist weiterhin nicht abgerechnet. Legen Sie zuerst einen Satz fest. Löschen Sie dann den Entwurf und stellen Sie ihn neu zusammen, oder stellen Sie den Entwurf als Rechnung aus und fassen Sie den Rest in einer zweiten Rechnung zusammen.",
+      "notAssembled": "Für die folgenden Zeiteinträge fehlt der Stundensatz, daher wurden sie nicht zusammengestellt. Legen Sie einen Satz fest und stellen Sie die Rechnung dann erneut zusammen.",
+      "openDraft": "Entwurf öffnen"
+    },
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",
     "bulk": {
       "deleteDrafts": "Entwürfe löschen",
@@ -2540,7 +2573,23 @@
       "title": "Ausgewählte Rechnungen ausstellen?",
       "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach kann er nur noch storniert werden. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Eine Rechnung, die kein Entwurf ist oder nicht ausgestellt werden kann, wird übersprungen.",
       "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach können sie nur noch storniert werden. Die Rechnungen werden dabei nicht per E-Mail gesendet; Kunden mit automatischer Zahlung erhalten aber die Ankündigung der Abbuchung. Rechnungen, die keine Entwürfe sind oder nicht ausgestellt werden können, werden übersprungen.",
-      "confirm": "Rechnungen ausstellen"
+      "confirm": "Rechnungen ausstellen",
+      "notIssuedNamed": "Nicht ausgestellt: {{names}}",
+      "hours": {
+        "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
+        "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
+        "intro": "Wählen Sie für jeden Entwurf, welche Stunden er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
+        "forAll": "Für alle:",
+        "choiceFor": "Stunden für {{name}}",
+        "leaveOut": "Auslassen, jetzt nicht ausstellen",
+        "tickHint": "Angehakte Zeilen übernehmen die Stunden der Zeiterfassung. Die anderen behalten die Stunden der Rechnung.",
+        "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
+        "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
+        "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
+        "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
+        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Der Abrechnungszeitraum eines Vertrags bleibt abgerechnet. Um ihn erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“.",
@@ -2589,7 +2638,8 @@
       "loadSites": "Die Standorte konnten nicht geladen werden."
     },
     "filters": {
-      "searchPlaceholder": "Nach Nummer oder Organisation suchen"
+      "searchPlaceholder": "Nach Nummer oder Organisation suchen",
+      "issuedNotSent": "Ausgestellt, nicht gesendet"
     },
     "newInvoice": "Neue Rechnung",
     "stats": {
@@ -2802,8 +2852,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Buchhaltung",
-      "description": "Stripe, QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
+      "description": "QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
       "cta": "Buchhaltungsverbindungen verwalten →"
+    },
+    "payments": {
+      "title": "Online-Zahlungen",
+      "description": "Stripe nimmt Kartenzahlungen für Rechnungen und Anzahlungen für Angebote entgegen. Verbunden wird es unter Integrationen.",
+      "cta": "Stripe-Verbindung öffnen →"
     },
     "catalog": {
       "title": "Katalog & Distributoren",
@@ -3179,12 +3234,18 @@
     "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine.",
     "listUnread": "Die Liste konnte nicht gelesen werden.",
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
+    "sendUnknown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Anfrage an {{names}} gesendet wurde. Prüfen Sie den Status in der Liste, bevor Sie erneut senden.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
       "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
+      "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
-    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus.",
+    "stripePermission": {
+      "write": "{{resource}} (Schreiben)",
+      "read": "{{resource}} (Lesen)"
+    }
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

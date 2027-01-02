@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { applyLocale } from '@/lib/i18n';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import LinkVmHostModal from './LinkVmHostModal';
 import type { Device } from './deviceTypes';
@@ -74,4 +75,30 @@ it('stays open on Escape while its request is under way', async () => {
   rerender(view(true));
   await userEvent.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('the words of the window', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it('speaks the language that is applied after it was drawn', async () => {
+    const view = (busy: boolean) => (
+      <LinkVmHostModal isOpen busy={busy} devices={[mk('h', 'host'), mk('a', 'guest-a'), mk('b', 'guest-b')]} onConfirm={vi.fn()} onClose={vi.fn()} />
+    );
+    const { rerender } = render(view(false));
+    expect(screen.getByRole('heading')).toHaveTextContent('Link as VM host + guests');
+    expect(screen.getByTestId('vm-host-modal')).toHaveTextContent('The other 2 devices become guest VMs nested under it in the device list');
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(screen.getByRole('dialog', { name: 'Als VM-Host + Gäste verknüpfen' })).toBeInTheDocument();
+    expect(screen.getByRole('heading')).toHaveTextContent('Als VM-Host + Gäste verknüpfen');
+    expect(screen.getByTestId('vm-host-modal')).toHaveTextContent('Die anderen 2 Geräte werden zu Gast-VMs');
+    expect(screen.getByTestId('vm-host-cancel')).toHaveTextContent('Abbrechen');
+    expect(screen.getByTestId('vm-host-confirm')).toHaveTextContent('Geräte verknüpfen');
+    rerender(view(true));
+    expect(screen.getByTestId('vm-host-confirm')).toHaveTextContent('Wird verknüpft…');
+  });
+
+  it('has a sentence of its own for one guest', () => {
+    render(<LinkVmHostModal isOpen devices={[mk('h', 'host'), mk('a', 'guest-a')]} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('vm-host-modal')).toHaveTextContent('The other device becomes a guest VM nested under it');
+  });
 });

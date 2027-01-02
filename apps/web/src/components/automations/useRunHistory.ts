@@ -30,6 +30,14 @@ export type RunHistorySource =
 
 const POLL_MS = 4000;
 
+/**
+ * Its numbers still move: it runs, or it was cancelled and devices are still
+ * being stopped. The run is "cancelled" from the request on, and the server
+ * gives it its end only once the last device is finished.
+ */
+const goesOn = (run: AutomationRun): boolean =>
+  run.status === 'running' || (run.status === 'cancelled' && !run.completedAt);
+
 /** Position of the next older page: a page number or a run-id cursor. */
 type Next = { page: number } | { cursor: string } | null;
 
@@ -99,7 +107,7 @@ function mergeRuns(first: AutomationRun[], rest: AutomationRun[]): AutomationRun
 
 /**
  * The runs of one source, newest first, with "load more" and a refresh while a
- * run on the first page is still running (#2023). Without a source it does
+ * loaded run is still running or being stopped (#2023). Without a source it does
  * nothing.
  */
 export function useRunHistory(source: RunHistorySource | undefined, ownerName: string) {
@@ -109,8 +117,8 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
   const [loading, setLoading] = useState(source !== undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<'failed' | 'forbidden' | null>(null);
-  // Derived, so a failed refresh cannot stop the poll on a run still shown as running.
-  const running = runs.some((run) => run.status === 'running');
+  // Derived, so a failed refresh cannot stop the poll on a run that still goes on.
+  const moving = runs.some(goesOn);
   // Bumped when the source changes, so a late answer for the old one is dropped.
   const generation = useRef(0);
   // Callers pass a fresh object on every render; the URL identifies the source.
@@ -143,13 +151,13 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
 
   /**
    * Re-reads the newest page, and older loaded pages as far as needed to reach
-   * every run that was still running. Keeps the other loaded runs.
+   * every run that still goes on. Keeps the other loaded runs.
    */
   const refresh = useCallback(async () => {
     const current = sourceRef.current;
     if (!current) return;
     const mine = generation.current;
-    const waiting = new Set(runsRef.current.filter((run) => run.status === 'running').map((run) => run.id));
+    const waiting = new Set(runsRef.current.filter(goesOn).map((run) => run.id));
     let fresh: AutomationRun[] = [];
     let at: Next = null;
     let firstCounters: AutomationTriggerCounters | undefined;
@@ -202,10 +210,10 @@ export function useRunHistory(source: RunHistorySource | undefined, ownerName: s
   }, [key, reload]);
 
   useEffect(() => {
-    if (!key || !running) return;
+    if (!key || !moving) return;
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);
-  }, [key, running, refresh]);
+  }, [key, moving, refresh]);
 
   return { runs, triggerCounters, loading, loadingMore, error, hasMore: next !== null, loadMore, reload, refresh };
 }

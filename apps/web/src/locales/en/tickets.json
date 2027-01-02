@@ -87,7 +87,6 @@
     "refreshFailed": "The list could not be refreshed.",
     "incomplete": "Tickets changed while the list was read. It may be incomplete.",
     "showMore": "Show more",
-    "searchLabel": "Search this device's tickets",
     "statusFilter": {
       "any": "Every status",
       "allOpen": "All open",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Reply to {{name}} · via Breeze Assist",
-      "email": "Reply to {{name}} · via email"
+      "assist": "Reply to {{name}} · via Breeze Assist"
     },
     "pendingSend": "Sending…",
     "failedSend": "Not sent: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Comment visibility",
     "recipient": {
       "none": "No requester email on file. The reply is saved to the ticket and nobody is emailed."
+    },
+    "replyMail": {
+      "notice": "{{name}} gets a notice by email. It does not contain your text.",
+      "inPortal": "{{name}} can read your text in the portal.",
+      "nothingSent": "Nothing is sent: no mail provider is set up.",
+      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.",
+      "wholeText": "{{name}} gets your text by email.",
+      "someEmail": "{{name}} gets an email about your reply."
     }
   },
   "ticketFeed": {
@@ -346,6 +352,16 @@
     "deleteEntryWithDescription": "Delete {{duration}} time entry by {{tech}}: {{description}}",
     "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
   },
+  "timerActions": {
+    "noRunningTimer": "No timer is currently running.",
+    "ticketNotFound": "That ticket no longer exists.",
+    "approvedImmutable": "Approved entries can only be changed by an admin.",
+    "entryRunning": "A timer is already running — stop it first.",
+    "ticketWrongPartner": "That ticket belongs to a different partner.",
+    "started": "Timer started",
+    "stopFailed": "Failed to stop timer",
+    "entrySaved": "Time entry saved"
+  },
   "inboundReviewQueue": {
     "title": "Review queue",
     "description": "Quarantined (unknown sender) and failed inbound emails. Convert to a ticket or dismiss.",
@@ -380,6 +396,18 @@
       "rowNotFound": "That inbound email is no longer available.",
       "rowAlreadyResolved": "That inbound email was already handled. Refreshing the list.",
       "noSender": "This email has no usable sender address, so it cannot become a ticket. Dismiss it or follow up out-of-band."
+    },
+    "reason": {
+      "unknownSender": "No customer could be determined for this sender.",
+      "notVerified": "The sender could not be verified (SPF, DKIM, DMARC).",
+      "checkFailed": "The sender check failed (DMARC). The address may be forged.",
+      "otherDomain": "The sender check was for another domain than the one in the sender address.",
+      "beforeCheck": "It arrived before the sender address was checked, so the sender is not verified.",
+      "tooOld": "It was not processed within {{hours}} hours.",
+      "tooManyAttempts": "Processing did not finish after several attempts.",
+      "mailboxChanged": "Its mailbox was disconnected or connected again before this email was processed.",
+      "attachmentsLeft": "Its attachments are still in the mailbox.",
+      "notProcessed": "The email could not be processed."
     }
   },
   "createTicketPage": {
@@ -524,8 +552,9 @@
     },
     "empty": {
       "title": "No open tickets",
-      "description": "Resolved and closed tickets are under Closed. New ones arrive from the customer portal, from alert rules, and from technicians.",
-      "viewClosed": "View closed tickets"
+      "description": "Resolved and closed tickets are under Closed. New ones arrive by email, from the customer portal, from alert rules, and from technicians.",
+      "viewClosed": "View closed tickets",
+      "setUpEmail": "Set up email-to-ticket"
     },
     "bulk": {
       "fieldAria": "Field to change",
@@ -637,6 +666,7 @@
     "unassignPerson": "Unassign {{assignee}}",
     "source": "Source",
     "dueDate": "Due date",
+    "dueDateRefused": "Enter a full date with a year from 2000 to 9999.",
     "waitingOn": "Waiting on",
     "resolution": "Resolution",
     "linkedAlerts": "Linked alerts",
@@ -673,9 +703,7 @@
       "openDraft": "Open the draft",
       "allMissingRate": "Nothing could be invoiced: every billable time entry on this ticket is missing an hourly rate.",
       "missingRateHeading": "Time entries with no hourly rate (not invoiced — set a rate and create the invoice again):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Set a rate on the timesheet",
-      "setRateFor": "Set a rate on the timesheet for {{description}}",
+      "missingRateDraftExists": "The time entries below have no hourly rate, so they are not on the draft. Set a rate first. Then delete the draft and create the invoice again, or issue the draft and create a second invoice for the rest.",
       "heldForHourBlock_one": "{{count}} time entry ({{hours}} hours) is held for this organization's block hours and will be billed when the block period closes.",
       "heldForHourBlock_other": "{{count}} time entries ({{hours}} hours) are held for this organization's block hours and will be billed when the block period closes."
     },
@@ -803,6 +831,7 @@
     "aiDraft": {
       "kindReply": "AI-drafted reply",
       "kindResolutionNote": "AI-drafted resolution note",
+      "waiting": "AI draft waiting",
       "sendAsMe": "Send as me",
       "sending": "Sending…",
       "discard": "Discard",
@@ -958,7 +987,8 @@
     "minimum": "{{minutes}} min minimum",
     "missingRate": "Billable · rate not configured",
     "recalculated": "Billing is recalculated for this work type when saved.",
-    "unavailable": "Billing outcome unavailable"
+    "unavailable": "Billing outcome unavailable",
+    "setByHand": "Billing set by hand"
   },
   "ticketApproval": {
     "errors": {
@@ -1038,7 +1068,7 @@
       },
       "cancel": "Cancel request",
       "cancelConfirmTitle": "Cancel this approval request?",
-      "cancelConfirmMessage": "The customer will no longer be able to respond. Time already held stays held until you re-ask or write it off.",
+      "cancelConfirmMessage": "The customer can no longer answer this request. Held time is checked again at once: what fits the approval rules now is released for billing. The rest stays held, and the customer gets a new request for it.",
       "cancelled": "Approval request cancelled",
       "cancelFailed": "Failed to cancel the request",
       "reask": "Re-ask",
@@ -1073,7 +1103,8 @@
       "writeOffFailed": "Failed to write off the time"
     },
     "timer": {
-      "startNonBillable": "Start as non-billable"
+      "startNonBillable": "Start as non-billable",
+      "openApprovals": "Open Approvals"
     },
     "loadError": "Couldn't load customer approvals",
     "retry": "Retry"

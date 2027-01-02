@@ -238,7 +238,8 @@
       "noExpected": "Omitido — no hay zona horaria esperada",
       "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
-      "checking": "Verificando la zona horaria esperada actual"
+      "checking": "Verificando la zona horaria esperada actual",
+      "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para sincronizar el reloj o definir la zona horaria aquí."
     },
     "enforcement": {
       "title": "Último resultado de la política de hora",
@@ -276,8 +277,6 @@
     "empty": "Aún no se han registrado cambios.",
     "emptyFiltered": "Ningún cambio coincide con los filtros.",
     "loadMore": "Cargar más",
-    "filterType": "Tipo de cambio",
-    "filterAction": "Acción de cambio",
     "allTypes": "Todos los tipos",
     "allActions": "Todas las acciones",
     "type_software": "Software instalado",
@@ -293,10 +292,34 @@
     "action_modified": "Modificado",
     "action_updated": "Actualizado",
     "colWhen": "Cuándo",
-    "colType": "Categoría",
-    "colAction": "Operación",
+    "colType": "Tipo",
+    "colAction": "Acción",
     "colSubject": "Asunto",
-    "colChange": "Cambio"
+    "colChange": "Cambio",
+    "fieldPair": "{{field}}: {{value}}",
+    "fieldName": "Nombre",
+    "fieldVersion": "Versión",
+    "fieldVendor": "Editor",
+    "fieldInstallLocation": "Ubicación de instalación",
+    "fieldState": "Estado",
+    "fieldStartupType": "Tipo de inicio",
+    "fieldAccount": "Cuenta",
+    "fieldType": "Tipo",
+    "fieldPath": "Ruta",
+    "fieldEnabled": "Activado",
+    "fieldIpAddress": "Dirección IP",
+    "fieldMacAddress": "Dirección MAC",
+    "fieldIpType": "Versión de IP",
+    "fieldIsPrimary": "Adaptador principal",
+    "fieldStatus": "Estado",
+    "fieldSchedule": "Programación",
+    "fieldCommand": "Comando",
+    "fieldFullName": "Nombre completo",
+    "fieldDisabled": "Desactivado",
+    "fieldLocked": "Bloqueado",
+    "fieldModel": "Modelo",
+    "fieldCores": "Núcleos",
+    "fieldBuild": "Compilación"
   },
   "addDeviceModal": {
     "cli": "cli",
@@ -314,6 +337,18 @@
     "commandCopiedToClipboard": "Comando copiado al portapapeles",
     "failedToCopyCommand": "No se pudo copiar el comando",
     "addNewDevice": "Agregar nuevo dispositivo",
+    "addNewDeviceTo": "Agregar nuevo dispositivo a {{organization}}",
+    "selectOrganization": "Seleccione una organización…",
+    "chooseOrganizationFirst": "Elija la organización a la que pertenece el dispositivo. Después, sus sitios aparecerán aquí.",
+    "organizationsLoadFailed": "No se pudieron cargar sus organizaciones.",
+    "noOrganizations": "No hay ninguna organización activa a la que agregar un dispositivo.",
+    "openOrganizations": "Abrir Organizaciones",
+    "trustProbation": "Su cuenta todavía se está verificando, por lo que los instaladores y los comandos de instalación aún no están disponibles.",
+    "trustRestricted": "Su cuenta está en revisión, por lo que los instaladores y los comandos de instalación no están disponibles en este momento.",
+    "trustSeeNotice": "Cierre esta ventana para ver los detalles y solicitar una revisión.",
+    "deviceConnected": "<device/> está conectado",
+    "nothingYet": "¿Nada todavía? Compruebe que la instalación haya terminado sin errores y que el dispositivo pueda comunicarse con este servidor. También es posible que ya esté en la lista de dispositivos.",
+    "nothingYetDocs": "Cómo comprobar la instalación",
     "downloadInstaller": "Descargar instalador",
     "cliCommands": "Comandos CLI",
     "sitesLoading": "Cargando sitios…",
@@ -428,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "No se puede bloquear: {{reasons}}",
+    "errors": {
+      "command": "No se pudo enviar el comando al dispositivo",
+      "wake": "No se pudo enviar el comando de activación",
+      "bulkCommand": "No se pudo enviar el comando a los dispositivos",
+      "script": "No se pudo ejecutar el script",
+      "remove": "No se pudo quitar el dispositivo",
+      "removalSettings": "No se pudo cargar la configuración para quitar dispositivos",
+      "link": "No se pudieron vincular los dispositivos",
+      "clearSessions": "No se pudieron borrar las sesiones",
+      "listSessions": "No se pudieron enumerar las sesiones",
+      "maintenance": "No se pudo actualizar el modo de mantenimiento",
+      "restore": "No se pudieron restaurar los dispositivos",
+      "purgeStart": "No se pudo iniciar la eliminación permanente",
+      "purgeRead": "No se pudo leer el estado de la eliminación permanente",
+      "forceReboot": "No se pudo forzar el reinicio del dispositivo"
+    },
     "moreActions": "Más acciones",
     "unavailable": {
       "offline": "El dispositivo está fuera de línea",
@@ -641,7 +692,6 @@
     "anomalyPromotedButNoAlertLink": "Anomalía promovida pero no se devolvió ningún enlace de alerta",
     "v1ShadowComparison": "Comparación de sombras v1",
     "shadowModelDisabledForThisOrganization": "Modelo de sombra deshabilitado para esta organización.",
-    "retry": "Reintentar",
     "noV1ShadowCandidatesInThe": "No hay candidatos alternativos v1 en los últimos 30 días.",
     "candidates": "Candidatos",
     "overlap": "Superposición",
@@ -657,7 +707,8 @@
     "refreshAnomalies": "Actualizar anomalías",
     "anomalyPromotedToAlert": "Anomalía promovida a alerta",
     "on": "en",
-    "openAlert": "Alerta abierta",
+    "openAlert": "Abrir alerta",
+    "openAlertNamed": "Abrir alerta: {{anomaly}}",
     "linkedAnomalyNotFound": "Anomalía vinculada no encontrada",
     "noOpenAnomalies": "Sin anomalías abiertas",
     "noRecentlyClosedAnomalies": "No se cerró ninguna anomalía en los últimos 7 días",
@@ -671,6 +722,7 @@
     "confidence": "Confianza",
     "dismiss": "Descartar",
     "resolve": "Resolver",
+    "resolveNamed": "Resolver: {{anomaly}}",
     "promote": "Promover",
     "filterOpen": "Abiertas",
     "filterRecentlyClosed": "Cerradas recientemente",
@@ -682,12 +734,16 @@
     "episodePromoted": "Anomalía convertida en alerta",
     "snoozeStopped": "Silencio detenido",
     "dismissFor7Days": "Descartar por 7 días",
+    "dismissFor7DaysNamed": "Descartar por 7 días: {{anomaly}}",
     "promoteToAlert": "Convertir en alerta",
+    "promoteToAlertNamed": "Convertir en alerta: {{anomaly}}",
     "stopSnoozing": "Detener silencio",
+    "stopSnoozingNamed": "Detener silencio: {{anomaly}}",
     "ongoingSince": "En curso desde {{when}}",
     "recurrenceNth": "{{nth}} vez en 7 días",
     "dismissedSnoozedUntil": "Descartada · silenciada hasta {{when}}",
     "detectionsCount": "{{count}} detecciones",
+    "detectionsCountNamed": "{{count}} detecciones: {{anomaly}}",
     "closeReason": {
       "cleared": "resuelta",
       "expiredOffline": "vencida: dispositivo no visto",
@@ -738,15 +794,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "Se activó la recopilación de métricas de arranque. Los datos aparecerán después del próximo ciclo de inicio o recopilación.",
-    "failedToTriggerCollection": "No se pudo activar la recopilación",
     "desc": "desc",
     "asc": "asc",
-    "loadingBootPerformanceData": "Cargando datos de rendimiento de arranque...",
-    "retry": "Reintentar",
+    "loadFailed": "No se pudieron cargar los datos de rendimiento de arranque",
     "noBootPerformanceData": "Sin datos de rendimiento de arranque",
-    "bootMetricsWillAppearAfterThe": "Las métricas de arranque aparecerán después de que el agente las recopile durante un ciclo de reinicio.",
-    "collectNow": "Recopilar ahora",
+    "nextRecord": "El agente registra cada arranque una sola vez, de 2 a 10 minutos después. El registro siguiente llega con el próximo reinicio del dispositivo.",
     "bootPerformance": "Rendimiento de arranque",
     "bootTimeTrendsPhaseBreakdownAnd": "Tendencias de tiempo de arranque, desglose de fases y análisis de elementos de inicio.",
     "refresh": "Actualizar",
@@ -1041,6 +1093,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "No se pudo aislar el dispositivo",
     "failedToRemoveIsolation": "No se pudo eliminar el aislamiento",
+    "incidentCreateError": "No se pudo crear el incidente",
     "endpointProtectionEdr": "Protección de terminales (EDR)",
     "isolateDevice": "Dispositivo de aislamiento",
     "removeIsolation": "Quitar aislamiento",
@@ -1383,7 +1436,17 @@
       "removes_recovery_points": "Se eliminan las instantáneas locales. Si el disco de Time Machine no está conectado, este dispositivo no tiene otros puntos de restauración."
     },
     "confirmMessage_one": "Se ejecutará {{count}} acción en este dispositivo. Puede tardar hasta 90 minutos y no se puede deshacer.",
-    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer."
+    "confirmMessage_other": "Se ejecutarán {{count}} acciones en este dispositivo. Algunas pueden tardar hasta 90 minutos y no se pueden deshacer.",
+    "cancel": {
+      "action": "Cancelar la limpieza",
+      "waiting": "Cancelando. Un paso que el dispositivo ya inició puede terminar; este aviso permanece hasta que el dispositivo responda.",
+      "before_start": "Se canceló antes de que el dispositivo comenzara. No se limpió nada.",
+      "answered": "Cancelado. El dispositivo ya había comenzado e informó lo que aún hizo:",
+      "unreadable": "Cancelado. El dispositivo respondió, pero no se pudo leer su respuesta.",
+      "no_answer": "Cancelado, pero el dispositivo no informó lo que aún hizo.",
+      "requestFailed": "No se confirmó la solicitud de cancelación. Si llegó, este panel lo mostrará en breve.",
+      "failed": "Cancelado. El dispositivo informó un error, así que no se sabe lo que aún hizo."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "El dispositivo está fuera de línea. Los análisis requieren un agente conectado.",
@@ -1510,7 +1573,25 @@
     "filesystemScanFinished": "Análisis del sistema de archivos finalizado",
     "storageHistoryLink": "Historial de almacenamiento",
     "confirmMessage_one": "¿Eliminar {{count}} elemento que suma {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
-    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer."
+    "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
+    "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco.",
+    "noSnapshotYet": "Aún no hay una instantánea de este volumen.",
+    "coverage": {
+      "fullScan": "Escaneo completo",
+      "nextWhole": "Analizar ahora lee {{volume}} por completo.",
+      "nextResumes": "{{volume}} se ha leído en parte hasta ahora. Analizar ahora continúa el escaneo completo.",
+      "nextFolders_one": "Analizar ahora lee solo la carpeta más grande encontrada antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "nextFolders_other": "Analizar ahora lee solo las {{count}} carpetas más grandes encontradas antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "runningWhole": "Se lee {{volume}} por completo.",
+      "runningFolders": "Solo se leen las carpetas más grandes de {{volume}}.",
+      "runningOther": "Ya había un escaneo de {{volume}} en curso, así que no se inició otro.",
+      "pictureWhole": "Escaneado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
+      "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
+      "pictureUnknown": "Escaneado {{when}}: {{volume}}.",
+      "lastFull": "Último escaneo completo: {{when}}.",
+      "pictureSoFar": "Escaneado {{when}}: {{volume}} se ha leído en parte hasta ahora."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos"
@@ -1868,7 +1949,9 @@
     "displayName": "Nombre para mostrar",
     "leaveBlankToClear": "Dejar en blanco para borrar",
     "save": "Guardar",
+    "saveNamed": "Guardar: {{name}}",
     "cancel": "Cancelar",
+    "cancelNamed": "Cancelar: {{name}}",
     "editDisplayName": "Editar nombre para mostrar",
     "serialNumber": "Número de serie",
     "productSku": "Número de producto",
@@ -1891,7 +1974,10 @@
     "functionCustom": "Personalizado…",
     "functionCustomSlug": "clave personalizada (a-z, 0-9, -)",
     "functionCustomLabel": "Etiqueta",
+    "functionCustomSlugName": "Clave de la finalidad personalizada (a-z, 0-9, -)",
+    "functionCustomLabelName": "Etiqueta de la finalidad personalizada",
     "functionClear": "Borrar",
+    "functionClearNamed": "Borrar: {{name}}",
     "functionSaved": "Finalidad del dispositivo guardada",
     "functionCleared": "Finalidad del dispositivo borrada",
     "functionSaveFailed": "No se pudo guardar la finalidad del dispositivo",
@@ -1955,6 +2041,7 @@
     "customFields": "Campos personalizados",
     "text2": "*",
     "edit": "Editar",
+    "editNamed": "Editar: {{name}}",
     "roleNotAssessed": "Rol aún no evaluado",
     "noTags": "Sin etiquetas",
     "editTags": "Editar etiquetas",
@@ -1980,11 +2067,7 @@
     "customFieldsLoadFailed": "No se pudieron cargar los campos personalizados"
   },
   "deviceIpHistoryTab": {
-    "true": "true",
-    "false": "false",
     "failedToFetchIpHistory": "No se pudo recuperar el historial de IP",
-    "loadingIpHistory": "Cargando historial de IP...",
-    "retry": "Reintentar",
     "ipAssignmentHistory": "IP Historial de tareas",
     "refresh": "Actualizar",
     "searchIpInterfaceGatewayDns": "Buscar IP, interfaz, puerta de enlace, DNS...",
@@ -2006,15 +2089,13 @@
     "status": "Estado",
     "noIpAssignmentsMatchYourFilters": "Ninguna tarea IP coincide con sus filtros.",
     "noIpHistoryReportedYet": "Aún no se ha reportado ningún historial de IP.",
+    "noActiveIpAddress": "No hay ninguna dirección IP activa. Desactive “Sólo activo” para ver las anteriores.",
+    "interfaceListIsCut": "Este dispositivo tiene demasiadas interfaces para mostrarlas todas. Use la búsqueda para encontrar las demás.",
+    "loadMore": "Cargar más",
+    "loadingMore": "Cargando…",
+    "loadMoreFailed": "No se pudieron cargar más entradas.",
     "active": "Activo",
-    "inactive": "Inactivo",
-    "showing": "Mostrando",
-    "of": "de",
-    "first": "Primero",
-    "page": "Página",
-    "last": "Último",
-    "showingTheMostRecent": "Mostrando lo más reciente",
-    "assignmentsNarrowFiltersToInspectSpecific": "asignaciones. Filtros estrechos para inspeccionar rangos específicos."
+    "inactive": "Inactivo"
   },
   "deviceLinkedProfilesTab": {
     "loadingLinkedProfiles": "Cargando perfiles vinculados…",
@@ -2072,6 +2153,12 @@
       "added_one": "Se agregó {{count}} dispositivo al grupo.",
       "added_other": "Se agregaron {{count}} dispositivos al grupo.",
       "addFailed": "No se pudieron agregar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar el nombre del grupo",
+      "label": "Nombre del grupo",
+      "saved": "Nombre del grupo guardado.",
+      "failed": "No se pudo guardar el nombre del grupo."
     }
   },
   "deviceList": {
@@ -2224,6 +2311,7 @@
     "eGSourceName": "p.ej. nombre de la fuente",
     "startDate": "Fecha de inicio",
     "endDate": "Fecha de finalización",
+    "timeZoneOfDevice": "Las horas están en la zona horaria del dispositivo: {{zone}}",
     "deviceLogs": "Registros de dispositivos",
     "s": "s",
     "loadingDeviceLogs": "Cargando registros del dispositivo...",
@@ -2234,8 +2322,8 @@
     "clearLinkedFilter": "Quitar filtro del enlace"
   },
   "deviceManagementTab": {
-    "loadingManagementPosture": "Cargando postura de gestión...",
-    "retry": "Reintentar",
+    "managementData": "Datos de gestión",
+    "loadFailed": "No se pudieron cargar los datos de gestión",
     "noManagementData": "Sin datos de gestión",
     "theAgentHasnTReportedManagement": "El agente aún no ha informado sobre la postura de gestión de este dispositivo. Los datos se recopilan automáticamente durante los ciclos de latidos del corazón.",
     "identityDirectoryStatus": "Estado de identidad y directorio",
@@ -2531,6 +2619,8 @@
     },
     "networkBandwidth": "Ancho de banda de red",
     "title": "Gráficos de rendimiento",
+    "processesAt": "Momento de los procesos",
+    "showProcesses": "Mostrar procesos",
     "noSamples": {
       "24h": "Sin muestras en las últimas 24 horas",
       "7d": "Sin muestras en los últimos 7 días",
@@ -2627,6 +2717,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Iniciado en un chat",
+      "endNotRecorded": "Breeze no registra cuándo termina una ejecución en un chat.",
+      "openConversation": "Abrir la conversación"
+    },
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "newestShown": "Se muestran las {{count}} ejecuciones de libros de jugadas más recientes. Hay más.",
@@ -2848,6 +2943,7 @@
     "confirmUninstallTitle": "¿Desinstalar {{name}}?",
     "empty": "No se informó ningún inventario de software.",
     "emptyFiltered": "Ningún software coincide con sus filtros.",
+    "failedToFetch": "No se pudo cargar el inventario de software",
     "filters": {
       "allPublishers": "Todos los editores ({{count}})",
       "apple": "Apple",
@@ -3066,7 +3162,7 @@
       "title_one": "¿Eliminar definitivamente {{count}} dispositivo?",
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
-    "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunAction": "Ejecutar {{script}}",
     "confirmRunOffline_one": "{{count}} dispositivo está sin conexión y lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOffline_other": "{{count}} dispositivos están sin conexión y lo ejecutan solo si vuelven a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOfflineAtLeast_one": "Al menos {{count}} dispositivo está sin conexión. Un dispositivo sin conexión lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
@@ -3074,6 +3170,8 @@
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
+    "emptyNoAccess": "Todavía no hay dispositivos que pueda ver. Pida a un administrador que agregue uno.",
+    "addDeviceNoAccess": "No tiene permiso para agregar un dispositivo. Pida a un administrador que agregue uno.",
     "filterChoices": {
       "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
       "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",
@@ -3400,6 +3498,9 @@
       "warranty": {
         "status": "Estado de la garantía"
       }
+    },
+    "descriptions": {
+      "groupId": "Pertenencia a grupos. Al excluir un grupo dinámico se usa la última evaluación de sus miembros."
     }
   },
   "filterPreviewFooter": {
@@ -4480,6 +4581,14 @@
       "tagsPlaceholder": "Separadas por comas",
       "notes": "Notas",
       "purchaseDate": "Fecha de compra"
+    },
+    "created": {
+      "title": "Se creó {{name}}.",
+      "duplicate": "Otro activo de esta organización ya tiene este número de serie.",
+      "duplicateNamed": "Otro activo ya tiene este número de serie:",
+      "open": "Abrirlo",
+      "openFailed": "No se pudo abrir {{name}}. Inténtalo de nuevo.",
+      "unknown": "No llegó ninguna respuesta: {{name}} puede haberse creado o no. Búscalo en la lista antes de volver a elegir Crear."
     }
   },
   "addNetworkAssetModal": {
@@ -4644,8 +4753,7 @@
       "rotate": "Rotar",
       "rotateDescription": "Emite una sucesora para una imagen reconstruida; esta clave sigue funcionando hasta que la revoques.",
       "revoke": "Revocar",
-      "expireRemaining": "Vencer los dispositivos restantes",
-      "menu": "Acciones de {{name}}"
+      "expireRemaining": "Vencer los dispositivos restantes"
     },
     "empty": {
       "title": "Todavía no hay claves de implementación",
@@ -5107,12 +5215,18 @@
       "sending": "Enviando...",
       "cancel": "Cancelar",
       "back": "Atrás",
+      "openHistory": "Abrir historial de mensajes",
       "close": "Cerrar"
     },
     "errors": {
       "send_failed": "No se pudo enviar el mensaje. Inténtelo de nuevo.",
       "agent_unsupported": "El agente de este dispositivo aún no admite mensajes.",
+      "no_helper": "Ninguna sesión de usuario del dispositivo pudo mostrar el mensaje.",
+      "undelivered": "El dispositivo no pudo mostrar el mensaje.",
+      "retracted": "El mensaje se retiró antes de llegar a este dispositivo.",
       "no_permission": "No tiene permiso para enviar mensajes a este dispositivo.",
+      "site_restricted": "Este mensaje se envió a dispositivos de sitios a los que no tiene acceso, por lo que no puede retirarlo.",
+      "not_found": "No se encontró este mensaje.",
       "offline_rejected": "El dispositivo está sin conexión y el mensaje no se puso en cola.",
       "rate_limited": "Se enviaron demasiados mensajes recientemente. Inténtelo más tarde.",
       "cap_exceeded": "Este envío supera el límite permitido.",
@@ -5145,6 +5259,7 @@
       "detailLoadFailed": "No se pudo cargar este mensaje.",
       "notFound": "No se encontró este mensaje.",
       "noAccess": "No tienes permiso para ver los mensajes al equipo.",
+      "notPermitted": "No se permitió el envío a este dispositivo.",
       "purgedTitle": "Contenido eliminado",
       "purgedBody": "El texto del mensaje se eliminó después de 90 días. El historial de entrega se conserva.",
       "purgedListTitle": "(contenido eliminado)",
@@ -6168,6 +6283,11 @@
       "error": "No se pudo cargar la lista de revisión: {{message}}",
       "retry": "Reintentar",
       "selectAllOrgs": "Seleccione todas las organizaciones para revisar los dispositivos de este grupo."
+    },
+    "errors": {
+      "group": "No se pudo cargar el grupo ({{status}})",
+      "list": "No se pudo cargar la lista de revisión ({{status}})",
+      "changed": "El grupo cambió mientras se cargaba su lista de revisión. Vuelva a cargarla."
     }
   },
   "restartBitLockerChoice": {
@@ -6197,6 +6317,17 @@
     "removalPending": "Este dispositivo ya se está quitando. Usa \"Deshacer\" para detenerlo.",
     "maintenanceUntil": "En mantenimiento hasta el {{date}}.",
     "maintenanceReason": "Motivo: {{reason}}",
+    "quarantine": {
+      "title": "Este dispositivo espera en cuarentena",
+      "reason": "Motivo: {{reason}}",
+      "since": "Desde {{date}}",
+      "meaning": "Breeze rechaza su conexión: no envía datos ni recibe comandos hasta que alguien decida.",
+      "choice": "Apruébalo para que vuelva a conectarse y renueve su certificado, o deniégalo para quitarlo de la administración.",
+      "whoDecides": "Una persona con permiso para editar dispositivos puede aprobarlo o denegarlo aquí.",
+      "approved": "Aprobado. Vuelve a cargar la página si el dispositivo aún aparece en cuarentena.",
+      "denied": "Denegado. Vuelve a cargar la página si el dispositivo aún aparece en cuarentena.",
+      "gone": "Este dispositivo cambió mientras tanto, así que no se hizo nada. Vuelve a cargar la página para ver su estado."
+    },
     "toasts": {
       "commandSent": "{{action}}: comando enviado a {{hostname}}",
       "homebrewFailed": "No se pudo poner en cola la instalación de Homebrew para {{hostname}}",
@@ -6475,5 +6606,18 @@
       "drift": "Desviaciones",
       "overLimit": "Desconocido: el dispositivo informó más de lo que se almacena."
     }
+  },
+  "unknownOs": "Sistema operativo desconocido",
+  "linkVmHostModal": {
+    "title": "Vincular como host de VM + invitadas",
+    "description_one": "Elija el servidor host. El otro dispositivo pasa a ser una VM invitada debajo de él en la lista de dispositivos y sigue siendo un endpoint totalmente gestionado, con su propio inventario e historial.",
+    "description_other": "Elija el servidor host. Los otros {{count}} dispositivos pasan a ser VM invitadas debajo de él en la lista de dispositivos; cada uno sigue siendo un endpoint totalmente gestionado, con su propio inventario e historial.",
+    "link": "Vincular dispositivos"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "El agente principal está en silencio desde hace {{duration}}. El watchdog sigue reportando: el dispositivo está activo, pero el agente se bloqueó.",
+    "reliability": "Fiabilidad {{score}}/100",
+    "reliabilityTrend": "Fiabilidad {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Fiabilidad {{score}}/100 · provisoria (corrección o reinstalación reciente)"
   }
 }

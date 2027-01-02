@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),

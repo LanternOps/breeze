@@ -52,6 +52,8 @@ export interface ActionMenuProps {
   defaultOpen?: boolean;
   /** Told of every opening and closing, but not of `defaultOpen`. */
   onOpenChange?: (open: boolean) => void;
+  /** The label names something that must not appear in a tooltip (a person who asked for access). It stays the accessible name. */
+  noTitle?: boolean;
 }
 
 /**
@@ -83,7 +85,7 @@ const MENU_GAP_PX = 4;
 /** Closes the menu that is open. A press without a mouse button (a screen reader, a script) reaches no other menu. */
 let closeOpenMenu: (() => void) | null = null;
 
-export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false, onOpenChange }: ActionMenuProps) {
+export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false, onOpenChange, noTitle = false }: ActionMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -243,7 +245,7 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        title={noTitle ? undefined : label}
         tabIndex={triggerTabIndex}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={handleTriggerKeyDown}

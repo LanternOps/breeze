@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
@@ -12,6 +12,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { fetchWithAuth } from '../../stores/auth';
 import RecommendedMonitors from './RecommendedMonitors';
+import { useOrgStore } from '../../stores/orgStore';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -103,4 +104,71 @@ it('says how many it attaches when the filter hides some of them, and attaches t
   expect(screen.queryByTestId('recommended-hidden')).toBeNull();
   fireEvent.click(screen.getByTestId('recommended-open'));
   expect(await screen.findByTestId('deploy-monitor-dialog')).toHaveTextContent('3 monitors');
+});
+
+describe('an organization in view has none of them', () => {
+  const attached = { ...monitor, attachmentCount: 2, enabled: true };
+  const organizations = ['Delta', 'Acme', 'Echo', 'Birch', 'Cedar'].map((name) => ({ id: name.toLowerCase(), name }));
+  const answers = (read: () => Response | Promise<Response>) => fetchMock.mockImplementation(async (input: string) =>
+    input.startsWith('/monitor-definitions/coverage') ? read() : json({ data: [] }));
+  const coverage = (rows: Record<string, string>) => json({ data: Object.entries(rows).map(([orgId, watched]) => ({ orgId, watched })) });
+  const strip = (rows: object[] = [attached]) => <RecommendedMonitors rows={rows as never} onAttached={vi.fn()} />;
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/monitor-definitions/coverage'));
+
+  beforeEach(() => { useOrgStore.setState({ organizations: organizations as never }); });
+
+  it('stays, names the organization, and offers the monitors that others have', async () => {
+    answers(() => coverage({ acme: 'yes', birch: 'no', cedar: 'unknown' }));
+    render(strip());
+    expect(await screen.findByTestId('recommended-not-attached')).toHaveTextContent(/^Not attached for: Birch$/);
+    expect(asked()[0]![0]).toBe('/monitor-definitions/coverage?monitors=recommended');
+    fireEvent.click(screen.getByTestId('recommended-open'));
+    expect(await screen.findByTestId('deploy-monitor-dialog')).toHaveTextContent('Device offline');
+  });
+
+  it('names the first three and how many more', async () => {
+    answers(() => coverage({ acme: 'no', birch: 'no', cedar: 'no', delta: 'no', echo: 'no' }));
+    render(strip());
+    expect(await screen.findByTestId('recommended-not-attached')).toHaveTextContent('Not attached for: Acme, Birch, Cedar and 2 more');
+  });
+
+  it('goes when every organization has one', async () => {
+    answers(() => coverage({ acme: 'yes', birch: 'yes' }));
+    const { container } = render(strip());
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('claims nothing when the read fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answers(() => json({}, 500));
+    const { container } = render(strip());
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('offers none that is switched off or attaches itself', async () => {
+    answers(() => coverage({ acme: 'no' }));
+    render(strip([
+      attached, { ...disk, attachmentCount: 1, enabled: false },
+      { ...disk, id: 'b', name: 'Backup missed', builtinKey: 'backup_missed', attachmentCount: 1, enabled: true },
+    ]));
+    await screen.findByTestId('recommended-not-attached');
+    fireEvent.click(screen.getByTestId('recommended-open'));
+    const dialog = await screen.findByTestId('deploy-monitor-dialog');
+    expect(dialog).toHaveTextContent('Device offline');
+    expect(dialog).not.toHaveTextContent(/Backup missed|Disk full/);
+  });
+
+  it('asks again when the attachments changed, and not when the rows are only drawn again', async () => {
+    answers(() => coverage({ acme: 'no' }));
+    const view = render(strip());
+    await screen.findByTestId('recommended-not-attached');
+    view.rerender(strip([{ ...attached }]));
+    expect(asked()).toHaveLength(1);
+    answers(() => coverage({ acme: 'yes' }));
+    view.rerender(strip([{ ...attached, attachmentCount: 3 }]));
+    await waitFor(() => expect(screen.queryByTestId('library-recommended')).toBeNull());
+    expect(asked()).toHaveLength(2);
+  });
 });

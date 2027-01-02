@@ -148,7 +148,7 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     const field = screen.getByTestId('approval-reauth-password-approval-1');
     expect(field).toHaveAttribute('type', 'password');
     expect(field).toHaveAttribute('autocomplete', 'current-password');
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeDisabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(field, { target: { value: 'hunter2' } });
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
@@ -260,7 +260,8 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     const notice = screen.getByTestId('approval-reauth-unavailable-approval-1');
     expect(notice).toHaveTextContent(/authenticator app/i);
     expect(notice.querySelector('a')).toHaveAttribute('href', '/settings/profile');
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeDisabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
     expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
 

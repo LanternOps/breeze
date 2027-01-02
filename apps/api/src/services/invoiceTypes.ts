@@ -25,6 +25,8 @@ export interface InvoiceActor {
   allowedSiteIds?: string[];
   /** Access to every organization of the partner (`canManagePartnerWidePolicies`). Absent = no. */
   partnerWide?: boolean;
+  /** May see the time entries of everybody, as in the time list. Absent: only their own. */
+  seesAllTime?: boolean;
   /**
    * The person behind a billing-settings write, for the scheduled-report
    * recipient rule on a billing contact it creates (contacts/compat.ts).

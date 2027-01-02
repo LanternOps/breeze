@@ -27,4 +27,10 @@ describe('RemoteFilesPage', () => {
     expect(line.querySelector('a[href="/organizations/org-1"]')).toHaveTextContent('Contoso');
     expect(line).toHaveTextContent('pc-9');
   });
+
+  it.each(['online', 'offline'])('names the button that goes back from an %s device', async (status) => {
+    answer({ ...DEVICE, status });
+    render(<RemoteFilesPage deviceId="device-1" />);
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
 });

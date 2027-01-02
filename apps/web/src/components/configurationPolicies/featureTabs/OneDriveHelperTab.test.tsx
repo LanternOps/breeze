@@ -219,7 +219,7 @@ describe('OneDriveHelperTab', () => {
     expect(screen.getByText(/must start with/i)).toBeTruthy();
   });
 
-  it('graph_group mode without group id or name disables Save and shows a hint', () => {
+  it('graph_group mode without a group disables Save and says what is missing', () => {
     const existingLink: FeatureLink = {
       id: 'link-1',
       featureType: 'onedrive_helper',
@@ -245,7 +245,92 @@ describe('OneDriveHelperTab', () => {
 
     const save = screen.getByRole('button', { name: /^Save$/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(screen.getByText(/requires a group/i)).toBeTruthy();
+    expect(screen.getByText(/needs the object ID of the group/i)).toBeTruthy();
+  });
+
+  describe('an Entra group is found by its object ID only', () => {
+    const GROUP = '11111111-2222-4333-8444-555555555555';
+    const row = (over: Record<string, unknown> = {}) => ({
+      libraryId: 'tenantId=t1&siteId=s1', displayName: 'Marketing', targetingMode: 'graph_group',
+      groupId: null, groupName: 'Marketing team', hiveScope: 'hkcu', enabled: true, ...over,
+    });
+    const open = (library: Record<string, unknown>, link: 'existingLink' | 'parentLink' = 'existingLink') => {
+      const stored: FeatureLink = {
+        id: 'link-1', featureType: 'onedrive_helper', featurePolicyId: null, inlineSettings: { libraries: [library] },
+      };
+      return render(<OneDriveHelperTab {...baseProps} existingLink={undefined} {...{ [link]: stored }} />);
+    };
+    const save = () => screen.getByRole('button', { name: /^Save$/i }) as HTMLButtonElement;
+    const type = (field: 'groupid' | 'groupname', value: string) =>
+      fireEvent.change(screen.getByTestId(`onedrive-lib-${field}-0`), { target: { value } });
+
+    it('refuses a name alone, at the field', () => {
+      open(row({ targetingMode: 'everyone', groupName: null }));
+      fireEvent.change(screen.getByTestId('onedrive-lib-targeting-0'), { target: { value: 'graph_group' } });
+      type('groupname', 'Marketing team');
+      expect(save().disabled).toBe(true);
+      const id = screen.getByLabelText('Group ID');
+      expect(id).toHaveAttribute('aria-invalid', 'true');
+      expect(id).toHaveAccessibleDescription(/needs the object ID of the group.*by its name/i);
+    });
+
+    it('refuses a name typed into the ID field, and takes an ID in each form the server reads', () => {
+      open(row({ targetingMode: 'everyone', groupName: null }));
+      fireEvent.change(screen.getByTestId('onedrive-lib-targeting-0'), { target: { value: 'graph_group' } });
+      type('groupid', 'Marketing team');
+      expect(save().disabled).toBe(true);
+      expect(screen.getByLabelText('Group ID')).toHaveAccessibleDescription(/is not an object ID/i);
+      for (const id of [GROUP, ` ${GROUP.toUpperCase()} `, `{${GROUP}}`]) {
+        type('groupid', id);
+        expect(save().disabled).toBe(false);
+        expect(screen.getByLabelText('Group ID')).not.toHaveAttribute('aria-invalid');
+      }
+    });
+
+    it('marks a stored one as without effect, and saves the rest of the settings with it unchanged', async () => {
+      open(row());
+      expect(screen.getByTestId('onedrive-lib-no-effect-0')).toHaveTextContent(/mounted for nobody/i);
+      fireEvent.click(screen.getByTestId('onedrive-toggle-restart'));
+      expect(save().disabled).toBe(false);
+      fireEvent.click(save());
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      expect(saveMock.mock.calls[0]![1].inlineSettings).toMatchObject({
+        restartOnChange: false,
+        libraries: [{ targetingMode: 'graph_group', groupId: null, groupName: 'Marketing team' }],
+      });
+    });
+
+    it('refuses a stored one once its group is edited without an ID, and takes the mark off with an ID', () => {
+      open(row());
+      type('groupname', 'Sales team');
+      expect(save().disabled).toBe(true);
+      type('groupid', GROUP);
+      expect(save().disabled).toBe(false);
+      expect(screen.queryByTestId('onedrive-lib-no-effect-0')).toBeNull();
+    });
+
+    it('marks one that comes from the parent policy', () => {
+      open(row({ groupId: 'Marketing' }), 'parentLink');
+      expect(screen.getByTestId('onedrive-lib-no-effect-0')).toBeInTheDocument();
+    });
+
+    it('does not mark one with an ID, a local group or everyone', () => {
+      for (const library of [row({ groupId: GROUP }), row({ targetingMode: 'local_ad_group' }), row({ targetingMode: 'everyone' })]) {
+        const { unmount } = open(library);
+        expect(screen.queryByTestId('onedrive-lib-no-effect-0')).toBeNull();
+        expect(save().disabled).toBe(false);
+        unmount();
+      }
+    });
+  });
+
+  it('says what the agent does without a tenant ID', () => {
+    render(<OneDriveHelperTab {...baseProps} existingLink={undefined} />);
+    fireEvent.click(screen.getByTestId('onedrive-toggle-kfm'));
+    const tenant = screen.getByLabelText('Tenant association ID');
+    expect(tenant).toHaveAccessibleDescription(/first enabled library/i);
+    expect(tenant).toHaveAccessibleDescription(/without a library, no folder is moved/i);
+    expect(tenant).not.toHaveAccessibleDescription(/allow any/i);
   });
 
   it('threads the policy orgId into the picker (partner-scoped tech, no ambient auth.orgId)', async () => {

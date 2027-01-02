@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/invoiceService', () => ({
   deleteDraftInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(),
+  getInvoiceTimeChanges: vi.fn(async () => []), takeOverTimeHours: vi.fn(),
 }));
+vi.mock('../../services/invoiceListQuery', () => ({ draftsWithTimeLines: vi.fn(), countInvoices: vi.fn(), getInvoiceTotals: vi.fn() }));
 vi.mock('../../services/invoiceStaffSend', () => ({ sendInsteadOfPass: vi.fn() }));
 vi.mock('../../services/billingEnabled', () => ({ assertBillingEnabledForPartner: vi.fn() }));
 vi.mock('../../services/billingEvidence', () => ({
@@ -10,10 +12,14 @@ vi.mock('../../services/billingEvidence', () => ({
   INVOICE_LINE_DEVICES_DEFAULT_LIMIT: 100,
   INVOICE_LINE_DEVICES_MAX_LIMIT: 500,
 }));
-const gate = vi.hoisted(() => ({ permGate: async (_c: any, next: any) => next() }));
+const gate = vi.hoisted(() => ({
+  permGate: async (_c: any, next: any) => next(),
+  grants: [{ resource: '*', action: '*' }] as { resource: string; action: string }[],
+}));
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: async (c: any, next: any) => {
     c.set('auth', { user: { id: 'u1' }, partnerId: 'p1', orgId: null, scope: 'partner', accessibleOrgIds: null });
+    c.set('permissions', { permissions: gate.grants });
     await next();
   },
   requireScope: () => async (c: any, next: any) => gate.permGate(c, next),
@@ -36,7 +42,9 @@ vi.mock('../../services/auditEvents', async (importActual) => ({
 
 import { invoiceRoutes } from './index';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { deleteDraftInvoice, issueInvoice, voidInvoice } from '../../services/invoiceService';
+import { deleteDraftInvoice, getInvoiceTimeChanges, issueInvoice, takeOverTimeHours, voidInvoice } from '../../services/invoiceService';
+import { draftsWithTimeLines } from '../../services/invoiceListQuery';
+import { InvoiceServiceError } from '../../services/invoiceTypes';
 import { assertBillingEnabledForPartner } from '../../services/billingEnabled';
 
 const A = '11111111-1111-1111-1111-111111111111';
@@ -80,7 +88,7 @@ describe('invoice bulk routes', () => {
     (issueInvoice as any).mockResolvedValue({ id: A, orgId: ORG });
     const res = await post('/bulk-issue', { ids: [A] });
     expect((await res.json()).data).toMatchObject({ succeeded: 1 });
-    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything());
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [], taken: [] } });
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       orgId: ORG, action: 'invoice.issue', resourceType: 'invoice', resourceId: A,
     }));
@@ -98,5 +106,136 @@ describe('invoice bulk routes', () => {
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       orgId: ORG, action: 'invoice.void', resourceType: 'invoice', resourceId: A,
     }));
+  });
+});
+
+describe('hours corrected since the draft was made', () => {
+  const L1 = '44444444-4444-4444-8444-444444444444';
+  const L2 = '55555555-5555-4555-8555-555555555555';
+  const change = (lineId: string, over: object = {}) => ({ lineId, timeEntryId: `t-${lineId}`, description: 'Toner', workDate: null, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
+  const seen = (lineId: string, over: object = {}) => ({ lineId, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
+  const refuses = (...ids: string[]) => vi.mocked(issueInvoice).mockImplementation(async (id: string) => {
+    if (ids.includes(id)) throw new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED');
+    return { id, orgId: ORG } as never;
+  });
+  const changesOf = (map: Record<string, object[]>) => vi.mocked(getInvoiceTimeChanges).mockImplementation(async (id: string) => (map[id] ?? []) as never);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    gate.permGate = async (_c: any, next: any) => next();
+    gate.grants = [{ resource: '*', action: '*' }];
+    changesOf({});
+    vi.mocked(issueInvoice).mockImplementation(async (id: string) => ({ id, orgId: ORG }) as never);
+  });
+
+  it('issues the other drafts, and leaves out and names the one nobody answered for', async () => {
+    refuses(A);
+    const { data } = await (await post('/bulk-issue', { ids: [A, B] })).json();
+    expect(data).toEqual({ total: 2, succeeded: 1, skipped: 1, failed: 0, skippedReasons: { TIME_ENTRY_CHANGED: 1 }, leftOutForHours: [A], notIssued: [A], hoursTakenNotIssued: [] });
+    // Without an answer the issue expects that nothing differs, and looks for itself under its lock.
+    expect(vi.mocked(issueInvoice).mock.calls.map(([id, , opts]) => [id, opts])).toEqual([A, B].map((id) => [id, { timeChanges: { kept: [], taken: [] } }]));
+  });
+
+  it('issues with the hours and the amounts of the invoice when that was the answer', async () => {
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 1, leftOutForHours: [], notIssued: [] });
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [seen(L1)], taken: [] } });
+    expect(takeOverTimeHours).not.toHaveBeenCalled();
+  });
+
+  it('takes the chosen lines over before it issues, and audits that', async () => {
+    changesOf({ [A]: [change(L1), change(L2)] });
+    vi.mocked(takeOverTimeHours).mockResolvedValue({ invoiceId: A, orgId: ORG, lines: [change(L1)] });
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)], keep: [seen(L2)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 1 });
+    expect(takeOverTimeHours).toHaveBeenCalledWith(A, [seen(L1)], expect.anything());
+    expect(vi.mocked(takeOverTimeHours).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(issueInvoice).mock.invocationCallOrder[0]!);
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'invoice.time_lines.hours_taken_over', resourceId: A }));
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [seen(L2)], taken: [seen(L1)] } });
+  });
+
+  it.each([
+    ['the price of the line changed', [change(L1, { lineTotal: '165.00', entryTotal: '220.00' })]],
+    ['the timesheet says something else by now', [change(L1, { entryQuantity: '2.50' })]],
+    ['the line of the draft was edited meanwhile', [change(L1, { lineQuantity: '3.00' })]],
+    ['another line differs by now', [change(L1), change(L2)]],
+    ['the line no longer differs, so the draft may bill other hours than those that were kept', []],
+  ])('takes no hours over and leaves the draft out when %s', async (_what, now) => {
+    changesOf({ [A]: now });
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A], notIssued: [A] });
+    expect(takeOverTimeHours).not.toHaveBeenCalled();
+    expect(issueInvoice).not.toHaveBeenCalled();
+  });
+
+  it('a line to take over whose entry says what the invoice says again: left out, not issued', async () => {
+    changesOf({ [A]: [change(L1)] });
+    vi.mocked(takeOverTimeHours).mockRejectedValue(new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED'));
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A] });
+    expect(issueInvoice).not.toHaveBeenCalled();
+  });
+
+  it('says so when the hours were taken over and the issue was then refused, and keeps the audit entry', async () => {
+    changesOf({ [A]: [change(L1)] });
+    vi.mocked(takeOverTimeHours).mockResolvedValue({ invoiceId: A, orgId: ORG, lines: [change(L1)] });
+    vi.mocked(issueInvoice).mockRejectedValue(new InvoiceServiceError('awaiting approval', 409, 'SOURCE_AWAITING_APPROVAL' as never));
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, skipped: 1, leftOutForHours: [], hoursTakenNotIssued: [A] });
+    expect(vi.mocked(writeRouteAudit).mock.calls.map(([, entry]) => entry.action)).toEqual(['invoice.time_lines.hours_taken_over']);
+  });
+
+  it('a correction in the moment of the issue leaves the draft out; nothing is issued with changed hours', async () => {
+    refuses(A);
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A], notIssued: [A] });
+    expect(data).not.toHaveProperty('hoursChangedWhileIssuing');
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('names every invoice that was not issued, whatever the reason', async () => {
+    vi.mocked(issueInvoice).mockImplementation(async (id: string) => {
+      if (id === A) throw new InvoiceServiceError('not a draft', 409, 'NOT_A_DRAFT');
+      if (id === ORG) throw new Error('boom');
+      return { id, orgId: ORG } as never;
+    });
+    const { data } = await (await post('/bulk-issue', { ids: [A, B, ORG] })).json();
+    expect(data).toMatchObject({ succeeded: 1, skipped: 1, failed: 1, leftOutForHours: [], notIssued: [A, ORG] });
+  });
+
+  it('an answer without the amounts that were shown is refused', async () => {
+    const { lineTotal: _l, entryTotal: _e, ...hoursOnly } = seen(L1);
+    expect((await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [hoursOnly] }] })).status).toBe(400);
+  });
+
+  it('taking hours over needs the permission to edit invoices, and then nothing is issued', async () => {
+    gate.grants = [{ resource: 'invoices', action: 'send' }];
+    changesOf({ [A]: [change(L1)] });
+    expect((await post('/bulk-issue', { ids: [A, B], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).status).toBe(403);
+    expect(issueInvoice).not.toHaveBeenCalled();
+    expect((await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).status).toBe(200);
+  });
+
+  it('refuses a line with two answers, two answers for one draft, and an answer for another invoice', async () => {
+    for (const timeChanges of [[{ invoiceId: A, take: [seen(L1)], keep: [seen(L1)] }], [{ invoiceId: A, keep: [seen(L1)] }, { invoiceId: A, keep: [] }], [{ invoiceId: B, keep: [seen(L1)] }]]) {
+      expect((await post('/bulk-issue', { ids: [A], timeChanges })).status).toBe(400);
+    }
+  });
+
+  describe('GET /bulk-time-changes', () => {
+    it('answers in one request for the ticked ids, with the drafts that differ only', async () => {
+      vi.mocked(draftsWithTimeLines).mockResolvedValue([A, B]);
+      changesOf({ [B]: [change(L1)] });
+      const res = await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B},${ORG}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [{ invoiceId: B, lines: [change(L1)] }] });
+      expect(draftsWithTimeLines).toHaveBeenCalledWith([A, B, ORG], expect.objectContaining({ partnerId: 'p1' }));
+      expect(getInvoiceTimeChanges).toHaveBeenCalledTimes(2);
+    });
+    it('is limited as the bulk is', async () => {
+      const ids = (n: number) => Array.from({ length: n }, () => A).join(',');
+      vi.mocked(draftsWithTimeLines).mockResolvedValue([]);
+      expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${ids(50)}`)).status).toBe(200);
+      for (const bad of [ids(51), '', 'nope']) expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${bad}`)).status).toBe(400);
+    });
   });
 });

@@ -63,3 +63,11 @@ describe('RateLimitStatus — effective limits from the API (#6476)', () => {
     expect(queryByTestId('rate-limit-row-run_script')).toBeNull();
   });
 });
+
+describe('RateLimitStatus: names', () => {
+  it('names the filter', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ orgId: 'org-1', multiplier: 1, limits: [{ toolName: 'run_script', baseLimit: 5, limit: 5, windowSeconds: 300 }] }));
+    const { findByRole } = renderIt();
+    expect(await findByRole('textbox')).toHaveAccessibleName('Filter rate limits...');
+  });
+});

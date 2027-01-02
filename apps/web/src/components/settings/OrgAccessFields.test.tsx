@@ -126,3 +126,21 @@ describe('OrgAccessFields organization picker (#9602)', () => {
     expect(list.className).not.toMatch(/\babsolute\b/);
   });
 });
+
+describe('OrgAccessFields: nothing is chosen', () => {
+  const fields = (orgIdsError?: string) => (
+    <OrgAccessFields idPrefix="t" orgAccess="selected" orgIds={[]} organizations={ORGS} onChange={() => {}} orgIdsError={orgIdsError} />
+  );
+
+  it('reads the reason out from a region that was there before, and ties it to the picker', () => {
+    const { rerender } = render(fields());
+    const region = screen.getByRole('alert');
+    expect(region).toBeEmptyDOMElement();
+    expect(search()).not.toHaveAttribute('aria-describedby');
+    rerender(fields('Choose at least one organization.'));
+    expect(screen.getByRole('alert')).toBe(region);
+    expect(region).toHaveTextContent('Choose at least one organization.');
+    expect(screen.getByRole('group', { name: 'Organizations' })).toContainElement(search());
+    expect(search()).toHaveAccessibleDescription('Choose at least one organization.');
+  });
+});

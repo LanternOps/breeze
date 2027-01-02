@@ -250,7 +250,10 @@
         "qty": "Qty",
         "tax": "Tax",
         "empty": "No lines yet. Add a recurring line below.",
-        "edit": "Edit"
+        "edit": "Edit",
+        "editNamed": "Edit: {{item}}",
+        "removeNamed": "Remove: {{item}}",
+        "listName": "Contract lines"
       },
       "addLine": {
         "integrationHint": "Add from an integration — it pre-fills a line.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Create contract",
         "activateContract": "Activate contract",
-        "activateHint": "Add at least one line to activate."
+        "activateHint": "Add at least one line to activate.",
+        "activateUnsaved": "This contract has an edit that is not saved. Activate the contract without it?",
+        "activateUnread": "The contract was not activated: it could not be read after the last change. Try again.",
+        "activeUnread": "This contract is active, but the page could not read it again."
       },
       "removeLineConfirm": {
         "title": "Remove line",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "This contract has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "missingContractId": "Missing contract id",
         "notFound": "Contract not found.",
@@ -603,6 +610,11 @@
         "version": "This started from the text of version {{number}}. Saving makes a new version from it.",
         "new": "This is a new text. Saving makes a new version from it.",
         "empty": "The editor holds an empty text. Write here and save to make a new version."
+      },
+      "reading": {
+        "source": "This is the text of version {{number}}.",
+        "empty": "This template has no written text.",
+        "showText": "Show text"
       },
       "previewExamples": "The names, dates and amounts in this preview are examples. A quote fills in its own.",
       "preview": "Preview",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Leave blank to use your default from Billing settings → Agreements.",
       "label": "Label (optional)",
       "labelHint": "Internal only. Customers see the template name.",
+      "templatesUnpublished_one": "{{count}} template has no published version. It can be sent once it is published.",
+      "templatesUnpublished_other": "{{count}} templates have no published version. They can be sent once they are published.",
       "createDraft": "Create draft & preview",
       "creating": "Creating…",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Caption (optional)",
         "headingPlaceholder": "Heading text",
+        "imageFileLabel": "Image file",
         "imageHelp": "PNG or JPEG, up to 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Add section",
@@ -1138,14 +1153,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "This removes \"{{name}}\" from the quote. This can't be undone.",
+        "removeLineMessage": "This removes \"{{name}}\" from the quote. You can undo it for a few seconds.",
         "removeLineTitle": "Remove line",
-        "removeSectionMessage": "This removes this section. This can't be undone.",
+        "removeSectionMessage": "This removes this section. You can undo it for a few seconds.",
         "removeSectionTitle": "Remove section",
-        "removeSectionWithLines_one": "This removes the pricing table and its {{count}} line item. This can't be undone.",
-        "removeSectionWithLines_other": "This removes the pricing table and its {{count}} line items. This can't be undone.",
+        "removeSectionWithLines_one": "This removes the pricing table and its {{count}} line item. You can undo it for a few seconds.",
+        "removeSectionWithLines_other": "This removes the pricing table and its {{count}} line items. You can undo it for a few seconds.",
         "thisLine": "this line",
-        "removeSectionWithLines": "This removes the pricing table and its lines. This can't be undone."
+        "removeSectionWithLines": "This removes the pricing table and its lines. You can undo it for a few seconds."
       },
       "customer": {
         "confirmLabel": "Move quote",
@@ -1374,7 +1389,7 @@
       "contract": {
         "templateLabel": "Agreement template",
         "templatePlaceholder": "Select a template…",
-        "noTemplates": "No agreement templates yet. <templatesLink>Create one</templatesLink> under Contracts → Agreement templates.",
+        "noTemplates": "No agreement templates yet. <templatesLink>Create one</templatesLink> under Agreements → Agreement templates.",
         "noPublishedVersion": "This template has no published version yet. Publish it before adding it to a quote.",
         "pinnedVersion": "Pinned to v{{version}}",
         "autoVariablesTitle": "Filled automatically from the quote",
@@ -1491,7 +1506,7 @@
         "paymentNoteNoStripe": "When the customer accepts, they won't have an online payment option. Connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink> to offer one.",
         "paymentWarningDeposit": "This proposal asks for a deposit, but customers can't pay online yet — connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink> so the deposit can be collected on acceptance.",
         "recipientRequired": "Enter at least one recipient to send.",
-        "signaturePreviewLabel": "Signature (set in Settings → Branding):",
+        "signaturePreviewLabel": "Signature (set in Settings → Partner → Company):",
         "subjectLabel": "Subject",
         "subjectPartnerFallback": "your company",
         "subjectPlaceholder": "Proposal {{number}} from {{partner}}",
@@ -1601,7 +1616,8 @@
           "newContract": "New draft from this quote",
           "existingContract": "Existing contract",
           "done": "Done"
-        }
+        },
+        "signerNameHelp": "The name of the person at {{company}} who agreed."
       },
       "declineOnBehalf": {
         "button": "Decline on behalf",
@@ -2196,6 +2212,9 @@
       "tooManyRecipients": "Up to {{max}} addresses.",
       "recipientRequired": "Add at least one recipient.",
       "noBillingContactHint": "This company has no billing contact yet — <orgLink>add one</orgLink> or type an address above.",
+      "viewLinkNote": "The email includes a secure link your customer can use to view and download this invoice — no sign-in needed.",
+      "connectPayments": "To let customers pay online too, connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink>.",
+      "connectPaymentsAsk": "To let customers pay online too, ask an administrator to connect Stripe.",
       "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed.",
       "deviceAppendixUnread": "Your default for this could not be read. The invoice goes out exactly as this box shows."
     },
@@ -2512,7 +2531,21 @@
     },
     "fromContract": "From contract {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Time entries with no hourly rate",
+    "hours": "Hours: {{hours}}",
+    "setRate": "Set rate",
+    "setRateFor": "Set rate for {{description}} (opens in a new tab)",
+    "whoCan": "An administrator can set all of these rates. A technician whose role may manage billing for time entries can set the rates of their own entries until those are approved."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} time entry is not on the draft",
+      "title_other": "{{count}} time entries are not on the draft",
+      "explanation": "The draft was created, but this work has no hourly rate, so it is not on it and is still unbilled. Set a rate first. Then delete the draft and assemble again, or issue the draft and assemble the rest as a second invoice.",
+      "notAssembled": "The time entries below have no hourly rate, so they were not assembled. Set a rate, then assemble again.",
+      "openDraft": "Open the draft"
+    },
     "accessDenied": "You don't have permission to view invoices.",
     "bulk": {
       "deleteDrafts": "Delete drafts",
@@ -2540,7 +2573,23 @@
       "title": "Issue the selected invoices?",
       "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. After this it can only be voided. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. An invoice that is not a draft, or a draft that cannot be issued, is skipped.",
       "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. After this they can only be voided. This does not email the invoices, but customers on automatic payment get the notice of the coming charge. Invoices that are not drafts, and drafts that cannot be issued, are skipped.",
-      "confirm": "Issue invoices"
+      "confirm": "Issue invoices",
+      "notIssuedNamed": "Not issued: {{names}}",
+      "hours": {
+        "title_one": "The hours of {{count}} draft were corrected since it was created",
+        "title_other": "The hours of {{count}} drafts were corrected since they were created",
+        "intro": "Choose for each draft which hours it bills. A draft without a choice is left out and stays a draft.",
+        "forAll": "For all of them:",
+        "choiceFor": "Hours for {{name}}",
+        "leaveOut": "Leave out, do not issue now",
+        "tickHint": "Ticked lines take the hours of the timesheet. The others keep the hours of the invoice.",
+        "checking": "Checking whether time entries changed since these drafts were created…",
+        "leftOut_one": "{{count}} draft is left out and not issued.",
+        "leftOut_other": "{{count}} drafts are left out and not issued.",
+        "notChecked": "Could not check whether time entries changed since these drafts were created. Nothing can be issued before that check.",
+        "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
+        "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "The billing period of a contract stays billed. To bill it again, open the invoice and void it there with \"{{reissue}}\".",
@@ -2589,7 +2638,8 @@
       "loadSites": "Failed to load sites."
     },
     "filters": {
-      "searchPlaceholder": "Search number or org"
+      "searchPlaceholder": "Search number or org",
+      "issuedNotSent": "Issued, not sent"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -2802,8 +2852,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Accounting",
-      "description": "Stripe, QuickBooks and Xero connect under Integrations — manage them there.",
+      "description": "QuickBooks and Xero connect under Integrations — manage them there.",
       "cta": "Manage accounting connections →"
+    },
+    "payments": {
+      "title": "Online payments",
+      "description": "Stripe takes card payments on invoices and deposits on quotes. It is connected under Integrations.",
+      "cta": "Open the Stripe connection →"
     },
     "catalog": {
       "title": "Catalog & distributors",
@@ -3179,12 +3234,18 @@
     "invalidAttestation": "Tick both statements, or neither.",
     "listUnread": "The list could not be read.",
     "listStale": "The list could not be read again. The statuses below may be old.",
+    "sendUnknown": "No answer came back, so it is not known whether the request went out to {{names}}. Check the status in the list before you send again.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
       "message_one": "{{count}} organization gets an email that asks for automatic payment:",
-      "message_other": "{{count}} organizations get an email that asks for automatic payment:"
+      "message_other": "{{count}} organizations get an email that asks for automatic payment:",
+      "linkEnds": "Any link sent earlier stops working."
     },
-    "selectFirst": "Select at least one organization."
+    "selectFirst": "Select at least one organization.",
+    "stripePermission": {
+      "write": "{{resource}} (write)",
+      "read": "{{resource}} (read)"
+    }
   },
   "reminders": {
     "title": "Payment reminders",

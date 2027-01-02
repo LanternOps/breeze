@@ -13,14 +13,12 @@ import OrgDocumentsTab from './OrgDocumentsTab';
 import OrgTicketsTab from './OrgTicketsTab';
 import type { OrgFetch } from './orgRecordFetch';
 import { useAuthStore } from '@/stores/auth';
-import { navigateTo } from '@/lib/navigation';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/deliverables/DeliverableTable', () => ({ default: () => null }));
 
 const orgFetch = fetchMock as unknown as OrgFetch;
@@ -73,8 +71,7 @@ it('a reader sees every site, opens it, and is offered no Delete', async () => {
   const menu = screen.queryAllByTestId('sites-list-menu-site-1')[0];
   if (menu) fireEvent.click(menu);
   expect(screen.queryByTestId('sites-list-action-delete-site-1')).toBeNull();
-  fireEvent.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
-  await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/sites/site-1'));
+  expect(screen.getAllByTestId('sites-list-inline-open-site-1')[0]).toHaveAttribute('href', '/sites/site-1');
 });
 
 describe('a document in the list', () => {

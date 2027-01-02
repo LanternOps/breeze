@@ -43,6 +43,8 @@ export type RoleOption = {
   id: string;
   name: string;
   scope: string;
+  /** What the role is for, in the words of whoever wrote it. */
+  description?: string | null;
 };
 
 type UserInviteFormProps = {
@@ -93,7 +95,7 @@ export default function UserInviteForm({
     handleSubmit,
     watch,
     setValue,
-    formState: { errors, isDirty, isSubmitting }
+    formState: { errors, isDirty, isSubmitting, submitCount }
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: {
@@ -121,6 +123,8 @@ export default function UserInviteForm({
   const resolvedSubmitLabel = submitLabel ?? t('userInviteForm.actions.sendInvite');
   const orgAccessValue = watch('orgAccess');
   const orgIdsValue = watch('orgIds');
+  const roleIdValue = watch('roleId');
+  const roleDescription = roles.find(role => role.id === roleIdValue)?.description?.trim();
   const siteAccessValue = watch('siteAccess');
   const siteIdsValue = watch('siteIds');
   const showOrgSettings = showOrgAccess && orgAccessValue !== undefined;
@@ -150,6 +154,12 @@ export default function UserInviteForm({
         <form
           onSubmit={handleSubmit(async values => {
             await onSubmit?.(values);
+          }, refused => {
+            // The two choices are no registered fields, so the form library moves no focus to them.
+            const names = Object.keys(refused);
+            if (names.length !== 1) return;
+            if (names[0] === 'orgIds') document.getElementById('invite-org-search')?.focus();
+            if (names[0] === 'siteIds') document.getElementById('invite-site-search')?.focus();
           })}
           className="mt-6 space-y-5"
         >
@@ -195,21 +205,36 @@ export default function UserInviteForm({
             <label htmlFor="invite-role" className="text-sm font-medium">
               {t('userInviteForm.fields.role')}
             </label>
-            <select
-              id="invite-role"
-              data-testid="invite-role-select"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('roleId')}
-            >
-              <option value="" disabled>
-                {t('userInviteForm.placeholders.role')}
-              </option>
-              {roles.map(role => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
+            <div>
+              <select
+                id="invite-role"
+                data-testid="invite-role-select"
+                aria-describedby={roleDescription ? 'invite-role-description' : undefined}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('roleId')}
+              >
+                <option value="" disabled>
+                  {t('userInviteForm.placeholders.role')}
                 </option>
-              ))}
-            </select>
+                {roles.map(role => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+              {/* In the page before its text, so that a screen reader reads each change. */}
+              <div aria-live="polite" data-testid="invite-role-description-live">
+                {roleDescription && (
+                  <p
+                    id="invite-role-description"
+                    data-testid="invite-role-description"
+                    className="mt-2 break-words text-xs text-muted-foreground"
+                  >
+                    {roleDescription}
+                  </p>
+                )}
+              </div>
+            </div>
             {errors.roleId && <p className="text-sm text-destructive">{errors.roleId.message}</p>}
           </div>
 
@@ -228,6 +253,7 @@ export default function UserInviteForm({
                 }
               }}
               orgIdsError={errors.orgIds?.message}
+              refusals={submitCount}
             />
           )}
 
@@ -248,6 +274,7 @@ export default function UserInviteForm({
                 }
               }}
               siteIdsError={errors.siteIds?.message}
+              refusals={submitCount}
             />
           )}
 

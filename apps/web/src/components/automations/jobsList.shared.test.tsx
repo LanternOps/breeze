@@ -22,7 +22,7 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { isOff, jobAction, jobRow, jobsAddress, jobsPerson, jobSwitch, listsJob } from './jobsListTestKit';
+import { isOff, jobAction, jobRow, jobSwitch, jobsAddress, jobsPerson, listsJob, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown): Response => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
@@ -183,7 +183,7 @@ describe('"View run" in the message after a start', () => {
     window.history.replaceState(null, '', '/jobs#all&jobs.q=Job&jobs.page=2');
     list = jobs(60);
     render(<AutomationsPage />);
-    fireEvent.click(jobAction(await jobRow('Job 60'), 'run')!);
+    await runJob(await jobRow('Job 60'));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     act(() => vi.mocked(showToast).mock.calls.at(-1)![0].action!.onClick());
     const address = vi.mocked(navigateTo).mock.calls.at(-1)![0];

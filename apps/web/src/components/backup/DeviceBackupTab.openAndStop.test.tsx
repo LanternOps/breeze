@@ -25,7 +25,7 @@ import { parseHashGrammar } from '@/lib/hashParams';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
-import { BACKUP_JOBS_HASH } from './backupJobFilter';
+import { BACKUP_JOBS_HASH, matchesBackupJob } from './backupJobFilter';
 import DeviceBackupTab from './DeviceBackupTab';
 import { parseRestoreHash } from './restoreHash';
 
@@ -143,17 +143,21 @@ describe('a restore point on the device record (S12)', () => {
 describe('the job history on the device record (S12)', () => {
   const rows = () => screen.getAllByTestId('device-backup-job-status');
 
-  it('says that it shows the newest 20, and links to a search for the device in all jobs', async () => {
+  it('says that it shows the newest 20, and links to exactly the jobs of this device', async () => {
+    window.history.replaceState(null, '', '/devices/d1#backup');
     jobs = Array.from({ length: 45 }, (_, n) => job(n));
     show();
     const note = await screen.findByTestId('device-backup-jobs-limit');
     expect(rows()).toHaveLength(20);
     expect(note).toHaveTextContent('These are the newest 20 jobs; older ones are not shown.');
-    const link = within(note).getByRole('link', { name: `Search all backup jobs for ${DEVICE}` });
+    const link = within(note).getByRole('link', { name: `All backup jobs of ${DEVICE}` });
     const [path, hash] = link.getAttribute('href')!.split('#');
     expect(path).toBe('/backup');
     expect(parseHashGrammar(hash!, ['overview']).tab).toBe('overview');
-    expect(parseListHash(`#${hash}`, { ...BACKUP_JOBS_HASH, knownTabs: ['overview'] }).search).toBe(DEVICE);
+    const list = parseListHash(`#${hash}`, { ...BACKUP_JOBS_HASH, knownTabs: ['overview'] });
+    expect(list.search).toBe('');
+    const opened = (deviceId: string) => matchesBackupJob({ deviceId, status: 'failed', configName: DEVICE, deviceName: DEVICE }, list);
+    expect([opened('d1'), opened('d2')]).toEqual([true, false]);
   });
 
   it('says nothing when the 20 are all there are', async () => {

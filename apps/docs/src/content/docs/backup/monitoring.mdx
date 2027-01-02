@@ -32,10 +32,10 @@ At the top of the dashboard, summary cards show:
 
 A live feed of the latest backup activity. Each job card shows:
 - Device name and configuration
-- Status: **Success** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Queued** (gray), **Canceled**
+- Status: **Success** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Completed with errors** (amber), **Queued** (gray), **Cancelled** (gray), **Interrupted** (gray)
 - Start time, duration, and data size
 
-Choose the name of the configuration to open that job. Click **View all** to see the full job history and search it by device or configuration. A filter bar narrows it by status and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
+Choose the name of the configuration to open that job. Click **View all** to see the full job history and search it by device or configuration; **Show recent** returns to the cards. A filter bar narrows it by status, by device and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
 
 An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary. If the only backup so far is a part of a first backup, it shows **The first backup is not finished yet**.
 
@@ -45,7 +45,7 @@ A breakdown of storage usage per provider (S3, Local) with usage bars and a 14-d
 
 ### Devices Needing Backup
 
-Cards highlighting devices with overdue backups, showing the device name, when it was last backed up, and how many days overdue it is. Address these first.
+Cards highlighting devices with overdue backups, showing the device name, its site, when it was last backed up, and whether it is offline or already runs a backup. Address these first. If there are more, **See all** opens the whole list.
 
 From v0.134.0, **Run overdue backups** starts a backup on the overdue devices that are online:
 
@@ -55,9 +55,9 @@ From v0.134.0, **Run overdue backups** starts a backup on the overdue devices th
 
 At the end you see how many devices started, were refused or were not sent. If some are left, run it again.
 
-### Attention Items
+### Attention Needed
 
-Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators. An entry about one device links to that device. The list shows at most 20 entries. If there are more, a link opens the backup health list with every backup whose status is **Unsuccessful** or **Completed with errors**.
+Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators. An entry about one device links to that device. The box shows at most 20 entries. If there are more, choose **See all alerts** to page through all of them, in the same order. If some checks could not be made, the list says that there may be more problems than it shows.
 
 ---
 
@@ -89,7 +89,7 @@ To back up one device:
 <Steps>
 1. Navigate to the device's detail page.
 2. Open the **Backup** tab.
-3. Click **Run Backup Now**.
+3. Click **Run backup now**.
 </Steps>
 
 The job appears immediately in the dashboard's Recent Jobs feed.
@@ -104,11 +104,11 @@ Each device's detail page includes a **Backup** tab showing:
 
 | Field | Description |
 |-------|-------------|
-| **Protection status** | Whether the device is assigned to a backup policy |
-| **Last successful backup** | Timestamp of the most recent completed job |
-| **Next scheduled backup** | Computed from the policy schedule |
-| **Recent jobs** | List of recent backup/restore jobs for this device |
-| **VSS writer status** (Windows) | Health of Volume Shadow Copy writers — Stable, Failed, or Waiting |
+| **Last backup** | The newest backup that has finished, with its outcome. A device without a backup policy shows **No backup configured** instead |
+| **Last success:** | When the newest successful backup ended |
+| **Next:** | Computed from the policy schedule |
+| **Job History** | The newest backup jobs of this device |
+| **VSS Status** (Windows) | Health of Volume Shadow Copy writers — Stable, Failed, or Waiting |
 | **Backup in progress** | One card for each backup that is running or waiting on this device, shown above the job history. Each card shows what the backup is doing, how much it has processed out of the total, files done, transfer speed, an estimate of the time left, when the device last checked in, and a **Stop** button. |
 
 ### Backup in progress
@@ -121,6 +121,7 @@ While a backup is running or waiting, the card states its phase in plain words:
 | **Waiting for its turn** | The backup is queued in Breeze and has not been sent to the device yet. |
 | **Sent to the device, waiting for it to start** | Breeze has dispatched the backup, but the device has not picked it up yet. |
 | **Waiting for another backup on this device to finish** | The device has the backup queued behind another one. A device runs its backup modes (for example a file backup and a system image) one at a time, so the second one starts when the first finishes. |
+| **Waiting for an interrupted run to be released** | An earlier run of this backup was interrupted. The next one starts by itself as soon as the earlier one can no longer write to the same snapshot. |
 | **Resuming an interrupted backup** | The run picked up an earlier, interrupted snapshot. It can stay at zero bytes processed for a long time. No time estimate is shown during this phase. |
 | **Checking data already uploaded** (v0.133.0) | A resumed run is confirming that what the interrupted run uploaded is still good before it uploads the rest. The card shows how much has been checked and how many files (for example "120 GB checked · 48,210 files") and the job row's **Size** shows the amount checked, with a moving bar and no percentage or time estimate, because the size of this check is not known in advance. |
 | **Scanning files** | The device is working out what to back up. The progress bar moves without a percentage until the total size is known. |
@@ -138,22 +139,23 @@ Backup and restore jobs move through these statuses:
 
 | Status | Meaning |
 |--------|---------|
-| **Pending / Queued** | Created and waiting to be dispatched to the agent |
+| **Queued** (`pending` in the API) | Created and waiting to be dispatched to the agent |
 | **Running** | Actively in progress on the device |
 | **Completed** | Finished and every file was read; a snapshot was created |
 | **Completed with errors** | A snapshot was created and can be restored from, but one or more files could not be read or uploaded (for example, permission denied or a locked file). The failures stayed within 10% of the run. The job shows how many files failed and which ones, so check it before relying on the snapshot for those files. |
 | **Partial** | A snapshot was created and can be restored from, but a disproportionate share of the run failed — more than 10% of the scanned bytes, or more than 10% of the attempted files. Check the error log for which files were skipped. |
 | **Failed** | Encountered an error (check the error details) |
-| **Canceled** | Explicitly stopped by a user before completion |
+| **Cancelled** | Stopped by a user before completion, or a scheduled run that was skipped; the job says which |
+| **Interrupted** | The Breeze agent restarted during the run. In the API this is `failed`. |
 
 Failed, partial, completed-with-errors and cancelled jobs also show a category badge, such as **Device offline** or **Storage problem**, next to their error text. See [Reading a failed backup's category](/backup/troubleshooting/#reading-a-failed-backups-category) for what each one means and what to check first.
 
-Jobs are triggered either **automatically** by a policy schedule, **manually** via the Run Backup button, or as part of a **restore** operation.
+Jobs are triggered either **automatically** by a policy schedule, **manually** via **Run backup now** or **Run all backups**, or as part of a **restore** operation.
 
 **Completed with errors** is new in v0.118.0; earlier releases reported these runs as **Completed**. API consumers see the status value `completed_with_errors`. It counts as a successful backup for "no successful backup" checks and is not a failure for "consecutive failures" checks. To be alerted on it, add a **Backup continuity** [monitor](/features/monitors/) with the **Completed with file errors** check, which fires when a device's latest backup ended in that state.
 
 <Aside type="caution">
-  Only jobs in the **Running** or **Queued** status can be canceled. Canceling a running job stops the operation, but data already transferred to the storage target remains.
+  Only jobs in the **Running** or **Queued** status can be stopped. Stopping a running job stops the operation, but data already transferred to the storage target remains.
 </Aside>
 
 <Aside type="note">
@@ -180,7 +182,7 @@ All backup operations are recorded in the [audit log](/reference/audit-logs/):
 | Configuration tested | Connectivity checks |
 | Policy created/updated/deleted | Schedule or targeting changes |
 | Manual backup triggered | On-demand backup runs |
-| Job canceled | Admin stops a running/queued job |
+| Job cancelled | Admin stops a running/queued job |
 | Restore initiated | Data recovery operations |
 
 Each entry includes the organization, resource, and user who performed the action.

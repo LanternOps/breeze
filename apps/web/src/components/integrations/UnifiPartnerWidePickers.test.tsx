@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import UnifiIntegration from "./UnifiIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner" })),

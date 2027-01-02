@@ -6,6 +6,7 @@ import { ActionError, handleActionError, mayHaveHappened, runAction } from '../.
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
+import { useListFocus } from '../shared/list/useListFocus';
 import { useTakenOut } from '../settings/useTakenOut';
 import { RevokeAccessDialog } from './RevokeAccessDialog';
 import McpToolListModeField, { type McpToolListModeFieldValue } from '../shared/McpToolListModeField';
@@ -47,6 +48,10 @@ export default function MyConnectedAppsPage() {
     // Another row may hold an unsaved choice: the rows stay when a refresh fails.
     { keepOnFailure: ({ clients }) => clients.length > 0 },
   );
+
+  // A revoked app takes its button with it.
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('account.apps.title'));
 
   const { takeOut, isTakenOut } = useTakenOut(read);
   const listed = (read.data?.clients ?? []).filter((client) => !isTakenOut(client.clientId));
@@ -99,98 +104,102 @@ export default function MyConnectedAppsPage() {
 
       <AccountSubNav current="connected-apps" />
 
-      <ReadRegion
-        read={read}
-        label={t('account.apps.title')}
-        errorTitle={t('account.apps.loadFailed')}
-        layout="rows"
-        testId="account-connected-apps"
-      >
-        {({ clients, mcpToolListDefault }) => (clients.length === 0 ? (
-          <EmptyState
-            icon={<Plug className="h-7 w-7" />}
-            headingLevel={2}
-            title={t('account.apps.empty')}
-            description={t('account.apps.emptyDescription')}
-          />
-        ) : listed.length === 0 ? (
-          // The last one was just revoked: what is left is known once the list was read again.
-          read.loading && <LoadingState layout="rows" label={t('account.apps.title')} testId="account-connected-apps-rereading" />
-        ) : (
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <ul className="divide-y">
-            {listed.map((client) => {
-              const active = !client.revokedAt;
-              return (
-                <li key={client.clientId} className="p-4 sm:p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <Plug className="h-4 w-4 text-muted-foreground" aria-hidden />
-                        <span className="font-medium">{client.displayName}</span>
-                        {active ? (
-                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                            {t('states.active')}
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                            {t('account.revoked')}
-                          </span>
-                        )}
+      <div ref={listRef}>
+        <ReadRegion
+          read={read}
+          label={t('account.apps.title')}
+          errorTitle={t('account.apps.loadFailed')}
+          layout="rows"
+          testId="account-connected-apps"
+        >
+          {({ clients, mcpToolListDefault }) => (clients.length === 0 ? (
+            <EmptyState
+              icon={<Plug className="h-7 w-7" />}
+              headingLevel={2}
+              title={t('account.apps.empty')}
+              description={t('account.apps.emptyDescription')}
+            />
+          ) : listed.length === 0 ? (
+            // The last one was just revoked: what is left is known once the list was read again.
+            read.loading && <LoadingState layout="rows" label={t('account.apps.title')} testId="account-connected-apps-rereading" />
+          ) : (
+          <div className="overflow-hidden rounded-lg border bg-card">
+            <ul className="divide-y">
+              {listed.map((client) => {
+                const active = !client.revokedAt;
+                return (
+                  <li key={client.clientId} data-focus-row={client.clientId} className="p-4 sm:p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Plug className="h-4 w-4 text-muted-foreground" aria-hidden />
+                          <span className="font-medium">{client.displayName}</span>
+                          {active ? (
+                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                              {t('states.active')}
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                              {t('account.revoked')}
+                            </span>
+                          )}
+                        </div>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                          <dt>{t('account.apps.authorized')}</dt>
+                          <dd title={formatAbsolute(client.createdAt)}>
+                            {formatRelative(client.createdAt)}
+                          </dd>
+                          <dt>{t('account.apps.lastUsed')}</dt>
+                          <dd title={formatAbsolute(client.lastUsedAt)}>
+                            {formatRelative(client.lastUsedAt)}
+                          </dd>
+                          {client.lastApprovalDecidedAt && (
+                            <>
+                              <dt>{t('account.apps.lastDecision')}</dt>
+                              <dd title={formatAbsolute(client.lastApprovalDecidedAt)}>
+                                {formatRelative(client.lastApprovalDecidedAt)}
+                              </dd>
+                            </>
+                          )}
+                          {!active && (
+                            <>
+                              <dt>{t('account.revoked')}</dt>
+                              <dd title={formatAbsolute(client.revokedAt)}>
+                                {formatRelative(client.revokedAt)}
+                              </dd>
+                            </>
+                          )}
+                        </dl>
                       </div>
-                      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                        <dt>{t('account.apps.authorized')}</dt>
-                        <dd title={formatAbsolute(client.createdAt)}>
-                          {formatRelative(client.createdAt)}
-                        </dd>
-                        <dt>{t('account.apps.lastUsed')}</dt>
-                        <dd title={formatAbsolute(client.lastUsedAt)}>
-                          {formatRelative(client.lastUsedAt)}
-                        </dd>
-                        {client.lastApprovalDecidedAt && (
-                          <>
-                            <dt>{t('account.apps.lastDecision')}</dt>
-                            <dd title={formatAbsolute(client.lastApprovalDecidedAt)}>
-                              {formatRelative(client.lastApprovalDecidedAt)}
-                            </dd>
-                          </>
-                        )}
-                        {!active && (
-                          <>
-                            <dt>{t('account.revoked')}</dt>
-                            <dd title={formatAbsolute(client.revokedAt)}>
-                              {formatRelative(client.revokedAt)}
-                            </dd>
-                          </>
-                        )}
-                      </dl>
+                      {active && (
+                        <button
+                          type="button"
+                          onClick={() => setQuestion(client)}
+                          aria-label={t('account.apps.revokeNamed', { app: client.displayName })}
+                          className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                        >
+                          {t('account.revoke')}
+                        </button>
+                      )}
                     </div>
-                    {active && (
-                      <button
-                        type="button"
-                        onClick={() => setQuestion(client)}
-                        className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
-                      >
-                        {t('account.revoke')}
-                      </button>
+                    {active && client.toolListMode && client.toolListMode.kind !== 'none' && (
+                      <ConnectionToolListMode
+                        clientId={client.clientId}
+                        app={client.displayName}
+                        mode={client.toolListMode}
+                        deploymentDefault={mcpToolListDefault}
+                        reading={read.loading}
+                        onSaved={read.reload}
+                      />
                     )}
-                  </div>
-                  {active && client.toolListMode && client.toolListMode.kind !== 'none' && (
-                    <ConnectionToolListMode
-                      clientId={client.clientId}
-                      mode={client.toolListMode}
-                      deploymentDefault={mcpToolListDefault}
-                      reading={read.loading}
-                      onSaved={read.reload}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        ))}
-      </ReadRegion>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          ))}
+        </ReadRegion>
+      </div>
 
       {question && (
         <RevokeAccessDialog
@@ -217,12 +226,14 @@ export default function MyConnectedAppsPage() {
  */
 function ConnectionToolListMode({
   clientId,
+  app,
   mode,
   deploymentDefault,
   reading,
   onSaved,
 }: {
   clientId: string;
+  app: string;
   mode: Exclude<McpConnectionToolListMode, { kind: 'none' }>;
   deploymentDefault: McpToolListMode;
   /** The stored value is being read again: what is chosen cannot be compared with it yet. */
@@ -243,8 +254,10 @@ function ConnectionToolListMode({
   }, [stored]);
   const [saving, setSaving] = useState(false);
 
+  const held = saving || reading || draft === stored;
+
   const save = async () => {
-    if (draft === 'mixed') return;
+    if (held || draft === 'mixed') return;
     setSaving(true);
     try {
       await runAction({
@@ -286,8 +299,10 @@ function ConnectionToolListMode({
         type="button"
         data-testid="connection-tool-list-save"
         onClick={save}
-        disabled={saving || reading || draft === stored}
-        className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        // Not "disabled": after saving there is nothing to save, and the person is still here.
+        aria-disabled={held || undefined}
+        aria-label={saving ? undefined : t('account.apps.saveNamed', { app })}
+        className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
         {saving ? t('longTail.mcpToolListMode.saving') : t('longTail.mcpToolListMode.save')}
       </button>

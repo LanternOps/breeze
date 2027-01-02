@@ -7,7 +7,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
@@ -139,7 +139,7 @@ export default function DnsSecurityEventsTab() {
   const mayChange = can('organizations', 'write') && !siteLimited;
   const columns: HistoryColumn<DnsEvent>[] = [
     {
-      id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle',
+      id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle', fixedOrder: 'desc',
       cell: (e) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(e.timestamp)}</span>,
     },
     {

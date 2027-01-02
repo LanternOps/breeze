@@ -55,12 +55,13 @@ export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSav
       })
     : t('orgAiApprovalTimeout.inherit');
 
+  const isDirty = draft !== stored;
   const handleSave = () => {
+    if (!isDirty) return;
     const minutes = draft === '' ? null : Number(draft);
     onSave({ interactiveTimeoutMinutes: minutes });
   };
 
-  const isDirty = draft !== stored;
   useReportDirty(isDirty, onDirty);
 
   return (
@@ -102,8 +103,9 @@ export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSav
           type="button"
           data-testid="org-ai-approval-timeout-save"
           onClick={handleSave}
-          disabled={!isDirty}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          // `disabled` would drop the focus once the choice is saved.
+          aria-disabled={!isDirty || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {t('orgAiApprovalTimeout.save')}

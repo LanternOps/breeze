@@ -91,7 +91,17 @@
     "checklistTemplate": "Checklist template",
     "checklistTemplateNone": "None",
     "checklistTemplateAllOrgs": "All orgs",
-    "checklistTemplateManage": "Manage checklist templates"
+    "checklistTemplateManage": "Manage checklist templates",
+    "ownerNone": "No owner",
+    "ownerHelp": "The ticket of each occurrence is assigned to this person, if they have access to this organization.",
+    "ownersFailed": "The list of people could not be loaded. The owner stays as it is.",
+    "ticketCategoryNone": "No category",
+    "ticketCategoryHelp": "The ticket of each occurrence gets this category.",
+    "ticketCategoriesFailed": "The ticket categories could not be loaded. The category stays as it is.",
+    "choicesLoading": "Loading…",
+    "choiceInactive": "{{name}} (inactive)",
+    "choiceUnlisted": "Current choice (name not known)",
+    "ownerUnusable": "{{name}} (cannot sign in)"
   },
   "drawer": {
     "title": "Occurrences",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Loading signed agreements…",
     "linkAgreementPlaceholder": "Choose a signed agreement…",
     "linkAgreementEmpty": "No signed agreements for this organization yet.",
-    "link": "Link"
+    "link": "Link",
+    "reportRunNone": "No report run",
+    "reportRunsLoading": "Loading report runs…",
+    "reportRunsEmpty": "This organization has no finished report run that can be evidence.",
+    "reportRunsCut": "Only the newest runs are in the list.",
+    "reportRunsOlder": "Load older runs"
   },
   "evidence": {
     "reportRun": "Report run",
     "document": "Document",
-    "signedAgreement": "Signed agreement",
-    "reportRunId": "Report run ID"
+    "signedAgreement": "Signed agreement"
   },
   "upcoming": {
     "title": "Upcoming 90 days",
@@ -152,7 +166,9 @@
     "linkFailed": "Could not link the document.",
     "libraryLoadFailed": "Could not load the document library.",
     "agreementsLoadFailed": "Could not load signed agreements.",
-    "agreementsForbidden": "You do not have permission to view signed agreements."
+    "agreementsForbidden": "You do not have permission to view signed agreements.",
+    "reportRunsLoadFailed": "Could not load the report runs.",
+    "reportRunsForbidden": "You do not have permission to view report runs."
   },
   "confirm": {
     "deactivate": "Deactivate {{name}}? Open occurrences will be closed and no new ones will be scheduled.",

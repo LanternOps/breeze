@@ -787,6 +787,19 @@ describe('getProviderAttentionItems — finding every critical row', () => {
     expect(flatConditions(whereArg(1))).toContainEqual({ op: 'gt', column: 'bpd.id', value: rowId(BACKUP_HEALTH_SCAN_BATCH - 1) });
   });
 
+  it('tells the caller when it gave up before the last row, and only then', async () => {
+    const page = Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => paused(i));
+    const onScanStopped = vi.fn();
+    queue(page, [failed(BACKUP_HEALTH_SCAN_BATCH)]);
+    await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW, onScanStopped });
+    expect(onScanStopped).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    queue(...Array.from({ length: BACKUP_HEALTH_MAX_BATCHES }, () => page));
+    await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW, onScanStopped });
+    expect(onScanStopped).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('keeps the site restriction on every page', async () => {
     const firstPage = Array.from({ length: BACKUP_HEALTH_SCAN_BATCH }, (_, i) => paused(i));
     queue(firstPage, []);

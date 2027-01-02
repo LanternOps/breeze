@@ -26,9 +26,8 @@ vi.mock('./AutomationRunHistory', () => ({
 }));
 
 import AutomationsPage from './AutomationsPage';
-import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
-import { isOff, jobAction, jobRow, jobsAddress, jobsPerson, jobSwitch, listsJob } from './jobsListTestKit';
+import { isOff, jobAction, jobRow, jobSwitch, jobsAddress, jobsPerson, listsJob, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -50,7 +49,6 @@ const requests = () => fetchMock.mock.calls.map(([url, init]) => `${init?.method
 beforeEach(() => {
   window.location.hash = '';
   useAuthStore.setState(jobsPerson());
-  vi.mocked(navigateTo).mockReset();
   fetchMock.mockReset().mockImplementation(async (input, init) => {
     if (!init?.method && String(input).startsWith('/automations?')) return json({ data: JOBS, pagination: { total: JOBS.length } });
     return json({ success: true, run: { id: 'run-1', status: 'running' } });
@@ -70,7 +68,7 @@ describe('Jobs: the requests', () => {
 
   it('"Run now" starts the job', async () => {
     render(<AutomationsPage />);
-    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
+    await runJob(await jobRow('Nightly cleanup'));
     await waitFor(() => expect(requests()).toContain('POST /automations/j-1/trigger'));
   });
 
@@ -89,10 +87,9 @@ describe('Jobs: the requests', () => {
     await waitFor(() => expect(requests()).toContain('DELETE /automations/j-1'));
   });
 
-  it('Edit opens the editor of the job', async () => {
+  it('Edit is a link to the editor of the job', async () => {
     render(<AutomationsPage />);
-    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'edit')!);
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/jobs/j-1'));
+    expect(jobAction(await jobRow('Nightly cleanup'), 'edit')).toHaveAttribute('href', '/jobs/j-1');
   });
 });
 

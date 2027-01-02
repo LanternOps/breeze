@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const { webauthnMocks } = vi.hoisted(() => ({
   webauthnMocks: {
@@ -509,5 +510,60 @@ describe('registerApproverDevice re-auth mint paths (#2707)', () => {
       registerApproverDevice('x', { method: 'password', password: 'hunter2!' })
     ).rejects.toMatchObject({ message: 'Unexpected server response.' });
     expect(webauthnMocks.startRegistration).not.toHaveBeenCalled();
+  });
+});
+
+describe('an approver device, in another language', () => {
+  // The language changes after the module was loaded, as on a page that is already drawn.
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  beforeEach(() => { vi.clearAllMocks(); localStorage.removeItem('breeze-auth'); });
+  const answers = (...list: Response[]) => {
+    const fetchMock = vi.fn();
+    for (const response of list) fetchMock.mockResolvedValueOnce(response);
+    vi.stubGlobal('fetch', fetchMock);
+  };
+  const register = () => registerApproverDevice('My laptop', { method: 'password', password: 'x' });
+  const failed = () => makeResponse({}, false, 500);
+  const granted = () => makeResponse({ registerGrantId: 'g-1' });
+
+  it('a registration says where it failed', async () => {
+    answers(failed());
+    await expect(register()).rejects.toThrow('Die Prüfung ist fehlgeschlagen.');
+    answers(makeResponse({}));
+    await expect(register()).rejects.toThrow('Die Prüfung ist fehlgeschlagen.');
+    answers({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } } as unknown as Response);
+    await expect(register()).rejects.toThrow('Unerwartete Antwort des Servers.');
+    answers(granted(), failed());
+    await expect(register()).rejects.toThrow('Die Registrierung des Geräts konnte nicht gestartet werden.');
+    webauthnMocks.startRegistration.mockResolvedValueOnce({ id: 'c' });
+    answers(granted(), makeResponse({ challenge: 'c' }), failed());
+    await expect(register()).rejects.toThrow('Die Registrierung des Geräts ist fehlgeschlagen.');
+    answers(makeResponse({ error: 'Sentence of the server' }, false, 400));
+    await expect(register()).rejects.toThrow('Sentence of the server');
+  });
+
+  it('a passkey proof that is broken off without a reason', async () => {
+    webauthnMocks.startAuthentication.mockRejectedValueOnce('no error object');
+    answers(makeResponse({ options: { challenge: 'c' } }));
+    await expect(registerApproverDevice('My laptop', { method: 'passkey' })).rejects.toThrow('Die Prüfung ist fehlgeschlagen.');
+  });
+
+  it('the list and the check of an approval', async () => {
+    answers(failed());
+    await expect(listApproverDevices()).rejects.toThrow('Die Genehmigergeräte konnten nicht geladen werden.');
+    answers(failed());
+    await expect(getApprovalAssertion('/approvals', 'a1')).rejects.toThrow('Die Prüfung konnte nicht gestartet werden (500).');
+    answers(makeResponse({}));
+    await expect(getApprovalAssertion('/approvals', 'a1')).rejects.toThrow('Der Server hat eine unbrauchbare Anfrage zurückgegeben.');
+    answers(makeResponse({ challenge: 'c', allowCredentials: [] }));
+    await expect(getApprovalAssertion('/approvals', 'a1')).rejects.toMatchObject({
+      // Callers go by the name; only the text follows the language.
+      name: 'NoApproverDeviceError', message: 'Kein registriertes Genehmigergerät',
+    });
   });
 });

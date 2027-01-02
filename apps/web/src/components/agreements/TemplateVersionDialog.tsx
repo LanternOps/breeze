@@ -20,8 +20,8 @@ interface Props {
   templateName: string;
   /** The version as the editor's list has it; undefined when the template has no such version. */
   version: TemplateVersionSummary | undefined;
-  /** The text in the editor started from this version. */
-  edited: boolean;
+  /** The text in the editor started from this version; undefined for somebody who has no editor. */
+  edited: boolean | undefined;
   onClose: () => void;
 }
 
@@ -46,9 +46,11 @@ export default function TemplateVersionDialog({ templateId, templateName, versio
       </div>
       {version ? (
         <>
-          <p className="text-sm text-muted-foreground" data-testid="template-version-notice">
-            {edited ? t('agreements.templateEditor.version.edited') : t('agreements.templateEditor.version.notEdited')}
-          </p>
+          {edited !== undefined && (
+            <p className="text-sm text-muted-foreground" data-testid="template-version-notice">
+              {edited ? t('agreements.templateEditor.version.edited') : t('agreements.templateEditor.version.notEdited')}
+            </p>
+          )}
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
             <Fact label={t('agreements.templateEditor.version.saved')}>{formatDateTime(version.createdAt)}</Fact>
             <Fact label={t('agreements.templateEditor.version.published')}>

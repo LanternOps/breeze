@@ -142,7 +142,8 @@ describe('LinkSection — unlinked asset', () => {
 
     fireEvent.click(screen.getByTestId('network-detail-link-manually'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/devices?siteId=site-1'));
-    fireEvent.change(await screen.findByTestId('network-detail-link-manually-select'), { target: { value: 'dev-9' } });
+    expect(await screen.findByRole('combobox', { name: 'Select a device' })).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('network-detail-link-manually-select'), { target: { value: 'dev-9' } });
     fireEvent.click(screen.getByTestId('network-detail-link-manually-submit'));
 
     await waitFor(() => expect(writes()).toHaveLength(1));

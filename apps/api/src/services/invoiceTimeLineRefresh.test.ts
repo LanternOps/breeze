@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  sameTimeChanges,
   planTimeLineRefresh,
   summarizeRefresh,
   type RefreshEntry,
@@ -131,5 +132,24 @@ describe('planTimeLineRefresh (#8606)', () => {
       { lineId: 'd', status: 'quantityDrifted', lineQuantity: '1.00', entryQuantity: '2.00' },
       { lineId: 'e', status: 'refreshed', changed: ['workDate'] },
     ])).toEqual({ refreshed: 2, unchanged: 1, skipped: 1, quantityDrifted: 1 });
+  });
+});
+
+describe('what was shown against what is so now', () => {
+  const change = (over: object = {}) => ({ lineId: 'l1', timeEntryId: 't1', description: null, workDate: null, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
+  it('the same hours and amounts are the same, however they are written', () => {
+    expect(sameTimeChanges([change()], [change({ lineQuantity: '1.5', entryTotal: '200' })])).toBe(true);
+    expect(sameTimeChanges([], [])).toBe(true);
+  });
+  it.each([
+    ['other hours on the invoice', [change({ lineQuantity: '1.75' })]],
+    ['other hours on the timesheet', [change({ entryQuantity: '2.50' })]],
+    ['another amount on the invoice', [change({ lineTotal: '165.00' })]],
+    ['another amount for the hours of the timesheet', [change({ entryTotal: '220.00' })]],
+    ['one more line', [change(), change({ lineId: 'l2' })]],
+    ['another line', [change({ lineId: 'l2' })]],
+    ['no difference any more', []],
+  ])('%s is not what was shown', (_what, now) => {
+    expect(sameTimeChanges(now, [change()])).toBe(false);
   });
 });

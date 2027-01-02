@@ -250,7 +250,10 @@
         "qty": "Qté",
         "tax": "Taxe",
         "empty": "Aucune ligne pour le moment. Ajoutez une ligne récurrente ci-dessous.",
-        "edit": "Modifier"
+        "edit": "Modifier",
+        "editNamed": "Modifier : {{item}}",
+        "removeNamed": "Retirer : {{item}}",
+        "listName": "Lignes du contrat"
       },
       "addLine": {
         "integrationHint": "Ajouter depuis une intégration : une ligne sera préremplie.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Créer le contrat",
         "activateContract": "Activer le contrat",
-        "activateHint": "Ajoutez au moins une ligne pour activer."
+        "activateHint": "Ajoutez au moins une ligne pour activer.",
+        "activateUnsaved": "Ce contrat contient une modification non enregistrée. Activer le contrat sans cette modification ?",
+        "activateUnread": "Le contrat n'a pas été activé : il n'a pas pu être lu après la dernière modification. Réessayez.",
+        "activeUnread": "Ce contrat est actif, mais la page n'a pas pu le relire."
       },
       "removeLineConfirm": {
         "title": "Supprimer la ligne",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Ce contrat contient une modification non enregistrée. Quitter cette page et l'abandonner ?",
       "errors": {
         "missingContractId": "ID de contrat manquant",
         "notFound": "Contrat introuvable.",
@@ -603,6 +610,11 @@
         "version": "Ce texte part du texte de la version {{number}}. L'enregistrement en fait une nouvelle version.",
         "new": "Ceci est un nouveau texte. L'enregistrement en fait une nouvelle version.",
         "empty": "L'éditeur contient un texte vide. Écrivez ici et enregistrez pour créer une nouvelle version."
+      },
+      "reading": {
+        "source": "Ceci est le texte de la version {{number}}.",
+        "empty": "Ce modèle n'a pas de texte rédigé.",
+        "showText": "Afficher le texte"
       },
       "previewExamples": "Les noms, dates et montants de cet aperçu sont des exemples. Un devis y met les siens.",
       "preview": "Aperçu",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Laissez vide pour utiliser votre valeur par défaut de Paramètres de facturation → Conventions.",
       "label": "Libellé (facultatif)",
       "labelHint": "Usage interne uniquement. Les clients voient le nom du modèle.",
+      "templatesUnpublished_one": "{{count}} modèle n'a pas de version publiée. Il pourra être envoyé une fois publié.",
+      "templatesUnpublished_other": "{{count}} modèles n'ont pas de version publiée. Ils pourront être envoyés une fois publiés.",
       "createDraft": "Créer le brouillon et prévisualiser",
       "creating": "Création…",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Légende (facultatif)",
         "headingPlaceholder": "Texte du titre",
+        "imageFileLabel": "Fichier image",
         "imageHelp": "PNG ou JPEG, jusqu'à 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Ajouter une section",
@@ -1138,14 +1153,14 @@
         "software": "Logiciel"
       },
       "confirm": {
-        "removeLineMessage": "Cette action retire \"{{name}}\" du devis. Elle est irréversible.",
+        "removeLineMessage": "Cette action retire \"{{name}}\" du devis. Vous pourrez l'annuler pendant quelques secondes.",
         "removeLineTitle": "Supprimer la ligne",
-        "removeSectionMessage": "Cette action supprime cette section. Elle est irréversible.",
+        "removeSectionMessage": "Cette action supprime cette section. Vous pourrez l'annuler pendant quelques secondes.",
         "removeSectionTitle": "Supprimer la section",
-        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et son {{count}} ligne. Elle est irréversible.",
-        "removeSectionWithLines_other": "Cette action supprime le tableau de prix et ses {{count}} lignes. Elle est irréversible.",
+        "removeSectionWithLines_one": "Cette action supprime le tableau de prix et sa {{count}} ligne. Vous pourrez l'annuler pendant quelques secondes.",
+        "removeSectionWithLines_other": "Cette action supprime le tableau de prix et ses {{count}} lignes. Vous pourrez l'annuler pendant quelques secondes.",
         "thisLine": "cette ligne",
-        "removeSectionWithLines": "Cette action supprime le tableau de prix et ses lignes. Elle est irréversible."
+        "removeSectionWithLines": "Cette action supprime le tableau de prix et ses lignes. Vous pourrez l'annuler pendant quelques secondes."
       },
       "customer": {
         "confirmLabel": "Déplacer le devis",
@@ -1374,7 +1389,7 @@
       "contract": {
         "templateLabel": "Modèle de convention",
         "templatePlaceholder": "Sélectionnez un modèle…",
-        "noTemplates": "Aucun modèle de convention pour le moment. <templatesLink>Créez-en un</templatesLink> dans Contrats → Modèles de convention.",
+        "noTemplates": "Aucun modèle de convention pour le moment. <templatesLink>Créez-en un</templatesLink> dans Conventions → Modèles de convention.",
         "noPublishedVersion": "Ce modèle n'a pas encore de version publiée. Publiez-la avant de l'ajouter à un devis.",
         "pinnedVersion": "Épinglé à v{{version}}",
         "autoVariablesTitle": "Rempli automatiquement à partir du devis",
@@ -1491,7 +1506,7 @@
         "paymentNoteNoStripe": "À l'acceptation, le client n'aura pas d'option de paiement en ligne. Connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink> pour en proposer une.",
         "paymentWarningDeposit": "Cette proposition demande un acompte, mais les clients ne peuvent pas encore payer en ligne — connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink> pour encaisser l'acompte à l'acceptation.",
         "recipientRequired": "Saisissez au moins un destinataire pour envoyer.",
-        "signaturePreviewLabel": "Signature (définie dans Paramètres → Image de marque) :",
+        "signaturePreviewLabel": "Signature (définie dans Paramètres → Partenaire → Entreprise) :",
         "subjectLabel": "Objet",
         "subjectPartnerFallback": "votre entreprise",
         "subjectPlaceholder": "Proposition {{number}} de {{partner}}",
@@ -1601,7 +1616,8 @@
           "newContract": "Nouveau brouillon issu de ce devis",
           "existingContract": "Contrat existant",
           "done": "Terminé"
-        }
+        },
+        "signerNameHelp": "Le nom de la personne de {{company}} qui a donné son accord."
       },
       "declineOnBehalf": {
         "button": "Refuser pour le client",
@@ -2196,6 +2212,9 @@
       "tooManyRecipients": "Jusqu’à {{max}} adresses.",
       "recipientRequired": "Ajoutez au moins un destinataire.",
       "noBillingContactHint": "Cette entreprise n’a pas encore de contact de facturation — <orgLink>ajoutez-en un</orgLink> ou saisissez une adresse ci-dessus.",
+      "viewLinkNote": "L'e-mail contient un lien sécurisé permettant à votre client de consulter et télécharger cette facture — sans connexion.",
+      "connectPayments": "Pour que les clients puissent aussi payer en ligne, connectez Stripe dans <integrationsLink>Paramètres → Intégrations</integrationsLink>.",
+      "connectPaymentsAsk": "Pour que les clients puissent aussi payer en ligne, demandez à un administrateur de connecter Stripe.",
       "payLinkNote": "L'e-mail contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion.",
       "deviceAppendixUnread": "Votre valeur par défaut n'a pas pu être lue. La facture est envoyée exactement comme l'indique cette case."
     },
@@ -2512,7 +2531,21 @@
     },
     "fromContract": "Du contrat {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Saisies de temps sans taux horaire",
+    "hours": "Heures : {{hours}}",
+    "setRate": "Définir le taux",
+    "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
+    "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} saisie de temps n'est pas dans le brouillon",
+      "title_other": "{{count}} saisies de temps ne sont pas dans le brouillon",
+      "explanation": "Le brouillon a été créé, mais ce travail n'a pas de taux horaire : il n'y figure pas et reste non facturé. Définissez d'abord un taux. Supprimez ensuite le brouillon et assemblez-le à nouveau, ou émettez le brouillon et assemblez le reste dans une deuxième facture.",
+      "notAssembled": "Les saisies de temps ci-dessous n'ont pas de taux horaire et n'ont donc pas été incluses. Définissez un taux, puis assemblez à nouveau la facture.",
+      "openDraft": "Ouvrir le brouillon"
+    },
     "accessDenied": "Vous n'avez pas l'autorisation de consulter les factures.",
     "bulk": {
       "deleteDrafts": "Supprimer les brouillons",
@@ -2540,7 +2573,23 @@
       "title": "Émettre les factures sélectionnées ?",
       "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, il peut seulement être annulé. La facture n'est pas envoyée par e-mail, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Une facture qui n'est pas un brouillon ou qui ne peut pas être émise est ignorée.",
       "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, elles peuvent seulement être annulées. Les factures ne sont pas envoyées par e-mail, mais les clients en paiement automatique reçoivent l'avis du prélèvement à venir. Les factures qui ne sont pas des brouillons ou qui ne peuvent pas être émises sont ignorées.",
-      "confirm": "Émettre les factures"
+      "confirm": "Émettre les factures",
+      "notIssuedNamed": "Non émises : {{names}}",
+      "hours": {
+        "title_one": "Les heures de {{count}} brouillon ont été corrigées depuis sa création",
+        "title_other": "Les heures de {{count}} brouillons ont été corrigées depuis leur création",
+        "intro": "Choisissez pour chaque brouillon les heures à facturer. Un brouillon sans choix est laissé de côté et reste un brouillon.",
+        "forAll": "Pour tous :",
+        "choiceFor": "Heures pour {{name}}",
+        "leaveOut": "Laisser de côté, ne pas émettre maintenant",
+        "tickHint": "Les lignes cochées reprennent les heures de la feuille de temps. Les autres gardent les heures de la facture.",
+        "checking": "Vérification des saisies de temps modifiées depuis la création de ces brouillons…",
+        "leftOut_one": "{{count}} brouillon est laissé de côté et n'est pas émis.",
+        "leftOut_other": "{{count}} brouillons sont laissés de côté et ne sont pas émis.",
+        "notChecked": "Impossible de vérifier si des saisies de temps ont changé depuis la création de ces brouillons. Rien ne peut être émis avant cette vérification.",
+        "takenNotIssued": "Ces brouillons facturent maintenant les heures de la feuille de temps, mais n'ont pas pu être émis : {{names}}",
+        "leftOutNamed": "Laissés de côté et non émis, car les heures ont été corrigées : {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer à nouveau, ouvrez la facture et annulez-la depuis sa page avec « {{reissue}} ».",
@@ -2589,7 +2638,8 @@
       "loadSites": "Impossible de charger les sites."
     },
     "filters": {
-      "searchPlaceholder": "Rechercher par numéro ou org."
+      "searchPlaceholder": "Rechercher par numéro ou org.",
+      "issuedNotSent": "Émise, non envoyée"
     },
     "newInvoice": "Nouvelle facture",
     "stats": {
@@ -2802,8 +2852,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Comptabilité",
-      "description": "Stripe, QuickBooks et Xero se connectent sous Intégrations — gérez-les là-bas.",
+      "description": "QuickBooks et Xero se connectent sous Intégrations — gérez-les là-bas.",
       "cta": "Gérer les connexions comptables →"
+    },
+    "payments": {
+      "title": "Paiements en ligne",
+      "description": "Stripe encaisse les paiements par carte des factures et les acomptes des devis. La connexion se fait sous Intégrations.",
+      "cta": "Ouvrir la connexion Stripe →"
     },
     "catalog": {
       "title": "Catalogue et distributeurs",
@@ -3179,12 +3234,18 @@
     "invalidAttestation": "Cochez les deux déclarations, ou aucune.",
     "listUnread": "La liste n'a pas pu être lue.",
     "listStale": "La liste n'a pas pu être relue. Les statuts ci-dessous sont peut-être obsolètes.",
+    "sendUnknown": "Aucune réponse n'est arrivée ; on ne sait donc pas si la demande a été envoyée à {{names}}. Vérifiez le statut dans la liste avant de la renvoyer.",
     "sendNowConfirm": {
       "title": "Envoyer les demandes maintenant ?",
       "message_one": "{{count}} organisation recevra un e-mail lui demandant le paiement automatique :",
-      "message_other": "{{count}} organisations recevront un e-mail leur demandant le paiement automatique :"
+      "message_other": "{{count}} organisations recevront un e-mail leur demandant le paiement automatique :",
+      "linkEnds": "Tout lien envoyé auparavant ne fonctionnera plus."
     },
-    "selectFirst": "Sélectionnez au moins une organisation."
+    "selectFirst": "Sélectionnez au moins une organisation.",
+    "stripePermission": {
+      "write": "{{resource}} (écriture)",
+      "read": "{{resource}} (lecture)"
+    }
   },
   "reminders": {
     "title": "Rappels de paiement",

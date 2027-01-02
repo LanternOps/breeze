@@ -1,7 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AiApprovalDialog from './AiApprovalDialog';
+import { navigateTo } from '@/lib/navigation';
+
+const h = vi.hoisted(() => ({ may: true }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.may && r === 'devices' && a === 'read' }),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+beforeEach(() => { h.may = true; });
 
 // #14795: the chat card of an assistant removal names the devices it is for (from the server's `deviceList`,
 // named under the chat caller's access) instead of leaving only raw device ids in the collapsed parameters.
@@ -46,6 +54,24 @@ describe('AiApprovalDialog — an assistant removal names its devices (#14795)',
     expect(list).toHaveTextContent('and 2 devices you cannot view');
     fireEvent.click(within(list).getByRole('button', { name: 'Show all' }));
     expect(list).toHaveTextContent('host-12');
+  });
+
+  it('each name opens its device in this tab, as the other links of a message do', () => {
+    render(removalCard({ orgName: 'Acme Dental', devices: devices(2), total: 2, notViewable: 0, notFound: 0 }, 2));
+    const links = within(screen.getByTestId('ai-approval-device-list')).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')]))
+      .toEqual([['Front desk 01', `/devices/${deviceId(1)}`], ['host-02', `/devices/${deviceId(2)}`]]);
+    expect(links[0]).not.toHaveAttribute('target');
+    fireEvent.click(links[1]!);
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith(`/devices/${deviceId(2)}`);
+  });
+
+  it('names the devices as text for a person who may not open them', () => {
+    h.may = false;
+    render(removalCard({ orgName: 'Acme Dental', devices: devices(2), total: 2, notViewable: 0, notFound: 0 }, 2));
+    const list = screen.getByTestId('ai-approval-device-list');
+    expect(list).toHaveTextContent('Front desk 01, host-02');
+    expect(within(list).queryByRole('link')).toBeNull();
   });
 
   it('shows no list when the server sent none', () => {

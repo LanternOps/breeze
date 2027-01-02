@@ -47,7 +47,7 @@ export class Pax8ClaimDriftError extends Pax8OrderError {
 
 export class Pax8OrderRestageRequiredError extends Pax8OrderError {
   constructor(message: string) {
-    super(message, 409);
+    super(message, 409, { phase: 'claim', code: 'RESTAGE_REQUIRED' });
     this.name = 'Pax8OrderRestageRequiredError';
   }
 }
@@ -481,7 +481,7 @@ export async function validateDirectOrderLinesForSubmit(
     requireImmediateCancelDate(line.action === 'cancel' ? line.cancelDate : null);
     const linked = await currentLinkedManualContractLine(db, order, line.targetSubscriptionId, true);
     if (line.contractLineId !== linked.contractLineId) {
-      throw new Pax8OrderError('The staged contract line no longer matches the target Pax8 subscription.', 409);
+      throw new Pax8OrderError('The staged contract line no longer matches the target Pax8 subscription.', 409, { phase: 'claim', code: 'CONTRACT_LINE_CHANGED' });
     }
     if (line.action === 'change_quantity') {
       if (line.authorizedBaselineQuantity === null) {

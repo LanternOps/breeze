@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type AutomationFormValues } from './AutomationForm';
@@ -28,6 +29,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { navigateTo } from '@/lib/navigation';
+import { listAddress, useListAddress } from '@/lib/listAddress';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -66,6 +68,7 @@ async function loadChannels(orgId?: string | null): Promise<ListLoadResult<Notif
 
 export default function AutomationEditPage({ automationId, isNew = false }: AutomationEditPageProps) {
   const { t } = useTranslation('scripts');
+  const home = useListAddress('jobs');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -73,6 +76,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
+  const [webhookSecretStored, setWebhookSecretStored] = useState<boolean>();
   // The zone the stored schedule runs in. Undefined when there is no stored schedule.
   const [storedTimezone, setStoredTimezone] = useState<string>();
   // Sent back with a save: it can hold more than the channels the form lists.
@@ -203,6 +207,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
+      // The server answers with a mark in place of the secret itself.
+      setWebhookSecretStored(asString(trigger.type) === 'webhook'
+        ? (isPlainRecord(trigger.secret) ? trigger.secret.hasSecret === true : Boolean(trigger.secret ?? trigger.webhookSecret))
+        : undefined);
       setStoredFailureTargets(notificationTargets);
       setStoredTimezone(timezone);
     } catch (err) {
@@ -356,7 +364,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   useUnsavedGuard((formChanged || (isNew && newOrg.chosen)) && !saved, t('scriptForm.unsavedConfirm'));
   // In an effect, so that the guard has let go before the page is left.
   useEffect(() => {
-    if (saved) void navigateTo('/jobs');
+    if (saved) void navigateTo(listAddress('jobs'));
   }, [saved]);
 
   if (loading) {
@@ -388,12 +396,13 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   return (
     <div className="space-y-6">
       <Breadcrumbs items={[
-        { label: t('automationEditPage.breadcrumb.automations'), href: '/jobs' },
+        { label: t('automationEditPage.breadcrumb.automations'), href: home },
         { label: isNew ? t('automationEditPage.breadcrumb.new') : (defaultValues?.name || t('automationEditPage.breadcrumb.edit')) }
       ]} />
       <div className="flex items-center gap-4">
         <a
-          href="/jobs"
+          href={home}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
           aria-label={t('automationEditPage.actions.backToAutomations')}
         >
@@ -422,7 +431,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           warnings={savedWarnings.warnings}
           groupIds={savedWarnings.groupIds}
           groupName={(id) => lists.groups.find((group) => group.id === id)?.name}
-          onDone={() => void navigateTo('/jobs')}
+          onDone={() => void navigateTo(listAddress('jobs'))}
         />
       ) : movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
@@ -478,6 +487,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         <AutomationForm
           key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
+          cancelHref={home}
           onChangedChange={setFormChanged}
           onPartnerOwnedChange={setPartnerOwned}
           onTargetReadFailedChange={setTargetReadFailed}
@@ -492,6 +502,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           ) : undefined}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
+          webhookSecretStored={webhookSecretStored}
           scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? newOrg.orgId ?? undefined : storedOwnerOrgId}

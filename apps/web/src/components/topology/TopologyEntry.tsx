@@ -144,7 +144,7 @@ export default function TopologyEntry({ siteId, sites = [], deviceId, assetId, l
   const frame = maximized ? 'fixed inset-0 z-40 space-y-3 overflow-y-auto bg-background p-3 md:p-4' : siteId ? 'space-y-4' : 'space-y-3';
   return <div className={frame} data-testid="topology-entry" data-topology-maximized={maximized ? 'true' : undefined}>
     {!siteId && <div data-testid="topology-entry-toolbar" className="flex flex-wrap items-center gap-2">
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">{t('site')}<select data-testid="topology-site" className="h-9 rounded-md border bg-background px-2 text-sm text-foreground" value={selectedSite ?? ''} onChange={(event) => { setHashSite(event.target.value); writeTopologyHash({ siteId: event.target.value, view: 'overview', search: '' }); }}><option value="">{t('chooseSite')}</option>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+      <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-muted-foreground">{t('site')}<select data-testid="topology-site" className="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground" value={selectedSite ?? ''} onChange={(event) => { setHashSite(event.target.value); writeTopologyHash({ siteId: event.target.value, view: 'overview', search: '' }); }}><option value="">{t('chooseSite')}</option>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
       <div ref={setToolbarSlot} className="contents" />
     </div>}
     {notInOrganization && <p role="alert" data-testid="topology-site-not-in-org" className="text-sm">{t('siteNotInOrganization')}</p>}

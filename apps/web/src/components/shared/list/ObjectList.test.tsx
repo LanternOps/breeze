@@ -1389,7 +1389,7 @@ describe('ObjectList: a static source the page loads', () => {
     rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(2, 1) }} />);
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
     fireEvent.click(screen.getByTestId('fruit-list-bulk-action-peel'));
-    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] })));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] }), [expect.objectContaining({ id: 'f2' })]));
   });
 
   it('the toolbar reads the ticked row ids also when the list gives no row facts', () => {
@@ -2264,5 +2264,34 @@ describe('ObjectList: ticks that come back (#15675)', () => {
     renderList({ source, selectionStore: store, rowSelection: false });
     await settle(last(), { rows: fruits(50), total: 60 });
     expect(store.read).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the live region says of the rows', () => {
+  const live = () => screen.getByTestId('fruit-list-live');
+
+  it('the range after a change of page, and not at the first read', async () => {
+    const user = userEvent.setup();
+    const { source, last } = serverSource();
+    renderList({ source });
+    await act(async () => last().resolve({ rows: fruits(50), total: 120 }));
+    expect(live()).toBeEmptyDOMElement();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(live()).toBeEmptyDOMElement();
+    await act(async () => last().resolve({ rows: fruits(50, 50), total: 120 }));
+    expect(live()).toHaveTextContent('51–100 of 120');
+    // Once: the pager of a list with a live region of its own only shows the range.
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('51–100 of 120');
+    expect(screen.getAllByRole('status')).toEqual([live()]);
+  });
+
+  it('that nothing was found after a search', async () => {
+    const { source, last } = serverSource();
+    renderList({ source });
+    await act(async () => last().resolve({ rows: fruits(3), total: 3 }));
+    act(() => { window.location.hash = '#q=kiwi'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await waitFor(() => expect(last().query.search).toBe('kiwi'));
+    await act(async () => last().resolve({ rows: [], total: 0 }));
+    expect(live()).toHaveTextContent('No fruits match');
   });
 });

@@ -745,6 +745,49 @@ describe('TicketTimeBilling customer approval', () => {
     expect(screen.queryByTestId('time-entry-write-off-plain-1')).toBeNull();
   });
 
+  it('offers Write off only for the entry whose request the customer did not grant', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        const list = [{ ...held, approvalRequestId: 'rq-denied' }, { ...held, id: 'held-2', approvalRequestId: 'rq-pending' }];
+        return { ok: true, status: 200, json: async () => ({ data: list, total: 2 }) } as Response;
+      }
+      if (url === '/tickets/tk-1/approval-summary') {
+        return { ok: true, status: 200, json: async () => ({ data: { requests: [{ id: 'rq-denied', status: 'denied' }, { id: 'rq-pending', status: 'pending' }] } }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('time-entry-write-off-held-1')).toBeInTheDocument();
+    expect(screen.getByTestId('time-entry-awaiting-approval-held-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-entry-write-off-held-2')).toBeNull();
+  });
+
+  it('opens the Approvals of the same ticket from a refused timer, and puts the focus there', async () => {
+    rows([]);
+    render(<div>
+      <details open><summary>Time</summary><TicketTimeBilling ticketId="tk-1" embedded /></details>
+      <details data-testid="ticket-details-approvals"><summary data-testid="ticket-details-approvals-summary">Approvals</summary></details>
+    </div>);
+    fireEvent.click(await screen.findByTestId('ticket-billing-start-timer'));
+    const open = await screen.findByTestId('ticket-billing-open-approvals');
+    expect(open).toHaveTextContent('Open Approvals');
+    expect(screen.getByTestId('ticket-details-approvals')).not.toHaveAttribute('open');
+    fireEvent.click(open);
+    expect(screen.getByTestId('ticket-details-approvals')).toHaveAttribute('open');
+    expect(screen.getByTestId('ticket-details-approvals-summary')).toHaveFocus();
+  });
+
+  it('offers no way to Approvals where the page does not show them', async () => {
+    rows([]);
+    render(<div>
+      <details open><TicketTimeBilling ticketId="tk-1" embedded /></details>
+      <details data-testid="ticket-details-approvals" hidden><summary /></details>
+    </div>);
+    fireEvent.click(await screen.findByTestId('ticket-billing-start-timer'));
+    await screen.findByTestId('ticket-billing-approval-required');
+    expect(screen.queryByTestId('ticket-billing-open-approvals')).toBeNull();
+  });
+
   it('hides Write off without time_entries:manage_billing', async () => {
     canManageBilling = false;
     rows([held]);

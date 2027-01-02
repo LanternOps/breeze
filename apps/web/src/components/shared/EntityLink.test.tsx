@@ -186,3 +186,40 @@ describe('EntityLink tabIndex (#9037)', () => {
     expect(screen.getByTestId('device-record-link')).not.toHaveAttribute('tabindex');
   });
 });
+
+/** jsdom has no layout: what the browser would measure. */
+const measured = (element: HTMLElement, text: number, room: number) => {
+  Object.defineProperty(element, 'scrollWidth', { configurable: true, value: text });
+  Object.defineProperty(element, 'clientWidth', { configurable: true, value: room });
+};
+
+describe('EntityLink: a name that is cut', () => {
+  const NAME = 'Reset the network adapter when the link drops';
+
+  it('can be read in full under the pointer, and only while it is cut', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const text = screen.getByText(NAME);
+    measured(text, 400, 280);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+    fireEvent.pointerEnter(text);
+    expect(screen.getByTitle(NAME)).toBe(text);
+    measured(text, 200, 280);
+    fireEvent.pointerEnter(text);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+  });
+
+  it('is not read twice: the link itself gets no title, so no description', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    measured(screen.getByText(NAME), 400, 280);
+    fireEvent.pointerEnter(screen.getByText(NAME));
+    expect(screen.getByRole('link')).toHaveAccessibleName(NAME);
+    expect(screen.getByRole('link')).not.toHaveAccessibleDescription();
+  });
+
+  it('leaves the title that the place around it gives', () => {
+    render(<span title="Reset the network adapter, version 4"><EntityLink kind="script" id="s1" name={NAME} /></span>);
+    measured(screen.getByText(NAME), 400, 280);
+    fireEvent.pointerEnter(screen.getByText(NAME));
+    expect(screen.getByText(NAME)).not.toHaveAttribute('title');
+  });
+});

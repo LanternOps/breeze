@@ -174,6 +174,38 @@ describe('execute_playbook — users-FK probe-and-degrade (#3826)', () => {
   });
 });
 
+describe('execute_playbook — the conversation a run was started in (#14905)', () => {
+  const SESSION = '11111111-1111-4111-8111-111111111111';
+  const FOREIGN = '22222222-2222-4222-8222-222222222222';
+
+  async function storedContext(auth: AuthContext, context?: Record<string, unknown>) {
+    queueSelect([playbookRow()]);
+    queueSelect([deviceRow()]);
+    queueSelect([{ id: 'user-1' }]);
+    mockInsert([{ id: 'exec-1', status: 'pending', currentStepIndex: 0, createdAt: new Date() }]);
+    const result = await toolMap().get('execute_playbook')!.handler(
+      { playbookId: PLAYBOOK_ID, deviceId: DEVICE_ID, variables: { a: 1 }, ...(context ? { context } : {}) },
+      auth,
+    );
+    expect(JSON.parse(result).error).toBeUndefined();
+    return insertedValues().context;
+  }
+
+  it('stores the chat session of the turn, not one the model names', async () => {
+    const auth = makeAuth({ aiOrigin: { kind: 'ai_assistant', sessionId: SESSION } });
+    expect(await storedContext(auth, { alertId: 'al-1', conversationId: FOREIGN }))
+      .toEqual({ alertId: 'al-1', conversationId: SESSION, variables: { a: 1 } });
+  });
+
+  it.each<[string, Partial<AuthContext>]>([
+    ['outside a chat', {}],
+    ['for an assistant without a stored session', { aiOrigin: { kind: 'ai_assistant' } }],
+    ['for an agent run that came from a chat', { aiOrigin: { kind: 'ai_agent', sessionId: SESSION, agentRunId: 'run-1' } }],
+  ])('stores no conversation %s, also when the model names one', async (_name, overrides) => {
+    expect(await storedContext(makeAuth(overrides), { conversationId: FOREIGN })).toEqual({ variables: { a: 1 } });
+  });
+});
+
 describe('get_playbook_history — site narrowing', () => {
   it('returns no history and makes no query for a defined-empty site ceiling', async () => {
     const history = toolMap().get('get_playbook_history')!;

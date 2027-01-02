@@ -112,6 +112,14 @@ describe('mlFeedbackEmitters', () => {
       });
       expect(lastPayload()).toMatchObject({ sourceType: 'user_risk', sourceId: 'usr-1', eventType: 'user_risk.true_positive' });
     });
+
+    it('emitUserRiskFeedback stores the id of the person in small letters', async () => {
+      await emitUserRiskFeedback({
+        orgId: 'org-1', userId: 'ABCDEF00-0000-4000-8000-000000000010',
+        eventType: 'user_risk.true_positive', outcome: 'true_positive',
+      });
+      expect(lastPayload()).toMatchObject({ sourceId: 'abcdef00-0000-4000-8000-000000000010' });
+    });
   });
 
   describe('emitAnomalyEpisodeFeedback (W03)', () => {

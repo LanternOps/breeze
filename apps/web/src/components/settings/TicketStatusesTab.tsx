@@ -1,12 +1,16 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChangeTicketSetup } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import { statusConfig, type TicketStatus } from '../tickets/ticketConfig';
 import { useUnsavedForm } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
@@ -65,12 +69,19 @@ const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.core
 
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
-    FRIENDLY_CODE_KEYS[code] ? t(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
+    FRIENDLY_CODE_KEYS[code] ? stableT(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // False until the first answer: a list that is read again stays on screen.
+  const [everRead, setEverRead] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
+
+  // What a change leaves behind: the button of the row, or of the one that took its place.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('ticketStatusesTab.ticketStatuses'));
 
   // Add form state
   const [addOpen, setAddOpen] = useState(false);
@@ -83,6 +94,10 @@ export default function TicketStatusesTab() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({ name: '', coreStatus: 'new', color: DEFAULT_COLOR });
 
+  const [saving, setSaving] = useState(false);
+  // Rows whose Activate or Deactivate is being sent: a second press sends nothing.
+  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
+
   const addDirty = addOpen && (addName.trim() !== '' || addCore !== 'new' || addColor !== DEFAULT_COLOR);
   const editing = statuses.find((s) => s.id === editingId);
   const editDirty = editing !== undefined && JSON.stringify(draft) !== JSON.stringify(draftOf(editing));
@@ -94,12 +109,20 @@ export default function TicketStatusesTab() {
     setAddColor(DEFAULT_COLOR);
     setAddOpen(false);
   }, []);
+  // The form took the focus with it: back to the button that opened it, before `useListFocus` looks for a place.
+  const addToggle = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !addOpen && document.activeElement === document.body) addToggle.current?.focus();
+    wasOpen.current = addOpen;
+  }, [addOpen]);
   const addGuard = useDiscardGuard({ dirty: addDirty, busy: adding, onClose: closeAdd });
 
   // Edit on another row, or Cancel, drops what was typed, so it asks.
   const nextEdit = useRef<StatusRow | null>(null);
   const editGuard = useDiscardGuard({
     dirty: editDirty,
+    busy: saving,
     onClose: () => {
       setEditingId(nextEdit.current?.id ?? null);
       if (nextEdit.current) setDraft(draftOf(nextEdit.current));
@@ -111,24 +134,49 @@ export default function TicketStatusesTab() {
     editGuard.requestClose();
   };
 
+  // Reads can overlap: only the latest one is shown.
+  const loadSeq = useRef(0);
+  // Changes that are being sent. A list read before or during one may show what
+  // was there before it, so no such read is shown: the last change reads again.
+  const changing = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
+    if (changing.current > 0) return;
+    const seq = ++loadSeq.current;
+    let read: StatusRow[] | null = null;
     try {
       const res = await fetchWithAuth('/ticket-config');
       if (res.ok) {
         const body = (await res.json()) as { data: { statuses: StatusRow[] } };
-        setStatuses(body.data?.statuses ?? []);
-      } else {
-        setError(true);
+        read = body.data?.statuses ?? [];
       }
     } catch {
-      setError(true);
+      // said where the list is
     }
-    setLoading(false);
+    if (seq !== loadSeq.current) return;
+    if (read) {
+      setStatuses(read);
+      setEverRead(true);
+    }
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  /** Sends one change; `saved` puts it into the list on screen, which is read again after it. */
+  const change = useCallback(async <T,>(send: () => Promise<T>, saved?: (answer: T) => void) => {
+    changing.current += 1;
+    loadSeq.current += 1;
+    try {
+      const answer = await send();
+      saved?.(answer);
+      invalidateTicketConfig();
+    } finally {
+      changing.current -= 1;
+      void load();
+    }
+  }, [load]);
+  const keep = (id: string, sent: Partial<StatusRow>) =>
+    setStatuses((prev) => prev.map((s) => (s.id === id ? { ...s, ...sent } : s)));
 
   const create = useCallback(async () => {
     if (!addName.trim() || adding) return;
@@ -139,90 +187,97 @@ export default function TicketStatusesTab() {
       color: addColor,
     };
     try {
-      await runAction({
+      await change(() => runAction({
         request: () =>
           fetchWithAuth('/ticket-config/statuses', { method: 'POST', body: JSON.stringify(body) }),
-        errorFallback: t('ticketStatusesTab.statusCreationFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusCreated', { name: addName.trim() }),
+        errorFallback: stableT('ticketStatusesTab.statusCreationFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusCreated', { name: addName.trim() }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
-      });
+      }));
       closeAdd();
-      invalidateTicketConfig();
-      void load();
     } catch (err) {
-      handleActionError(err, 'Status creation failed. Retry.');
+      handleActionError(err, stableT('ticketStatusesTab.statusCreationFailedRetry'));
     } finally {
       setAdding(false);
     }
-  }, [addName, addCore, addColor, adding, closeAdd, load]);
+  }, [addName, addCore, addColor, adding, closeAdd, change]);
 
   const saveEdit = useCallback(async (id: string, isSystem: boolean) => {
-    if (!draft.name.trim()) return;
-    const payload: Record<string, unknown> = { name: draft.name.trim(), color: draft.color };
+    if (!draft.name.trim() || saving) return;
+    const payload: Partial<StatusRow> = { name: draft.name.trim(), color: draft.color };
     if (!isSystem) payload.coreStatus = draft.coreStatus;
+    setSaving(true);
     try {
-      await runAction({
+      await change(() => runAction({
         request: () =>
           fetchWithAuth(`/ticket-config/statuses/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
-        successMessage: t('ticketStatusesTab.statusUpdated'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.statusUpdated'),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
-      });
+        // In the list before the form closes: an edit that is opened now starts from it.
+      }), () => keep(id, payload));
       setEditingId(null);
-      invalidateTicketConfig();
-      void load();
     } catch (err) {
-      handleActionError(err, 'Update failed. Retry.');
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
+    } finally {
+      setSaving(false);
     }
-  }, [draft, load]);
+  }, [draft, saving, change]);
 
   const toggleActive = useCallback(async (s: StatusRow) => {
+    if (toggling.has(s.id)) return;
+    setToggling((prev) => new Set(prev).add(s.id));
     try {
-      await runAction({
+      await change(() => runAction({
         request: () =>
           fetchWithAuth(`/ticket-config/statuses/${s.id}`, {
             method: 'PATCH',
             body: JSON.stringify({ isActive: !s.isActive }),
           }),
-        errorFallback: t('ticketStatusesTab.updateFailedRetry'),
+        errorFallback: stableT('ticketStatusesTab.updateFailedRetry'),
         successMessage: s.isActive
-          ? t('ticketStatusesTab.statusDeactivated', { name: s.name })
-          : t('ticketStatusesTab.statusActivated', { name: s.name }),
+          ? stableT('ticketStatusesTab.statusDeactivated', { name: s.name })
+          : stableT('ticketStatusesTab.statusActivated', { name: s.name }),
         friendly: friendlyCode,
         onUnauthorized: UNAUTHORIZED,
-      });
-      invalidateTicketConfig();
-      void load();
+      }), () => keep(s.id, { isActive: !s.isActive }));
     } catch (err) {
-      handleActionError(err, 'Update failed. Retry.');
+      handleActionError(err, stableT('ticketStatusesTab.updateFailedRetry'));
+    } finally {
+      setToggling((prev) => new Set([...prev].filter((id) => id !== s.id)));
     }
-  }, [load]);
+  }, [toggling, change]);
 
+  const moveSeq = useRef(0);
   const move = useCallback(async (s: StatusRow, dir: -1 | 1) => {
     const order = moveWithinGroup(statuses, s.id, dir);
     if (!order) return;
-    // Optimistic: apply the new ranks locally, restore on failure.
+    // Optimistic: apply the new ranks locally, take them back on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
+    const seq = ++moveSeq.current;
     setStatuses((prev) => prev.map((row) => (rank.has(row.id) ? { ...row, sortOrder: rank.get(row.id)! } : row)));
     try {
-      await runAction({
+      await change(() => runAction({
         request: () =>
           fetchWithAuth('/ticket-config/statuses/reorder', {
             method: 'POST',
             body: JSON.stringify({ ids: order }),
           }),
-        errorFallback: t('ticketStatusesTab.reorderFailedRetry'),
-        successMessage: t('ticketStatusesTab.orderSaved'),
+        errorFallback: stableT('ticketStatusesTab.reorderFailedRetry'),
+        successMessage: stableT('ticketStatusesTab.orderSaved'),
         onUnauthorized: UNAUTHORIZED,
-      });
-      invalidateTicketConfig();
+      }));
     } catch (err) {
-      void load();
-      handleActionError(err, 'Reorder failed. Retry.');
+      // The read can fail too: back to the order it had, unless another move started from this one.
+      if (seq === moveSeq.current) {
+        const was = new Map(statuses.map((row) => [row.id, row.sortOrder]));
+        setStatuses((prev) => prev.map((row) => ({ ...row, sortOrder: was.get(row.id) ?? row.sortOrder })));
+      }
+      handleActionError(err, stableT('ticketStatusesTab.reorderFailedRetry'));
     }
-  }, [statuses, load]);
+  }, [statuses, change]);
 
   // Group statuses by coreStatus in canonical order; within each group sort by rank.
   const groups = useMemo(() => {
@@ -233,7 +288,7 @@ export default function TicketStatusesTab() {
   }, [statuses]);
 
   return (
-    <div className="max-w-3xl" data-testid="ticket-statuses-tab">
+    <div ref={root} className="max-w-3xl" data-testid="ticket-statuses-tab">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('ticketStatusesTab.ticketStatuses')}</h2>
@@ -241,6 +296,7 @@ export default function TicketStatusesTab() {
             {t('ticketStatusesTab.manageTheStatusesAvailableInYourTicketingQueueBuiltInSta')}</p>
         </div>
         {mayChange && <button
+          ref={addToggle}
           type="button"
           onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
@@ -264,6 +320,8 @@ export default function TicketStatusesTab() {
               <input
                 id="status-form-name-input"
                 value={addName}
+                // Not disabled, which would drop focus: Enter in it sends the form.
+                readOnly={adding}
                 onChange={(e) => setAddName(e.target.value)}
                 className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
                 placeholder={t('ticketStatusesTab.statusName')}
@@ -275,6 +333,7 @@ export default function TicketStatusesTab() {
               <select
                 id="status-form-core-select"
                 value={addCore}
+                disabled={adding}
                 onChange={(e) => setAddCore(e.target.value as TicketStatus)}
                 className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
                 data-testid="status-form-core"
@@ -290,24 +349,30 @@ export default function TicketStatusesTab() {
                 id="status-form-color-input"
                 type="color"
                 value={addColor}
+                disabled={adding}
                 onChange={(e) => setAddColor(e.target.value)}
                 className="h-9 w-full rounded-md border"
                 data-testid="status-form-color"
               />
             </div>
           </div>
+          <div className="mt-3">
+            <MissingFieldsHint id="status-form-missing" fields={addName.trim() ? [] : [t('ticketStatusesTab.name')]} />
+          </div>
           <div className="mt-3 flex gap-2">
             <button
               type="submit"
-              disabled={!addName.trim() || adding}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+              aria-disabled={!addName.trim() || adding}
+              aria-describedby={addName.trim() ? undefined : 'status-form-missing'}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="status-form-submit"
             >
               {t('ticketStatusesTab.add')}</button>
             <button
               type="button"
               onClick={addGuard.requestClose}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium"
+              aria-disabled={adding}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="status-form-cancel"
             >
               {t('ticketStatusesTab.cancel')}</button>
@@ -316,20 +381,12 @@ export default function TicketStatusesTab() {
       )}
 
       <div className="mt-6 space-y-6">
-        {loading ? (
+        {error > 0 && (
+          <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('ticketStatusesTab.statusesFailedToLoad')}</span>} onRetry={load} testId="ticket-statuses-error" retryTestId="ticket-statuses-retry" />
+        )}
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-loading">
             {t('ticketStatusesTab.loading')}</p>
-        ) : error ? (
-          <p className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-error">
-            {t('ticketStatusesTab.statusesFailedToLoad')}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline hover:text-foreground"
-              data-testid="ticket-statuses-retry"
-            >
-              {t('ticketStatusesTab.retry')}</button>
-          </p>
         ) : statuses.length === 0 ? (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-statuses-empty">
             {t('ticketStatusesTab.noStatusesFound')}</p>
@@ -345,7 +402,7 @@ export default function TicketStatusesTab() {
                   <tbody className="divide-y">
                     {groupStatuses.map((s) => (
                       <Fragment key={s.id}>
-                        <tr data-testid={`status-row-${s.id}`}>
+                        <tr data-testid={`status-row-${s.id}`} data-focus-row={s.id}>
                           <td className="px-4 py-2 text-sm">
                             <span
                               className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
@@ -370,8 +427,8 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => void move(s, -1)}
-                              disabled={moveWithinGroup(statuses, s.id, -1) === null}
-                              className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                              aria-disabled={moveWithinGroup(statuses, s.id, -1) === null}
+                              className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveUp', { name: s.name })}
                               data-testid={`status-up-${s.id}`}
                             >
@@ -380,8 +437,8 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => void move(s, 1)}
-                              disabled={moveWithinGroup(statuses, s.id, 1) === null}
-                              className="text-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                              aria-disabled={moveWithinGroup(statuses, s.id, 1) === null}
+                              className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                               aria-label={t('ticketStatusesTab.moveDown', { name: s.name })}
                               data-testid={`status-down-${s.id}`}
                             >
@@ -390,6 +447,8 @@ export default function TicketStatusesTab() {
                             <button
                               type="button"
                               onClick={() => openEdit(s)}
+                              data-focus-first=""
+                              aria-label={t('rowAction', { action: t('ticketStatusesTab.edit'), name: s.name })}
                               className="text-sm text-muted-foreground hover:text-foreground"
                               data-testid={`status-edit-${s.id}`}
                             >
@@ -398,7 +457,9 @@ export default function TicketStatusesTab() {
                               <button
                                 type="button"
                                 onClick={() => void toggleActive(s)}
-                                className="text-sm text-muted-foreground hover:text-foreground"
+                                aria-disabled={toggling.has(s.id)}
+                                aria-label={t('rowAction', { action: s.isActive ? t('ticketStatusesTab.deactivate') : t('ticketStatusesTab.activate'), name: s.name })}
+                                className="text-sm text-muted-foreground hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                 data-testid={`status-toggle-${s.id}`}
                               >
                                 {s.isActive ? t('ticketStatusesTab.deactivate') : t('ticketStatusesTab.activate')}
@@ -408,9 +469,10 @@ export default function TicketStatusesTab() {
                           </td>
                         </tr>
                         {editingId === s.id && (
-                          <tr key={`edit-${s.id}`}>
+                          <tr key={`edit-${s.id}`} data-focus-row={s.id}>
                             <td colSpan={2} className="bg-muted/30 px-4 py-3">
-                              <div className="grid grid-cols-2 gap-3">
+                              {/* The edit closes with the answer: text typed meanwhile would go with it. */}
+                              <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-3">
                                 <div>
                                   <label className="text-xs font-medium" htmlFor={`edit-name-${s.id}`}>{t('ticketStatusesTab.name')}</label>
                                   <input
@@ -447,20 +509,25 @@ export default function TicketStatusesTab() {
                                     data-testid={`status-edit-color-${s.id}`}
                                   />
                                 </div>
+                              </fieldset>
+                              <div className="mt-3">
+                                <MissingFieldsHint id={`status-edit-missing-${s.id}`} fields={draft.name.trim() ? [] : [t('ticketStatusesTab.name')]} />
                               </div>
                               <div className="mt-3 flex gap-2">
                                 <button
                                   type="button"
                                   onClick={() => void saveEdit(s.id, s.isSystem)}
-                                  disabled={!draft.name.trim()}
-                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                                  aria-disabled={saving || !draft.name.trim()}
+                                  aria-describedby={draft.name.trim() ? undefined : `status-edit-missing-${s.id}`}
+                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                   data-testid={`status-save-${s.id}`}
                                 >
                                   {t('ticketStatusesTab.save')}</button>
                                 <button
                                   type="button"
                                   onClick={() => openEdit(null)}
-                                  className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                                  aria-disabled={saving}
+                                  className="rounded-md border px-3 py-1.5 text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                   data-testid={`status-cancel-${s.id}`}
                                 >
                                   {t('ticketStatusesTab.cancel')}</button>

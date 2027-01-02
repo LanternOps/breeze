@@ -49,10 +49,12 @@ const dueDateSchema = z.object({
 
 export function invoiceActorFrom(c: { get: (k: string) => unknown }): InvoiceActor {
   const auth = c.get('auth') as AuthContext;
+  const perms = c.get('permissions') as UserPermissions | undefined;
   // These routes require partner/system scope, where allowedSiteIds is undefined
   // (unrestricted) — threading it is a no-op today but keeps the actor honest if an
   // org/site-scoped token is ever admitted here.
-  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds, partnerWide: canManagePartnerWidePolicies(auth) };
+  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds, partnerWide: canManagePartnerWidePolicies(auth),
+    seesAllTime: auth.user.isPlatformAdmin || (!!perms && hasPermission(perms, '*', '*')) };
 }
 /** The contract and the quote behind an invoice are named only to a caller who may open them. */
 function sourceReaderFrom(c: { get: (k: string) => unknown }): InvoiceSourceReader {

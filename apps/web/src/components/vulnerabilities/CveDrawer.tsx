@@ -6,7 +6,7 @@ import { EntityLink } from '../shared/EntityLink';
 import '@/lib/i18n';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
-import { CVSS_EXPLANATION, EPSS_EXPLANATION } from './vulnExplanations';
+import { cvssExplanation, epssExplanation } from './vulnExplanations';
 import { FindingStatus } from './FindingStatus';
 import { VulnBulkActionModal } from './VulnBulkActionModal';
 import { CreateVulnTicketModal } from './CreateVulnTicketModal';
@@ -203,13 +203,13 @@ export function CveDrawer({
             <section data-testid="vuln-cve-meta" className="space-y-2 text-sm">
               <p>{payload.cve.description}</p>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                <dt className="text-muted-foreground" title={CVSS_EXPLANATION}>
+                <dt className="text-muted-foreground" title={cvssExplanation()}>
                   {t('cveDrawer.meta.cvss', { version: payload.cve.cvssVersion ?? '' })}
                 </dt>
                 <dd className="tabular-nums">{payload.cve.cvssScore ?? '—'}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.vector')}</dt>
                 <dd className="break-all">{payload.cve.cvssVector ?? '—'}</dd>
-                <dt className="text-muted-foreground" title={EPSS_EXPLANATION}>{t('cveDrawer.meta.epss')}</dt>
+                <dt className="text-muted-foreground" title={epssExplanation()}>{t('cveDrawer.meta.epss')}</dt>
                 <dd className="tabular-nums">{fmtEpss(payload.cve.epssScore)}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.knownExploited')}</dt>
                 <dd>{payload.cve.knownExploited ? <KevBadge /> : t('common:labels.no')}</dd>

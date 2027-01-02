@@ -31,7 +31,9 @@
   },
   "batch": {
     "approveAll": "Approve all ({{count}})",
+    "approveAllNamed": "Approve all ({{count}}): {{title}}",
     "declineAll": "Deny all ({{count}})",
+    "declineAllNamed": "Deny all ({{count}}): {{title}}",
     "groupTitle": "{{count}} similar requests · {{tool}}",
     "moreHostnames": "+{{count}} more",
     "denyConfirmSummary": "This denies {{count}} requests for {{org}}.",
@@ -82,9 +84,12 @@
   "denyReasonPlaceholder": "Optional — shared with the requester",
   "denyReasonShownToUserHint": "The end user sees this in their notification (first 500 characters).",
   "confirmDeny": "Confirm denial",
+  "confirmDenyNamed": "Confirm denial: {{title}}",
   "cancel": "Cancel",
   "deny": "Deny",
+  "denyNamed": "Deny: {{title}}",
   "approve": "Approve",
+  "approveNamed": "Approve: {{title}}",
   "deciding": "Submitting…",
   "expiresIn": "Expires in {{minutes}} min",
   "expiresSoon": "Expires in under a minute",
@@ -151,6 +156,7 @@
   "registerDevice": "Register device",
   "alwaysAllow": {
     "button": "Approve and always allow",
+    "buttonNamed": "Approve and always allow: {{title}}",
     "confirm": {
       "title": "Approve and request pre-authorization",
       "message": "This approves the request you're looking at right now. It also asks a second approver to pre-authorize {{opKey}} for this organization's agent, so it applies to future runs only and never authorizes this request or anything already waiting for a decision.",

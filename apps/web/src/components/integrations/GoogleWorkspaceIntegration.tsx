@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
+import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
@@ -220,11 +221,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20" data-state-loading="">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <LoadingState layout="block" testId="google-workspace-loading" />;
   }
 
   if (notEnabled) {
@@ -283,7 +280,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
-              <Unplug className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+              <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
         }
@@ -326,7 +323,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         {siteLimited ? <div className="mt-2"><SiteLimitNotice about="googleWorkspace" /></div> : <>
         <p className="mb-4 text-sm text-muted-foreground">
           {t("googleWorkspaceIntegration.pasteTheServiceAccountJSONKeyAndThe")}
-          {!isConnected && " Saving requires MFA verification."}
+          {!isConnected && ` ${t("googleWorkspaceIntegration.savingRequiresMfa")}`}
         </p>
 
         <details className="mb-4 rounded-md border bg-muted/40 p-3 text-sm">
@@ -446,8 +443,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                 rows={showKey ? 10 : 3}
                 placeholder={
                   keepsStoredKey
-                    ? "•••••••••• (stored, encrypted)"
-                    : "Paste the full service-account JSON key file here"
+                    ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
+                    : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
                 className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 ${showKey ? "" : "blur-[3px] focus:blur-0"}`}
               />

@@ -4,6 +4,7 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 
@@ -694,5 +695,25 @@ describe('running a script from its runs page', () => {
     await openDetails();
     expect(screen.queryByRole('button', { name: 'Run Script' })).toBeNull();
     expect(screen.queryByRole('button', { name: /run again/i })).toBeNull();
+  });
+});
+
+describe('the way back to the list', () => {
+  beforeEach(() => window.sessionStorage.setItem('breeze.list.scripts', JSON.stringify({
+    userId: 'u1', orgId: useOrgStore.getState().currentOrgId, hash: 'q=clean&sort=name.desc&page=3',
+  })));
+  afterEach(() => window.sessionStorage.clear());
+
+  it('"Scripts" leads to the list with its filter, order and page', async () => {
+    mockApi(() => jsonResponse(listRow));
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    await screen.findByText('alpha-01');
+    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts#q=clean&sort=name.desc&page=3');
+  });
+
+  it('so does the link of a script that cannot be opened', async () => {
+    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ error: 'Not found' }, 404));
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    expect(await screen.findByRole('link', { name: /Back to scripts/i })).toHaveAttribute('href', '/scripts#q=clean&sort=name.desc&page=3');
   });
 });

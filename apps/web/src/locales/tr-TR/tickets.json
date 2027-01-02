@@ -87,7 +87,6 @@
     "refreshFailed": "Liste yenilenemedi.",
     "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
     "showMore": "Daha fazla göster",
-    "searchLabel": "Bu cihazın biletlerinde ara",
     "statusFilter": {
       "any": "Tüm durumlar",
       "allOpen": "Tüm açık olanlar",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
-      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden"
     },
     "pendingSend": "Gönderiliyor…",
     "failedSend": "Gönderilemedi: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
+    },
+    "replyMail": {
+      "notice": "{{name}} e-postayla bir bildirim alır. Bildirim sizin metninizi içermez.",
+      "inPortal": "{{name}} metninizi portalda okuyabilir.",
+      "nothingSent": "Hiçbir şey gönderilmez: yapılandırılmış bir e-posta sağlayıcısı yok.",
+      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bir Microsoft 365 posta kutusu bağlıysa bildirim alır. Bildirim sizin metninizi içermez.",
+      "wholeText": "{{name}} metninizi e-postayla alır.",
+      "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
     }
   },
   "ticketFeed": {
@@ -346,6 +352,16 @@
     "deleteEntryWithDescription": "{{tech}} tarafından girilen {{duration}} zaman girişini sil: {{description}}",
     "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür."
   },
+  "timerActions": {
+    "noRunningTimer": "Şu anda çalışan bir zamanlayıcı yok.",
+    "ticketNotFound": "Bu bilet artık mevcut değil.",
+    "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
+    "entryRunning": "Zaten çalışan bir zamanlayıcı var. Önce onu durdurun.",
+    "ticketWrongPartner": "Bu bilet başka bir iş ortağına ait.",
+    "started": "Zamanlayıcı başlatıldı",
+    "stopFailed": "Zamanlayıcı durdurulamadı",
+    "entrySaved": "Zaman girişi kaydedildi"
+  },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
     "description": "Karantinaya alındı (bilinmeyen gönderen) ve gelen e-postalar başarısız oldu. Bir bilete dönüştürün veya reddedin.",
@@ -380,6 +396,18 @@
       "rowNotFound": "Bu gelen e-posta artık kullanılamıyor.",
       "rowAlreadyResolved": "Bu gelen e-posta zaten işlendi. Liste yenileniyor.",
       "noSender": "Bu e-postanın kullanılabilir bir gönderen adresi bulunmadığından destek talebi haline getirilemez. Reddedin veya bant dışı takip edin."
+    },
+    "reason": {
+      "unknownSender": "Bu gönderen için bir müşteri belirlenemedi.",
+      "notVerified": "Gönderen doğrulanamadı (SPF, DKIM, DMARC).",
+      "checkFailed": "Gönderen denetimi başarısız oldu (DMARC). Adres sahte olabilir.",
+      "otherDomain": "Gönderen denetimi, gönderen adresindekinden başka bir etki alanı içindi.",
+      "beforeCheck": "E-posta, gönderen adresi denetlenmeden önce geldi; bu nedenle gönderen doğrulanmadı.",
+      "tooOld": "E-posta {{hours}} saat içinde işlenmedi.",
+      "tooManyAttempts": "İşleme birkaç denemeden sonra tamamlanmadı.",
+      "mailboxChanged": "Bu e-posta işlenmeden önce posta kutusunun bağlantısı kesildi veya yeniden kuruldu.",
+      "attachmentsLeft": "Ekleri hâlâ posta kutusunda.",
+      "notProcessed": "E-posta işlenemedi."
     }
   },
   "createTicketPage": {
@@ -524,8 +552,9 @@
     },
     "empty": {
       "title": "Açık bilet yok",
-      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
-      "viewClosed": "Kapalı biletleri görüntüle"
+      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri e-postayla, müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
+      "viewClosed": "Kapalı biletleri görüntüle",
+      "setUpEmail": "E-postaların bilete dönüştürülmesini ayarla"
     },
     "bulk": {
       "fieldAria": "Değiştirilecek alan",
@@ -637,6 +666,7 @@
     "unassignPerson": "{{assignee}} atamasını kaldır",
     "source": "Kaynak",
     "dueDate": "Son tarih",
+    "dueDateRefused": "2000 ile 9999 arasında bir yıl içeren tam bir tarih girin.",
     "waitingOn": "Bekliyoruz",
     "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",
@@ -673,9 +703,7 @@
       "openDraft": "Taslağı aç",
       "allMissingRate": "Hiçbir şey faturalanamadı: bu biletteki her faturalanabilir zaman kaydının saatlik ücreti eksik.",
       "missingRateHeading": "Saatlik ücreti olmayan zaman kayıtları (faturalanmadı — bir ücret belirleyip faturayı yeniden oluşturun):",
-      "missingRateEntry": "{{description}} — {{hours}} sa",
-      "setRate": "Zaman çizelgesinde bir ücret belirle",
-      "setRateFor": "{{description}} için zaman çizelgesinde bir ücret belirle",
+      "missingRateDraftExists": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için taslakta yer almıyorlar. Önce bir ücret belirleyin. Ardından taslağı silip faturayı yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı için ikinci bir fatura oluşturun.",
       "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
       "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."
     },
@@ -803,6 +831,7 @@
     "aiDraft": {
       "kindReply": "Yapay zeka tarafından hazırlanan yanıt",
       "kindResolutionNote": "Yapay zeka tarafından hazırlanan çözüm notu",
+      "waiting": "Yapay zeka taslağı bekliyor",
       "sendAsMe": "Benim adıma gönder",
       "sending": "Gönderiliyor…",
       "discard": "Vazgeç",
@@ -958,7 +987,8 @@
     "minimum": "En az {{minutes}} dk.",
     "missingRate": "Faturalandırılabilir · ücret yapılandırılmamış",
     "recalculated": "Kaydedildiğinde bu iş türü için faturalandırma yeniden hesaplanır.",
-    "unavailable": "Faturalandırma sonucu kullanılamıyor"
+    "unavailable": "Faturalandırma sonucu kullanılamıyor",
+    "setByHand": "Faturalama elle belirlendi"
   },
   "ticketApproval": {
     "errors": {
@@ -1038,7 +1068,7 @@
       },
       "cancel": "Talebi iptal et",
       "cancelConfirmTitle": "Bu onay talebi iptal edilsin mi?",
-      "cancelConfirmMessage": "Müşteri artık yanıt veremeyecek. Zaten bekletilen süre, yeniden isteyene veya silene kadar bekletilmeye devam eder.",
+      "cancelConfirmMessage": "Müşteri bu talebi artık yanıtlayamaz. Bekletilen süre hemen yeniden denetlenir: artık onay kurallarına uyan kısım faturalamaya açılır. Kalanı bekletilmeye devam eder ve müşteriye bunun için yeni bir talep gider.",
       "cancelled": "Onay talebi iptal edildi",
       "cancelFailed": "Talep iptal edilemedi",
       "reask": "Yeniden iste",
@@ -1073,7 +1103,8 @@
       "writeOffFailed": "Süre silinemedi"
     },
     "timer": {
-      "startNonBillable": "Faturalanamaz olarak başlat"
+      "startNonBillable": "Faturalanamaz olarak başlat",
+      "openApprovals": "Onaylar bölümünü aç"
     },
     "loadError": "Müşteri onayları yüklenemedi",
     "retry": "Yeniden dene"

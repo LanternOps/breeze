@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Engellemeyi kaldır",
-        "blockOrgWide": "Kuruluş çapında engelle"
+        "blockOrgWide": "Kuruluş çapında engelle",
+        "unblockApp": "Engellemeyi kaldır: {{name}}",
+        "blockAppOrgWide": "Kuruluş çapında engelle: {{name}}"
       },
       "blockDialog": {
         "title": "{{name}} engellensin mi?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Cihaz onaylanamadı",
-        "deny": "Cihaz reddedilemedi"
+        "deny": "Cihaz reddedilemedi",
+        "noLongerQuarantined": "Bu cihaz artık karantinada değil, bu yüzden hiçbir şey değiştirilmedi. Biri zaten karar vermiş olabilir."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS sertifikasının süresi doldu"
       },
       "empty": {
         "title": "Karantinaya alınmış cihaz yok",
@@ -195,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Cihazı Reddet",
-        "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
+        "descriptionPrefix": "Bu cihazı reddetmek istediğinizden emin misiniz:",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
         "confirm": "Reddet ve Hizmetten Çıkarma"
@@ -288,6 +294,7 @@
         "defaultSeverity": "Varsayılan önem derecesi",
         "breezeTested": "Breeze-test edildi",
         "homepageUrl": "Ana Sayfa URL'si",
+        "osvEcosystem": "OSV ekosistemi",
         "notes": "Notlar"
       },
       "placeholders": {
@@ -303,6 +310,8 @@
         "low": "düşük",
         "unknown": "bilinmiyor"
       },
+      "osvEcosystemNone": "Yok",
+      "osvEcosystemHint": "Breeze’in bilinen güvenlik açıklarını aradığı yer (OSV.dev). Paketin orada bu paket kimliğine sahip olması ve bir duman testinin bir sürüm kaydetmiş olması gerekir. Ekosistem yoksa hiçbir şey aranmaz.",
       "packageIdLocked": "Paket Kimliği kaydedildikten sonra değiştirilemez.",
       "cancel": "İptal",
       "saveChanges": "Değişiklikleri kaydet",
@@ -315,9 +324,10 @@
       "unknownDevice": "Bilinmeyen cihaz",
       "thisUser": "bu kullanıcı",
       "blockThisDevice": "Bu cihazı engelle",
+      "blockNamedDevice": "Bu cihazı engelle: {{name}}",
       "empty": "Bu kullanıcının eşleştirilmiş cihazı yok.",
-      "auditLink": "İlgili denetim etkinliklerine bakın\nOnayların, oturum açma işlemlerinin ve engellemelerin tam geçmişi için ",
-      "auditSuffix": ".",
+      "auditLink": "Bu kişinin denetim etkinliklerine bakın",
+      "auditSuffix": "(üst bilgide seçili kuruluşlar için). Bir yöneticinin yaptığı engelleme, o yöneticinin etkinliklerinde listelenir.",
       "errors": {
         "missingUserId": "Kullanıcı kimliği eksik",
         "requestFailed": "İstek başarısız oldu ({{status}})",
@@ -708,6 +718,10 @@
         "errors": {
           "load": "Arka plan işi durumu yüklenemedi."
         },
+        "platformAdmin": {
+          "title": "Platform yöneticisi erişimi gerekli",
+          "description": "Arka plan işleme tüm dağıtımı kapsar; bu nedenle yalnızca platform yöneticileri görüntüleyebilir."
+        },
         "status": {
           "operational": "Çalışıyor",
           "degraded": "Bozulmuş",
@@ -895,6 +909,13 @@
         "trusted": "güvenilir",
         "restricted": "kısıtlı"
       },
+      "autoReasons": {
+        "tor_signup": "Otomatik: Tor üzerinden kaydoldu",
+        "fraud_identity_match": "Otomatik: dolandırıcılıkla bilinen bir kimlikle eşleşiyor",
+        "corroborated_suspended_network": "Otomatik: askıya alınmış bir iş ortağıyla aynı ağı kullanıyor",
+        "recidivist_endpoint": "Otomatik: askıya alınmış bir iş ortağının cihazına sahip",
+        "card_testing": "Otomatik: kart denemesi şüphesi"
+      },
       "accountStates": {
         "pending": "Hesap beklemede",
         "suspended": "Hesap askıda",
@@ -915,6 +936,35 @@
         "baseline": "çevrimdışı temel veriler",
         "torOnly": "çevrimdışı: yalnızca Tor listesi",
         "privateAddress": "özel adres, denetlenmedi"
+      },
+      "classifier": {
+        "provider": "IP sınıflandırması: sağlayıcı <strong>{{provider}}</strong>",
+        "offline": "IP sınıflandırması: <strong>çevrimdışı temel veriler</strong> (Tor çıkışları ve barındırma ASN’leri; sağlayıcı yapılandırılmadı)",
+        "noRun": "İşlem başladığından beri sınıflandırma yapılmadı, bu nedenle veri durumu henüz bilinmiyor.",
+        "names": {
+          "tor": "Tor çıkış listesi",
+          "hosting": "Barındırma ASN’leri",
+          "asn": "ASN veritabanı"
+        },
+        "entries": {
+          "tor": "{{entries}} adres",
+          "hosting": "{{entries}} ASN",
+          "asn": "{{entries}} aralık"
+        },
+        "loaded": "{{source}}: {{entries}} ({{state}})",
+        "unavailable": "{{source}}: kullanılamıyor",
+        "origins": {
+          "snapshot": "birlikte gelen kopya",
+          "disk": "önbelleğe alınmış indirme",
+          "download": "indirildi"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}}; son yenileme başarısız oldu: {{error}}",
+        "degraded": {
+          "noStatus": "Sınıflandırma işleminden durum bilgisi gelmiyor. Güncel veri bildirene kadar kayıt IP’leri sınıflandırılmaz ve otomatik onayı engeller.",
+          "noAsn": "ASN veritabanı kullanılamıyor, bu nedenle yalnızca Tor çıkışları algılanıyor. Diğer kayıt IP’leri, veritabanı yüklenene kadar sınıflandırılmaz ve otomatik onayı engeller.",
+          "notCurrent": "Çevrimdışı veriler güncel değil (birlikte gelen bir kopya veya süresi geçmiş bir indirme). Tüm kaynaklar yenilenene kadar kayıt IP’leri sınıflandırılmaz ve otomatik onayı engeller."
+        }
       },
       "notAvailable": "Mevcut değil",
       "notRequested": "İstenmedi",
@@ -968,6 +1018,25 @@
         "suspend": "Askıya al",
         "restore": "Geri yükle"
       },
+      "dialog": {
+        "title": {
+          "approve": "{{name}} onaylansın mı?",
+          "restrict": "{{name}} kısıtlansın mı?",
+          "suspend": "{{name}} askıya alınsın mı?"
+        },
+        "happens": {
+          "approve": "{{name}} güvenilir olur ve kuyruktan çıkar. Yeni iş ortakları için geçerli sınırlar artık uygulanmaz.",
+          "approveAsksAgain": "{{name}} kısıtlı. Onaylanmadan önce size bir kez daha sorulur.",
+          "restrict": "{{name}} kısıtlı olarak kuyrukta kalır. İş ortağı güveninin uygulandığı yerlerde, onaylanana kadar cihaz kaydedemez ve cihazlarda hiçbir şey çalıştıramaz; açık ödeme işlemleri de kapatılır.",
+          "suspend": "{{name}} hemen askıya alınır. Kullanıcılarının oturumları kapatılıp hesapları devre dışı bırakılır, API anahtarları iptal edilir ve varsa faturalandırma aboneliği sonlandırılır. Cihazları ({{devices}}) için kaldırma işlemi kuyruğa alınır. Bunu hemen almayan, örneğin çevrimdışı olan bir cihazda aracı kalır ancak cihaz artık bağlanamaz. Kaldırma yapılan bir cihazın yeniden kaydedilmesi gerekir."
+        },
+        "reason": "Neden",
+        "least": "En az {{least}} karakter.",
+        "reasonLost": "Ardından nedeni yeniden yazmanız gerekir.",
+        "email": "Kendi hesabınızın e-postası",
+        "emailWhy": "Oturum açtığınız e-posta adresi; askıya almayı onaylamak için istenir.",
+        "continue": "Devam"
+      },
       "done": {
         "approve": "İş ortağı onaylandı",
         "restrict": "İş ortağı kısıtlandı",
@@ -999,6 +1068,27 @@
         "message": "{{name}} yeniden “{{state}}” durumuna döner. Bu kısıtlamaya yol açan faturalandırma nesneleri onu yeniden kısıtlamaz. Kısıtlamanın kapattığı ödeme işlemleri yeniden açılmaz."
       }
     },
+    "secondFactorNeeded": "Bunun için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
+    "signInAgain": "Yeniden oturum aç",
+    "trustAct": {
+      "loading": "Güven eylemi yükleniyor…",
+      "loadFailed": "Bu güven eylemi yüklenemedi",
+      "description": "Bu eylemi onaylamadan önce iş ortağıyla ilgili kanıtları inceleyin.",
+      "summary": "İş ortağı özeti",
+      "identity": "Kimlik ve faturalandırma",
+      "asn": "Kayıt ASN’si",
+      "ipSource": "Kayıt IP’sini sınıflandıran",
+      "code": "Kimlik doğrulama uygulamanızdaki altı haneli kod",
+      "openQueue": "İş ortağı güven kuyruğunu aç",
+      "refused": "Kabul edilmedi. Kod yanlış veya daha önce kullanılmış olabilir, çok fazla deneme yapılmış olabilir ya da bu bağlantı artık geçerli olmayabilir. Yeni bir kod girmeden önce birkaç dakika bekleyin veya kararı iş ortağı güven kuyruğunda verin.",
+      "unclear": "Net bir yanıt gelmedi, bu nedenle eylem yine de gerçekleşmiş olabilir. Yeniden denemeden önce iş ortağı güven kuyruğuna bakın.",
+      "invalid": {
+        "expired": "Bu bağlantının süresi doldu",
+        "used": "Bu bağlantı zaten kullanıldı",
+        "operator_mismatch": "Bu bağlantı başka bir yönetici için verildi",
+        "bad_signature": "Bu bağlantı geçerli değil"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "İş ortaklarının gönderim alan adları",
       "object": "gönderim alan adları",
@@ -1013,6 +1103,27 @@
         "bounceRate": "Geri dönme oranı",
         "complaints": "Şikâyetler"
       },
+      "statuses": {
+        "provisioning": "hazırlanıyor",
+        "pending": "beklemede",
+        "verified": "doğrulandı",
+        "at_risk": "risk altında",
+        "failed": "başarısız",
+        "suspended": "askıya alındı",
+        "removing": "kaldırılıyor"
+      },
+      "statusReasons": {
+        "provider_conflict": "Breeze’de veya e-posta sağlayıcısında zaten kayıtlı",
+        "provider_rejected": "e-posta sağlayıcısı reddetti",
+        "quota_exhausted": "e-posta sağlayıcısının alan adı sınırına ulaşıldı",
+        "dns_not_detected": "DNS kayıtları zamanında bulunamadı",
+        "dns_removed": "DNS kayıtları kaldırıldı",
+        "platform_suspended": "bir yönetici tarafından",
+        "abuse_auto": "otomatik, bir teslim sorununun ardından",
+        "failed_expired": "zamanında doğrulanmadı",
+        "user_removed": "iş ortağı tarafından kaldırıldı",
+        "partner_released": "iş ortağı hesabı kapatılıyor"
+      },
       "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
       "olderServer": {
         "note": "Sunucu bu sayfadan daha eski. Durumu en son değişen en fazla {{limit}} alan adını listeler; bunlar aranamaz ve sıralanamaz.",
@@ -1026,7 +1137,9 @@
       "errors": {
         "suspend": "{{domain}} askıya alınamadı",
         "unsuspend": "{{domain}} için askı kaldırılamadı",
-        "forceRelease": "{{domain}} zorla serbest bırakılamadı"
+        "forceRelease": "{{domain}} zorla serbest bırakılamadı",
+        "notFound": "Bu alan adı artık burada değil. Daha önce serbest bırakılmış olabilir.",
+        "unclear": "Net bir yanıt gelmedi, bu nedenle eylem yine de gerçekleşmiş olabilir. Yeniden denemeden önce listede {{domain}} alan adının durumuna bakın."
       },
       "suspendConfirm": {
         "title": "{{domain}} askıya alınsın mı?",
@@ -1550,6 +1663,10 @@
       "searchUsers": "Kullanıcıları arayın",
       "loadingUsers": "Kullanıcılar yükleniyor...",
       "noUsersFound": "Kullanıcı bulunamadı",
+      "keepText": "“{{text}}” metnini koru",
+      "allUsers": "Tüm kullanıcılar",
+      "usersFailed": "Kullanıcılar yüklenemedi.",
+      "usersDenied": "Kullanıcı listesine erişiminiz yok.",
       "filteringBy": "Filtreleme ölçütü",
       "clear": "Temizle",
       "actionTypes": "Eylem Türleri",

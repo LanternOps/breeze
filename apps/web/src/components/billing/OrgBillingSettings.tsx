@@ -287,6 +287,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   // The change reads the settings again, which replaces what was typed and not saved.
   const { requestClose: requestCurrencyChange, discardDialog } = useDiscardGuard({
     dirty: formState !== loadedForm,
+    holdsPage: false,
     onClose: () => void confirmCurrencyChange(),
   });
 

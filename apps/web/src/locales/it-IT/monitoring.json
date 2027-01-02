@@ -50,7 +50,7 @@
       "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
       "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
       "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
-      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_one": "Disattivare il monitor {{name}}?",
       "disableTitle_other": "Disattivare {{formatted}} monitor?",
       "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
       "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
@@ -62,10 +62,14 @@
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Collega i monitor integrati a un criterio di configurazione."
+      "description": "Collega i monitor integrati a un criterio di configurazione.",
+      "notAttachedFor": "Non collegati per: {{names}}",
+      "notAttachedForMore_one": "Non collegati per: {{names}} e {{formatted}} altra organizzazione",
+      "notAttachedForMore_other": "Non collegati per: {{names}} e {{formatted}} altre organizzazioni"
     },
     "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
     "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "attachedUnknown": "Impossibile verificare a quanti criteri di configurazione è associato: i suoi avvisi si interrompono sui dispositivi di ciascuno di essi.",
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
     "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
@@ -284,8 +288,7 @@
     },
     "load": {
       "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
-      "noAccess": "Non hai accesso a questo monitor.",
-      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+      "noAccess": "Non hai accesso a questo monitor."
     },
     "pickers": {
       "scriptsFailed": "Impossibile caricare gli script.",
@@ -459,7 +462,8 @@
     "levels": {
       "organization": "questa organizzazione",
       "site": "un sito",
-      "device_group": "un gruppo di dispositivi"
+      "device_group": "un gruppo di dispositivi",
+      "partner": "tutte le organizzazioni"
     },
     "selectPolicy": "Criterio di configurazione",
     "attachToPolicy": "Collega a un criterio di configurazione…",
@@ -503,7 +507,10 @@
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
-    "organizationGroups": "Gruppi dell’organizzazione"
+    "organizationGroups": "Gruppi dell’organizzazione",
+    "inactiveOption": "{{name}} ({{owner}}, inattivo)",
+    "inactivePolicy": "Questo criterio di configurazione è inattivo. Nulla viene controllato finché non è attivo.",
+    "openPolicy": "Apri il criterio di configurazione"
   },
   "policyTab": {
     "title": "Monitor",

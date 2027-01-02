@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { i18n, loadLocale } from '@/lib/i18n';
 import ExtensionPageHost from './ExtensionPageHost';
 
 const findExtensionPage = vi.fn();
@@ -192,5 +193,26 @@ describe('ExtensionPageHost maturity banner', () => {
     await waitFor(() => expect(findExtensionPage).toHaveBeenCalled());
     expect(screen.queryByTestId('extension-page-not-found')).toBeNull();
     expect(screen.queryByTestId('extension-page-error')).toBeNull();
+  });
+});
+
+describe('ExtensionPageHost in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says that the page was not found', async () => {
+    findExtensionPage.mockResolvedValue(null);
+    render(<ExtensionPageHost extensionName="demo" path="/missing" />);
+    expect(await screen.findByRole('heading', { name: 'Seite nicht gefunden' })).toBeInTheDocument();
+    expect(screen.getByText('Diese Seite der Erweiterung gibt es nicht, oder die Erweiterung ist nicht aktiviert.')).toBeInTheDocument();
+  });
+
+  it('says why an organization has to be chosen', async () => {
+    orgScope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
+    render(<ExtensionPageHost extensionName="demo" path="/dashboard" />);
+    expect(await screen.findByText('Diese Seite der Erweiterung bezieht sich auf eine einzelne Organisation.')).toBeInTheDocument();
   });
 });

@@ -149,6 +149,20 @@ describe('searchNavPages (#12210)', () => {
     expect(hrefs('privileged', none)).not.toContain('/pam');
   });
 
+  it.each(['quarantine', 'approve device', 'blocked device'])('finds Quarantined Devices for "%s", only for who may approve a device', (query) => {
+    const may = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+    expect(hrefs(query, ctx({ permissions: may }))[0]).toBe('/admin/quarantined');
+    expect(hrefs(query, ctx({ permissions: may.slice(0, 1) }))).not.toContain('/admin/quarantined');
+  });
+
+  it('offers Quarantined Devices once to those who may approve a device, in an organization too', () => {
+    const may = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+    for (const over of [{ permissions: may }, { permissions: may, getScope: () => 'organization' }, { isPlatformAdmin: true }]) {
+      expect(hrefs('quarantined devices', ctx(over)).filter((href) => href === '/admin/quarantined')).toHaveLength(1);
+    }
+    expect(hrefs('quarantined devices', ctx({ isPlatformAdmin: false, permissions: may.slice(0, 1) }))).not.toContain('/admin/quarantined');
+  });
+
   it('hides partner-only pages for org-scoped users, and service desk when module off', () => {
     expect(hrefs('invoices', ctx({ getScope: () => 'organization' }))).not.toContain('/billing/invoices');
     expect(hrefs('tickets', ctx({ serviceManagementMode: 'off' }))).not.toContain('/tickets');

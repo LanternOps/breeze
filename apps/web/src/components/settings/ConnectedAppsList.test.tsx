@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
@@ -69,7 +69,7 @@ describe('ConnectedAppsList', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
     render(<ConnectedAppsList />);
     await screen.findByText('Claude Desktop');
-    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Revoke/ })).toBeNull();
     session.canManage = true;
   });
 
@@ -79,7 +79,7 @@ describe('ConnectedAppsList', () => {
     await screen.findByText('Claude Desktop');
     fetchMock.mockResolvedValueOnce(noContent());
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Try later' }, 500));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Revoke:/ })[0]!);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('Try later')).toBeTruthy();
     expect(screen.getByText('ChatGPT')).toBeTruthy();
@@ -95,11 +95,13 @@ describe('ConnectedAppsList', () => {
     expect(await screen.findByText(/^When someone authorizes an MCP client .* to access your partner's data/)).toBeTruthy();
   });
 
-  it('shows a "not enabled on this server" state on 404 (MCP OAuth disabled), not a bare request failure', async () => {
+  it('draws nothing on 404 (MCP OAuth disabled): the card with the address above it says so', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not Found' }, 404));
-    render(<ConnectedAppsList />);
+    const { container } = render(<ConnectedAppsList />);
 
-    expect(await screen.findByText(/MCP_OAUTH_ENABLED=true/)).toBeTruthy();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); }); // the answer was read
+    expect(container).toBeEmptyDOMElement();
     expect(screen.queryByText(/Request failed/)).toBeNull();
   });
 

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { STATUS_PILL } from "../billing/shared/statusPillRoles";
 import type { Device } from "./deviceTypes";
 
 /**
@@ -101,7 +102,7 @@ export default function RebootScheduledBadge({
         data-testid="device-reboot-scheduled"
         data-reboot-state={isRestarting ? "restarting" : "scheduled"}
         title={tooltip}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium bg-info/15 text-info border-info/30"
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL.info}`}
       >
         <RotateCcw className="h-3 w-3" aria-hidden="true" />
         {isRestarting
@@ -112,7 +113,7 @@ export default function RebootScheduledBadge({
         <span
           data-testid="device-reboot-deferrals"
           title={t("deviceDetails.restartPostponedTooltip")}
-          className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium bg-warning/15 text-warning border-warning/30"
+          className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL.warning}`}
         >
           {t("deviceDetails.restartPostponed", {
             used: deferralsUsed,
@@ -123,7 +124,7 @@ export default function RebootScheduledBadge({
       {cannotBePostponed && (
         <span
           data-testid="device-reboot-no-deferrals"
-          className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground border-border"
+          className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL.neutral}`}
         >
           {t("deviceDetails.restartCannotBePostponed")}
         </span>

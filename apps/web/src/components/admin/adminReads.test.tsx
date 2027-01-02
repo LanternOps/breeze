@@ -20,6 +20,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
 import AccountDeletionRequestDetail from './AccountDeletionRequestDetail';
+import { parseAuditHash } from '../audit/auditFilterParams';
 import AiKillSwitch from './AiKillSwitch';
 import LlmProviderCatalog from './LlmProviderCatalog';
 import OrgConnectedAppsPage from './OrgConnectedAppsPage';
@@ -126,7 +127,7 @@ describe('a late answer does not overwrite a newer one', () => {
   const phones = [phone, { ...phone, id: 'device/2', deviceId: 'install-2', model: 'Second Phone' }];
   const blocked = (p: typeof phone) => ({ ...p, status: 'blocked', blockedAt: '2026-12-01T10:00:00Z', blockedReason: 'Lost' });
   const blockOne = async (model: string) => {
-    fireEvent.click(within(screen.getByText(model).closest('li')!).getByRole('button', { name: 'Block this device' }));
+    fireEvent.click(within(screen.getByText(model).closest('li')!).getByRole('button', { name: `Block this device: ${model}` }));
     type(/^Reason/, 'Lost');
     fireEvent.click(screen.getByTestId('user-device-block-confirm'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -145,7 +146,7 @@ describe('a late answer does not overwrite a newer one', () => {
     await waitFor(() => expect(reads).toHaveLength(2));
     await settle(() => reads[1]!.answer({ devices: phones.map(blocked) }));
     await settle(() => late(reads[0]!));
-    expect(screen.queryByRole('button', { name: 'Block this device' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Block this device/ })).toBeNull();
     expect(screen.getAllByText('Blocked', { selector: 'span' })).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -158,16 +159,16 @@ describe('what a success proves is on the row at once, and stays when the read a
     {
       title: 'a blocked phone', page: () => <UserDevicesPage userId="user/1" />, url: '/admin/users/user%2F1/mobile-devices',
       before: { devices: [phone] }, after: { devices: [{ ...phone, status: 'blocked', blockedAt: '2026-12-01T10:00:00Z' }] }, written: noContent,
-      open: 'Block this device', confirm: 'user-device-block-confirm', gone: 'Block this device', shows: 'Blocked', name: 'Example Phone',
+      open: 'Block this device: Example Phone', confirm: 'user-device-block-confirm', gone: 'Block this device: Example Phone', shows: 'Blocked', name: 'Example Phone',
     },
     {
       title: 'a blocked app', page: () => <OrgConnectedAppsPage />, url: apps, before: { clients: [connectedApp] }, after: { clients: [blockedApp] },
       written: () => answer({ blockedAt: '2026-12-01T10:00:00Z', blockedUntil: null }, 201),
-      open: 'Block org-wide', confirm: 'connected-app-block-confirm', gone: 'Block org-wide', shows: 'Blocked', name: 'Example App',
+      open: 'Block org-wide: Example App', confirm: 'connected-app-block-confirm', gone: 'Block org-wide: Example App', shows: 'Blocked', name: 'Example App',
     },
     {
       title: 'an unblocked app', page: () => <OrgConnectedAppsPage />, url: apps, before: { clients: [blockedApp] }, after: { clients: [connectedApp] }, written: noContent,
-      open: 'Unblock', confirm: 'connected-app-unblock-confirm', gone: 'Unblock', shows: 'Allowed', name: 'Example App',
+      open: 'Unblock: Example App', confirm: 'connected-app-unblock-confirm', gone: 'Unblock: Example App', shows: 'Allowed', name: 'Example App',
     },
   ];
   const run = async (c: Case) => {
@@ -368,4 +369,13 @@ it('the verification window names the provider, the revision and the endpoint it
   fireEvent.click(screen.getByTestId('llm-catalog-revision-rev-2-model-a-verify'));
   const facts = [...(await screen.findByTestId('llm-catalog-verify-modal')).querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
   expect(facts).toEqual([['Name', 'Example AI'], ['Revision', '2'], ['Base URL', 'https://second.example.com']]);
+});
+
+it("the page of a person's phones opens that person's audit events, not the whole log", async () => {
+  serve(fetchWithAuth, { '/admin/users/user%2F1/mobile-devices': { devices: [phone] } }, noContent);
+  render(<UserDevicesPage userId="user/1" />);
+  const href = (await screen.findByRole('link', { name: "See this person's audit events" })).getAttribute('href')!;
+  const [path, hash] = href.split('#');
+  expect(path).toBe('/audit');
+  expect(parseAuditHash(hash!)).toMatchObject({ filters: { userId: 'user/1', datePreset: 'any' }, page: 1 });
 });

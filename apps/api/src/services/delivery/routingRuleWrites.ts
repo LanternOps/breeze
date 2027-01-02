@@ -239,22 +239,98 @@ export async function deleteNotificationChannel(
   return runOutsideDbContext(() => withSystemDbAccessContext(() => remove(partnerRulesUsingChannel(channel.id, partnerId))));
 }
 
-type AffectedRule = { id: string; name: string; isDefault: boolean };
+type Owned = { orgId: string | null };
+type AffectedRule = { id: string; name: string; isDefault: boolean; orgId: string | null; orgName: string | null };
 
-/** The rules within the caller's reach that deleteNotificationChannel would change, for the delete dialog. */
+/** The names of the organizations that own these rows, for a question that is asked across several of them. */
+async function withOrgNames<T extends Owned>(executor: DbExecutor, rows: T[]): Promise<Array<T & { orgName: string | null }>> {
+  const ids = [...new Set(rows.flatMap((row) => (row.orgId ? [row.orgId] : [])))];
+  const named = ids.length > 0
+    ? await executor.select({ id: organizations.id, name: organizations.name }).from(organizations).where(inArray(organizations.id, ids))
+    : [];
+  const nameOf = new Map(named.map((org) => [org.id, org.name]));
+  return rows.map((row) => ({ ...row, orgName: row.orgId ? nameOf.get(row.orgId) ?? null : null }));
+}
+
+/**
+ * How many rules deleteNotificationChannel would change beside the `seen` ones: their number only. The delete
+ * of a partner's channel takes it out of the rules of all its organizations, also of those out of the
+ * caller's reach. The delete of an organization's channel changes no rule but those the caller may edit.
+ */
+async function hiddenRulesUsingChannel(executor: DbExecutor, channelId: string, seen: ReadonlySet<string>): Promise<number> {
+  const [channel] = await executor.select({ orgId: notificationChannels.orgId, partnerId: notificationChannels.partnerId })
+    .from(notificationChannels).where(eq(notificationChannels.id, channelId)).limit(1);
+  if (!channel || channel.orgId !== null || !channel.partnerId) return 0;
+  const { partnerId } = channel;
+  const changed = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ id: notificationRoutingRules.id }).from(notificationRoutingRules).where(partnerRulesUsingChannel(channelId, partnerId))));
+  return changed.filter((rule) => !seen.has(rule.id)).length;
+}
+
+/**
+ * The rules that deleteNotificationChannel would change, for the delete dialog: those within the caller's
+ * reach by name, and the number of the others.
+ */
 export async function previewChannelRemovalFromRoutingRules(
   executor: DbExecutor,
   channelId: string,
   auth: ChannelRemovalAuth,
-): Promise<{ emptied: AffectedRule[]; reduced: AffectedRule[] }> {
-  const rules = await executor
-    .select({ id: notificationRoutingRules.id, name: notificationRoutingRules.name, isDefault: notificationRoutingRules.isDefault, channelIds: notificationRoutingRules.channelIds })
+): Promise<{ emptied: AffectedRule[]; reduced: AffectedRule[]; hiddenRules: number }> {
+  const rules = await withOrgNames(executor, await executor
+    .select({
+      id: notificationRoutingRules.id, name: notificationRoutingRules.name, isDefault: notificationRoutingRules.isDefault,
+      orgId: notificationRoutingRules.orgId, channelIds: notificationRoutingRules.channelIds,
+    })
     .from(notificationRoutingRules)
-    .where(writableRulesUsingChannel(channelId, auth));
+    .where(writableRulesUsingChannel(channelId, auth)));
   const emptied: AffectedRule[] = [];
   const reduced: AffectedRule[] = [];
   for (const { channelIds, ...rule } of rules) {
     (channelIds.every((id) => id === channelId) ? emptied : reduced).push(rule);
   }
-  return { emptied, reduced };
+  return { emptied, reduced, hiddenRules: await hiddenRulesUsingChannel(executor, channelId, new Set(rules.map((rule) => rule.id))) };
+}
+
+export type EscalationUse = {
+  policies: Array<{ id: string; name: string; orgId: string | null; orgName: string | null }>;
+  /** Policies that use the channel and that this caller may not see: their number only. */
+  hidden: number;
+};
+
+/**
+ * The escalation policies with a step that sends through the channel, for the delete dialog. The delete
+ * leaves those steps as they are, and they then no longer send through it. An organization's channel is
+ * used by its own policies and those of its partner; a partner's channel by the policies of the partner
+ * and of all its organizations. Read in system scope, so that a policy out of the caller's reach is
+ * counted; only one the caller may read is named, and none without `mayReadPolicies`.
+ */
+export async function escalationPoliciesUsingChannel(
+  channel: RoutingOwner & { id: string },
+  auth: Pick<AuthContext, 'scope' | 'canAccessOrg'> & { partnerId?: string | null },
+  { mayReadPolicies }: { mayReadPolicies: boolean },
+): Promise<EscalationUse> {
+  const { orgId } = channel;
+  const rows = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const partnerId = orgId !== null ? await partnerIdForOrg(orgId) : channel.partnerId;
+    if (!partnerId) return [];
+    const ofPartner = and(isNull(escalationPolicies.orgId), eq(escalationPolicies.partnerId, partnerId));
+    const ofOrganizations = orgId !== null
+      ? eq(escalationPolicies.orgId, orgId)
+      : sql`${escalationPolicies.orgId} in (select ${organizations.id} from ${organizations} where ${organizations.partnerId} = ${partnerId})`;
+    const found = await db
+      .select({ id: escalationPolicies.id, name: escalationPolicies.name, orgId: escalationPolicies.orgId, partnerId: escalationPolicies.partnerId })
+      .from(escalationPolicies)
+      .where(and(
+        sql`jsonb_path_exists(${escalationPolicies.steps}, '$[*].channelIds[*] ? (@ == $id)', jsonb_build_object('id', ${channel.id}::text))`,
+        or(ofPartner, ofOrganizations),
+      ))
+      .orderBy(escalationPolicies.name, escalationPolicies.id);
+    return withOrgNames(db, found);
+  }));
+  const policies = rows
+    .filter((row) => mayReadPolicies && (row.orgId !== null
+      ? auth.canAccessOrg(row.orgId)
+      : canReadPartnerWideRows({ scope: auth.scope, partnerId: auth.partnerId ?? null }, row.partnerId)))
+    .map(({ partnerId: _partnerId, ...policy }) => policy);
+  return { policies, hidden: rows.length - policies.length };
 }

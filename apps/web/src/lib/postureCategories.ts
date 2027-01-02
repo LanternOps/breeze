@@ -4,8 +4,8 @@
  * MANAGEMENT_POSTURE_CATEGORIES (apps/api/src/routes/agents/schemas.ts) —
  * the ingest enum is the source of truth; add new categories there first.
  *
- * CATEGORY_LABELS are the English names the device's Management tab shows. The
- * fleet report names a category in the user's language (`fleetPosture.categories`).
+ * The names are in the language files, one set for both places:
+ * `devices:fleetPosture.categories.<key>`.
  */
 
 export type DetectionStatus = "active" | "installed" | "unknown";
@@ -23,18 +23,18 @@ export type CategoryKey =
   | "zeroTrustVpn"
   | "patchManagement";
 
-export const CATEGORY_LABELS: Record<CategoryKey, string> = {
-  mdm: "MDM",
-  rmm: "RMM",
-  remoteAccess: "Remote Access",
-  endpointSecurity: "Endpoint Security",
-  policyEngine: "Policy Engine",
-  backup: "Backup",
-  identityMfa: "Identity / MFA",
-  siem: "SIEM",
-  dnsFiltering: "DNS Filtering",
-  zeroTrustVpn: "Zero Trust / VPN",
-  patchManagement: "Patch Management",
+const CATEGORY_KEYS: Record<CategoryKey, true> = {
+  mdm: true,
+  rmm: true,
+  remoteAccess: true,
+  endpointSecurity: true,
+  policyEngine: true,
+  backup: true,
+  identityMfa: true,
+  siem: true,
+  dnsFiltering: true,
+  zeroTrustVpn: true,
+  patchManagement: true,
 };
 
 /**
@@ -62,5 +62,5 @@ export const STATUS_BADGE: Record<DetectionStatus, string> = {
 };
 
 export function isCategoryKey(value: string): value is CategoryKey {
-  return Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, value);
+  return Object.prototype.hasOwnProperty.call(CATEGORY_KEYS, value);
 }

@@ -14,10 +14,14 @@ import {
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { ListFetchError } from "../../lib/fetchAllSites";
-import { runAction, handleActionError, ActionError } from "../../lib/runAction";
+import { HttpError } from "../../lib/httpError";
+import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
+import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
@@ -28,6 +32,8 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { useMappingMove, type MappedThing } from "./useMappingMove";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
@@ -84,12 +90,16 @@ const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
 const UNAUTHORIZED = () =>
   void navigateTo(loginPathWithNext(), { replace: true });
 
-function readError(json: unknown, fallback: string): string {
-  if (json && typeof json === "object" && "error" in json) {
-    return String((json as { error?: unknown }).error ?? fallback);
-  }
-  return fallback;
-}
+/** A failed read with what a state part needs: the status and the server's own words. */
+const readFailure = (res: Response, body: unknown) =>
+  Object.assign(new HttpError(res.status, res.statusText), { body });
+
+const asThing = (site: SiteRow): MappedThing => ({
+  id: site.s1SiteId,
+  name: site.s1SiteName || site.s1SiteId,
+  orgId: site.mappedOrgId,
+  orgName: site.mappedOrgName,
+});
 
 function syncStatusBadge(
   integration: Integration | null,
@@ -99,7 +109,7 @@ function syncStatusBadge(
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
         <Unplug className="h-3.5 w-3.5" />{" "}
-        {t("securityIntegration.notConfigured")}
+        {t("connectionCard.notConnected")}
       </span>
     );
   }
@@ -140,7 +150,9 @@ export default function SecurityIntegration() {
   const { t } = useTranslation("integrations");
   const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // False until the connection was read: then nothing says whether there is one.
+  const [read, setRead] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
 
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [mappedForOrg, setMappedForOrg] = useState(true);
@@ -151,8 +163,11 @@ export default function SecurityIntegration() {
   const [partnerConnected, setPartnerConnected] = useState(false);
   const [summary, setSummary] = useState<StatusSummary | null>(null);
   const [sites, setSites] = useState<SiteRow[]>([]);
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [integrationId, setIntegrationId] = useState<string | null>(null);
   const [orgOptions, setOrgOptions] = useState<Organization[]>([]);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
 
   const [name, setName] = useState("");
   const [managementUrl, setManagementUrl] = useState("");
@@ -160,6 +175,8 @@ export default function SecurityIntegration() {
   const [showToken, setShowToken] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  /** Until the connection was read again: before that, the emptied credentials would switch the button off. */
+  const [saving, setSaving] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>({ status: "idle" });
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -185,6 +202,9 @@ export default function SecurityIntegration() {
   // Only the newest load may write: the first one can start before the token
   // is known, for one organization instead of all.
   const loadSeq = useRef(0);
+  const statusSeq = useRef(0);
+  const sitesSeq = useRef(0);
+  const orgsSeq = useRef(0);
   useEffect(() => () => syncAbortRef.current?.abort(), []);
 
   const unmappedCount = useMemo(
@@ -213,10 +233,7 @@ export default function SecurityIntegration() {
   const fetchIntegration = useCallback(async (fill: boolean, isLatest: () => boolean) => {
     const res = await fetchWithAuth("/s1/integration");
     const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("securityIntegration.failedToLoadStatus", { status: res.status })),
-      );
+    if (!res.ok) throw readFailure(res, json);
     if (!isLatest()) return;
     const data = (json as { data?: Integration | null }).data ?? null;
     const mapped = (json as { mapped?: boolean }).mapped !== false;
@@ -234,67 +251,83 @@ export default function SecurityIntegration() {
     }
   }, []);
 
-  const fetchStatus = useCallback(async (isLatest: () => boolean = () => true) => {
-    // The tab is partner-wide, so its numbers are too.
-    const res = await (isPartnerAdmin
-      ? fetchWithAuth("/s1/status", { orgIdOverride: null })
-      : fetchWithAuth("/s1/status"));
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.error(
-        `[SecurityIntegration] Status fetch failed: HTTP ${res.status}`,
-      );
-      return;
+  const fetchStatus = useCallback(async () => {
+    const mine = ++statusSeq.current;
+    try {
+      // The tab is partner-wide, so its numbers are too.
+      const res = await (isPartnerAdmin
+        ? fetchWithAuth("/s1/status", { orgIdOverride: null })
+        : fetchWithAuth("/s1/status"));
+      const json = await res.json().catch(() => ({}));
+      if (mine !== statusSeq.current) return;
+      if (res.status === 403) return setStatusFailed(false); // Not for this person, so nothing is missing.
+      if (!res.ok) throw readFailure(res, json);
+      setStatusFailed(false);
+      setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
+      setSummary((json as { summary?: StatusSummary }).summary ?? null);
+    } catch (err) {
+      console.error("[SecurityIntegration] Status read failed:", err);
+      if (mine === statusSeq.current) setStatusFailed(true);
     }
-    if (!isLatest()) return;
-    setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
-    setSummary((json as { summary?: StatusSummary }).summary ?? null);
   }, [isPartnerAdmin]);
 
-  const fetchSites = useCallback(async () => {
-    if (!isPartnerAdmin) return;
-    const res = await fetchWithAuth("/s1/sites");
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.error(
-        `[SecurityIntegration] Sites fetch failed: HTTP ${res.status}`,
-      );
-      return;
+  /** A failed read keeps the sites it showed, and is said there. */
+  const fetchSites = useCallback(async (): Promise<SiteRow[] | null> => {
+    if (!isPartnerAdmin) return null;
+    const mine = ++sitesSeq.current;
+    try {
+      const res = await fetchWithAuth("/s1/sites");
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw readFailure(res, json);
+      const rows = (json as { data?: SiteRow[] }).data ?? [];
+      if (mine !== sitesSeq.current) return rows;
+      setSites(rows);
+      setSitesError(null);
+      const id = (json as { integrationId?: string }).integrationId;
+      if (id) setIntegrationId(id);
+      return rows;
+    } catch (err) {
+      if (mine === sitesSeq.current) setSitesError(loadErrorFromThrown(err));
+      return null;
     }
-    setSites((json as { data?: SiteRow[] }).data ?? []);
-    const id = (json as { integrationId?: string }).integrationId;
-    if (id) setIntegrationId(id);
   }, [isPartnerAdmin]);
 
   const fetchOrgs = useCallback(async () => {
     if (!isPartnerAdmin) return;
+    const mine = ++orgsSeq.current;
     try {
       const orgs = await fetchAllOrganizationsFrom<Organization>("/orgs/organizations");
+      if (mine !== orgsSeq.current) return;
       setOrgOptions(orgs);
+      setOrgOptionsFailed(false);
     } catch (err) {
       const status = err instanceof ListFetchError ? err.status : "unknown";
       console.error(
         `[SecurityIntegration] Organizations fetch failed: HTTP ${status}`,
       );
+      if (mine === orgsSeq.current) setOrgOptionsFailed(true);
     }
   }, [isPartnerAdmin]);
 
   // `quiet` reads again behind the open panel and keeps the form as it is.
-  const load = useCallback(async (quiet = false) => {
+  // False: the connection could not be read.
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     const mine = ++loadSeq.current;
     const isLatest = () => mine === loadSeq.current;
-    if (!quiet) setLoading(true);
-    setLoadError(null);
+    if (!quiet) {
+      setLoading(true);
+      setRead(false);
+    }
     try {
       await fetchIntegration(!quiet, isLatest);
-      await Promise.all([fetchStatus(isLatest), fetchSites(), fetchOrgs()]);
+      if (!isLatest()) return true; // The newer read asks for the rest.
+      setLoadError(null);
+      await Promise.all([fetchStatus(), fetchSites(), fetchOrgs()]);
+      if (isLatest()) setRead(true);
+      return true;
     } catch (err) {
-      if (!isLatest()) return;
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("securityIntegration.failedToLoadSentinelOneIntegration"),
-      );
+      if (isLatest()) setLoadError(loadErrorFromThrown(err));
+      return false;
     } finally {
       if (isLatest()) setLoading(false);
     }
@@ -305,7 +338,8 @@ export default function SecurityIntegration() {
   }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = useCallback(async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || saving) return;
+    setSaving(true);
     setSaveState({ status: "saving" });
     try {
       const body: Record<string, unknown> = {
@@ -336,7 +370,8 @@ export default function SecurityIntegration() {
         message: result?.warning ?? t("securityIntegration.integrationSaved"),
       });
       setApiToken("");
-      await load(true);
+      // Connected just now, and not read since: the form to connect would be untrue.
+      if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
       const message =
         err instanceof ActionError ? err.message : t("securityIntegration.networkError");
@@ -345,8 +380,10 @@ export default function SecurityIntegration() {
         err,
         t("securityIntegration.failedToSaveTheSentinelOneIntegration"),
       );
+    } finally {
+      setSaving(false);
     }
-  }, [isPartnerAdmin, name, managementUrl, apiToken, integration, load]);
+  }, [isPartnerAdmin, saving, name, managementUrl, apiToken, integration, load]);
 
   const handleSync = useCallback(async () => {
     if (!isPartnerAdmin || syncAbortRef.current) return;
@@ -484,6 +521,8 @@ export default function SecurityIntegration() {
       setSaveState({ status: "idle" });
       syncAbortRef.current?.abort(); // nothing left to wait for
       setSyncState({ status: "idle" });
+      setIntegration(null);
+      setSites([]);
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -496,8 +535,8 @@ export default function SecurityIntegration() {
   }, [isPartnerAdmin, load, t]);
 
   const handleMap = useCallback(
-    async (s1SiteId: string, orgId: string | null) => {
-      if (!integrationId) return;
+    async (s1SiteId: string, orgId: string | null): Promise<boolean> => {
+      if (!integrationId) return false;
       setMappingSaving((prev) => ({ ...prev, [s1SiteId]: true }));
       setMappingError(null);
       try {
@@ -515,6 +554,7 @@ export default function SecurityIntegration() {
         });
         await fetchSites();
         await fetchStatus();
+        return true;
       } catch (err) {
         setMappingError(
           err instanceof ActionError ? err.message : t("securityIntegration.networkError"),
@@ -523,6 +563,9 @@ export default function SecurityIntegration() {
           err,
           t("securityIntegration.failedToMapTheSentinelOneSite"),
         );
+        // No clear answer: the list says whether it was changed.
+        if (mayHaveHappened(err)) await fetchSites();
+        return false;
       } finally {
         setMappingSaving((prev) => ({ ...prev, [s1SiteId]: false }));
       }
@@ -530,34 +573,81 @@ export default function SecurityIntegration() {
     [integrationId, fetchSites, fetchStatus],
   );
 
-  if (loading) {
+  const mappingDrafts = useMappingDrafts(sites, asThing, orgOptions);
+  const mappingMove = useMappingMove({
+    current: (id) => {
+      const site = sites.find((row) => row.s1SiteId === id);
+      return site && asThing(site);
+    },
+    orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
+    isSaving: (id) => !!mappingSaving[id],
+    read: async () => (await fetchSites())?.map(asThing) ?? null,
+    send: async (id, orgId) => {
+      const done = await handleMap(id, orgId);
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
+    moveText: (names) => t("mappingMove.sentineloneMove", { ...names }),
+    unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
+    testId: "s1-site",
+  });
+  const mappingRef = useRef<HTMLDivElement>(null);
+  useListFocus(mappingRef, t("securityIntegration.siteMapping"));
+
+  const header = (
+    <IntegrationPanelHeader
+      icon={<Shield className="h-4 w-4" />}
+      title={t("securityIntegration.sentineloneIntegration")}
+      description={t(
+        "securityIntegration.connectOnePartnerLevelSentinelOneTenantAndMap",
+      )}
+    />
+  );
+
+  if (!read) {
     return (
-      <div
-        className="flex items-center justify-center py-20"
-        data-testid="s1-loading"
-      >
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <StateRegion label={t("securityIntegration.sentineloneIntegration")} className="space-y-6">
+        {header}
+        {loadError && !loading ? (
+          <LoadErrorState
+            error={loadError}
+            title={t("securityIntegration.failedToLoadSentinelOneIntegration")}
+            onRetry={() => void load()}
+            testId="s1-load-error"
+          />
+        ) : (
+          <div
+            className="flex items-center justify-center py-20"
+            data-state-loading=""
+            data-testid="s1-loading"
+          >
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
   return (
+    <StateRegion label={t("securityIntegration.sentineloneIntegration")}>
     <div className="space-y-6" data-testid="s1-panel">
-      <IntegrationPanelHeader
-        icon={<Shield className="h-4 w-4" />}
-        title={t("securityIntegration.sentineloneIntegration")}
-        description={t(
-          "securityIntegration.connectOnePartnerLevelSentinelOneTenantAndMap",
-        )}
-      />
+      {header}
 
       {loadError && (
-        <div
-          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-          data-testid="s1-load-error"
-        >
-          {loadError}
-        </div>
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: "SentinelOne" })}
+          onRetry={() => load(true)}
+          testId="s1-refresh-failed"
+        />
+      )}
+      {statusFailed && !loadError && (
+        <ReadFailed
+          variant="warning"
+          message={t("securityIntegration.statusLoadFailed")}
+          onRetry={fetchStatus}
+          testId="s1-status-failed"
+        />
       )}
 
       {/* Org scope, partner not connected: SentinelOne is partner-level. */}
@@ -617,10 +707,11 @@ export default function SecurityIntegration() {
           <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-connection-name" className="mb-1 block text-sm font-medium">
                 {t("common:labels.name")}
               </label>
               <input
+                id="s1-connection-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -630,10 +721,11 @@ export default function SecurityIntegration() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-management-url" className="mb-1 block text-sm font-medium">
                 {t("securityIntegration.managementURL")}
               </label>
               <input
+                id="s1-management-url"
                 type="url"
                 value={managementUrl}
                 onChange={(e) => setManagementUrl(e.target.value)}
@@ -643,7 +735,7 @@ export default function SecurityIntegration() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-api-token" className="mb-1 block text-sm font-medium">
                 {t("securityIntegration.apiToken")}
                 {integration && (
                   <span className="ml-1 text-xs text-muted-foreground">
@@ -653,6 +745,7 @@ export default function SecurityIntegration() {
               </label>
               <div className="relative">
                 <input
+                  id="s1-api-token"
                   type={showToken ? "text" : "password"}
                   value={apiToken}
                   onChange={(e) => setApiToken(e.target.value)}
@@ -686,11 +779,12 @@ export default function SecurityIntegration() {
             <button
               type="button"
               onClick={() => void handleSave()}
-              disabled={!canSave || saveState.status === "saving"}
-              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              disabled={!canSave && !saving}
+              aria-disabled={saving || undefined}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="s1-save"
             >
-              {saveState.status === "saving" ? (
+              {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Save className="h-4 w-4" />
@@ -703,8 +797,8 @@ export default function SecurityIntegration() {
               <button
                 type="button"
                 onClick={() => void handleSync()}
-                disabled={syncState.status === "syncing"}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncState.status === "syncing" || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="s1-sync"
               >
                 {syncState.status === "syncing" ? (
@@ -830,6 +924,7 @@ export default function SecurityIntegration() {
       {/* Site → organization mapping (partner scope, once connected) */}
       {isPartnerAdmin && integration && (
         <div
+          ref={mappingRef}
           className="rounded-xl border bg-card p-6 shadow-xs"
           data-testid="s1-mapping"
         >
@@ -860,6 +955,36 @@ export default function SecurityIntegration() {
             </div>
           )}
 
+          {sitesError && sites.length > 0 && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("securityIntegration.sitesLoadFailed")}
+                onRetry={async () => { await fetchSites(); }}
+                testId="s1-sites-refresh-failed"
+              />
+            </div>
+          )}
+          {orgOptionsFailed && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchOrgs}
+                testId="s1-org-options-failed"
+              />
+            </div>
+          )}
+
+          {sitesError && sites.length === 0 ? (
+            <LoadErrorState
+              size="sm"
+              error={sitesError}
+              title={t("securityIntegration.sitesLoadFailed")}
+              onRetry={() => void fetchSites()}
+              testId="s1-sites-error"
+            />
+          ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
               <thead>
@@ -874,6 +999,7 @@ export default function SecurityIntegration() {
                 {siteList.pageRows.map((site) => (
                   <tr
                     key={site.s1SiteId}
+                    data-focus-row={site.s1SiteId}
                     className="border-b last:border-0"
                     data-testid={`s1-site-${site.s1SiteId}`}
                   >
@@ -894,28 +1020,19 @@ export default function SecurityIntegration() {
                       {site.agentsCount}
                     </td>
                     <td className="py-3 pr-4">
-                      <select
-                        value={site.mappedOrgId ?? ""}
-                        onChange={(e) =>
-                          void handleMap(site.s1SiteId, e.target.value || null)
-                        }
-                        disabled={!mayChange || mappingSaving[site.s1SiteId]}
-                        className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                        data-testid={`s1-site-map-${site.s1SiteId}`}
-                        aria-label={`Map ${site.s1SiteName || site.s1SiteId} to a Breeze organization`}
-                      >
-                        <option value="">
-                          {t("securityIntegration.selectOrganization")}
-                        </option>
-                        {orgOptions.map((org) => (
-                          <option key={org.id} value={org.id}>
-                            {org.name}
-                          </option>
-                        ))}
-                      </select>
+                      <MappingOrgField
+                        thing={asThing(site)}
+                        organizations={orgOptions}
+                        placeholder={t("securityIntegration.selectOrganization")}
+                        drafts={mappingDrafts}
+                        mayChange={mayChange}
+                        busy={mappingMove.busy(site.s1SiteId)}
+                        onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
+                        testId={`s1-site-map-${site.s1SiteId}`}
+                      />
                     </td>
                     <td className="py-3">
-                      {mappingSaving[site.s1SiteId] ? (
+                      {mappingMove.busy(site.s1SiteId) ? (
                         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                       ) : site.mappedOrgId ? (
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -941,6 +1058,7 @@ export default function SecurityIntegration() {
               </tbody>
             </table>
           </div>
+          )}
           {siteList.pager && <ListPager {...siteList.pager} />}
         </div>
       )}
@@ -956,7 +1074,9 @@ export default function SecurityIntegration() {
         isLoading={disconnecting}
         confirmTestId="s1-disconnect-confirm"
       />
+      {mappingMove.question}
     </div>
+    </StateRegion>
   );
 }
 

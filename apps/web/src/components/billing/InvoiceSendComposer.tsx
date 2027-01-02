@@ -101,6 +101,11 @@ interface Props {
   /** The invoice behind this message could not be read again: Send is held. */
   stale?: boolean;
   onRetryStale?: () => unknown;
+  /** Whether the customer can pay through the emailed link. Left out or null = not
+   *  known, and then the dialog promises nothing. */
+  onlinePayment?: boolean | null;
+  /** The reader may connect a payment provider (billing:manage). */
+  canConnectPayments?: boolean;
   /** Allows the draft Issue & Send flow to retain its established action id. */
   confirmTestId?: string;
 }
@@ -125,7 +130,7 @@ export default function InvoiceSendComposer({
   open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, confirmLabel, sendingLabel,
   isDraft = invoiceNumber === null, defaultDeviceAppendix = false, onRetryDeviceAppendix, confirmTestId = 'invoice-send-confirm',
   dueDate = null, currencyCode = 'USD', amountPaid = '0', balance, depositDue = null, documentLocale = null,
-  stale = false, onRetryStale,
+  stale = false, onRetryStale, onlinePayment = null, canConnectPayments = false,
 }: Props) {
   const { t } = useTranslation('billing');
   const [to, setTo] = useState('');
@@ -429,11 +434,24 @@ export default function InvoiceSendComposer({
         />
       )}
 
-      {/* The email's CTA is the durable no-login view-and-pay link — say so, so
-          the sender knows the customer won't hit a portal login. */}
+      {/* The email's CTA is the durable no-login link — say so, so the sender
+          knows the customer won't hit a portal login. Paying is promised only
+          where the page behind the link offers it. */}
       <p className="mt-2 text-xs text-muted-foreground" data-testid="invoice-send-paylink-note">
-        {t('invoiceActions.composer.payLinkNote')}
+        {onlinePayment === true ? t('invoiceActions.composer.payLinkNote') : t('invoiceActions.composer.viewLinkNote')}
       </p>
+      {onlinePayment === false && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="invoice-send-connect-payments">
+          {canConnectPayments ? (
+            <Trans
+              i18nKey="invoiceActions.composer.connectPayments"
+              t={t}
+              // A tab of its own: what is typed here is stored nowhere.
+              components={{ integrationsLink: <a href="/integrations#stripe" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground" /> }}
+            />
+          ) : t('invoiceActions.composer.connectPaymentsAsk')}
+        </p>
+      )}
 
       {stale && !sending && (
         <div className="mt-4" id="invoice-send-stale-reason">

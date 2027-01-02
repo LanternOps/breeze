@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, RoleUsersModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -642,6 +643,15 @@ describe('role windows are dialogs', () => {
     escape(dialog);
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed window holds nothing, also when its page speaks of another role meanwhile', async () => {
+    const props = { mode: 'edit' as const, onSubmit: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(<RoleFormModal isOpen role={role} {...props} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Senior technician' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<RoleFormModal isOpen={false} role={{ ...role, name: 'Viewer' }} {...props} />);
+    expect(leavingAsks()).toBe(false);
   });
 
   it('Escape does nothing while the role is being saved', () => {

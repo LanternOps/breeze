@@ -78,7 +78,7 @@ The AI can infer and set script parameters with these types:
 
 <Steps>
 1. Open the **Script Editor** in the Breeze dashboard.
-2. Click the **AI** button to open the Script Builder panel.
+2. Click the **Breeze AI** button. The **Breeze AI** panel opens beside the editor.
 3. A new session is created automatically. If you are editing an existing script, the editor context is attached to the session.
 4. Type your request in natural language. For example: "Write a PowerShell script to clean up temp files older than 30 days on Windows endpoints."
 </Steps>
@@ -91,7 +91,7 @@ The AI maintains conversation history within a session, so you can refine script
 1. Ask the AI to generate an initial script.
 2. Review the code that appears in the editor.
 3. Request changes: "Add error handling and logging" or "Make it also clean the Recycle Bin."
-4. The AI applies updates directly to the editor.
+4. The AI applies updates directly to the editor. **Revert** undoes its last change, and **Redo** applies it again.
 5. Ask the AI to set metadata: "Set the category to Maintenance, target Windows, and add a parameter for the age threshold in days."
 </Steps>
 
@@ -116,7 +116,7 @@ The `execute_script_on_device` tool is a Tier 3 tool, meaning it requires explic
 If the AI is generating a long response or executing a chain of tool calls, you can interrupt it:
 
 <Steps>
-1. Click the **Stop** button in the AI panel.
+1. Click the **Stop generating** button in the AI panel.
 2. The current response is halted and the session returns to idle.
 3. Send a new message to continue the conversation.
 </Steps>
@@ -125,7 +125,7 @@ If the AI is generating a long response or executing a chain of tool calls, you 
 
 ## AI Tools
 
-The Script Builder has access to 11 tools organized by function and safety tier.
+The Script Builder has access to 15 tools organized by function and safety tier.
 
 ### Apply Tools (Tier 1)
 
@@ -144,6 +144,10 @@ These read-only tools give the AI awareness of your environment.
 |------|-------------|
 | `query_devices` | Search devices by status, OS type, or hostname. Used to tailor scripts to your fleet. |
 | `get_device_details` | Get full device details including hardware, OS, network, and installed software. |
+| `get_device_hardware_health` | Get current hardware health, components, and optional recent events of a device. |
+| `get_device_time_status` | Get Windows time health, expected timezone, findings, and recent events of a device. |
+| `list_time_sync_issues` | List time synchronization findings across the devices you can access. |
+| `query_device_workloads` | List the containers and VMs a device hosts, with status and counts. |
 | `manage_alerts` | Query active alerts to understand what issues a script should address. |
 | `list_scripts` | Search the existing script library by name, category, language, or OS. |
 | `get_script_details` | Get full script details including code, parameters, and execution settings. |
@@ -155,7 +159,7 @@ These read-only tools give the AI awareness of your environment.
 
 | Tool | Description |
 |------|-------------|
-| `execute_script_on_device` | Run a saved script on one or more devices (up to 10 at once). Requires user approval before execution. |
+| `execute_script_on_device` | Run a saved script on one or more devices, or on one device group (up to 10 devices at once). Requires user approval before execution. |
 
 ---
 
@@ -165,49 +169,16 @@ The Script Library is a centralized repository for organizing, versioning, and s
 
 ### Categories
 
-Categories group scripts by function. Each organization manages its own set of categories.
-
-| Field | Required | Max Length | Description |
-|-------|----------|------------|-------------|
-| `name` | Yes | 100 | Category name (unique per organization) |
-| `description` | No | 500 | Description of the category |
-| `color` | No | 20 | Display color (e.g., `#E9C46A`) |
+Categories group scripts by function. A script has one category. Choose it in the script form. To change it for several scripts, tick them on the Scripts page and click **Change category**; there you can also type a new category.
 
 ### Tags
 
-Tags provide flexible cross-cutting labels. Unlike categories (one per script), a script can have multiple tags.
-
-| Field | Required | Max Length | Description |
-|-------|----------|------------|-------------|
-| `name` | Yes | 50 | Tag name (unique per organization) |
-
-### Templates
-
-Templates are starter scripts for common tasks. They define a language, compatible OS types, and boilerplate code. Users create new scripts from templates with custom names and descriptions.
+A script can have several tags. They travel with a script when you duplicate it or import it in a [script bundle](/features/scripts/#importing-and-exporting-script-bundles). The console has no page to manage tags.
 
 ### Script Versions
 
-Every script tracks its version number. When you update a script's code, the previous version is saved as a snapshot. You can view the full version history and roll back to any previous version.
+Every script tracks its version number. The console lists the earlier versions but cannot open or restore them. See [Version history](/features/scripts/#version-history).
 
-| Operation | Description |
-|-----------|-------------|
-| Create version | Saves the current code as a snapshot and updates the script with new content |
-| List versions | Returns the complete version history, newest first |
-| Rollback | Restores the script to a previous version's content, creating a snapshot of the current state |
-
-### Usage Statistics
-
-Each script tracks execution metrics automatically:
-
-| Metric | Description |
-|--------|-------------|
-| `totalRuns` | Total number of executions |
-| `successCount` | Executions that completed with exit code 0 |
-| `failureCount` | Executions that failed |
-| `averageDurationSeconds` | Average execution time |
-| `lastRunAt` | Timestamp of the most recent execution |
-| `lastRunStatus` | Status of the most recent execution |
-| `recentRuns` | List of recent execution records with timestamps and durations |
 
 ---
 
@@ -215,7 +186,7 @@ Each script tracks execution metrics automatically:
 
 ### Script Builder AI Sessions
 
-All endpoints require authentication and `organization`, `partner`, or `system` scope. Mounted at `/api/v1/ai/script-builder`. Every `/sessions/:id` endpoint acts only on a session the caller created.
+All endpoints require authentication and `organization`, `partner`, or `system` scope. Mounted at `/api/v1/ai/script-builder`. Every `/sessions/:id` endpoint acts only on a session the caller created. `GET /sessions/:id` needs `scripts:read`; all others need `scripts:write` and an MFA-assured session.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -238,9 +209,12 @@ When you send a message to a Script Builder session, the response is streamed as
 
 | Event Type | Description |
 |------------|-------------|
-| `text` | Partial text content from the AI response |
-| `tool_use` | The AI is calling a tool (includes tool name and arguments) |
+| `message_start` | The AI starts a message |
+| `content_delta` | Partial text content from the AI response |
+| `tool_use_start` | The AI is calling a tool (includes tool name and arguments) |
 | `tool_result` | Result returned from a tool execution |
+| `approval_required` | A tool waits for your approval |
+| `message_end` | The message is complete (includes token counts) |
 | `title_updated` | Session title was auto-generated from the first message |
 | `done` | The AI has finished its response |
 | `error` | An error occurred during processing |
@@ -255,7 +229,7 @@ Only one message can be processed at a time per session. Wait for the current re
 
 ### "Session not found" (404)
 
-The session may have been closed or expired, or it was started by another user (sessions are private to their creator). Script Builder sessions share the same lifecycle as general AI sessions. Create a new session to continue.
+The session does not exist, or it was started by another user (sessions are private to their creator). An expired session answers `410`. Script Builder sessions share the same lifecycle as general AI sessions. Create a new session to continue.
 
 ### Rate limit or budget errors
 
@@ -263,12 +237,9 @@ The AI pre-flight check enforces rate limits and token budget caps. If you see a
 
 ### Tool approval request not appearing
 
-The `execute_script_on_device` tool is the only Tier 3 tool in the Script Builder. If an approval prompt does not appear, verify that the AI's response includes an approval request event in the SSE stream.
+The `execute_script_on_device` tool is the only Tier 3 tool in the Script Builder. If an approval prompt does not appear, verify that the AI's response includes an `approval_required` event in the SSE stream. If your approval policy needs a stronger verification, the panel says so: click **Open in Action approvals** and approve the action there.
 
 ### Script execution fails after approval
 
 Ensure the script has been saved (has a valid script ID) and that the target devices are online and accessible. The AI will report execution results or errors back in the conversation.
 
-### Category or tag name conflicts (409)
-
-Category and tag names must be unique within an organization. If you receive a 409 conflict, choose a different name or update the existing entry.

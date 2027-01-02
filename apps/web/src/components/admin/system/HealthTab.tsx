@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw } from 'lucide-react';
+import { Lock, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
@@ -104,6 +104,7 @@ export default function HealthTab() {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [report, setReport] = useState<HealthReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
@@ -111,6 +112,11 @@ export default function HealthTab() {
     setError(undefined);
     try {
       const response = await fetchWithAuth('/admin/system/health');
+      if (response.status === 403) {
+        setForbidden(true);
+        setReport(null);
+        return;
+      }
       if (!response.ok) throw new Error(`GET /admin/system/health returned ${response.status}`);
       const body = (await response.json()) as { data?: unknown } | null;
       if (!isHealthReport(body?.data)) throw new Error('GET /admin/system/health returned a malformed report');
@@ -158,6 +164,22 @@ export default function HealthTab() {
 
   const when = (iso: string | null) =>
     iso ? relativeTime(iso, i18n.language) : t('admin.systemPage.health.never');
+
+  // As the two other tabs of System say it.
+  if (forbidden) {
+    return (
+      <div
+        data-testid="health-requires-platform-admin"
+        className="border rounded-md px-6 py-8 flex items-start gap-4 bg-muted/40"
+      >
+        <Lock className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
+        <div>
+          <div className="font-semibold mb-1">{t('admin.systemPage.health.platformAdmin.title')}</div>
+          <div className="text-sm text-muted-foreground">{t('admin.systemPage.health.platformAdmin.description')}</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6" data-testid="health-tab">

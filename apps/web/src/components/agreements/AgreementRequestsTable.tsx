@@ -296,7 +296,7 @@ export default function AgreementRequestsTable({
     return needle === '' || [templateLabel(row), row.label, orgNames[row.orgId]].some((text) => text?.toLowerCase().includes(needle));
   }, [templateLabel, orgNames]);
 
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voiding !== null && voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
 
   return (
     <>
@@ -398,7 +398,7 @@ export default function AgreementRequestsTable({
           <div className="mt-6 flex justify-end gap-3">
             <button
               type="button"
-              onClick={() => setVoiding(null)}
+              onClick={requestClose}
               disabled={voidBusy}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >

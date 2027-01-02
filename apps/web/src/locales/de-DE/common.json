@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
       "title": "KI-Agenten hierher weiterleiten",
-      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write."
+      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write.",
+      "oauthOff": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Bitten Sie Ihren Serveradministrator, sie einzuschalten.",
+      "oauthOffAdmin": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Setzen Sie <code>{{setting}}</code> auf dem API-Server, um sie einzuschalten; die Seite „MCP Server“ der Dokumentation nennt, was sonst noch nötig ist.",
+      "checkFailed": "Es konnte nicht geprüft werden, ob sich KI-Programme bei diesem Server anmelden können"
     },
     "progress": {
       "count": "{{current}} von {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Rückgängig",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "keyHint": "Mit F8 gelangen Sie zu dieser Meldung"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Zeitzonen suchen…",
@@ -371,7 +375,12 @@
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
       "description": "Registrieren Sie Ihr erstes Gerät, um mit der Überwachung Ihres Gerätebestands zu beginnen.",
-      "add": "Gerät hinzufügen"
+      "add": "Gerät hinzufügen",
+      "noneVisible": "Noch keine Geräte, die Sie sehen können. Bitten Sie eine Administratorin oder einen Administrator, eines hinzuzufügen."
+    },
+    "noCards": {
+      "title": "Für Ihre Rolle gibt es auf dem Dashboard nichts",
+      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
     },
     "fleetStatus": {
       "title": "Status des Gerätebestands",
@@ -490,9 +499,6 @@
     },
     "security": {
       "title": "Sicherheitsstatus",
-      "good": "Guter Zustand",
-      "fair": "Verbesserungsbedarf",
-      "poor": "Gefährdet",
       "empty": "Noch keine Sicherheitsdaten",
       "trendLabel": "Score-Trend der letzten 30 Tage",
       "atRiskCount": "{{count}} gefährdete Geräte",
@@ -730,6 +736,18 @@
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"
       }
+    },
+    "categories": {
+      "core": "Gerät",
+      "os": "Betriebssystem",
+      "hardware": "Hardware",
+      "network": "Netzwerk",
+      "metrics": "Metriken",
+      "software": "Software",
+      "hierarchy": "Hierarchie",
+      "custom": "Benutzerdefinierte Felder",
+      "computed": "Berechnet",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -802,6 +820,10 @@
       "description": "Mobiltelefone und Tablets, die Sie mit der Breeze Mobile-App gekoppelt haben. Diese Geräte können in Ihrem Namen MCP-Anfragen mit hohem Risiko genehmigen. Widerrufen Sie nicht mehr verwendete Geräte.",
       "empty": "Keine gekoppelten Geräte",
       "emptyDescription": "Installieren Sie die Breeze Mobile-App und melden Sie sich an, um ein Gerät zu koppeln. Genehmigungen werden anschließend auf Ihrem Mobilgerät angezeigt.",
+      "appStore": "Breeze RMM aus dem App Store installieren",
+      "opensInNewTab": "(wird in einem neuen Tab geöffnet)",
+      "android": "Android: noch nicht bei Google Play veröffentlicht.",
+      "ownServer": "Wenn Breeze auf Ihrem eigenen Server läuft, wählen Sie in der App „Custom server“ und geben Sie diese Adresse ein:",
       "loadFailed": "Ihre vertrauenswürdigen Geräte konnten nicht geladen werden",
       "thisDevice": "Dieses Gerät",
       "unknownDevice": "Unbekanntes Gerät",
@@ -833,10 +855,13 @@
       "onlyAppTitle": "Dies ist Ihre einzige autorisierte App.",
       "onlyAppDescription": "Nach dem Widerrufen müssen Sie erneut autorisieren, bevor ein KI-Client in Ihrem Mandanten handeln kann.",
       "reasonPlaceholder": "Nicht mehr benötigt, verdächtige Aktivität, …",
-      "revokeAction": "Zugriff widerrufen"
+      "revokeAction": "Zugriff widerrufen",
+      "revokeNamed": "Widerrufen: {{app}}",
+      "saveNamed": "Werkzeugliste speichern: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
     "scope": {
@@ -1071,6 +1096,7 @@
       "cycleSidebar": "Seitenleisten-Modus wechseln",
       "help": "Hilfebereich öffnen",
       "showThis": "Diese Karte anzeigen",
+      "message": "Zur neuesten Meldung mit einer Schaltfläche springen",
       "orgSwitcher": "Organisationsauswahl öffnen",
       "aiSidebar": "Breeze AI ein- oder ausblenden",
       "close": "Dialog oder Menü schließen",
@@ -1086,7 +1112,7 @@
         "script": "Neues Skript"
       },
       "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
-      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
+      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Strg/Cmd-Kürzel, die Pfeiltasten, Pos1, Ende und die Eingabetaste funktionieren weiterhin.",
       "charKeysManage": "In den Profileinstellungen ändern",
       "queueTitle": "Ticketwarteschlange",
       "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",
@@ -2161,7 +2187,10 @@
           "stopFailed": "Timer konnte nicht gestoppt werden."
         },
         "ticketFallback": "Ticket",
+        "running": "Timer läuft, {{duration}}",
         "stopTimer": "Stoppen Sie den Timer",
+        "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
+        "stoppedUnanswered": "Der Timer ist gestoppt. Dieser Text ist möglicherweise schon gespeichert: Prüfen Sie zuerst den Zeiteintrag und kopieren Sie den Text, falls er dort fehlt.",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
         "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
@@ -2198,6 +2227,7 @@
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
+          "timeLoggedIn": "Zeit protokolliert. Sie steht unter {{day}}, in der Woche vom {{week}}.",
           "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
           "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
@@ -2454,6 +2484,16 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Zeige mir eine Übersicht über die Einhaltung aller Konfigurationsrichtlinien",
+          "activeDeployments": "Liste alle aktiven Bereitstellungen und ihren Fortschritt auf",
+          "criticalPatches": "Welche kritischen Patches warten auf Freigabe?",
+          "alertOverview": "Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad",
+          "maintenanceWindows": "Welche Wartungsfenster sind gerade aktiv?",
+          "runAutomations": "Liste alle aktivierten Automatisierungen und ihre letzten Ausführungen auf",
+          "deviceGroups": "Zeige mir alle Gerätegruppen und die Anzahl ihrer Mitglieder",
+          "generateReport": "Erstelle einen zusammenfassenden Managementbericht für die Flotte"
         }
       },
       "FindingsFeed": {
@@ -2610,7 +2650,8 @@
           "timeout": "Nach 30 Minuten abgelaufen",
           "dispatchEnqueueFailed": "Nie gesendet – Einreihen in die Warteschlange fehlgeschlagen",
           "notSentInTime": "Nicht rechtzeitig gesendet – bei Bedarf erneut starten",
-          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster"
+          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster",
+          "unreachable": "Gerät war nicht online"
         },
         "viewProgress": "Fortschritt anzeigen",
         "errors": {
@@ -3348,6 +3389,38 @@
     "cta": "MFA erzwingen",
     "dismiss": "Erinnerung an die MFA-Richtlinie für heute schließen"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Überprüfung ausstehend",
+      "restricted": "Konto eingeschränkt"
+    },
+    "unavailable": {
+      "remote_control": "Die Fernsteuerung ist vorübergehend nicht verfügbar.",
+      "device_execute": "Die Ausführung von Skripten ist vorübergehend nicht verfügbar.",
+      "installer_distribute": "Die Verteilung von Installationsprogrammen ist vorübergehend nicht verfügbar.",
+      "agent_enroll": "Die Registrierung von Agenten ist vorübergehend nicht verfügbar.",
+      "custom_sending_domain": "Die eigene Absenderdomain ist vorübergehend nicht verfügbar.",
+      "trust_page_publish": "Die Veröffentlichung im Vertrauenszentrum ist vorübergehend nicht verfügbar."
+    },
+    "body": {
+      "pending": "Fernsteuerung und Skriptausführung werden freigeschaltet, sobald Ihre erste Kartenzahlung abgeschlossen ist (etwa 24 Stunden) oder wir Ihr Konto überprüft haben.",
+      "restricted": "Ihr Konto wird überprüft. Einige Funktionen sind nicht verfügbar, bis die Überprüfung abgeschlossen ist. Fordern Sie eine Überprüfung an oder buchen Sie ein Gespräch, und wir melden uns bei Ihnen."
+    },
+    "checklist": {
+      "label": "Checkliste für die Überprüfung",
+      "ageOk": "24 Stunden seit der Registrierung",
+      "emailVerified": "E-Mail-Adresse bestätigt",
+      "cardSettled": "Kartenzahlung abgeschlossen",
+      "complete": "erledigt",
+      "pending": "ausstehend"
+    },
+    "requestReview": "Überprüfung anfordern",
+    "requestingReview": "Wird angefordert…",
+    "reviewRequested": "Überprüfung angefordert",
+    "requestFailed": "Die Überprüfung konnte nicht angefordert werden",
+    "bookCall": "Gespräch buchen",
+    "dismiss": "Hinweis zur Überprüfung schließen"
+  },
   "inheritedField": {
     "inheritsFrom": "Erbt von {{source}}",
     "noneConfigured": "Kein {{source}} konfiguriert",
@@ -3441,6 +3514,27 @@
     "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
     "retry": "Erneut versuchen"
   },
+  "listReadErrors": {
+    "partners": "Die Partner konnten nicht geladen werden",
+    "organizations": "Die Organisationen konnten nicht geladen werden",
+    "sites": "Die Standorte konnten nicht geladen werden",
+    "devices": "Die Geräte konnten nicht geladen werden",
+    "devicesStatus": "Die Geräte konnten nicht geladen werden (HTTP {{status}})",
+    "devicesMalformed": "Die Antwort mit den Geräten war unvollständig"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} auf {{count}} Gerät in {{org}}?",
+    "oneOrg_other": "{{action}} auf {{count}} Geräten in {{org}}?",
+    "severalOrgs_one": "{{action}} auf {{count}} Gerät in {{orgs}} Organisationen ({{names}})?",
+    "severalOrgs_other": "{{action}} auf {{count}} Geräten in {{orgs}} Organisationen ({{names}})?",
+    "selectedOrg": "der ausgewählten Organisation"
+  },
+  "extensionHost": {
+    "unavailable": "Diese Erweiterung ist derzeit nicht verfügbar.",
+    "pageNotFound": "Seite nicht gefunden",
+    "pageNotFoundHint": "Diese Seite der Erweiterung gibt es nicht, oder die Erweiterung ist nicht aktiviert.",
+    "chooseOrganization": "Diese Seite der Erweiterung bezieht sich auf eine einzelne Organisation."
+  },
   "featureLock": {
     "lockedLabel": "Gesperrt",
     "upgrade": "Tarife ansehen"
@@ -3461,6 +3555,7 @@
       "pageSelected_one": "Die {{formatted}} Zeile auf dieser Seite ist ausgewählt.",
       "pageSelected_other": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
       "clear": "Auswahl aufheben",
+      "notShown": "Ausgewählt, hier nicht angezeigt: {{formatted}}",
       "announceSelected": "{{formatted}} ausgewählt",
       "announceSelected_one": "{{formatted}} ausgewählt",
       "announceSelected_other": "{{formatted}} ausgewählt",
@@ -3698,12 +3793,24 @@
       "reasonOnEach": "Der Grund wird bei jedem verworfenen Befund gespeichert.",
       "reasonSeveralOrganizations": "Die ausgewählten Befunde gehören zu mehreren Organisationen, und der Grund wird bei jedem davon gespeichert. Nennen Sie darin keinen Kunden.",
       "onlyActive": "Nur offene und bestätigte Befunde können verworfen werden",
+      "someGone_one": "{{formatted}} ausgewählter Befund ist inzwischen nicht mehr in der Liste oder wurde geschlossen. Er wird nicht verworfen.",
+      "someGone_other": "{{formatted}} ausgewählte Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen. Sie werden nicht verworfen.",
+      "allGone": "Es wurde nichts verworfen: Alle ausgewählten Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen.",
       "done_one": "{{formatted}} Befund verworfen",
       "done_other": "{{formatted}} Befunde verworfen",
       "partial": "{{dismissed}} von {{total}} Befunden verworfen",
       "noAnswer": "keine Antwort erhalten, daher ist unklar, ob er verworfen wurde",
       "failed": "konnte nicht verworfen werden"
     }
+  },
+  "fleetFindings": {
+    "acknowledged": "Befund bestätigt",
+    "dismissed": "Befund verworfen",
+    "reopened": "Befund wieder geöffnet",
+    "acknowledgeFailed": "Der Befund konnte nicht bestätigt werden",
+    "dismissFailed": "Der Befund konnte nicht verworfen werden",
+    "reopenFailed": "Der Befund konnte nicht wieder geöffnet werden",
+    "mfaRequired": "Die Behebung erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut."
   },
   "recordPage": {
     "moreActions": "Weitere Aktionen",
@@ -3720,12 +3827,34 @@
     "siteObject": "Standort"
   },
   "stepUp": {
-    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "errors": {
+      "unexpectedResponse": "Unerwartete Antwort des Servers.",
+      "passkeyStart": "Die Passkey-Verifizierung konnte nicht gestartet werden.",
+      "failed": "Die Prüfung ist fehlgeschlagen.",
+      "codeSend": "Es konnte kein Code gesendet werden."
+    }
   },
   "deviceConditionPicker": {
     "search": "Geräte suchen",
     "none": "Keine passenden Geräte",
     "failed": "Geräte konnten nicht geladen werden",
     "label": "Gerät"
+  },
+  "loadErrors": {
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+    "network": "Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "sessionExpired": "Sitzung abgelaufen – bitte melden Sie sich erneut an.",
+    "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
+    "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "server": "Serverfehler – bitte versuchen Sie es später erneut.",
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+  },
+  "aiToolNames": {
+    "operator_plan": "KI-Aufgabenplan",
+    "list_operator_tasks": "KI-Aufgaben auflisten",
+    "get_operator_task": "KI-Aufgabe abrufen",
+    "create_operator_task": "KI-Aufgabe erstellen",
+    "operator_recipe": "KI-Aufgabe"
   }
 }

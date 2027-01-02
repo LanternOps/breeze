@@ -142,11 +142,12 @@ describe('TrustSubprocessorsSection', () => {
     expect(api.getTrustSubprocessors).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('trust-subprocessors-load-error')).toBeNull();
     expect(screen.queryByTestId('trust-subprocessors-retry')).toBeNull();
+    fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value: 'Edited after the retry' } });
     expect(screen.getByTestId('trust-subprocessors-save')).not.toBeDisabled();
     err.mockRestore();
   });
 
-  it('a failed reload offers retry until the user edits: a retry never replaces unsaved rows', async () => {
+  it('a failed reload offers retry, and the retry never replaces unsaved rows', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const view = (rev: number) => <TrustSubprocessorsSection orgId="o1" orgFetch={orgFetch} state={{ page: { publicationRevision: rev } } as never} canWrite onReload={vi.fn(async () => {})} />;
     const { rerender } = render(view(7));
@@ -155,8 +156,9 @@ describe('TrustSubprocessorsSection', () => {
     rerender(view(8));
     expect(await screen.findByTestId('trust-subprocessors-retry')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value: 'Edited locally' } });
-    expect(screen.queryByTestId('trust-subprocessors-retry')).toBeNull();
     expect(screen.getByTestId('trust-subprocessors-load-error')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('trust-subprocessors-retry'));
+    await waitFor(() => expect(screen.queryByTestId('trust-subprocessors-load-error')).toBeNull());
     expect(screen.getByTestId('trust-subprocessors-name-0')).toHaveValue('Edited locally');
     err.mockRestore();
   });
@@ -185,7 +187,69 @@ describe('TrustSubprocessorsSection', () => {
     settle[0]!({ subprocessors: [sp('Older EDR')], publicationRevision: 7 });
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByTestId('trust-subprocessors-name-0')).toHaveValue('Newer EDR');
+    fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value: 'Edited here' } });
     fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
     await waitFor(() => expect(api.putTrustSubprocessors).toHaveBeenCalledWith(orgFetch, 'o1', 8, expect.any(Array)));
+  });
+});
+
+describe('TrustSubprocessorsSection: a change made elsewhere is not written over', () => {
+  const stale = () => new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 });
+  const view = (rev: number) => <TrustSubprocessorsSection orgId="o1" orgFetch={orgFetch} state={{ page: { publicationRevision: rev } } as never} canWrite onReload={vi.fn(async () => {})} />;
+  const answer = (q: string, rev: number) => ({ subprocessors: [sp(q)], publicationRevision: rev });
+  const type = (value: string) => fireEvent.change(screen.getByTestId('trust-subprocessors-name-0'), { target: { value } });
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it("another section's own save leaves the typed text and moves the revision on, so Save is not refused", async () => {
+    api.getTrustSubprocessors.mockResolvedValueOnce(answer('Acme EDR', 7)).mockResolvedValue(answer('Acme EDR', 8));
+    api.putTrustSubprocessors.mockResolvedValue(new Response(JSON.stringify({ data: answer('Typed here', 9) }), { status: 200 }));
+    const { rerender } = render(view(7));
+    await screen.findByTestId('trust-subprocessors-name-0');
+    type('Typed here');
+    rerender(view(8));
+    await waitFor(() => expect(api.getTrustSubprocessors).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('trust-subprocessors-name-0')).toHaveValue('Typed here'));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
+    await waitFor(() => expect(api.putTrustSubprocessors).toHaveBeenCalledWith(orgFetch, 'o1', 8, answer('Typed here', 0).subprocessors));
+  });
+
+  it('a list changed elsewhere is shown next to the own one; nothing is sent until the choice, then the own list is saved', async () => {
+    api.getTrustSubprocessors.mockResolvedValueOnce(answer('Acme EDR', 7)).mockResolvedValue(answer('Theirs now', 8));
+    api.putTrustSubprocessors.mockResolvedValueOnce(stale()).mockResolvedValue(new Response(JSON.stringify({ data: answer('Typed here', 9) }), { status: 200 }));
+    render(view(7));
+    await screen.findByTestId('trust-subprocessors-name-0');
+    type('Typed here');
+    fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
+    const box = await screen.findByTestId('trust-subprocessors-conflict');
+    expect(screen.getByTestId('trust-subprocessors-conflict-saved')).toHaveTextContent('Theirs now');
+    expect(screen.getByTestId('trust-subprocessors-conflict-own')).toHaveTextContent('Typed here');
+    expect(box).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('trust-subprocessors-conflict-keep')).toBeEnabled());
+    expect(screen.getByTestId('trust-subprocessors-save')).toBeDisabled();
+    expect(api.putTrustSubprocessors).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('trust-subprocessors-conflict-keep'));
+    fireEvent.click(screen.getByTestId('trust-subprocessors-save'));
+    await waitFor(() => expect(api.putTrustSubprocessors).toHaveBeenLastCalledWith(orgFetch, 'o1', 8, answer('Typed here', 0).subprocessors));
+  });
+
+  it('an untouched list has nothing to save: it cannot be sent over a list changed elsewhere', async () => {
+    api.getTrustSubprocessors.mockResolvedValue(answer('Saved before', 7));
+    render(view(7));
+    await screen.findByTestId('trust-subprocessors-name-0');
+    expect(screen.getByTestId('trust-subprocessors-save')).toBeDisabled();
+    type('Typed here');
+    expect(screen.getByTestId('trust-subprocessors-save')).toBeEnabled();
+  });
+
+  it('"use the saved value" puts the other list into the form', async () => {
+    api.getTrustSubprocessors.mockResolvedValueOnce(answer('Acme EDR', 7)).mockResolvedValue(answer('Theirs now', 8));
+    const { rerender } = render(view(7));
+    await screen.findByTestId('trust-subprocessors-name-0');
+    type('Typed here');
+    rerender(view(8));
+    fireEvent.click(await screen.findByTestId('trust-subprocessors-conflict-use'));
+    expect(screen.getByTestId('trust-subprocessors-name-0')).toHaveValue('Theirs now');
+    expect(screen.queryByTestId('trust-subprocessors-conflict')).toBeNull();
   });
 });

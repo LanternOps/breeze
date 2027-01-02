@@ -3,7 +3,7 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '../../db';
-import { deviceRecoveryKeys } from '../../db/schema';
+import { deviceRecoveryKeys, organizations } from '../../db/schema';
 import { requireScope } from '../../middleware/auth';
 import { getSecurityPostureTrend } from '../../services/securityPosture';
 import { siteAllowlistOf } from '../../services/aiToolsSiteScope';
@@ -37,6 +37,19 @@ export const complianceRoutes = new Hono();
 /** The state the /encryption filter and counts use: a device with no report is `not_reported`, whatever its default. */
 const encryptionStateOf = (device: { reported: boolean; encryptionStatus: ReturnType<typeof normalizeEncryption> }) =>
   device.reported ? device.encryptionStatus : 'not_reported' as const;
+
+/** What "With issues" counts on /admin-audit, and what `issue=any_issue` lists. */
+const hasAnyAdminIssue = (device: { hasIssues: boolean }) => device.hasIssues;
+
+/** The names of the organizations of these devices. The devices must be ones the caller was let through for. */
+async function organizationNames(rows: ReadonlyArray<{ orgId: string }>): Promise<Map<string, string>> {
+  if (rows.length === 0) return new Map();
+  const found = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(inArray(organizations.id, [...new Set(rows.map((row) => row.orgId))]));
+  return new Map(found.map((org) => [org.id, org.name]));
+}
 
 complianceRoutes.get(
   '/trends',
@@ -343,6 +356,7 @@ complianceRoutes.get(
         deviceId: row.deviceId,
         deviceName: row.deviceName,
         deviceDisplayName: row.deviceDisplayName,
+        orgId: row.orgId,
         os: row.os,
         reported: parsed.reported,
         adminAccounts: parsed.accounts,
@@ -355,8 +369,10 @@ complianceRoutes.get(
 
     if (query.issue) {
       const issue = query.issue;
-      if (issue === 'no_issues') {
-        rows = rows.filter((row) => row.reported && !row.hasIssues);
+      if (issue === 'any_issue') {
+        rows = rows.filter(hasAnyAdminIssue);
+      } else if (issue === 'no_issues') {
+        rows = rows.filter((row) => row.reported && !hasAnyAdminIssue(row));
       } else if (issue === 'not_reported') {
         rows = rows.filter((row) => !row.reported);
       } else {
@@ -375,29 +391,31 @@ complianceRoutes.get(
       });
     }
 
-    const devicesWithIssues = rows.filter((row) => row.hasIssues).length;
+    const devicesWithIssues = rows.filter(hasAnyAdminIssue).length;
     const totalAdmins = rows.reduce((sum, row) => sum + row.totalAdmins, 0);
     const defaultAccounts = rows.reduce((sum, row) => sum + row.issueCounts.defaultAccounts, 0);
     const weakPasswords = rows.reduce((sum, row) => sum + row.issueCounts.weakPasswords, 0);
     const staleAccounts = rows.reduce((sum, row) => sum + row.issueCounts.staleAccounts, 0);
 
+    const shown = paginate(rows, page, limit);
+    const orgNames = await organizationNames(shown.data);
+
     return c.json({
-      ...paginate(
-        rows.map((row) => ({
-          deviceId: row.deviceId,
-          deviceName: row.deviceName,
-          deviceDisplayName: row.deviceDisplayName,
-          os: row.os,
-          /** `false`: the device never sent its administrators, so `totalAdmins` 0 is not a reading. */
-          reported: row.reported,
-          adminAccounts: row.adminAccounts,
-          totalAdmins: row.totalAdmins,
-          hasIssues: row.hasIssues,
-          issueTypes: row.issueTypes
-        })),
-        page,
-        limit
-      ),
+      ...shown,
+      data: shown.data.map((row) => ({
+        deviceId: row.deviceId,
+        deviceName: row.deviceName,
+        deviceDisplayName: row.deviceDisplayName,
+        orgId: row.orgId,
+        orgName: orgNames.get(row.orgId) ?? null,
+        os: row.os,
+        /** `false`: the device never sent its administrators, so `totalAdmins` 0 is not a reading. */
+        reported: row.reported,
+        adminAccounts: row.adminAccounts,
+        totalAdmins: row.totalAdmins,
+        hasIssues: row.hasIssues,
+        issueTypes: row.issueTypes
+      })),
       summary: {
         totalDevices: rows.length,
         devicesWithIssues,

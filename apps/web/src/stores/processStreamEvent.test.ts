@@ -1,9 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { useWispInstructionCaptureStore } from './wispInstructionCaptureStore';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AiStreamEvent } from '@breeze/shared';
-import { alreadyDecidedOutcome, processStreamEvent, type StreamableState, type ActivePlan } from './processStreamEvent';
+import { alreadyDecidedOutcome, processStreamEvent, renderTopologyExplanation, type StreamableState, type ActivePlan } from './processStreamEvent';
 
 function makeState(): StreamableState {
   return {
@@ -1060,5 +1061,22 @@ describe('#11676: a turn the technician stopped', () => {
     ]);
     processStreamEvent({ type: 'done' }, h.set, h.get, 'a1');
     expect(h.state.messages.find((m) => m.id === 'a1')?.stopped).toBeUndefined();
+  });
+});
+
+describe('the explanation of a topology in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('words what is a guess, what is missing and what to check', () => {
+    const text = renderTopologyExplanation({
+      findings: [{ kind: 'hypothesis', text: 'A loop.' }, { kind: 'observation', text: 'The uplink fails.' }],
+      missingData: ['No LLDP.'],
+      nextChecks: [{ recipeId: 'ping', rationale: 'Is it up?' }],
+    } as never);
+    expect(text.split('\n')).toEqual(['Hypothese: A loop.', 'The uplink fails.', 'Fehlende Daten: No LLDP.', 'Vorgeschlagene Prüfung (ping): Is it up?']);
   });
 });

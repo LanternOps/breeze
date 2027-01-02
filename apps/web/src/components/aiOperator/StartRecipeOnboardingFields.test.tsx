@@ -10,7 +10,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiOperatorIdentityOnboardingTaskDraftDto, AiOperatorWorkflowDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
+}));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 const showToast = vi.fn();
@@ -21,6 +25,7 @@ vi.mock('../shared/Toast', async (importOriginal) => {
 
 import { fetchWithAuth } from '../../stores/auth';
 import StartRecipeForm from './StartRecipeForm';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -368,6 +373,8 @@ describe('StartRecipeForm — identity_onboarding variant', () => {
 
       expect(fireEvent.click(link)).toBe(false);
       expect(window.location.hash).toBe('#contacts');
+      // What was typed would go with the window.
+      fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
       expect(onClose).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
     } finally {
@@ -437,6 +444,9 @@ describe('StartRecipeForm — identity_onboarding variant', () => {
     await previewAndSubmit();
     await waitFor(() => expect(posts('/ai/operator/tasks')).toHaveLength(1));
     await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).not.toBeDisabled());
+    expect(leavingAsks()).toBe(true);
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
     fireEvent.click(screen.getByTestId('start-recipe-submit'));
     await waitFor(() => expect(posts('/ai/operator/tasks')).toHaveLength(2));
     const [a, b] = posts('/ai/operator/tasks');
@@ -444,6 +454,7 @@ describe('StartRecipeForm — identity_onboarding variant', () => {
     expect(a).not.toHaveProperty('sourceKind');
     expect(a).not.toHaveProperty('sourceId');
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    expect(asked).toEqual([false]);
   });
 
   it('from a ticket: the requester pre-fills the MANAGER with a note, and the new hire\'s name stays empty', async () => {

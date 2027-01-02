@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
+}));
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -39,6 +44,7 @@ function routes(opts: { flag: boolean | 'unreachable'; workflows?: unknown[] }) 
 const workflowFetches = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/ai/operator/workflows')).length;
 
 beforeEach(() => {
+  viewer.permissions = [{ resource: '*', action: '*' }];
   fetchMock.mockReset();
   useFeaturesStore.setState({
     features: { billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false },
@@ -56,6 +62,30 @@ async function settle() {
 }
 
 describe('OnboardPersonLauncher', () => {
+  it('a form that is open stays, with what was typed, when the role is read again and may not start it', async () => {
+    routes({ flag: true, workflows: [workflow('identity_onboarding', 'ready')] });
+    const { rerender } = render(<OnboardPersonLauncher orgId={ORG} source="org" />);
+    fireEvent.click(await screen.findByTestId('launch-onboard-person-org'));
+    fireEvent.change(await screen.findByTestId('start-recipe-display-name'), { target: { value: 'Alex' } });
+    viewer.permissions = [{ resource: 'ai_agents', action: 'read' }];
+    rerender(<OnboardPersonLauncher orgId={ORG} source="org" />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByTestId('start-recipe-display-name')).toHaveValue('Alex');
+  });
+
+  it.each([
+    ['org', <OnboardPersonLauncher orgId={ORG} source="org" />],
+    ['ticket', <OnboardPersonLauncher orgId={ORG} source="ticket" requesterContactId={REQUESTER} requesterLabel="Morgan Manager" />],
+  ] as const)('from a %s it is hidden, and reads no Library, for a role that may not start it', async (_source, launcher) => {
+    viewer.permissions = [{ resource: 'organizations', action: 'write' }, { resource: 'ai_agents', action: 'read' }];
+    routes({ flag: true, workflows: [workflow('identity_onboarding', 'ready')] });
+    const { container } = render(launcher);
+    await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); });
+    expect(container).toBeEmptyDOMElement();
+    expect(workflowFetches()).toBe(0);
+  });
+
   it('is hidden, and reads no Library, when the server flag is off', async () => {
     routes({ flag: false, workflows: [workflow('identity_onboarding', 'ready')] });
     const { container } = render(<OnboardPersonLauncher orgId={ORG} source="org" />);
@@ -119,5 +149,38 @@ describe('OnboardPersonLauncher', () => {
     await screen.findByTestId('start-recipe-form');
     expect((screen.getByTestId('start-recipe-manager') as HTMLSelectElement).value).toBe('');
     expect(screen.queryByTestId('start-recipe-manager-prefill-note')).toBeNull();
+  });
+
+  // From a ticket, so that the manager is filled in: that is not the technician's own input.
+  const open = async () => {
+    routes({ flag: true, workflows: [workflow('identity_onboarding', 'ready')] });
+    render(<OnboardPersonLauncher orgId={ORG} source="ticket" requesterContactId={REQUESTER} requesterLabel="Morgan Manager" />);
+    fireEvent.click(await screen.findByTestId('launch-onboard-person-ticket'));
+    await screen.findByTestId('start-recipe-form');
+  };
+
+  describe.each([
+    ['Close', () => { fireEvent.click(screen.getByTestId('start-recipe-close')); }],
+    ['Escape', () => { fireEvent.keyDown(document.querySelector('[role="dialog"]')!, { key: 'Escape' }); }],
+    ['a click beside the window', () => { fireEvent.click(document.querySelector('.dialog-backdrop')!); }],
+  ] as [string, () => void][])('closing with %s', (_way, close) => {
+    it('asks before what was filled in goes, and keeps it until "yes"', async () => {
+      await open();
+      fireEvent.change(screen.getByTestId('start-recipe-display-name'), { target: { value: 'Robin New' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(screen.getByTestId('start-recipe-display-name')).toHaveValue('Robin New');
+      fireEvent.click(yes);
+      await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+      fireEvent.click(screen.getByTestId('launch-onboard-person-ticket'));
+      expect(await screen.findByTestId('start-recipe-display-name')).not.toHaveValue('Robin New');
+    });
+
+    it('asks nothing when only what Breeze filled in stands there', async () => {
+      await open();
+      close();
+      await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
   });
 });

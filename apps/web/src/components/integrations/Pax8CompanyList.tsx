@@ -7,9 +7,11 @@ import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
 import { FilterBar, type QuickFilter } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource } from "../shared/list";
 import { MissingValue, type LoadError } from "../shared/states";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { SuggestionChip } from "./matching/SuggestionChip";
 import type { Pax8CompanySuggestion } from "./matching/pax8Suggestions";
 import { useKeptRows } from "./useKeptRows";
+import { useMappingMove, type MappedThing } from "./useMappingMove";
 
 export interface Pax8Company {
   pax8CompanyId: string;
@@ -32,6 +34,13 @@ export interface OrgOption {
 const FILTER_VALUES = { mapping: ["unmapped", "suggested", "mapped"] };
 const DEFAULT_COLUMNS = ["company", "status", "organization"];
 const nameOf = (company: Pax8Company) => company.pax8CompanyName ?? company.pax8CompanyId;
+
+const asThing = (company: Pax8Company): MappedThing => ({
+  id: company.pax8CompanyId,
+  name: nameOf(company),
+  orgId: company.mappedOrgId,
+  orgName: company.mappedOrgName,
+});
 
 /** As the server counts them in the summary above the list (`summarizePax8Companies`). */
 function isMapping(company: Pax8Company, value: string): boolean {
@@ -67,22 +76,45 @@ interface Props {
   loading: boolean;
   error: LoadError | null;
   onRetry(): void;
+  /** Reads the companies again and returns them; null when they cannot be read. */
+  onRead(): Promise<Pax8Company[] | null>;
   organizations: readonly OrgOption[];
   /** The companies whose mapping is being saved. */
   savingIds: ReadonlySet<string>;
-  onMap(company: Pax8Company, orgId: string | null, source?: "suggestion"): Promise<void>;
+  /** True when the mapping was changed. */
+  onMap(company: Pax8Company, orgId: string | null, source?: "suggestion"): Promise<boolean>;
 }
 
 /** The companies of Pax8 and the organization each is mapped to. The server sends all of them. */
-export function Pax8CompanyList({ companies, loading, error, onRetry, organizations, savingIds, onMap }: Props) {
+export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, organizations, savingIds, onMap }: Props) {
   const { t } = useTranslation("integrations");
   const { keep, keeps } = useKeptRows();
 
   const map = (company: Pax8Company, orgId: string | null, source?: "suggestion") => {
     // Mapped under "Unmapped": the row stays, with its result.
     keep(company.pax8CompanyId);
-    void onMap(company, orgId, source);
+    return onMap(company, orgId, source);
   };
+  const byId = (id: string) => companies.find((company) => company.pax8CompanyId === id);
+  const mappingDrafts = useMappingDrafts(companies, asThing, organizations);
+  const mappingMove = useMappingMove({
+    current: (id) => {
+      const company = byId(id);
+      return company && asThing(company);
+    },
+    orgName: (id) => organizations.find((org) => org.id === id)?.name,
+    isSaving: (id) => savingIds.has(id),
+    read: async () => (await onRead())?.map(asThing) ?? null,
+    send: async (id, orgId, source) => {
+      const company = byId(id);
+      const done = company ? await map(company, orgId, source === "suggestion" ? source : undefined) : false;
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
+    moveText: (names) => t("mappingMove.pax8Move", { ...names }),
+    unmapText: (names) => t("mappingMove.pax8Unmap", { ...names }),
+    testId: "pax8-company",
+  });
 
   const chip = (company: Pax8Company) => {
     const s = company.suggestion;
@@ -96,8 +128,8 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
             testId={testId}
             label={t("externalMatch.suggested", { target: s.orgName })}
             detail={detail}
-            disabled={savingIds.has(company.pax8CompanyId)}
-            onAccept={() => map(company, s.orgId, "suggestion")}
+            disabled={mappingMove.busy(company.pax8CompanyId)}
+            onAccept={() => mappingMove.ask(asThing(company), s.orgId, "suggestion")}
           />
         )}
         {s.status === "ambiguous" && (
@@ -140,19 +172,16 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
       cell: (company) => (
         <div>
           {chip(company)}
-          <select
-            value={company.mappedOrgId ?? ""}
-            disabled={savingIds.has(company.pax8CompanyId)}
-            onChange={(e) => map(company, e.target.value || null)}
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-            data-testid={`pax8-company-map-${company.pax8CompanyId}`}
-            aria-label={t("pax8Integration.mapCompany", { company: nameOf(company) })}
-          >
-            <option value="">{t("pax8Integration.unmapped")}</option>
-            {optionsFor(company, organizations).map((org) => (
-              <option key={org.id} value={org.id}>{org.name}</option>
-            ))}
-          </select>
+          <MappingOrgField
+            thing={asThing(company)}
+            organizations={optionsFor(company, organizations)}
+            placeholder={t("pax8Integration.unmapped")}
+            drafts={mappingDrafts}
+            mayChange
+            busy={mappingMove.busy(company.pax8CompanyId)}
+            onSave={(orgId) => mappingMove.ask(asThing(company), orgId)}
+            testId={`pax8-company-map-${company.pax8CompanyId}`}
+          />
         </div>
       ),
     },
@@ -175,6 +204,7 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
   const source: ListSource<Pax8Company, never> = { kind: "static", whole: true, rows: companies, supports, matches, loading, error, onRetry };
 
   return (
+    <>
     <ObjectList<Pax8Company, never>
       listId="pax8-companies"
       hashPrefix="companies"
@@ -206,5 +236,7 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, organizati
       }}
       testId="pax8-companies"
     />
+    {mappingMove.question}
+    </>
   );
 }

@@ -169,6 +169,19 @@ describe('metric anomaly promotion service', () => {
     });
   });
 
+  it('names the unit of a rate, which is bytes although the metric says bps', async () => {
+    const rate = { ...anomaly, metricName: 'bandwidth_in_bps', observedValue: 12500000, baselineValue: 250000.5 };
+    selectMock.mockReturnValueOnce(chain([rate]));
+    selectMock.mockReturnValueOnce(chain([]));
+    selectMock.mockReturnValueOnce(chain([]));
+    createSourcedAlertMock.mockResolvedValueOnce('44444444-4444-4444-8444-444444444444');
+    updateMock.mockReturnValueOnce(chain([{ ...rate, status: 'promoted' }]));
+    await promoteMetricAnomalyToAlert({ orgId: rate.orgId, deviceId: rate.deviceId, anomalyId: rate.id, actorUserId: 'user-1' });
+    expect(createSourcedAlertMock).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Observed 12500000.00 bytes per second; baseline 250000.50 bytes per second.'),
+    }));
+  });
+
   it('throws and links nothing when the alert create produces no row', async () => {
     selectMock.mockReturnValueOnce(chain([anomaly]));
     selectMock.mockReturnValueOnce(chain([])); // dedupe siblings lookup

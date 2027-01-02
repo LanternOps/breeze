@@ -583,7 +583,8 @@ describe('an end request that the server refuses', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
     expect(ends()).toBe(1);
     expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'signed-out');
-    expect(screen.queryAllByRole('alert')).toEqual([]);
+    // The toasts keep an empty alert on the page.
+    expect(screen.queryAllByRole('alert').filter((alert) => alert.textContent !== '')).toEqual([]);
   };
   beforeEach(() => {
     replies['viewer-end'] = () => json({ error: 'PROSE' }, 401);
@@ -794,8 +795,9 @@ describe('a failed launch', () => {
     await openReady();
     await click('browser-desktop-connect');
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-    expect(screen.queryAllByRole('alert')).toEqual([]);
-    expect(document.querySelectorAll('[data-testid^="toast"]')).toHaveLength(0);
+    // The toasts keep an empty alert on the page.
+    expect(screen.queryAllByRole('alert').filter((alert) => alert.textContent !== '')).toEqual([]);
+    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
   });
 
   it('Connect again starts over after a failure', async () => {

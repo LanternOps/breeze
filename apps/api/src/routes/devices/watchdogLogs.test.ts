@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const { requirePermissionMock } = vi.hoisted(() => ({
   requirePermissionMock: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
@@ -123,6 +124,31 @@ describe('watchdog log routes', () => {
       .toBeGreaterThan(orderingDump.indexOf('agentLogs.createdAt'));
     expect(orderingDump.indexOf('agentLogs.id'))
       .toBeGreaterThan(orderingDump.indexOf('agentLogs.timestamp'));
+  });
+
+  it('asks for the component `watchdog` as well as for the parts under it', async () => {
+    const where = vi.fn().mockReturnValue({
+      orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([]) }) }),
+    });
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: '11111111-2222-4333-8444-555555555555', orgId: 'org-1', siteId: 'site-allowed' }]),
+          }),
+        }),
+      } as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ total: 0 }]) }) } as any);
+
+    const res = await app.request('/devices/11111111-2222-4333-8444-555555555555/watchdog-logs', {
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const { sql: text, params } = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
+    expect(text).toMatch(/\(\$\d+ ilike \$\d+ or \$\d+ ilike \$\d+\)/);
+    expect(params).toEqual(expect.arrayContaining(['11111111-2222-4333-8444-555555555555', 'watchdog', 'watchdog.%']));
   });
 
   it('denies watchdog logs when site scope excludes the device', async () => {

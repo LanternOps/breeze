@@ -10,11 +10,11 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
-import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { showBulkResult, type BulkResultAction } from '../shared/list/bulkResultToast';
+import { opensPage } from '../shared/list/opensPage';
 import type { ObjectAction } from '../shared/list/types';
 import { formatNumber } from '../../lib/i18n/format';
 import { getFlow } from './api';
@@ -265,9 +265,6 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
     [refresh, t],
   );
   const actions = useMemo<FlowAction[]>(() => {
-    const goTo = (path: (id: string) => string): FlowAction['run'] => async (targets) => {
-      if (targets.mode === 'ids' && targets.ids[0]) await navigateTo(path(targets.ids[0]));
-    };
     const common = { matching: false, maxTargets: FLOW_BULK_MAX } as const;
     const offered: FlowAction[] = [
       {
@@ -275,7 +272,7 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
         label: t('bulk.open'),
         appliesTo: () => true,
         surfaces: ['row'],
-        run: goTo((id) => `/flows/${id}`),
+        ...opensPage(({ id }) => `/flows/${id}`),
       },
       {
         id: 'run_now',
@@ -295,14 +292,14 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
         visibleFor: (row) => mayChange?.(row) ?? false,
         surfaces: ['row'],
         // On an enabled flow the editor opens read-only; it never disables one by itself.
-        run: goTo((id) => `/flows/${id}/edit`),
+        ...opensPage(({ id }) => `/flows/${id}/edit`),
       },
       {
         id: 'runs',
         label: t('bulk.viewRuns'),
         appliesTo: () => true,
         surfaces: ['row'],
-        run: goTo((id) => `/flows/${id}#runs`),
+        ...opensPage(({ id }) => `/flows/${id}#runs`),
       },
       {
         id: 'enable',
@@ -347,7 +344,7 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
       },
     ];
     // A record still being read for the action before must not open its dialog over this one.
-    return offered.map((action) => ({ ...action, run: (targets) => { readSeq.current += 1; return action.run(targets); } }));
+    return offered.map((action) => ({ ...action, run: (targets, rows) => { readSeq.current += 1; return action.run(targets, rows); } }));
   }, [t, openEnable, openRun, rowsOf, mayChange]);
 
   // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.

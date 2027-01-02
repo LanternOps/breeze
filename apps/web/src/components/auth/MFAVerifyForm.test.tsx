@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import MFAVerifyForm from './MFAVerifyForm';
 
@@ -33,14 +33,22 @@ describe('MFAVerifyForm', () => {
     expect(onMethodChange).toHaveBeenCalledWith('recovery');
   });
 
-  it('automatically sends SMS once when SMS becomes selected', async () => {
+  it('automatically sends SMS once when SMS is the way the account signs in', async () => {
+    const onSendSmsCode = vi.fn(async () => true);
+    const form = <MFAVerifyForm mfaMethod="sms" methods={['totp', 'sms']} onSendSmsCode={onSendSmsCode} />;
+    const { rerender } = render(form);
+    await waitFor(() => expect(onSendSmsCode).toHaveBeenCalledOnce());
+    rerender(<MFAVerifyForm mfaMethod="sms" methods={['totp', 'sms']} onSendSmsCode={onSendSmsCode} />);
+    expect(onSendSmsCode).toHaveBeenCalledOnce();
+  });
+
+  it('sends nothing when SMS becomes selected', async () => {
     const onSendSmsCode = vi.fn(async () => true);
     const { rerender } = render(
       <MFAVerifyForm mfaMethod="totp" methods={['totp', 'sms']} onSendSmsCode={onSendSmsCode} />,
     );
     rerender(<MFAVerifyForm mfaMethod="sms" methods={['totp', 'sms']} onSendSmsCode={onSendSmsCode} />);
-    await waitFor(() => expect(onSendSmsCode).toHaveBeenCalledOnce());
-    rerender(<MFAVerifyForm mfaMethod="sms" methods={['totp', 'sms']} onSendSmsCode={onSendSmsCode} />);
-    expect(onSendSmsCode).toHaveBeenCalledOnce();
+    await act(async () => {});
+    expect(onSendSmsCode).not.toHaveBeenCalled();
   });
 });

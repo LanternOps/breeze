@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { SSO_OIDC_PRESET_IDS } from '@breeze/shared';
 import SsoProviderForm, { type ProviderPreset, type Role } from './SsoProviderForm';
 
@@ -443,5 +444,76 @@ describe('SsoProviderForm preset switch resets preset-derived fields (#9948)', (
     render(<SsoProviderForm showOwnerScope isEditing roles={ROLES} onTestConnection={onTestConnection} />);
     fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
     expect(onTestConnection).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SsoProviderForm by keyboard', () => {
+  it('puts the focus into the first wrong field, reads its reason out, and ties it to the field', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<SsoProviderForm onSubmit={onSubmit} />);
+    const name = screen.getByLabelText('Provider name');
+    const region = document.getElementById('provider-name-error')!;
+    expect(region).toHaveAttribute('role', 'alert');
+    expect(region).toBeEmptyDOMElement();
+    expect(name).not.toHaveAttribute('aria-invalid');
+    await user.type(screen.getByLabelText('Issuer URL'), 'login');
+    await user.clear(screen.getByLabelText('Email attribute'));
+    await user.clear(screen.getByLabelText('Display name attribute'));
+    fireEvent.submit(name.closest('form')!);
+    await waitFor(() => expect(region).toHaveTextContent('Provider name is required'));
+    expect(document.getElementById('provider-name-error')).toBe(region);
+    expect(name).toHaveFocus();
+    for (const [label, reason] of [
+      ['Provider name', 'Provider name is required'],
+      ['Issuer URL', 'Enter a full address, such as https://your-tenant.okta.com'],
+      ['Email attribute', 'Email attribute is required'],
+      ['Display name attribute', 'Name attribute is required'],
+    ] as const) {
+      expect(screen.getByLabelText(label)).toBeInvalid();
+      expect(screen.getByLabelText(label)).toHaveAccessibleDescription(reason);
+    }
+    // Enter again in the same field: nothing moves, so the reason is drawn anew.
+    // (The browser itself refuses a wrong address first.)
+    await user.clear(screen.getByLabelText('Issuer URL'));
+    await user.click(name);
+    const first = region.firstElementChild;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(region.firstElementChild).not.toBe(first));
+    expect(region).toHaveTextContent('Provider name is required');
+    await user.type(name, 'Okta');
+    await waitFor(() => expect(name).not.toHaveAttribute('aria-invalid'));
+    expect(name).not.toHaveAttribute('aria-describedby');
+    expect(region).toBeEmptyDOMElement();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('the button of the client secret says whether it shows or hides, and keeps the focus', async () => {
+    const user = userEvent.setup();
+    render(<SsoProviderForm />);
+    const secret = screen.getByLabelText('Client Secret');
+    await user.click(secret);
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Show client secret' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(secret).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide client secret' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(secret).toHaveAttribute('type', 'password');
+  });
+
+  it('Test Connection keeps the focus while the test runs, and a second press starts none', async () => {
+    const user = userEvent.setup();
+    const onTest = vi.fn();
+    const { rerender } = render(<SsoProviderForm isEditing onTestConnection={onTest} />);
+    const test = screen.getByRole('button', { name: 'Test Connection' });
+    test.focus();
+    await user.keyboard('{Enter}');
+    rerender(<SsoProviderForm isEditing onTestConnection={onTest} connectionTest={{ issuer: null, answer: null }} />);
+    expect(test).toBeEnabled();
+    expect(test).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(onTest).toHaveBeenCalledTimes(1);
+    expect(test).toHaveFocus();
   });
 });

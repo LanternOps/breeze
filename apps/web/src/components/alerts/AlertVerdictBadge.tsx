@@ -8,6 +8,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { i18n } from '../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * Phase 2 wave P2-1 (alert verdicts), Task 15. The literal `error` string
@@ -53,14 +54,12 @@ export async function submitVerdictFeedback(
   });
 }
 
-// Matches the file's severityConfig convention (alertConfig.ts):
-// text-{color}-700 / dark:text-{color}-400, bg-{color}-500/10, border-{color}-500/30.
 const CLASSIFICATION_STYLES: Record<AlertAiVerdictSummaryDto['classification'], string> = {
-  actionable: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  transient_self_healed: 'border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400',
-  recurring_pattern: 'border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400',
-  duplicate_of_group: 'border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400',
-  needs_human: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  actionable: CHIP_TONE.warning,
+  transient_self_healed: CHIP_TONE.neutral,
+  recurring_pattern: CHIP_TONE.neutral,
+  duplicate_of_group: CHIP_TONE.neutral,
+  needs_human: CHIP_TONE.info,
 };
 
 type AlertVerdictBadgeProps = {
@@ -123,11 +122,12 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
     }
   };
 
-  const buttonStyle = (value: 'up' | 'down') => {
-    if (decided === value) return 'text-primary';
-    if (locked) return 'opacity-40';
-    return 'hover:bg-black/10 dark:hover:bg-white/10';
-  };
+  // 24 px for a mouse, 36 px on a phone. The padding of the badge gives way, so a row of the list stays as high.
+  const buttonStyle = (value: 'up' | 'down') =>
+    cn(
+      'inline-flex h-6 w-6 items-center justify-center rounded-full transition disabled:cursor-not-allowed max-sm:h-9 max-sm:w-9',
+      decided === value ? 'bg-primary text-primary-foreground' : locked ? 'opacity-40' : 'hover:bg-foreground/10',
+    );
 
   return (
     <span
@@ -135,48 +135,52 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
       title={feedbackByLabel ? `${verdict.rationale}\n${feedbackByLabel}` : verdict.rationale}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full border font-medium',
-        compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
+        'max-w-full text-xs',
+        compact ? 'px-2' : 'px-2.5',
+        onFeedback ? 'pr-0.5' : compact ? 'py-0.5' : 'py-1',
         CLASSIFICATION_STYLES[verdict.classification]
       )}
     >
       <span>{t(/* i18n-dynamic */ `alertVerdict.label.${verdict.classification}`)}</span>
-      <span className="opacity-75">
+      <span>
         {t('alertVerdict.confidence', { pct: Math.round(verdict.confidence * 100) })}
       </span>
       {feedbackByLabel && (
-        <span data-testid="alert-verdict-feedback-by" className="opacity-60 truncate max-w-[8rem]">
+        <span data-testid="alert-verdict-feedback-by" className="min-w-0 max-w-[8rem] truncate">
           {feedbackByLabel}
         </span>
       )}
       {onFeedback && (
-        <span className="flex items-center gap-0.5">
+        <span className="-ml-1 flex shrink-0 items-center">
           <button
             type="button"
             data-testid="alert-verdict-feedback-up"
             aria-label={t('alertVerdict.feedbackUp')}
+            title={t('alertVerdict.feedbackUp')}
             aria-pressed={decided === 'up'}
             disabled={locked}
             onClick={(e) => {
               e.stopPropagation();
               void handleFeedback('up');
             }}
-            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('up'))}
+            className={buttonStyle('up')}
           >
-            <ThumbsUp className="h-3 w-3" />
+            <ThumbsUp className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             data-testid="alert-verdict-feedback-down"
             aria-label={t('alertVerdict.feedbackDown')}
+            title={t('alertVerdict.feedbackDown')}
             aria-pressed={decided === 'down'}
             disabled={locked}
             onClick={(e) => {
               e.stopPropagation();
               void handleFeedback('down');
             }}
-            className={cn('rounded p-0.5 transition disabled:cursor-not-allowed', buttonStyle('down'))}
+            className={buttonStyle('down')}
           >
-            <ThumbsDown className="h-3 w-3" />
+            <ThumbsDown className="h-3.5 w-3.5" />
           </button>
         </span>
       )}

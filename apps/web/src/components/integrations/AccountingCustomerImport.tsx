@@ -1,16 +1,15 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction } from "../../lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { useOpensRecords } from "@/hooks/useOpensRecords";
-import { useHashParam } from "@/lib/useHashParam";
-import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
 import { EntityLink } from "../shared/EntityLink";
 import ReadFailed from "../shared/ReadFailed";
-import { SearchBox } from "../shared/filter/SearchBox";
-import { ListPager } from "../shared/list/ListPager";
-import { SortableTh } from "../shared/SortableTh";
+import { FilterBar } from "../shared/filter/FilterBar";
+import { ObjectList } from "../shared/list/ObjectList";
+import type { ListColumn, ListQueryState, ObjectAction } from "../shared/list/types";
+import type { SettledRows } from "../shared/list/useListSelection";
 import { LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -44,14 +43,18 @@ interface Props {
   onUnauthorized?: () => void;
 }
 
-const holds = (customer: AnnotatedCustomer, needle: string) =>
-  [customer.displayName, customer.companyName, customer.email].some((text) => text?.toLowerCase().includes(needle));
+const matches = (customer: AnnotatedCustomer, { search }: ListQueryState) => {
+  const needle = search.trim().toLowerCase();
+  return needle === "" || [customer.displayName, customer.companyName, customer.email].some((text) => text?.toLowerCase().includes(needle));
+};
+const COLUMNS = ["name", "email", "status"];
+/** The address called the order `sort=-name` before. */
+const LEGACY_SORT = { name: "name", email: "email", status: "status" };
 
 /**
  * The customers of an accounting system, to be brought in as organizations.
- * The provider sends all of them, so search, order and pages are made here. It
- * keeps its own table: what is ticked stays ticked over a search, which the
- * shared list does not do.
+ * The provider sends all of them, so search, order and pages are made here. What
+ * is ticked stays ticked over a search.
  */
 export default function AccountingCustomerImport({ provider, onUnauthorized }: Props) {
   const { t } = useTranslation("integrations");
@@ -62,37 +65,15 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
   const [importing, setImporting] = useState(false);
   const [failures, setFailures] = useState<ImportSummary["errors"]>([]);
   const [showAll, setShowAll] = useState(false);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  // No longer to be imported, so no longer ticked.
+  const [settled, setSettled] = useState<SettledRows<unknown> | null>(null);
   const { can } = usePermissions();
   // What POST /accounting/:provider/customers/import asks for besides what the list itself needs.
   const canImport = can("organizations", "write") && can("sites", "write");
   const opens = useOpensRecords();
 
-  const all = customers ?? [];
-  const supplierOnlyCount = all.filter((c) => c.supplierOnly).length;
-  const visible = showAll ? all : all.filter((c) => !c.supplierOnly);
-  const importable = visible.filter((c) => !c.alreadyImported);
-  // What is counted and sent: a customer that is gone or imported by now is neither.
-  const selected = new Set(importable.filter((c) => ticked.has(c.id)).map((c) => c.id));
-  const [search, setSearch] = useHashParam("q");
-  const needle = search.trim().toLowerCase();
-  const found = needle ? visible.filter((c) => holds(c, needle)) : visible;
-  const list = useSortedPages({
-    rows: found,
-    testId: `${provider}-customers`,
-    valueOf: {
-      name: (c) => c.displayName,
-      email: (c) => c.email,
-      // What can still be imported first.
-      status: (c) => (c.alreadyImported ? 1 : 0),
-    },
-  });
-  const searchFor = (next: string) => {
-    setSearch(next);
-    list.resetPage();
-  };
-  const onPage = new Set(list.pageRows.map((c) => c.id));
-  const selectedElsewhere = [...selected].filter((id) => !onPage.has(id)).length;
+  const supplierOnlyCount = (customers ?? []).filter((c) => c.supplierOnly).length;
+  const visible = useMemo(() => (customers ?? []).filter((c) => showAll || !c.supplierOnly), [customers, showAll]);
 
   // Reads may overlap (a refresh while an import runs, and the read after it): only the newest counts.
   const seq = useRef(0);
@@ -112,7 +93,10 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
         suppressErrorToast: () => true,
         onUnauthorized,
       });
-      if (!superseded()) setCustomers(data.data);
+      if (!superseded()) {
+        setCustomers(data.data);
+        setSettled({ rowIds: data.data.filter((c) => c.alreadyImported).map((c) => c.id) });
+      }
     } catch (err) {
       // The customers read before stay, and so does what is ticked.
       failed = loadErrorFromThrown(err);
@@ -122,8 +106,8 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
     setLoading(false);
   }
 
-  async function importSelected() {
-    const customerIds = [...selected];
+  async function importSelected(ticked: ReadonlySet<string>) {
+    const customerIds = visible.filter((c) => ticked.has(c.id) && !c.alreadyImported).map((c) => c.id);
     if (customerIds.length === 0) return;
     setImporting(true);
     try {
@@ -140,18 +124,18 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
         onUnauthorized,
       });
       const s = res.data;
-      const parts = [`${s.imported.length} imported`];
-      if (s.skipped.length) parts.push(`${s.skipped.length} skipped`);
-      if (s.errors.length) parts.push(`${s.errors.length} failed`);
+      const parts = [t("accountingCustomerImport.importResultImported", { count: s.imported.length })];
+      if (s.skipped.length) parts.push(t("accountingCustomerImport.importResultSkipped", { count: s.skipped.length }));
+      if (s.errors.length) parts.push(t("accountingCustomerImport.importResultFailed", { count: s.errors.length }));
       const message = parts.join(", ");
       if (s.imported.length === 0 && s.errors.length > 0) {
-        showToast({ type: "error", message: `Import failed — ${message}.` });
+        showToast({ type: "error", message: t("accountingCustomerImport.importFailedResult", { result: message }) });
       } else if (s.errors.length > 0) {
         showToast({ type: "warning", message: `${message}.` });
       } else {
         showToast({ type: "success", message: `${message}.` });
       }
-      setTicked((prev) => new Set([...prev].filter((id) => !customerIds.includes(id))));
+      setSettled({ rowIds: customerIds });
       await load(); // refresh so imported rows flip to "already imported" (clears failures)
       setFailures(s.errors); // re-set after the refresh so they stay visible
     } catch {
@@ -161,22 +145,54 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
     }
   }
 
-  // "Select all" is about the customers that were found, over all pages; the other ticks stay.
-  const foundImportable = found.filter((c) => !c.alreadyImported);
-  const allSelected = foundImportable.length > 0 && foundImportable.every((c) => selected.has(c.id));
-  const toggleSelectAll = () => setTicked((prev) => {
-    const next = new Set(prev);
-    for (const { id } of foundImportable) {
-      if (allSelected) next.delete(id);
-      else next.add(id);
-    }
-    return next;
-  });
-  const toggle = (id: string) => setTicked((prev) => {
-    const next = new Set(prev);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+  const columns: ListColumn<AnnotatedCustomer>[] = [
+    {
+      id: "name", label: t("common:labels.name"), sortKey: "name", locked: true, card: "title", exportValue: (c) => c.displayName,
+      cell: (c) => (
+        <span className="break-words">
+          {c.organizationId
+            ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
+            : c.displayName}
+          {c.active === false && (
+            <span
+              data-testid={`${provider}-import-archived-${c.id}`}
+              className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground"
+            >
+              {t("accountingCustomerImport.archived")}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "email", label: t("accountingCustomerImport.email", { provider: providerName }), sortKey: "email", exportValue: (c) => c.email ?? null,
+      cell: (c) => <span className="text-muted-foreground [overflow-wrap:anywhere]">{c.email ?? "—"}</span>,
+    },
+    {
+      id: "status", label: t("common:labels.status"), sortKey: "status",
+      // What can still be imported first.
+      exportValue: (c) => (c.alreadyImported ? 1 : 0),
+      cell: (c) => c.alreadyImported && (
+        <span
+          data-testid={`${provider}-import-badge-${c.id}`}
+          className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700"
+        >
+          {t("accountingCustomerImport.alreadyImported", { provider: providerName })}
+        </span>
+      ),
+    },
+  ];
+  const importAction: ObjectAction<AnnotatedCustomer, unknown> = {
+    id: "import",
+    label: t("accountingCustomerImport.import"),
+    surfaces: ["bulk"],
+    matching: false,
+    appliesTo: () => true,
+    ...(importing ? { blockedReason: t("accountingCustomerImport.importing", { provider: providerName }) } : {}),
+    run: async (targets) => {
+      if (targets.mode === "ids") await importSelected(new Set(targets.ids));
+    },
+  };
 
   return (
     <div
@@ -243,122 +259,45 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                 type="checkbox"
                 data-testid={`${provider}-import-show-all`}
                 checked={showAll}
-                onChange={(e) => {
-                  setShowAll(e.target.checked);
-                  setTicked(new Set());
-                  list.resetPage();
-                }}
+                onChange={(e) => setShowAll(e.target.checked)}
               />
               {t("accountingCustomerImport.showAllContacts", { count: supplierOnlyCount })}
             </label>
           )}
 
-          <SearchBox
-            framed
-            className="mt-4 sm:w-80"
-            value={search}
-            onChange={searchFor}
-            scope={t("accountingCustomerImport.searchPlaceholder")}
-            wait={false}
-            testId={`${provider}-customers-search`}
-          />
-
-          {found.length === 0 && (
-            <NoMatchState
+          <div className="mt-4">
+            <ObjectList<AnnotatedCustomer>
+              listId="integrations.accounting-customers"
+              label={t("accountingCustomerImport.importCustomers", { provider: providerName })}
               object={t("accountingCustomerImport.object")}
-              onClearFilters={needle ? () => searchFor("") : undefined}
-              testId={`${provider}-import-no-match`}
+              columns={columns}
+              defaultColumns={COLUMNS}
+              legacySortKeys={LEGACY_SORT}
+              source={{ kind: "static", whole: true, rows: visible, matches }}
+              // Other customers: nothing stays ticked, from page 1.
+              sourceKey={showAll ? "all" : "customers"}
+              getRowId={(c) => c.id}
+              getRowLabel={(c) => c.displayName}
+              rowSelection={canImport}
+              isSelectable={(c) => (c.alreadyImported ? { reason: t("accountingCustomerImport.alreadyImported", { provider: providerName }) } : true)}
+              selectAllRows={{ label: t("accountingCustomerImport.selectAll", { provider: providerName }) }}
+              keepSelectionOverSearch
+              settledRows={settled}
+              actions={canImport ? [importAction] : []}
+              toolbar={(list) => (
+                <FilterBar
+                  state={list}
+                  fields={[]}
+                  advanced={false}
+                  search={{ scope: t("accountingCustomerImport.searchPlaceholder"), wait: false }}
+                  testId={`${provider}-customers`}
+                />
+              )}
+              // Every one of them is a supplier only.
+              states={{ empty: <NoMatchState object={t("accountingCustomerImport.object")} testId={`${provider}-import-no-match`} /> }}
+              testId={`${provider}-import`}
             />
-          )}
-          {found.length > 0 && <div className="mt-4 overflow-x-auto">
-          <table
-            className="w-full text-sm"
-            data-testid={`${provider}-import-table`}
-          >
-            <thead>
-              <tr className="text-left text-gray-500">
-                {canImport && <th className="w-8">
-                  <input
-                    type="checkbox"
-                    data-testid={`${provider}-import-select-all`}
-                    aria-label={t("accountingCustomerImport.selectAll", { provider: providerName })}
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                  />
-                </th>}
-                <SortableTh {...list.column("name", t("common:labels.name"))} className="px-0 py-1.5 pr-4" />
-                <SortableTh {...list.column("email", t("accountingCustomerImport.email", { provider: providerName }))} className="px-0 py-1.5 pr-4" />
-                <SortableTh {...list.column("status", t("common:labels.status"))} className="px-0 py-1.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {list.pageRows.map((c) => (
-                <tr
-                  key={c.id}
-                  data-testid={`${provider}-import-row-${c.id}`}
-                  className="border-t border-gray-100"
-                >
-                  {canImport && <td>
-                    <input
-                      type="checkbox"
-                      aria-label={c.displayName}
-                      data-testid={`${provider}-import-select-${c.id}`}
-                      checked={selected.has(c.id)}
-                      disabled={c.alreadyImported}
-                      onChange={() => toggle(c.id)}
-                    />
-                  </td>}
-                  <td className="py-1.5 pr-4 text-gray-900">
-                    {c.organizationId
-                      ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
-                      : c.displayName}
-                    {c.active === false && (
-                      <span
-                        data-testid={`${provider}-import-archived-${c.id}`}
-                        className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase text-gray-600"
-                      >
-                        {t("accountingCustomerImport.archived")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-1.5 pr-4 text-gray-500 [overflow-wrap:anywhere]">{c.email ?? "—"}</td>
-                  <td className="py-1.5">
-                    {c.alreadyImported && (
-                      <span
-                        data-testid={`${provider}-import-badge-${c.id}`}
-                        className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700"
-                      >
-                        {t("accountingCustomerImport.alreadyImported", { provider: providerName })}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>}
-          {list.pager && <ListPager {...list.pager} />}
-
-          {canImport && <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              data-testid={`${provider}-import-submit`}
-              onClick={importSelected}
-              disabled={importing || selected.size === 0}
-              className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {importing
-                ? t("accountingCustomerImport.importing", { provider: providerName })
-                : t("accountingCustomerImport.importSelected", { provider: providerName,
-                    count: selected.size,
-                  })}
-            </button>
-            {selectedElsewhere > 0 && (
-              <span className="text-xs text-gray-600" data-testid={`${provider}-import-selected-elsewhere`}>
-                {t("accountingCustomerImport.selectedElsewhere", { count: selectedElsewhere })}
-              </span>
-            )}
-          </div>}
+          </div>
 
           {failures.length > 0 && (
             <div

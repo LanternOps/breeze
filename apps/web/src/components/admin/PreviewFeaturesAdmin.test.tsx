@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HIDDEN_FEATURE_KEYS,
@@ -287,6 +288,48 @@ describe('PreviewFeaturesAdmin', () => {
       expect(desktop().getByTestId('preview-switch-asset_circuits').getAttribute('aria-checked')).toBe('false'),
     );
     expect(desktop().getByTestId('preview-switched-on-asset_circuits').textContent).toBe('–');
+  });
+
+  // #14905: the switch of a grant that can no longer be previewed goes with its window.
+  it.each([
+    ['the saved row', (row: AdminPartnerPreviewRow) => jsonRes({ data: row })],
+    ['no row, so the partner is read again', () => jsonRes({ data: null, warning: 'Saved; the new state could not be read back' })],
+  ])('switching off a feature that is no longer previewable leaves the focus on the heading: %s', async (_name, answer) => {
+    window.history.replaceState(null, '', `/admin/preview-features#partner=${ACME}`);
+    const features = featureRows({ asset_circuits: { partnerPreviewable: false, partners: [{ id: ACME, name: 'Acme MSP' }] } });
+    const handlers = defaultHandlers(features);
+    const off = partnerRows(features, {});
+    handlers[`DELETE /admin/partners/${ACME}/preview-features/asset_circuits`] = () => {
+      handlers[`GET /admin/partners/${ACME}/preview-features`] = () => jsonRes({ partner: { id: ACME, name: 'Acme MSP' }, data: off });
+      return answer(off.find((r) => r.key === 'asset_circuits')!);
+    };
+    mockApi(handlers);
+    const user = userEvent.setup();
+    render(<PreviewFeaturesAdmin />);
+
+    await user.click(await (await findDesktop()).findByTestId('preview-switch-asset_circuits'));
+    await user.type(await screen.findByTestId('preview-dialog-reason'), 'Lab finished early');
+    await user.click(screen.getByTestId('preview-dialog-confirm'));
+
+    expect((await desktop().findByTestId('preview-partner-asset_circuits')).textContent).toBe('Not yet');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
+  it('a switch that stays has the focus again when its window goes', async () => {
+    window.history.replaceState(null, '', `/admin/preview-features#partner=${ACME}`);
+    const features = featureRows();
+    mockApi({
+      ...defaultHandlers(features),
+      [`DELETE /admin/partners/${ACME}/preview-features/asset_circuits`]: () =>
+        jsonRes({ data: partnerRows(features, {}).find((r) => r.key === 'asset_circuits') }),
+    });
+    const user = userEvent.setup();
+    render(<PreviewFeaturesAdmin />);
+    await user.click(await (await findDesktop()).findByTestId('preview-switch-asset_circuits'));
+    await user.type(await screen.findByTestId('preview-dialog-reason'), 'Lab finished early');
+    await user.click(screen.getByTestId('preview-dialog-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('preview-dialog-body')).toBeNull());
+    await waitFor(() => expect(desktop().getByTestId('preview-switch-asset_circuits')).toHaveFocus());
   });
 
   it('a write answered with data null and a warning reloads the partner', async () => {

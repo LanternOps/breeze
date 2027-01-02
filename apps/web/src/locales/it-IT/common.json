@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Stai connettendo un agente AI?",
       "title": "Indirizza qui il tuo agente AI",
-      "description": "Incolla questo URL nel tuo client MCP (Claude.ai, ChatGPT, Cursor, ...). Verrai rimandato qui per autorizzare la connessione tramite OAuth. Preferisci una chiave API? Invia un header X-API-Key con lo scope ai:read/ai:write."
+      "description": "Incolla questo URL nel tuo client MCP (Claude.ai, ChatGPT, Cursor, ...). Verrai rimandato qui per autorizzare la connessione tramite OAuth. Preferisci una chiave API? Invia un header X-API-Key con lo scope ai:read/ai:write.",
+      "oauthOff": "I programmi di IA non possono ancora accedere qui: l’accesso OAuth è disattivato su questo server. Chiedi all’amministratore del server di attivarlo.",
+      "oauthOffAdmin": "I programmi di IA non possono ancora accedere qui: l’accesso OAuth è disattivato su questo server. Imposta <code>{{setting}}</code> sul server API per attivarlo; la pagina «MCP Server» della documentazione elenca che cos’altro serve.",
+      "checkFailed": "Impossibile verificare se i programmi di IA possono accedere a questo server"
     },
     "progress": {
       "count": "{{current}} di {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Annulla",
-      "dismiss": "Ignora"
+      "dismiss": "Ignora",
+      "keyHint": "Premi F8 per andare a questo messaggio"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Cerca fusi orari…",
@@ -371,7 +375,12 @@
     "emptyDevices": {
       "title": "Nessun dispositivo ancora registrato",
       "description": "Registra il tuo primo dispositivo per iniziare a monitorare la tua flotta.",
-      "add": "Aggiungi dispositivo"
+      "add": "Aggiungi dispositivo",
+      "noneVisible": "Ancora nessun dispositivo visibile per te. Chiedi a un amministratore di aggiungerne uno."
+    },
+    "noCards": {
+      "title": "Niente nella dashboard per il tuo ruolo",
+      "description": "Le sue schede richiedono autorizzazioni che il tuo ruolo non ha. Puoi aprire queste pagine:"
     },
     "fleetStatus": {
       "title": "Stato della flotta",
@@ -490,9 +499,6 @@
     },
     "security": {
       "title": "Postura di sicurezza",
-      "good": "Buono stato",
-      "fair": "Da migliorare",
-      "poor": "A rischio",
       "empty": "Nessun dato di sicurezza ancora",
       "trendLabel": "Andamento punteggio a 30 giorni",
       "atRiskCount": "{{count}} dispositivi a rischio",
@@ -730,6 +736,18 @@
         "proposed_other": "{{count}} proposte non sono ammesse.",
         "review": "Rivedi"
       }
+    },
+    "categories": {
+      "core": "Dispositivo",
+      "os": "Sistema operativo",
+      "hardware": "Hardware",
+      "network": "Rete",
+      "metrics": "Metriche",
+      "software": "Software",
+      "hierarchy": "Gerarchia",
+      "custom": "Campi personalizzati",
+      "computed": "Calcolati",
+      "patches": "Patch"
     }
   },
   "account": {
@@ -802,6 +820,10 @@
       "description": "Telefoni e tablet che hai accoppiato con l'app mobile Breeze. Questi dispositivi possono approvare richieste MCP ad alto rischio per tuo conto. Revoca qualsiasi dispositivo che non usi più.",
       "empty": "Nessun dispositivo accoppiato",
       "emptyDescription": "Installa l'app mobile Breeze e accedi per associare un dispositivo. Le approvazioni verranno quindi visualizzate sul tuo telefono.",
+      "appStore": "Installa Breeze RMM dall’App Store",
+      "opensInNewTab": "(si apre in una nuova scheda)",
+      "android": "Android: non ancora pubblicata su Google Play.",
+      "ownServer": "Se Breeze è in esecuzione sul tuo server, scegli “Custom server” nell’app e inserisci questo indirizzo:",
       "loadFailed": "Impossibile caricare i tuoi dispositivi affidabili",
       "thisDevice": "Questo dispositivo",
       "unknownDevice": "Dispositivo sconosciuto",
@@ -833,10 +855,13 @@
       "onlyAppTitle": "Questa è la tua unica app autorizzata.",
       "onlyAppDescription": "Dopo la revoca, dovrai autorizzare nuovamente prima che qualsiasi client AI possa agire sul tuo tenant.",
       "reasonPlaceholder": "Non più necessario, attività sospetta...",
-      "revokeAction": "Revoca l'accesso"
+      "revokeAction": "Revoca l'accesso",
+      "revokeNamed": "Revoca: {{app}}",
+      "saveNamed": "Salva elenco degli strumenti: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Vai al contenuto",
     "logoAlt": "Logo {{brand}}.",
     "breadcrumb": "Breadcrumb",
     "scope": {
@@ -1071,6 +1096,7 @@
       "cycleSidebar": "Cambia la modalità della barra laterale",
       "help": "Apri il pannello di aiuto",
       "showThis": "Mostra questa scheda",
+      "message": "Vai all’ultimo messaggio con un pulsante",
       "orgSwitcher": "Apri il selettore dell'organizzazione",
       "aiSidebar": "Mostra o nascondi Breeze AI",
       "close": "Chiudi una finestra di dialogo o un menu",
@@ -1086,7 +1112,7 @@
         "script": "Nuovo script"
       },
       "charKeysOn": "Le scorciatoie a tasto singolo sono attive.",
-      "charKeysOff": "Le scorciatoie a tasto singolo sono disattivate. Funzionano solo le scorciatoie con Ctrl/Cmd.",
+      "charKeysOff": "Le scorciatoie a tasto singolo sono disattivate. Le scorciatoie con Ctrl/Cmd, le frecce, Home, Fine e Invio funzionano ancora.",
       "charKeysManage": "Modifica nelle impostazioni del profilo",
       "queueTitle": "Coda ticket",
       "queueHint": "Nella pagina dei ticket, fuori da un campo di testo.",
@@ -2161,7 +2187,10 @@
           "stopFailed": "Impossibile arrestare il timer."
         },
         "ticketFallback": "ticket",
+        "running": "Timer in corso, {{duration}}",
         "stopTimer": "Arresta il timer",
+        "stoppedElsewhere": "Questo timer è già stato arrestato, quindi il testo non è stato salvato. Copialo se ti serve per la voce di tempo.",
+        "stoppedUnanswered": "Il timer si è fermato. Il testo potrebbe essere già salvato: controlla prima la voce di tempo e copia il testo se lì manca.",
         "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
         "openEntry": "Apri la voce",
         "descriptionPlaceholder": "Su cosa hai lavorato?",
@@ -2198,6 +2227,7 @@
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
+          "timeLoggedIn": "Tempo registrato. Si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
           "approvalRemoved": "La sua approvazione è stata rimossa, quindi deve essere approvata di nuovo.",
           "entryDeleted": "Voce eliminata"
@@ -2454,6 +2484,16 @@
           "high": "Alto",
           "medium": "Medio",
           "low": "Basso"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Mostrami un riepilogo della conformità di tutti i criteri di configurazione",
+          "activeDeployments": "Elenca tutte le distribuzioni attive e il loro avanzamento",
+          "criticalPatches": "Quali patch critiche sono in attesa di approvazione?",
+          "alertOverview": "Dammi un riepilogo degli avvisi attivi per gravità",
+          "maintenanceWindows": "Quali finestre di manutenzione sono attive in questo momento?",
+          "runAutomations": "Elenca tutte le automazioni abilitate e la cronologia recente delle esecuzioni",
+          "deviceGroups": "Mostrami tutti i gruppi di dispositivi e il numero dei loro membri",
+          "generateReport": "Genera un report di sintesi per la direzione sulla flotta"
         }
       },
       "FindingsFeed": {
@@ -2610,7 +2650,8 @@
           "timeout": "Scaduto dopo 30 minuti",
           "dispatchEnqueueFailed": "Mai inviato: accodamento non riuscito",
           "notSentInTime": "Non inviato in tempo: riavvialo se serve ancora",
-          "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione"
+          "maintenanceWindow": "Il dispositivo è in una finestra di manutenzione",
+          "unreachable": "Il dispositivo non era online"
         },
         "viewProgress": "Vedi avanzamento",
         "errors": {
@@ -3348,6 +3389,38 @@
     "cta": "Richiedi MFA",
     "dismiss": "Ignora per oggi il promemoria sui criteri MFA"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verifica in sospeso",
+      "restricted": "Account limitato"
+    },
+    "unavailable": {
+      "remote_control": "Il controllo remoto è temporaneamente non disponibile.",
+      "device_execute": "L’esecuzione degli script è temporaneamente non disponibile.",
+      "installer_distribute": "La distribuzione dei programmi di installazione è temporaneamente non disponibile.",
+      "agent_enroll": "La registrazione degli agenti è temporaneamente non disponibile.",
+      "custom_sending_domain": "Il dominio di invio personalizzato è temporaneamente non disponibile.",
+      "trust_page_publish": "La pubblicazione del Centro di fiducia è temporaneamente non disponibile."
+    },
+    "body": {
+      "pending": "Il controllo remoto e l’esecuzione degli script si sbloccano quando il primo pagamento con carta è stato regolato (circa 24 ore) o dopo la verifica del tuo account.",
+      "restricted": "Il tuo account è in fase di verifica. Alcune funzionalità non sono disponibili fino al termine della verifica. Richiedi una verifica o prenota una chiamata e ti ricontatteremo."
+    },
+    "checklist": {
+      "label": "Elenco dei controlli di verifica",
+      "ageOk": "24 ore dalla registrazione",
+      "emailVerified": "E-mail verificata",
+      "cardSettled": "Pagamento con carta regolato",
+      "complete": "completato",
+      "pending": "in sospeso"
+    },
+    "requestReview": "Richiedi verifica",
+    "requestingReview": "Richiesta in corso…",
+    "reviewRequested": "Verifica richiesta",
+    "requestFailed": "Impossibile richiedere la verifica",
+    "bookCall": "Prenota una chiamata",
+    "dismiss": "Chiudi l’avviso di verifica"
+  },
   "inheritedField": {
     "inheritsFrom": "Eredita da {{source}}",
     "noneConfigured": "Nessun {{source}} configurato",
@@ -3441,6 +3514,27 @@
     "description": "Un errore di rendering ha impedito la visualizzazione di questa pagina. Riprova e, se il problema persiste, includi il messaggio qui sotto nella segnalazione.",
     "retry": "Riprova"
   },
+  "listReadErrors": {
+    "partners": "Impossibile caricare i partner",
+    "organizations": "Impossibile caricare le organizzazioni",
+    "sites": "Impossibile caricare i siti",
+    "devices": "Impossibile caricare i dispositivi",
+    "devicesStatus": "Impossibile caricare i dispositivi (HTTP {{status}})",
+    "devicesMalformed": "La risposta con i dispositivi era incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} su {{count}} dispositivo in {{org}}?",
+    "oneOrg_other": "{{action}} su {{count}} dispositivi in {{org}}?",
+    "severalOrgs_one": "{{action}} su {{count}} dispositivo in {{orgs}} organizzazioni ({{names}})?",
+    "severalOrgs_other": "{{action}} su {{count}} dispositivi in {{orgs}} organizzazioni ({{names}})?",
+    "selectedOrg": "l’organizzazione selezionata"
+  },
+  "extensionHost": {
+    "unavailable": "Questa estensione non è disponibile al momento.",
+    "pageNotFound": "Pagina non trovata",
+    "pageNotFoundHint": "Questa pagina dell’estensione non esiste o l’estensione non è abilitata.",
+    "chooseOrganization": "Questa pagina dell’estensione riguarda una sola organizzazione."
+  },
   "featureLock": {
     "lockedLabel": "Bloccato",
     "upgrade": "Vedi i piani"
@@ -3461,6 +3555,7 @@
       "pageSelected_one": "La riga ({{formatted}}) di questa pagina è selezionata.",
       "pageSelected_other": "Tutte le {{formatted}} righe di questa pagina sono selezionate.",
       "clear": "Cancella selezione",
+      "notShown": "Selezionati, non mostrati qui: {{formatted}}",
       "announceSelected": "{{formatted}} selezionate",
       "announceSelected_one": "{{formatted}} selezionata",
       "announceSelected_other": "{{formatted}} selezionate",
@@ -3698,12 +3793,24 @@
       "reasonOnEach": "Il motivo viene salvato su ogni rilevazione ignorata.",
       "reasonSeveralOrganizations": "Le rilevazioni selezionate appartengono a più organizzazioni e il motivo viene salvato su ognuna. Non nominare alcun cliente.",
       "onlyActive": "Si possono ignorare solo le rilevazioni aperte e prese in carico",
+      "someGone_one": "{{formatted}} rilevazione selezionata è uscita dall’elenco o è stata chiusa nel frattempo. Non verrà ignorata.",
+      "someGone_other": "{{formatted}} rilevazioni selezionate sono uscite dall’elenco o sono state chiuse nel frattempo. Non verranno ignorate.",
+      "allGone": "Nessuna rilevazione è stata ignorata: tutte quelle selezionate sono uscite dall’elenco o sono state chiuse nel frattempo.",
       "done_one": "{{formatted}} rilevazione ignorata",
       "done_other": "{{formatted}} rilevazioni ignorate",
       "partial": "{{dismissed}} rilevazioni ignorate su {{total}}",
       "noAnswer": "nessuna risposta ricevuta, quindi non si sa se è stata ignorata",
       "failed": "non è stato possibile ignorarla"
     }
+  },
+  "fleetFindings": {
+    "acknowledged": "Rilevazione presa in carico",
+    "dismissed": "Rilevazione ignorata",
+    "reopened": "Rilevazione riaperta",
+    "acknowledgeFailed": "Impossibile prendere in carico la rilevazione",
+    "dismissFailed": "Impossibile ignorare la rilevazione",
+    "reopenFailed": "Impossibile riaprire la rilevazione",
+    "mfaRequired": "La correzione richiede l’autenticazione a più fattori. Abilita l’MFA nelle impostazioni di sicurezza del tuo profilo, quindi riprova."
   },
   "recordPage": {
     "moreActions": "Altre azioni",
@@ -3720,12 +3827,34 @@
     "siteObject": "sede"
   },
   "stepUp": {
-    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
+    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi.",
+    "errors": {
+      "unexpectedResponse": "Risposta imprevista del server.",
+      "passkeyStart": "Impossibile avviare la verifica con passkey.",
+      "failed": "Verifica non riuscita.",
+      "codeSend": "Impossibile inviare un codice."
+    }
   },
   "deviceConditionPicker": {
     "search": "Cerca dispositivi",
     "none": "Nessun dispositivo corrisponde",
     "failed": "Impossibile caricare i dispositivi",
     "label": "Dispositivo"
+  },
+  "loadErrors": {
+    "unexpected": "Si è verificato un errore imprevisto. Riprova.",
+    "network": "Errore di rete: controlla la connessione e riprova.",
+    "sessionExpired": "Sessione scaduta: accedi di nuovo.",
+    "forbidden": "Non hai il permesso per visualizzare questi dati.",
+    "tooManyRequests": "Troppe richieste: attendi un momento e riprova.",
+    "server": "Errore del server: riprova più tardi.",
+    "invalidResponse": "Ricevuta una risposta non valida dal server."
+  },
+  "aiToolNames": {
+    "operator_plan": "Piano di attività IA",
+    "list_operator_tasks": "Elenca attività IA",
+    "get_operator_task": "Ottieni attività IA",
+    "create_operator_task": "Crea attività IA",
+    "operator_recipe": "Attività IA"
   }
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_STATUS_BUCKET_MEMBERS } from '@breeze/shared';
 
@@ -34,8 +34,7 @@ const job = (n: number) => ({
 // The list begins with the newest, so job 0 stands on its last page.
 const JOBS = Array.from({ length: 120 }, (_, n) => job(119 - n));
 let overview: Record<string, unknown>;
-const healthReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/backup/health/devices'))
-  .map((url) => new URL(url, 'http://x').searchParams);
+let health: Record<string, unknown>;
 
 /** A click with Ctrl, and whether the page left it to the browser. jsdom would follow the link here, a moment later. */
 const ctrlClickIsTheBrowsers = (link: HTMLElement): boolean => {
@@ -50,10 +49,11 @@ beforeEach(() => {
   window.location.hash = '';
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
   overview = {};
+  health = { rows: [], summary: null, nextCursor: null, barFilters: true };
   fetchMock.mockImplementation(async (input) => {
     const { pathname } = new URL(String(input), 'http://x');
     if (pathname === '/backup/dashboard') return json({ data: overview });
-    if (pathname === '/backup/health/devices') return json({ data: { rows: [], summary: null, nextCursor: null, barFilters: true } });
+    if (pathname === '/backup/health/devices') return json({ data: health });
     if (pathname === '/backup/jobs') return json({ data: JOBS });
     const found = JOBS.find(({ id }) => pathname === `/backup/jobs/${id}`);
     return json(found ?? { data: { points: [] } });
@@ -98,41 +98,19 @@ describe('a recent job', () => {
   });
 });
 
-describe('a cut list of alerts', () => {
-  const name = 'See all backups with the status Unsuccessful or Completed with errors';
-  const statuses = [...BACKUP_STATUS_BUCKET_MEMBERS.unsuccessful, ...BACKUP_STATUS_BUCKET_MEMBERS.completed_with_errors];
-  const cut = { attentionItems: [{ id: 'a', title: 'Alpha failed' }], attentionTotal: 27 };
-
-  it('leads to the backups that the link names, and brings them into view', async () => {
-    overview = cut;
-    window.location.hash = '#overview&health.search=pc&health.page=2';
+describe('a part of the bars', () => {
+  it('leads to its backups, and the focus to the filters above them, which have a name', async () => {
+    health = { rows: [], nextCursor: null, barFilters: true, summary: {
+      endpoints: { total: 3, covered: 1 }, m365Accounts: 0, providerOnly: 0,
+      byStatus: {}, byStatusBucket: { unsuccessful: 2, completed: 1 }, byRecency: { under_24h: 1, under_48h: 0, over_48h: 2, never: 0 },
+    } };
     render(<BackupDashboard />);
-    const link = within(await screen.findByTestId('backup-attention-shown')).getByRole('link', { name });
-    expect(healthFiltersOfHash(link.getAttribute('href')!)).toEqual({ ...NO_HEALTH_FILTERS, lastStatus: statuses });
-    fireEvent.click(link);
-    // The search that was typed above would leave some of them out.
-    expect(healthFiltersOfHash(window.location.hash)).toEqual({ ...NO_HEALTH_FILTERS, lastStatus: statuses });
-    expect(window.location.hash).not.toContain('health.page');
-    await waitFor(() => expect(healthReads().at(-1)!.get('lastStatus')).toBe(statuses.join(',')));
-    expect(healthReads().at(-1)!.get('search')).toBeNull();
-    // The filters stand right above the rows; the heading and the bars come before them.
-    const list = screen.getByTestId('backup-health-filters');
-    expect(scrollWithinNearest).toHaveBeenCalledWith(list, { block: 'start' });
-    expect(list).toHaveFocus();
-  });
-
-  it('a click with Ctrl moves nothing here', async () => {
-    overview = cut;
-    render(<BackupDashboard />);
-    expect(ctrlClickIsTheBrowsers(await screen.findByRole('link', { name }))).toBe(true);
-    expect(window.location.hash).not.toContain('lastStatus');
-    expect(scrollWithinNearest).not.toHaveBeenCalled();
-  });
-
-  it('a complete list has no such link', async () => {
-    overview = { ...cut, attentionTotal: 1 };
-    render(<BackupDashboard />);
-    await screen.findByText('Alpha failed');
-    expect(screen.queryByRole('link', { name })).toBeNull();
+    const part = await screen.findByTestId('backup-health-status-unsuccessful');
+    fireEvent.click(within(part).getByRole('link'));
+    expect(healthFiltersOfHash(window.location.hash)).toEqual({ ...NO_HEALTH_FILTERS, lastStatus: [...BACKUP_STATUS_BUCKET_MEMBERS.unsuccessful] });
+    const filters = screen.getByRole('group', { name: 'Filters of the backup health list' });
+    expect(filters).toHaveFocus();
+    expect(scrollWithinNearest).toHaveBeenCalledWith(filters, { block: 'start' });
+    expect(within(filters).getByTestId('backup-health-filter-search')).toBeInTheDocument();
   });
 });

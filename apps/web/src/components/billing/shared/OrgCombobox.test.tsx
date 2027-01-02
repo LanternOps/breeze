@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { scrollWithinNearest } from '../../../lib/scrollWithin';
@@ -241,6 +241,30 @@ describe('OrgCombobox', () => {
   });
 });
 
+describe('OrgCombobox, leaving and opening again', () => {
+  it('closes when the focus moves on, and stays open while it moves inside', () => {
+    render(
+      <>
+        <OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="orgbox" onQueryChange={vi.fn()} onMore={vi.fn()} />
+        <button type="button">Next field</button>
+      </>,
+    );
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    act(() => screen.getByTestId('orgbox-more').focus());
+    expect(screen.getByTestId('orgbox-popover')).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Next field' }).focus());
+    expect(screen.queryByTestId('orgbox-popover')).not.toBeInTheDocument();
+  });
+
+  it('starts with the text that the parent kept', () => {
+    const onQueryChange = vi.fn();
+    render(<OrgCombobox options={orgs} value="org-1" onSelect={vi.fn()} label="Customer" testId="orgbox" onQueryChange={onQueryChange} initialQuery="bet" />);
+    fireEvent.click(screen.getByTestId('orgbox-trigger'));
+    expect(screen.getByTestId('orgbox-search')).toHaveValue('bet');
+    expect(onQueryChange).toHaveBeenLastCalledWith('bet');
+  });
+});
+
 describe('orgComboboxOptions', () => {
   it('sorts by name and leaves a present selection alone', () => {
     const out = orgComboboxOptions([{ id: 'b', name: 'Beta' }, { id: 'a', name: 'Acme' }], 'a', 'ignored');
@@ -260,5 +284,28 @@ describe('orgComboboxOptions', () => {
     // fabricating a partial Organization. Mapping down is what removes it.
     const out = orgComboboxOptions([{ id: 'a', name: 'Acme', extra: 'dropped' } as never], 'a', 'x');
     expect(Object.keys(out[0]!).sort()).toEqual(['id', 'name']);
+  });
+});
+
+describe('OrgCombobox: a second line', () => {
+  const two: OrgComboboxOption[] = [{ id: 'u1', name: 'Sam Lee', detail: 'sam@example.com' }, { id: 'u2', name: 'No Mail' }];
+  it('draws the detail on a line of its own in the list, and beside the name in the closed field', () => {
+    render(<OrgCombobox options={two} value="u1" onSelect={vi.fn()} label="User" testId="box" />);
+    expect(screen.getByTestId('box-trigger')).toHaveTextContent(/^Sam Lee \(sam@example\.com\)$/);
+    expect(screen.getByTestId('box-trigger')).toHaveAttribute('title', 'Sam Lee (sam@example.com)');
+    fireEvent.click(screen.getByTestId('box-trigger'));
+    const option = screen.getByTestId('box-option-u1');
+    expect([...option.children].map((line) => line.textContent)).toEqual(['Sam Lee', 'sam@example.com']);
+    expect(screen.getByRole('option', { name: 'Sam Lee sam@example.com' })).toBeInTheDocument();
+  });
+
+  it('leaves an entry without a detail as it was: one line that is cut, with the name as its tooltip', () => {
+    render(<OrgCombobox options={two} value="u2" onSelect={vi.fn()} label="User" testId="box" />);
+    expect(screen.getByTestId('box-trigger')).toHaveTextContent(/^No Mail$/);
+    fireEvent.click(screen.getByTestId('box-trigger'));
+    const option = screen.getByTestId('box-option-u2');
+    expect(option.children).toHaveLength(0);
+    expect(option).toHaveClass('truncate');
+    expect(option).toHaveAttribute('title', 'No Mail');
   });
 });

@@ -126,8 +126,8 @@ describe('CrossOrgBatchPanel', () => {
     expect(screen.getByTestId(`cross-org-batch-changed-${KEY}`)).toHaveTextContent(
       'This list changed — review it again',
     );
-    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeDisabled();
-    expect(screen.getByTestId(`cross-org-batch-deny-${KEY}`)).toBeDisabled();
+    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId(`cross-org-batch-deny-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(screen.getByTestId(`cross-org-batch-approve-${KEY}`));
     expect(onDecide).not.toHaveBeenCalled();
   });
@@ -146,7 +146,7 @@ describe('CrossOrgBatchPanel', () => {
     );
 
     expect(screen.queryByTestId(`cross-org-batch-changed-${KEY}`)).toBeNull();
-    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeEnabled();
+    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('re-review re-snapshots: the new list is shown and Approve sends the new set', () => {
@@ -199,8 +199,10 @@ describe('CrossOrgBatchPanel', () => {
     fireEvent.click(screen.getByTestId(`cross-org-batch-review-${KEY}`));
 
     rerender(<CrossOrgBatchPanel group={group} busy deciding={false} onDecide={onDecide} />);
-    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeDisabled();
+    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).not.toHaveTextContent('Submitting');
+    fireEvent.click(screen.getByTestId(`cross-org-batch-approve-${KEY}`));
+    expect(onDecide).not.toHaveBeenCalled();
 
     rerender(<CrossOrgBatchPanel group={group} busy deciding onDecide={onDecide} />);
     expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveTextContent('Submitting');

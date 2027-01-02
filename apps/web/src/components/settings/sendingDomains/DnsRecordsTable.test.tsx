@@ -87,3 +87,12 @@ describe('DnsRecordsTable', () => {
     expect(screen.queryByTestId('sending-domains-records-note')).toBeNull();
   });
 });
+
+it('names in each Copy button the record it copies', () => {
+  render(<DnsRecordsTable records={RECORDS} showPendingNote />);
+  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Copy: CNAME resend._domainkey.mail.acme.test',
+    'Copy: TXT send.mail.acme.test',
+    'Copy: MX send.mail.acme.test',
+  ]);
+});

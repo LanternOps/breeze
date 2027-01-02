@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "¿Conectando un agente AI?",
       "title": "Dirija a su agente AI aquí",
-      "description": "Pegue este URL en su cliente MCP (Claude.ai, ChatGPT, Cursor,…). Se le enviará de regreso aquí para autorizar la conexión a través de OAuth. ¿Prefiere usar una clave de API? Envíe un encabezado X-API-Key con el alcance ai:read/ai:write."
+      "description": "Pegue este URL en su cliente MCP (Claude.ai, ChatGPT, Cursor,…). Se le enviará de regreso aquí para autorizar la conexión a través de OAuth. ¿Prefiere usar una clave de API? Envíe un encabezado X-API-Key con el alcance ai:read/ai:write.",
+      "oauthOff": "Los programas de IA aún no pueden iniciar sesión aquí: el inicio de sesión con OAuth está desactivado en este servidor. Pida al administrador del servidor que lo active.",
+      "oauthOffAdmin": "Los programas de IA aún no pueden iniciar sesión aquí: el inicio de sesión con OAuth está desactivado en este servidor. Defina <code>{{setting}}</code> en el servidor de la API para activarlo; la página «MCP Server» de la documentación indica qué más se necesita.",
+      "checkFailed": "No se pudo comprobar si los programas de IA pueden iniciar sesión en este servidor"
     },
     "progress": {
       "count": "{{current}} de {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Deshacer",
-      "dismiss": "Descartar"
+      "dismiss": "Descartar",
+      "keyHint": "Presiona F8 para ir a este mensaje"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Buscar zonas horarias…",
@@ -371,7 +375,12 @@
     "emptyDevices": {
       "title": "Aún no hay dispositivos registrados",
       "description": "Registre su primer dispositivo para comenzar a monitorear su flota.",
-      "add": "Agregar dispositivo"
+      "add": "Agregar dispositivo",
+      "noneVisible": "Aún no hay dispositivos que pueda ver. Pida a un administrador que agregue uno."
+    },
+    "noCards": {
+      "title": "No hay nada en el panel para su rol",
+      "description": "Sus tarjetas requieren permisos que su rol no tiene. Puede abrir estas páginas:"
     },
     "fleetStatus": {
       "title": "Estado de la flota",
@@ -490,9 +499,6 @@
     },
     "security": {
       "title": "Postura de seguridad",
-      "good": "En buen estado",
-      "fair": "Necesita atención",
-      "poor": "En riesgo",
       "empty": "Aún no hay datos de seguridad",
       "trendLabel": "Tendencia del puntaje (30 días)",
       "atRiskCount": "{{count}} dispositivos en riesgo",
@@ -730,6 +736,18 @@
         "proposed_other": "{{count}} propuestas no están admitidas.",
         "review": "Revisar"
       }
+    },
+    "categories": {
+      "core": "Dispositivo",
+      "os": "Sistema operativo",
+      "hardware": "Hardware",
+      "network": "Red",
+      "metrics": "Métricas",
+      "software": "Software",
+      "hierarchy": "Jerarquía",
+      "custom": "Campos personalizados",
+      "computed": "Calculados",
+      "patches": "Parches"
     }
   },
   "account": {
@@ -802,6 +820,10 @@
       "description": "Teléfonos y tabletas que haya vinculado con la aplicación móvil Breeze. Estos dispositivos pueden aprobar solicitudes MCP de alto riesgo en su nombre. Revoque cualquier dispositivo que ya no utilice.",
       "empty": "No hay dispositivos emparejados",
       "emptyDescription": "Instale la aplicación móvil Breeze e inicie sesión para vincular un dispositivo. Las aprobaciones aparecerán en su teléfono.",
+      "appStore": "Instalar Breeze RMM desde la App Store",
+      "opensInNewTab": "(se abre en una pestaña nueva)",
+      "android": "Android: aún no está publicada en Google Play.",
+      "ownServer": "Si Breeze se ejecuta en su propio servidor, elija “Custom server” en la aplicación e ingrese esta dirección:",
       "loadFailed": "No se pudieron cargar sus dispositivos confiables",
       "thisDevice": "Este dispositivo",
       "unknownDevice": "Dispositivo desconocido",
@@ -833,10 +855,13 @@
       "onlyAppTitle": "Esta es su única aplicación autorizada.",
       "onlyAppDescription": "Después de revocar, tendrás que volver a autorizar antes de que cualquier cliente de IA pueda actuar en tu tenant.",
       "reasonPlaceholder": "Ya no es necesario, actividad sospechosa,…",
-      "revokeAction": "Revocar acceso"
+      "revokeAction": "Revocar acceso",
+      "revokeNamed": "Revocar: {{app}}",
+      "saveNamed": "Guardar lista de herramientas: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Ir al contenido",
     "logoAlt": "logotipo {{brand}}",
     "breadcrumb": "Ruta de navegación",
     "scope": {
@@ -1071,6 +1096,7 @@
       "cycleSidebar": "Cambiar el modo de la barra lateral",
       "help": "Abrir el panel de ayuda",
       "showThis": "Mostrar esta tarjeta",
+      "message": "Ir al último mensaje con un botón",
       "orgSwitcher": "Abrir el selector de organización",
       "aiSidebar": "Mostrar u ocultar Breeze AI",
       "close": "Cerrar un diálogo o menú",
@@ -1086,7 +1112,7 @@
         "script": "Nuevo script"
       },
       "charKeysOn": "Los atajos de una sola tecla están activados.",
-      "charKeysOff": "Los atajos de una sola tecla están desactivados. Solo funcionan los atajos con Ctrl/Cmd.",
+      "charKeysOff": "Los atajos de una sola tecla están desactivados. Los atajos con Ctrl/Cmd, las flechas, Inicio, Fin y Entrar siguen funcionando.",
       "charKeysManage": "Cambiar en la configuración del perfil",
       "queueTitle": "Cola de tickets",
       "queueHint": "En la página de tickets, fuera de un campo de texto.",
@@ -2161,7 +2187,10 @@
           "stopFailed": "No se pudo detener el cronómetro."
         },
         "ticketFallback": "ticket",
+        "running": "Cronómetro en marcha, {{duration}}",
         "stopTimer": "detener el cronómetro",
+        "stoppedElsewhere": "Este cronómetro ya se detuvo, por lo que este texto no se guardó. Cópielo si lo necesita para la entrada de tiempo.",
+        "stoppedUnanswered": "El cronómetro se detuvo. Es posible que este texto ya esté guardado: revise primero la entrada de tiempo y copie el texto si falta allí.",
         "longTimer": "Entrada de tiempo guardada. El cronómetro estuvo en marcha {{duration}}. Si dejó de trabajar antes, corrija el fin.",
         "openEntry": "Abrir la entrada",
         "descriptionPlaceholder": "¿En qué trabajaste?",
@@ -2198,6 +2227,7 @@
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
           "entryMovedNotKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Si se guardó, la entrada figura ahora en el día {{day}}, en la semana del {{week}}. Revise allí antes de volver a intentarlo.",
+          "timeLoggedIn": "Tiempo registrado. Figura en el día {{day}}, en la semana del {{week}}.",
           "entryListed": "Entrada actualizada. La hoja de horas la muestra en {{day}}.",
           "approvalRemoved": "Se quitó su aprobación, por lo que debe aprobarse de nuevo.",
           "entryDeleted": "Entrada eliminada"
@@ -2246,7 +2276,7 @@
         "rate": "Tasa",
         "selectDay": "Seleccionar todo del {{day}}",
         "selectWeek": "Seleccionar todas las entradas de la semana que se pueden aprobar",
-        "selectRunning": "Este temporizador sigue en marcha. Detenlo para aprobar la entrada.",
+        "selectRunning": "Este cronómetro sigue en marcha. Detenlo para aprobar la entrada.",
         "tooManySelected": "Se pueden cambiar como máximo {{max}} entradas a la vez.",
         "noDescription": "Sin descripción",
         "approved": "Aprobado",
@@ -2454,6 +2484,16 @@
           "high": "Alto",
           "medium": "Medio",
           "low": "Bajo"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Muéstrame un resumen de cumplimiento de todas las políticas de configuración",
+          "activeDeployments": "Enumera todas las implementaciones activas y su progreso",
+          "criticalPatches": "¿Qué parches críticos están pendientes de aprobación?",
+          "alertOverview": "Dame un resumen de las alertas activas por gravedad",
+          "maintenanceWindows": "¿Qué ventanas de mantenimiento están activas en este momento?",
+          "runAutomations": "Enumera todas las automatizaciones habilitadas y su historial reciente de ejecuciones",
+          "deviceGroups": "Muéstrame todos los grupos de dispositivos y su cantidad de miembros",
+          "generateReport": "Genera un informe de resumen ejecutivo de la flota"
         }
       },
       "FindingsFeed": {
@@ -2610,7 +2650,8 @@
           "timeout": "Se agotó el tiempo tras 30 minutos",
           "dispatchEnqueueFailed": "Nunca se envió: falló el encolado",
           "notSentInTime": "No se envió a tiempo: inícielo de nuevo si aún es necesario",
-          "maintenanceWindow": "El dispositivo está en una ventana de mantenimiento"
+          "maintenanceWindow": "El dispositivo está en una ventana de mantenimiento",
+          "unreachable": "El dispositivo no estaba en línea"
         },
         "viewProgress": "Ver progreso",
         "errors": {
@@ -3348,6 +3389,38 @@
     "cta": "Exigir MFA",
     "dismiss": "Descartar el recordatorio de la política de MFA por hoy"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verificación pendiente",
+      "restricted": "Cuenta restringida"
+    },
+    "unavailable": {
+      "remote_control": "El control remoto no está disponible temporalmente.",
+      "device_execute": "La ejecución de scripts no está disponible temporalmente.",
+      "installer_distribute": "La distribución de instaladores no está disponible temporalmente.",
+      "agent_enroll": "La inscripción de agentes no está disponible temporalmente.",
+      "custom_sending_domain": "El dominio de envío personalizado no está disponible temporalmente.",
+      "trust_page_publish": "La publicación del Centro de confianza no está disponible temporalmente."
+    },
+    "body": {
+      "pending": "El control remoto y la ejecución de scripts se habilitan cuando se liquide su primer pago con tarjeta (unas 24 horas) o cuando hayamos revisado su cuenta.",
+      "restricted": "Su cuenta está en revisión. Algunas funciones no están disponibles hasta que termine la revisión. Solicite una revisión o reserve una llamada y nos pondremos en contacto con usted."
+    },
+    "checklist": {
+      "label": "Lista de verificación",
+      "ageOk": "24 horas desde el registro",
+      "emailVerified": "Correo electrónico verificado",
+      "cardSettled": "Pago con tarjeta liquidado",
+      "complete": "completado",
+      "pending": "pendiente"
+    },
+    "requestReview": "Solicitar revisión",
+    "requestingReview": "Solicitando…",
+    "reviewRequested": "Revisión solicitada",
+    "requestFailed": "No se pudo solicitar la revisión",
+    "bookCall": "Reservar una llamada",
+    "dismiss": "Descartar el aviso de verificación"
+  },
   "inheritedField": {
     "inheritsFrom": "Hereda de {{source}}",
     "noneConfigured": "No hay {{source}} configurado",
@@ -3441,6 +3514,27 @@
     "description": "Un error de renderizado impidió mostrar esta página. Inténtalo de nuevo y, si sigue ocurriendo, incluye el mensaje de abajo al reportarlo.",
     "retry": "Intentar de nuevo"
   },
+  "listReadErrors": {
+    "partners": "No se pudieron cargar los socios",
+    "organizations": "No se pudieron cargar las organizaciones",
+    "sites": "No se pudieron cargar los sitios",
+    "devices": "No se pudieron cargar los dispositivos",
+    "devicesStatus": "No se pudieron cargar los dispositivos (HTTP {{status}})",
+    "devicesMalformed": "La respuesta con los dispositivos estaba incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "¿{{action}} en {{count}} dispositivo de {{org}}?",
+    "oneOrg_other": "¿{{action}} en {{count}} dispositivos de {{org}}?",
+    "severalOrgs_one": "¿{{action}} en {{count}} dispositivo de {{orgs}} organizaciones ({{names}})?",
+    "severalOrgs_other": "¿{{action}} en {{count}} dispositivos de {{orgs}} organizaciones ({{names}})?",
+    "selectedOrg": "la organización seleccionada"
+  },
+  "extensionHost": {
+    "unavailable": "Esta extensión no está disponible en este momento.",
+    "pageNotFound": "Página no encontrada",
+    "pageNotFoundHint": "Esta página de la extensión no existe o la extensión no está habilitada.",
+    "chooseOrganization": "Esta página de la extensión corresponde a una sola organización."
+  },
   "featureLock": {
     "lockedLabel": "Bloqueado",
     "upgrade": "Ver planes"
@@ -3461,6 +3555,7 @@
       "pageSelected_one": "La fila ({{formatted}}) de esta página está seleccionada.",
       "pageSelected_other": "Las {{formatted}} filas de esta página están seleccionadas.",
       "clear": "Borrar selección",
+      "notShown": "Seleccionados, no se muestran aquí: {{formatted}}",
       "announceSelected": "{{formatted}} seleccionadas",
       "announceSelected_one": "{{formatted}} seleccionada",
       "announceSelected_other": "{{formatted}} seleccionadas",
@@ -3698,12 +3793,24 @@
       "reasonOnEach": "El motivo se guarda en cada hallazgo que se descarta.",
       "reasonSeveralOrganizations": "Los hallazgos seleccionados pertenecen a varias organizaciones y el motivo se guarda en cada uno. No menciones a ningún cliente.",
       "onlyActive": "Solo se pueden descartar los hallazgos abiertos y reconocidos",
+      "someGone_one": "{{formatted}} hallazgo seleccionado salió de la lista o se cerró mientras tanto. No se descartará.",
+      "someGone_other": "{{formatted}} hallazgos seleccionados salieron de la lista o se cerraron mientras tanto. No se descartarán.",
+      "allGone": "No se descartó nada: todos los hallazgos seleccionados salieron de la lista o se cerraron mientras tanto.",
       "done_one": "{{formatted}} hallazgo descartado",
       "done_other": "{{formatted}} hallazgos descartados",
       "partial": "{{dismissed}} de {{total}} hallazgos descartados",
       "noAnswer": "no hubo respuesta, así que no se sabe si se descartó",
       "failed": "no se pudo descartar"
     }
+  },
+  "fleetFindings": {
+    "acknowledged": "Hallazgo reconocido",
+    "dismissed": "Hallazgo descartado",
+    "reopened": "Hallazgo reabierto",
+    "acknowledgeFailed": "No se pudo reconocer el hallazgo",
+    "dismissFailed": "No se pudo descartar el hallazgo",
+    "reopenFailed": "No se pudo reabrir el hallazgo",
+    "mfaRequired": "La remediación requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo."
   },
   "recordPage": {
     "moreActions": "Más acciones",
@@ -3720,12 +3827,34 @@
     "siteObject": "sitio"
   },
   "stepUp": {
-    "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo."
+    "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo.",
+    "errors": {
+      "unexpectedResponse": "Respuesta inesperada del servidor.",
+      "passkeyStart": "No se pudo iniciar la verificación con clave de acceso.",
+      "failed": "La verificación falló.",
+      "codeSend": "No se pudo enviar un código."
+    }
   },
   "deviceConditionPicker": {
     "search": "Buscar dispositivos",
     "none": "Ningún dispositivo coincide",
     "failed": "No se pudieron cargar los dispositivos",
     "label": "Dispositivo"
+  },
+  "loadErrors": {
+    "unexpected": "Ocurrió un error inesperado. Vuelva a intentarlo.",
+    "network": "Error de red: revise su conexión y vuelva a intentarlo.",
+    "sessionExpired": "La sesión venció: vuelva a iniciar sesión.",
+    "forbidden": "No tiene permiso para ver estos datos.",
+    "tooManyRequests": "Demasiadas solicitudes: espere un momento y vuelva a intentarlo.",
+    "server": "Error del servidor: vuelva a intentarlo más tarde.",
+    "invalidResponse": "Se recibió una respuesta no válida del servidor."
+  },
+  "aiToolNames": {
+    "operator_plan": "Plan de tarea de IA",
+    "list_operator_tasks": "Enumerar tareas de IA",
+    "get_operator_task": "Obtener tarea de IA",
+    "create_operator_task": "Crear tarea de IA",
+    "operator_recipe": "Tarea de IA"
   }
 }

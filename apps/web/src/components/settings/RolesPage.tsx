@@ -315,9 +315,10 @@ export default function RolesPage() {
         errorFallback: t('rolesPage.failedToCreateRole'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      // The form is gone before the message offers a way off the page.
+      handleCloseModal();
       sayCreated(data);
       await fetchRoles(true);
-      handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -344,8 +345,8 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleUpdated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
       handleCloseModal();
+      await fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -436,9 +437,9 @@ export default function RolesPage() {
       } else if (!editsFailed) {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
       }
+      handleCloseModal();
       await fetchRoles(true);
       if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
-      handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;

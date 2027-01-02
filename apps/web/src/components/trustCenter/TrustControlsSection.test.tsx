@@ -2,7 +2,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
-const api = vi.hoisted(() => ({ updateTrustPage: vi.fn() }));
+const api = vi.hoisted(() => ({ updateTrustPage: vi.fn(), getTrustPage: vi.fn() }));
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => toast);
 vi.mock('@/lib/api/trustPage', () => api);
 import TrustControlsSection from './TrustControlsSection';
 
@@ -56,13 +58,13 @@ describe('TrustControlsSection', () => {
   it('hiding a control sends the updated hiddenControlIds, then reloads', async () => {
     const onReload = mount();
     fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
-    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: ['edr_coverage'] }));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: ['edr_coverage'], expectedRevision: 3 }));
     await waitFor(() => expect(onReload).toHaveBeenCalled());
   });
   it('showing a hidden control removes it from hiddenControlIds', async () => {
     mount({ pageOver: { hiddenControlIds: ['edr_coverage', 'disk_encryption'] } });
     fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
-    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: ['disk_encryption'] }));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: ['disk_encryption'], expectedRevision: 3 }));
   });
   it('W2: an inherited (null) page value displays the EFFECTIVE value', () => {
     mount({ pageOver: { showPercentages: null, hiddenControlIds: null }, effectiveOver: { showPercentages: true, hiddenControlIds: ['disk_encryption'] } });
@@ -72,12 +74,12 @@ describe('TrustControlsSection', () => {
   it('W2: toggling an inherited value writes an explicit page value', async () => {
     mount({ pageOver: { showPercentages: null }, effectiveOver: { showPercentages: true } });
     fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
-    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showPercentages: false }));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showPercentages: false, expectedRevision: 3 }));
   });
   it('toggling percentages sends showPercentages: true', async () => {
     mount();
     fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
-    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showPercentages: true }));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showPercentages: true, expectedRevision: 3 }));
   });
   it('reverts the optimistic toggle when the save fails', async () => {
     api.updateTrustPage.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
@@ -121,14 +123,14 @@ describe('TrustControlsSection', () => {
       const onReload = mountWithSources({ showDeviceCount: 'page', showManagedBy: 'template' });
       expect(screen.queryByTestId('trust-reset-showManagedBy')).toBeNull();
       fireEvent.click(screen.getByTestId('trust-reset-showDeviceCount'));
-      await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showDeviceCount: null }));
+      await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { showDeviceCount: null, expectedRevision: 3 }));
       await waitFor(() => expect(onReload).toHaveBeenCalled());
     });
 
     it('resetting the hidden-controls list sends hiddenControlIds: null', async () => {
       mountWithSources({ hiddenControlIds: 'page' }, { hiddenControlIds: ['edr_coverage'] });
       fireEvent.click(screen.getByTestId('trust-reset-hiddenControlIds'));
-      await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: null }));
+      await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { hiddenControlIds: null, expectedRevision: 3 }));
     });
 
     it('a toggle flipped locally reads as set for this organization while the save is in flight', async () => {
@@ -144,5 +146,81 @@ describe('TrustControlsSection', () => {
       mountWithSources({ showDeviceCount: 'page' }, {}, false);
       expect(screen.getByTestId('trust-reset-showDeviceCount')).toBeDisabled();
     });
+  });
+});
+
+describe('TrustControlsSection: a change made elsewhere is not written over', () => {
+  const stale = () => new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 });
+  const answer = (over: Record<string, unknown>) => new Response(JSON.stringify({ data: { page: page(over) } }), { status: 200 });
+  const el = (over: Record<string, unknown>, onReload: () => Promise<void> = async () => {}) => (
+    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state(over) as never} controls={controls as never} canWrite onReload={onReload} />
+  );
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('a list changed elsewhere refuses the switch: it goes back, says why and reads the page again', async () => {
+    api.updateTrustPage.mockResolvedValue(stale());
+    api.getTrustPage.mockResolvedValue(state({ hiddenControlIds: ['disk_encryption'], publicationRevision: 4 }));
+    const onReload = vi.fn(async () => {});
+    render(el({}, onReload));
+    fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('set back') })));
+    await waitFor(() => expect(screen.getByTestId('trust-control-switch-edr_coverage')).toHaveAttribute('aria-checked', 'true'));
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    expect(onReload).toHaveBeenCalled();
+  });
+
+  it('a change to something else does not refuse the switch: it is sent again with the new revision', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(stale()).mockResolvedValueOnce(answer({ hiddenControlIds: ['edr_coverage'], publicationRevision: 5 }));
+    api.getTrustPage.mockResolvedValue(state({ securityContactEmail: 'new@example.com', publicationRevision: 4 }));
+    render(el({}));
+    fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { hiddenControlIds: ['edr_coverage'], expectedRevision: 4 }));
+    expect(toast.showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('a switch stays as saved, and the next one goes on from it, when the reload brought nothing new', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(answer({ hiddenControlIds: ['edr_coverage'], publicationRevision: 4 }))
+      .mockResolvedValueOnce(answer({ hiddenControlIds: ['edr_coverage', 'disk_encryption'], publicationRevision: 5 }));
+    render(el({}));
+    fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
+    await waitFor(() => expect(screen.getByTestId('trust-control-switch-disk_encryption')).toBeEnabled());
+    expect(screen.getByTestId('trust-control-switch-edr_coverage')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByTestId('trust-control-switch-disk_encryption'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { hiddenControlIds: ['edr_coverage', 'disk_encryption'], expectedRevision: 4 }));
+  });
+
+  it('says the page could not be read again, not that this setting was changed, when that is what happened', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.updateTrustPage.mockResolvedValue(stale());
+    api.getTrustPage.mockRejectedValue(new Error('offline'));
+    render(el({}));
+    fireEvent.click(screen.getByTestId('trust-control-switch-edr_coverage'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('could not be read again') })));
+    await waitFor(() => expect(screen.getByTestId('trust-control-switch-edr_coverage')).toHaveAttribute('aria-checked', 'true'));
+    err.mockRestore();
+  });
+
+  it('a switch saved on the second try stays as saved when the reload brought nothing new; the next one is checked again', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(stale()).mockResolvedValueOnce(answer({ hiddenControlIds: ['edr_coverage'], publicationRevision: 5 })).mockResolvedValue(stale());
+    api.getTrustPage.mockResolvedValue(state({ publicationRevision: 4 }));
+    render(el({}));
+    const sw = screen.getByTestId('trust-control-switch-edr_coverage');
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sw).toBeEnabled());
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenNthCalledWith(3, orgFetch, 'o1', { showPercentages: true, expectedRevision: 3 }));
+  });
+
+  it('two quick clicks send one request', async () => {
+    let release: (r: Response) => void = () => {};
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    render(el({}));
+    const sw = screen.getByTestId('trust-control-switch-edr_coverage');
+    sw.click(); sw.click();
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    release(answer({ hiddenControlIds: ['edr_coverage'], publicationRevision: 4 }));
+    await waitFor(() => expect(sw).toBeEnabled());
   });
 });

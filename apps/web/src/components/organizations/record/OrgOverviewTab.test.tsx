@@ -629,7 +629,7 @@ describe('OrgOverviewTab — critical alert device link (ui-flow W03)', () => {
       subjectName: 'Microsoft 365 mail backup · Example organization' };
     const { container } = renderTab(BASE_SUMMARY, fetchFor({ alerts: () => json({ data: [workload] }) }));
     const chip = await screen.findByTestId('alert-subject-chip');
-    expect(chip).toHaveAttribute('href', '/backup');
+    expect(chip).toHaveAttribute('href', '/backup#overview&health.source=provider');
     expect(chip).toHaveTextContent(workload.subjectName);
     expect(screen.queryByTestId('device-record-link')).toBeNull();
     expect(container.querySelector('a[href*="/devices/null"]')).toBeNull();
@@ -1014,5 +1014,17 @@ describe('OrgOverviewTab — the critical alerts are the ones the tile counts', 
     fireEvent.click(within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' }));
     expect(navigateTo).toHaveBeenLastCalledWith(`/alerts${HASH}`);
     expect(applyOrgSwitch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgOverviewTab on a small screen', () => {
+  it('has no grid that grows with a long name', async () => {
+    renderTab({ ...BASE_SUMMARY, contacts: { count: 4, primary: null } }, fetchFor({}));
+    await screen.findByTestId('org-overview-account-tier');
+    // Without a column of its own below the breakpoint a grid is as wide as its longest line (#14905).
+    const open = [...document.querySelectorAll('[class*="grid-cols-"]')].filter(
+      (grid) => !/(^| )grid-cols-/.test(grid.className),
+    );
+    expect(open.map((grid) => grid.className)).toEqual([]);
   });
 });

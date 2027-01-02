@@ -55,3 +55,11 @@ describe('TierOverviewMatrix — tool display names (#10197)', () => {
     expect(labels.filter((label) => label.includes('Operator'))).toEqual([]);
   });
 });
+
+describe('TierOverviewMatrix: names', () => {
+  it('names the filter', async () => {
+    await i18n.changeLanguage('en');
+    const { getByRole } = render(<TierOverviewMatrix />);
+    expect(getByRole('textbox')).toHaveAccessibleName('Filter tools...');
+  });
+});

@@ -434,6 +434,24 @@ describe('InvoiceDetail', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
     expect(screen.getByTestId('invoice-stripe-nudge')).toBeInTheDocument();
     expect(screen.getByTestId('invoice-pay-link')).toBeInTheDocument();
+    expect(within(screen.getByTestId('invoice-stripe-nudge')).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/integrations#stripe');
+  });
+
+  it('does not ask to connect Stripe when the connection could not be read', async () => {
+    render(<InvoiceDetail detail={{ ...issued, stripeConnected: null }} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
+    expect(screen.queryByTestId('invoice-stripe-nudge')).toBeNull();
+    expect(screen.getByTestId('invoice-pay-link')).toBeInTheDocument();
+  });
+
+  it('offers no Stripe set-up to someone who may not connect it', async () => {
+    authPerms.permissions = [{ resource: 'invoices', action: 'read' }, { resource: 'invoices', action: 'write' }, { resource: 'invoices', action: 'send' }];
+    try {
+      render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+      expect(within(await screen.findByTestId('invoice-stripe-nudge')).queryByRole('link')).toBeNull();
+    } finally {
+      authPerms.permissions = [{ resource: '*', action: '*' }];
+    }
   });
 
   it('shows a dashed empty state with an Editor CTA on an empty draft (no CTA once issued)', async () => {
@@ -730,6 +748,17 @@ describe('InvoiceDetail — QuickBooks accounting sync rail card', () => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
     expect(screen.queryByTestId('invoice-detail-accounting-sync')).not.toBeInTheDocument();
+  });
+
+  it('offers the push of the list on an invoice that was never pushed', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/accounting/providers') return json(activeQuickbooksProviders);
+      if (input.endsWith('/payments')) return json({ data: [] });
+      return json({ data: {} });
+    });
+    render(<InvoiceDetail detail={{ ...issued, accountingSync: null }} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-accounting-sync-push'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/accounting/quickbooks/invoices/inv-1/push', expect.objectContaining({ method: 'POST' })));
   });
 
   // Ruling R9: the card's post-Issue watch is what refetches the invoice until

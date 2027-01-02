@@ -2,7 +2,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
-const api = vi.hoisted(() => ({ updateTrustPage: vi.fn() }));
+const api = vi.hoisted(() => ({ updateTrustPage: vi.fn(), getTrustPage: vi.fn() }));
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => toast);
 vi.mock('@/lib/api/trustPage', () => api);
 vi.mock('@/components/common/RichTextEditor', () => ({
   default: ({ value, onChange, testId }: { value: string; onChange: (h: string) => void; testId: string }) => (
@@ -29,12 +31,12 @@ const mount = (canWrite = true, pg: Record<string, unknown> = page, effective = 
 
 describe('TrustContentSection', () => {
   beforeEach(() => { vi.clearAllMocks(); api.updateTrustPage.mockResolvedValue(new Response(JSON.stringify({ data: {} }), { status: 200 })); });
-  it('saves intro, contact and website', async () => {
+  it('saves what was changed: contact and website', async () => {
     const onReload = mount();
     fireEvent.change(screen.getByTestId('trust-content-contact'), { target: { value: 'sec@acme.test' } });
     fireEvent.change(screen.getByTestId('trust-content-website'), { target: { value: 'https://acme.test' } });
     fireEvent.click(screen.getByTestId('trust-content-save'));
-    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { introHtml: '<p>Hi</p>', securityContactEmail: 'sec@acme.test', websiteUrl: 'https://acme.test' }));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { securityContactEmail: 'sec@acme.test', websiteUrl: 'https://acme.test', expectedRevision: 3 }));
     await waitFor(() => expect(onReload).toHaveBeenCalled());
   });
   it("an emptied intro saves as the page's explicit '' (no intro), never null (inherit)", async () => {
@@ -114,5 +116,168 @@ describe('TrustContentSection', () => {
     fireEvent.change(screen.getByTestId('trust-content-intro'), { target: { value: 'x'.repeat(5001) } });
     expect(screen.getByTestId('trust-content-intro-error')).toHaveTextContent('too long');
     expect(screen.getByTestId('trust-content-save')).toBeDisabled();
+  });
+});
+
+describe('TrustContentSection: a change made elsewhere is not written over', () => {
+  const saved = (pg: Record<string, unknown>) => new Response(JSON.stringify({ data: { page: pg } }), { status: 200 });
+  const stale = () => new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 });
+  const stateOf = (pg: Record<string, unknown>) => ({ page: pg, effective: effectiveOf(pg) });
+  const el = (pg: Record<string, unknown>, onReload: () => Promise<void> = async () => {}) => (
+    <TrustContentSection orgId="o1" orgFetch={orgFetch} state={stateOf(pg) as never} canWrite onReload={onReload} />
+  );
+  const own = { ...page, securityContactEmail: 'old@example.com', websiteUrl: 'https://old.example.com' };
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const clickSave = () => fireEvent.click(screen.getByTestId('trust-content-save'));
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('sends only the changed field and the revision its values come from', async () => {
+    api.updateTrustPage.mockResolvedValue(saved({ ...own, introHtml: '<p>New</p>', publicationRevision: 4 }));
+    render(el(own));
+    expect(screen.getByTestId('trust-content-save')).toBeDisabled();
+    type('trust-content-intro', '<p>New</p>');
+    clickSave();
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { introHtml: '<p>New</p>', expectedRevision: 3 }));
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a field only the other side changed is taken over, and the own one is saved without a question', async () => {
+    const theirs = { ...own, securityContactEmail: 'new@example.com', publicationRevision: 4 };
+    api.updateTrustPage.mockResolvedValueOnce(stale()).mockResolvedValueOnce(saved({ ...theirs, introHtml: '<p>New</p>', publicationRevision: 5 }));
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-intro', '<p>New</p>');
+    clickSave();
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { introHtml: '<p>New</p>', expectedRevision: 4 }));
+    await waitFor(() => expect(screen.getByTestId('trust-content-contact')).toHaveValue('new@example.com'));
+    expect(screen.getByTestId('trust-content-taken-over')).toHaveTextContent('Security contact email');
+    expect(screen.queryByTestId('trust-content-conflict-email')).toBeNull();
+  });
+
+  it('a field both changed shows both values; nothing is sent until the person chooses, and "keep mine" saves it', async () => {
+    const theirs = { ...own, securityContactEmail: 'theirs@example.com', publicationRevision: 4 };
+    api.updateTrustPage.mockResolvedValueOnce(stale()).mockResolvedValueOnce(saved({ ...theirs, securityContactEmail: 'mine@example.com', publicationRevision: 5 }));
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    const box = await screen.findByTestId('trust-content-conflict-email');
+    expect(box).toHaveTextContent('theirs@example.com');
+    expect(box).toHaveTextContent('mine@example.com');
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.getByTestId('trust-content-save')).toBeDisabled();
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('trust-content-conflict-email-keep'));
+    expect(screen.getByTestId('trust-content-contact')).toHaveFocus();
+    clickSave();
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { securityContactEmail: 'mine@example.com', expectedRevision: 4 }));
+  });
+
+  it('"use the saved value" takes the other value and leaves nothing to save', async () => {
+    const theirs = { ...own, websiteUrl: 'https://theirs.example.com', publicationRevision: 4 };
+    api.updateTrustPage.mockResolvedValueOnce(stale());
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-website', 'https://mine.example.com');
+    clickSave();
+    fireEvent.click(await screen.findByTestId('trust-content-conflict-website-use'));
+    expect(screen.getByTestId('trust-content-website')).toHaveValue('https://theirs.example.com');
+    expect(screen.queryByTestId('trust-content-conflict-website')).toBeNull();
+    expect(screen.getByTestId('trust-content-save')).toBeDisabled();
+  });
+
+  it('shows a saved intro as text in the choice, never as markup', async () => {
+    const theirs = { ...own, introHtml: '<p>Their <strong>words</strong></p>', publicationRevision: 4 };
+    api.updateTrustPage.mockResolvedValueOnce(stale());
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-intro', '<p>Mine</p>');
+    clickSave();
+    const box = await screen.findByTestId('trust-content-conflict-intro');
+    expect(box).toHaveTextContent('Their words');
+    expect(box.querySelector('strong')).toBeNull();
+  });
+
+  it("another section's own save moves the revision on and keeps the typed text", async () => {
+    api.updateTrustPage.mockResolvedValue(saved({ ...own, securityContactEmail: 'mine@example.com', publicationRevision: 5 }));
+    const { rerender } = render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    rerender(el({ ...own, publicationRevision: 4 }));
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    clickSave();
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { securityContactEmail: 'mine@example.com', expectedRevision: 4 }));
+  });
+
+  it('goes on with the revision of its own save, and a late older answer does not put old values back', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(saved({ ...own, securityContactEmail: 'mine@example.com', publicationRevision: 4 }))
+      .mockResolvedValueOnce(saved({ ...own, securityContactEmail: 'mine@example.com', websiteUrl: 'https://mine.example.com', publicationRevision: 5 }));
+    const { rerender } = render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    rerender(el({ ...own }));
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    type('trust-content-website', 'https://mine.example.com');
+    await waitFor(() => expect(screen.getByTestId('trust-content-save')).toBeEnabled());
+    clickSave();
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { websiteUrl: 'https://mine.example.com', expectedRevision: 4 }));
+  });
+
+  it('keeps text typed while the save is under way, and sends one request for two clicks', async () => {
+    let release: (r: Response) => void = () => {};
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave(); clickSave();
+    type('trust-content-contact', 'mine2@example.com');
+    release(saved({ ...own, securityContactEmail: 'mine@example.com', publicationRevision: 4 }));
+    await waitFor(() => expect(screen.getByTestId('trust-content-save')).toBeEnabled());
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine2@example.com');
+    expect(screen.queryByTestId('trust-content-conflict-email')).toBeNull();
+  });
+
+  it('a value taken back while the save runs does not come back over a change made elsewhere', async () => {
+    let release: (r: Response) => void = () => {};
+    const theirs = { ...own, securityContactEmail: 'theirs@example.com', publicationRevision: 4 };
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    api.getTrustPage.mockResolvedValue(stateOf(theirs));
+    render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    type('trust-content-contact', 'old@example.com');
+    release(stale());
+    await waitFor(() => expect(screen.getByTestId('trust-content-contact')).toHaveValue('theirs@example.com'));
+    await waitFor(() => expect(screen.getByTestId('trust-content-contact')).toBeEnabled());
+    expect(api.updateTrustPage).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it.each(['conflict', 'unread'])('a save that ends with "%s" after the tab was left says so, with the section', async (end) => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let release: (r: Response) => void = () => {};
+    api.updateTrustPage.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+    if (end === 'conflict') api.getTrustPage.mockResolvedValue(stateOf({ ...own, securityContactEmail: 'theirs@example.com', publicationRevision: 4 }));
+    else api.getTrustPage.mockRejectedValue(new Error('offline'));
+    const { unmount } = render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    unmount();
+    release(stale());
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Page content: not saved/) })));
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+
+  it('keeps the typed text and says so when the page cannot be read again', async () => {
+    api.updateTrustPage.mockResolvedValueOnce(stale());
+    api.getTrustPage.mockRejectedValue(new Error('offline'));
+    render(el(own));
+    type('trust-content-contact', 'mine@example.com');
+    clickSave();
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('could not be read again') })));
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    await waitFor(() => expect(screen.getByTestId('trust-content-save')).toBeEnabled());
   });
 });

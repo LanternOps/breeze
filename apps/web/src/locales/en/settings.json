@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Run",
@@ -211,6 +212,7 @@
     "retentionAboveCeiling": "Your partner keeps outputs for at most {{days}} days.",
     "saved": "AI data policy saved",
     "failedToSave": "Failed to save AI data policy",
+    "failedToLoad": "The AI data policy could not be loaded",
     "partnerInheritDefault": "Breeze default: {{value}}",
     "readOnly": "You do not have permission to change these defaults.",
     "retentionKeepDays": "Keep for (days)",
@@ -224,7 +226,9 @@
     "transcriptClientLink": "Client AI retention settings",
     "transcriptAboveCeiling": "Your partner keeps technician AI conversations for at most {{days}} days.",
     "partnerTranscriptHelp": "Choose how long technician AI conversations are kept, or keep them forever. Organizations can only shorten this. Once retention enforcement is on, older conversations lose their messages, titles and tool details in the nightly run.",
-    "invalidDays": "Enter a whole number of days."
+    "invalidDays": "Enter a whole number of days.",
+    "save": "Save data policy",
+    "discard": "Discard"
   },
   "partnerServicePrincipals": {
     "title": "Service principals",
@@ -1012,7 +1016,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Enable centralized event log shipping",
+    "enable": "Forward the event logs of every organization",
     "endpoint": "Log endpoint URL",
     "indexPrefix": "Index Prefix",
     "apiKey": "API Key",
@@ -1021,7 +1025,7 @@
     "notSet": "Not set — orgs configure individually",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "When enabled, all child organizations will ship event logs to the configured endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave disabled to let each organization configure individually."
+    "description": "When on, the event logs of every organization are forwarded to this endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave it off to let each organization set its own."
   },
   "savedSecret": {
     "savedPlaceholder": "Saved — leave blank to keep",
@@ -1065,7 +1069,7 @@
   },
   "partnerSettingsCard": {
     "title": "Partner Settings",
-    "description": "Configure MSP defaults, business hours, and contact information."
+    "description": "Configure MSP defaults and contact information."
   },
   "partnerCompany": {
     "company": "Company",
@@ -1309,7 +1313,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Timezone, language, formats, hours"
+        "description": "Timezone, language and formats"
       },
       "defaults": {
         "label": "Defaults",
@@ -1317,7 +1321,7 @@
       },
       "security": {
         "label": "Security",
-        "description": "Passwords, sessions, MFA and IP allowlist"
+        "description": "Passwords, sessions, MFA, IP allowlist and approval security"
       },
       "remoteAccess": {
         "label": "Remote Access",
@@ -1445,6 +1449,7 @@
       "retentionDays": "Enter a whole number of days from 1 to 3650."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page and discard them?",
+    "approvalOnly": "On this tab you can change only {{card}}.",
     "knownGuests": {
       "added": "Known guest added",
       "removed": "Known guest removed"
@@ -1600,6 +1605,7 @@
     "recordsFqdn": "Full name",
     "recordsValue": "Value",
     "recordsPriority": "Priority",
+    "recordsCopyOne": "Copy: {{type}} {{name}}",
     "recordsCopied": "Copied to the clipboard",
     "recordsCopyFailed": "Could not copy. Select the value and copy it by hand.",
     "checkNow": "Check now",
@@ -1803,8 +1809,11 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze default)",
     "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpBreeze": "Leave blank for {{duration}} (Breeze default).",
+    "expiresAtHelpCapped": "Leave blank for {{duration}} (limited by partner).",
     "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
@@ -1837,7 +1846,8 @@
     "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",
     "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
     "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
-    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?"
+    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?",
+    "newKeyLabel": "New key, shown once"
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -1958,7 +1968,12 @@
     "localPart": "Inbound address local part",
     "domainNotConfigured": "The platform inbound domain isn't configured yet. Contact your administrator.",
     "domainNotConfiguredSelfHosted": "No platform inbound domain is configured, so an inbound address can't be generated. Set <var>TICKETS_INBOUND_DOMAIN</var> on your Breeze server and restart the API — see <docs>Inbound email-to-ticket setup</docs>. Alternatively, connect a Microsoft 365 shared mailbox — that path needs no inbound domain.",
-    "addressViaMailbox": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below — that path needs no inbound domain.",
+    "addressViaMailbox": {
+      "any": "No native inbound address is configured, but email is still arriving through your connected mailbox below. That path needs no inbound domain.",
+      "m365": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below. That path needs no inbound domain.",
+      "gmail": "No native inbound address is configured, but email is still arriving through your connected Google Workspace mailbox below. That path needs no inbound domain.",
+      "both": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 and Google Workspace mailboxes below. That path needs no inbound domain."
+    },
     "triageOrganization": "Default triage organization",
     "unknownSenders": "Unknown senders",
     "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, a contact of exactly one organization, or a reply to an existing ticket.",
@@ -2002,7 +2017,16 @@
     },
     "changeAddressTitle": "Change the inbound address?",
     "changeAddress": "Change address",
-    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}."
+    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}.",
+    "off": {
+      "address": "Email-to-ticket is off. Mail to this address does not become a ticket, and turning it on later does not bring it back.",
+      "mailboxes": "Email-to-ticket is off. Mail from your connected mailboxes does not become a ticket, and turning it on later does not bring it back.",
+      "m365": "Email-to-ticket is off. New mail in this mailbox is marked as read but does not become a ticket, and turning it on later does not change that.",
+      "gmail": "Email-to-ticket is off. New mail in this mailbox does not become a ticket, and turning it on later does not change that.",
+      "turnOn": "Turn on email-to-ticket",
+      "turnedOn": "Email-to-ticket is on",
+      "askSomebody": "Ask somebody who may change these settings to turn it on."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consent not completed",
@@ -2146,6 +2170,12 @@
   "orgApprovalSecurityTab": {
     "title": "Approval Security",
     "description": "Require technicians to verify with a registered device when approving. You can only raise the assurance level above the Breeze default — never lower it.",
+    "inForce": {
+      "device": "Approver device",
+      "required": "Required for every risk tier.",
+      "requiredFrom": "Required for every risk tier from {{date}}.",
+      "levels": "Level that an approval needs"
+    },
     "riskTiers": {
       "low": "Low risk",
       "medium": "Medium risk",
@@ -2176,11 +2206,10 @@
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
-      "save": "Could not save the approval-security policy.",
-      "unavailable": "No policy available."
+      "save": "Could not save the approval-security policy."
     },
-    "scopeNote": "These settings apply to every organization under your partner account, not only this one.",
-    "partnerSettingsLink": "Open the security section of Partner Settings"
+    "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
+    "partnerSettingsLink": "Open approval security in Partner settings"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit Log Retention",
@@ -2319,13 +2348,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Log Forwarding",
+    "title": "Event Logs",
     "description": "Forward collected event logs to an external Elasticsearch- or OpenSearch-compatible store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service) for long-term storage and analysis.",
     "save": "Save settings",
     "managedByPartner": "Managed by partner",
-    "disabledDescription": "Enable log forwarding above to configure connection settings.",
+    "partnerInForce": "Event logs of this organization go to the destination set in Partner settings. It is shown here and can be changed only there.",
+    "providerForwards": "Your service provider forwards the event logs of this organization. There is nothing to set here.",
+    "openPartnerSettings": "Open Event Logs in Partner settings",
+    "disabledDescription": "Turn on forwarding above to set the connection.",
     "enable": {
-      "title": "Enable log forwarding",
+      "title": "Forward event logs",
       "description": "When enabled, event logs are forwarded to your log store as each device reports them."
     },
     "connection": {
@@ -2347,6 +2379,8 @@
       "password": "Password",
       "passwordPlaceholder": "Enter password",
       "savedSecretPlaceholder": "Saved — leave blank to keep",
+      "partnerSecretPlaceholder": "Saved in Partner settings",
+      "notSet": "Not set",
       "credentialsDescription": "Credentials are stored encrypted. Existing credentials are masked when loaded."
     },
     "collection": {
@@ -2355,12 +2389,13 @@
       "link": "Go to Configuration Policies"
     },
     "toasts": {
-      "saved": "Log forwarding settings saved"
+      "saved": "Event log settings saved"
     },
     "errors": {
-      "loadForwarding": "Failed to load log forwarding settings",
+      "loadForwarding": "Failed to load event log settings",
+      "loadPartner": "Breeze could not read whether your partner forwards the event logs",
       "load": "Failed to load settings",
-      "saveForwarding": "Failed to save log forwarding settings",
+      "saveForwarding": "Failed to save event log settings",
       "save": "Failed to save settings"
     }
   },
@@ -2505,7 +2540,7 @@
         },
         "enableAssetCheckout": {
           "label": "Asset checkout",
-          "description": "Customers can check devices out and back in."
+          "description": "Adds a read-only Equipment page that lists the devices checked out to the signed-in person. Checking devices out or in is not possible in the portal yet."
         },
         "enableSelfService": {
           "label": "Self-service",
@@ -2521,6 +2556,13 @@
       "title": "Visibility",
       "description": "Choose which service insights this customer can see in the portal.",
       "enableAll": "Enable all visibility",
+      "notes": {
+        "needsOff": "Needs {{parent}}, which is off. Turn that on first.",
+        "needs": "Needs {{parent}}.",
+        "noEffect": "On, but it has no effect while {{parent}} is off.",
+        "alsoOff": "Also turned off, because they need this: {{names}}.",
+        "noPage": "No visible effect yet: the customer portal has no page for this. While it is on, portal logins can already read this data through the portal's interface (API)."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Devices",
@@ -2560,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Hardware health",
-          "description": "Show component health, events, disks and battery for your customer's machines."
+          "description": "Component health, events, disks and battery of your customer's machines."
         },
         "enableHardwareInventory": {
           "label": "Hardware inventory",
-          "description": "Show make, model, processor, memory, network adapters and connection counts for your customer's machines."
+          "description": "Make, model, processor, memory, network adapters and connection counts of your customer's machines."
         },
         "enablePerformanceMetrics": {
           "label": "Performance metrics",
-          "description": "Show read-only CPU, memory, disk and network performance trends for your customer's machines."
+          "description": "Read-only CPU, memory, disk and network performance trends of your customer's machines."
         },
         "enableSoftwareInventory": {
           "label": "Software inventory",
-          "description": "Show software name, version, vendor, installation date and last seen for your customer's devices."
+          "description": "Software name, version, vendor, installation date and last seen on your customer's devices."
         },
         "enableNetworkVisibility": {
           "label": "Network visibility",
@@ -2584,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Network alerts",
-          "description": "Show active alert counts and linked open tickets on network assets in the customer portal."
+          "description": "Active alert counts and linked open tickets of network assets."
         },
         "enablePatchDetail": {
           "label": "Patch detail",
-          "description": "Show every portal login of this organization each device's pending, installed and failed patches (title, severity, version, KB link). This reveals which machines are missing patches. Not turned on by Enable all visibility."
+          "description": "Each device's pending, installed and failed patches (title, severity, version, KB link), for every portal login of this organization. This reveals which machines are missing patches. Not turned on by Enable all visibility."
         },
         "enableVulnerabilityDetail": {
           "label": "Vulnerability detail",
-          "description": "Show every portal login of this organization each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status). This reveals which machines are vulnerable. Not turned on by Enable all visibility."
+          "description": "Each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status), for every portal login of this organization. This reveals which machines are vulnerable. Not turned on by Enable all visibility."
         },
         "enablePhysicalPlacement": {
           "label": "Physical placement",
@@ -2600,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Support hours",
-          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Requires Support usage. Not turned on by Enable all visibility."
+          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Not turned on by Enable all visibility."
         }
       }
     },
@@ -3142,7 +3184,73 @@
       "title": "AI agents are disabled on this server",
       "envFlag": "Set {{flag}} to let agents run. Until then every trigger is skipped.",
       "killSwitch": "The platform kill switch is engaged. Agents will not run until an administrator clears it.",
-      "skips": "{{total}} trigger(s) skipped recently — {{reasons}}"
+      "skips": "{{total}} trigger(s) skipped recently — {{reasons}}",
+      "reasons": {
+        "kill_switch_off": "agents were switched off on this server",
+        "no_effective_agent": "there is no active partner-wide agent of this kind",
+        "agent_disabled": "the agent is switched off",
+        "mode_off": "the agent's mode is Off",
+        "circuit_open": "the agent was paused after repeated runs that failed or needed attention",
+        "trigger_filter_mismatch": "outside what the agent reacts to",
+        "maintenance_window": "the device was in a maintenance window",
+        "cooldown": "the agent was still in its cooldown",
+        "max_concurrent_runs": "too many runs at once",
+        "max_runs_per_hour": "hourly limit for runs reached",
+        "org_budget_exceeded": "AI is off for this organization, or its budget or credits are used up",
+        "agent_daily_budget_exceeded": "the agent's daily budget is used up",
+        "duplicate": "a run for the same trigger already exists",
+        "ownership_mismatch": "the agent cannot be used for this run",
+        "device_not_in_org": "a device was not found in this organization",
+        "agent_profile_daily_budget_exceeded": "this type of run used up its share of the daily budget",
+        "max_concurrent_research_runs": "too many research runs at once",
+        "research_rate": "hourly limit for research runs reached",
+        "research_auto_cap": "hourly limit for automatic research reached",
+        "max_concurrent_verdict_runs": "too many alert checks at once",
+        "verdict_rate": "hourly limit for alert checks reached",
+        "max_concurrent_sweep_runs": "too many sweeps at once",
+        "sweep_rate": "hourly limit for sweeps reached",
+        "max_concurrent_narrative_runs": "too many weekly reports at once",
+        "narrative_rate": "hourly limit for weekly reports reached",
+        "max_concurrent_triage_runs": "too many ticket triage runs at once",
+        "triage_rate": "hourly limit for ticket triage reached",
+        "max_concurrent_design_runs": "too many fleet design runs at once",
+        "design_rate": "daily limit for fleet design runs reached",
+        "max_concurrent_patch_runs": "too many patch runs at once",
+        "patch_rate": "daily limit for patch runs reached",
+        "max_concurrent_assessment_runs": "too many Wisp assessments at once",
+        "assessment_rate": "hourly limit for Wisp assessments reached",
+        "max_concurrent_troubleshoot_runs": "too many device troubleshooting runs at once",
+        "troubleshoot_rate": "hourly limit for device troubleshooting reached",
+        "troubleshoot_requires_grant": "device troubleshooting needs a Wisp grant",
+        "max_concurrent_ticket_work_runs": "too many ticket runs at once",
+        "ticket_work_rate": "hourly limit for ticket runs reached",
+        "ticket_work_requires_ticket_device": "the run did not start from a ticket with a device",
+        "ticket_work_run_active": "another run for the ticket is already waiting or running",
+        "ticket_work_ceiling": "the ticket reached its limit of runs",
+        "ticket_work_device_changed": "the ticket is gone or no longer linked to the device",
+        "assessment_requires_grant": "the assessment needs a Wisp grant",
+        "analysis_not_available": "this analysis is not available",
+        "external_processing_disabled": "processing outside Breeze is switched off",
+        "workspace_capability_missing": "the agent may not use the analysis tools",
+        "analysis_region_unavailable": "this server has no valid region set for analysis",
+        "max_concurrent_analysis_runs": "too many analyses at once",
+        "analysis_rate": "hourly limit for analyses reached",
+        "compute_budget_exceeded": "not enough of the daily compute budget is left",
+        "compute_credits_exhausted": "AI is not part of the organization's plan, or its credits are used up",
+        "too_many_input_devices": "too many devices were selected",
+        "frame_too_large": "the analysis covers too many devices",
+        "site_not_in_scope": "the site is missing or outside what the analysis may cover",
+        "frame_empty": "there is no device to analyze",
+        "analysis_continuation_not_found": "the earlier analysis cannot be continued",
+        "analysis_chain_too_long": "the analysis reached its limit of continuations, or its first run is gone",
+        "analysis_chain_budget_exceeded": "not enough budget is left to continue the analysis",
+        "workspace_unavailable": "the analysis workspace is not available right now",
+        "model_unavailable": "the agent's AI model cannot be used right now",
+        "proven_fix_available": "a proven fix was already known",
+        "grant_inactive": "the Wisp grant cannot be used",
+        "grant_org_out_of_ceiling": "the Wisp grant does not cover this organization",
+        "alert_has_no_device": "the alert is not about a device"
+      }
     },
     "reenableNote": "Restored, switched off. Review its policy, then turn it on.",
     "chipLabels": {
@@ -3304,7 +3412,7 @@
       "protectedPaths": "Protected paths",
       "protectedRegistryKeys": "Protected registry keys",
       "maxRunsPerHour": "Max runs per hour",
-      "maxBudgetCentsPerDay": "Daily budget (cents)",
+      "maxBudgetCentsPerDay": "Daily budget ($)",
       "wallClockSeconds": "Max run duration (seconds)",
       "maxFleetPercentPerDay": "Max fleet share per day (%)",
       "cooldownSeconds": "Per-device cooldown (seconds)",
@@ -3722,6 +3830,7 @@
           "decisionsToday": "{{count}} of {{max}} policy decisions today",
           "partialNote": "Partial accounting while unattended policy authorization is disabled — this may understate actual exposure.",
           "unavailable": "No active agent policy for this run's organization.",
+          "loadFailed": "The budget could not be loaded.",
           "loading": "Loading budget…"
         },
         "scope": {
@@ -5628,15 +5737,15 @@
           "hint": "Upper bound on research started automatically from high and critical alerts. 0 turns automatic research off."
         },
         "researchQuickBudgetCentsPerRun": {
-          "label": "Quick research budget (cents)",
+          "label": "Quick research budget ($)",
           "hint": "Spending cap for one quick research run."
         },
         "researchDeepBudgetCentsPerRun": {
-          "label": "Deep research budget (cents)",
+          "label": "Deep research budget ($)",
           "hint": "Spending cap for one deep research run."
         },
         "maxBudgetCentsPerDay": {
-          "label": "Daily research spend (cents)",
+          "label": "Daily research spend ($)",
           "hint": "Total spending cap per day across all of this agent's runs."
         }
       }
@@ -5716,6 +5825,16 @@
     "organization": "Organization",
     "selectOrganization": "Select an organization…",
     "organizationRequired": "Pick the organization this key belongs to",
+    "errors": {
+      "nameRequired": "Enter a name",
+      "nameTooLong": "The name can have at most 100 characters",
+      "expirationRequired": "Pick an expiration date, or choose “Never expires”",
+      "expirationInvalid": "Enter a valid expiration date",
+      "expirationPast": "Expiration date must be today or later",
+      "rateLimitInvalid": "The rate limit must be 1 or more",
+      "scopesRequired": "Select at least one scope",
+      "rateLimitWhole": "Enter a whole number, 1 or more"
+    },
     "readCustomFieldValues": "Read the custom field values of devices",
     "writeCustomFieldValues": "Change the custom field values of devices",
     "closeWithoutCopying": "Close without copying the key?"
@@ -5840,6 +5959,8 @@
     "ssoVerified": "Identity verified. Register this device within 5 minutes."
   },
   "cannedResponsesCard": {
+    "newTitle": "New canned response",
+    "editTitle": "Edit canned response",
     "cannedResponses": "Canned responses",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Reusable reply templates with merge variables. Shared across all of your technicians.",
     "new": "New",
@@ -5919,8 +6040,10 @@
     "couldNotLoadThisBundleSComponentsReopenTheItemToRetrySav": "Could not load this bundle’s components. Reopen the item to retry — saving now is disabled to avoid wiping the bundle.",
     "noComponentsYetAddTheItemsThisBundleIncludes": "No components yet. Add the items this bundle includes.",
     "selectItem": "Select item…",
-    "quantity": "Quantity",
-    "removeComponent": "Remove component",
+    "componentNumber": "Component {{number}}",
+    "quantityOf": "Quantity: {{item}}",
+    "removeComponentNamed": "Remove component: {{item}}",
+    "showThisLineOnTheInvoiceOf": "Show this line on the invoice: {{item}}",
     "showThisLineOnTheInvoice": "Show this line on the invoice",
     "perOrganizationPricing": "Per-organization pricing",
     "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Override the base unit price for one organization. Every other organization is billed the catalog price.",
@@ -5964,10 +6087,13 @@
     "priceBook": "Price book",
     "addCurrencyPrice": "Add a price in another currency…",
     "removePrice": "Remove {{currency}} price",
+    "unitPriceIn": "Unit price: {{currency}}",
+    "productImageUrl": "Address of the product image",
     "priceCurrency": "Price currency",
     "costCurrency": "Cost currency",
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "overrideCurrency": "Override currency",
+    "overrideOrganization": "Organization for the override price",
     "noPricesYet": "No prices yet. Add at least one currency.",
     "loadingPartnerCurrency": "Loading partner currency…",
     "partnerCurrencyUnavailable": "Could not load your partner currency.",
@@ -6110,8 +6236,6 @@
     "lastUsed": "Last used",
     "never": "Never",
     "requestFailed": "Request failed ({{status}})",
-    "notEnabledTitle": "Connected apps are not enabled on this server",
-    "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
     "revokeConfirm": "Revoke access for {{name}}? Their access token will stop working within 10 minutes.",
     "revokeConfirmPeople_one": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and this person must authorize it again to go on.",
     "revokeConfirmPeople_other": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and each of them must authorize it again to go on.",
@@ -6311,6 +6435,7 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
+    "tourReset": "Tour reset. It will appear on your next page load.",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
@@ -6630,6 +6755,8 @@
     "yourClientId": "your-client-id",
     "clientSecret": "Client Secret",
     "yourClientSecret": "your-client-secret",
+    "showClientSecret": "Show client secret",
+    "hideClientSecret": "Hide client secret",
     "leaveBlankToKeepExisting": "(leave blank to keep existing)",
     "scopes": "Scopes",
     "openidProfileEmail": "openid profile email",
@@ -6801,6 +6928,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
+    "marginSummary": "Margin {{margin}} · Markup {{markup}} · Profit {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX settings failed to load.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX settings saved",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX connection test succeeded",
@@ -6862,7 +6990,8 @@
     "lastTestSucceeded": "Last test succeeded",
     "lastTestFailed": "Last test failed",
     "configured": "Configured",
-    "notConfigured": "Not configured"
+    "notConfigured": "Not configured",
+    "belowCost": "{{summary}} — selling below cost"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
@@ -7000,6 +7129,7 @@
     "languageLoadFailed": "Preference saved, but the language failed to load — showing English. Check your connection and try again."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Enter a whole number of minutes from 1 to 1440, or leave it empty.",
     "defaultTimeEntryMinutes": "Default time entry (minutes)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA minutes and hourly rate must be numbers.",
     "categoryUpdated": "Category updated",
@@ -7041,7 +7171,6 @@
     "inactive": "Inactive",
     "deactivate": "Deactivate",
     "activate": "Activate",
-    "slaMinutesMustBeNumbers": "SLA minutes must be numbers.",
     "categorySlaOverridesOrgNote": "This SLA takes priority over any org-level SLA override for tickets in this category."
   },
   "ticketPrioritiesTab": {
@@ -7117,6 +7246,7 @@
     "routing": "Routing"
   },
   "ticketFormsCard": {
+    "editTitle": "Edit intake form",
     "heading": "Intake forms",
     "subheading": "Custom fields collected when a ticket is created. Share one form across all organizations or scope it to a single org.",
     "newForm": "New form",
@@ -7192,7 +7322,8 @@
     "categoryFallback": "Category",
     "edit": "Edit",
     "delete": "Delete",
-    "confirmDelete": "Confirm delete",
+    "deleteTitle": "Delete intake form?",
+    "deleteMessage": "\"{{name}}\" can no longer be filled in on new tickets. Tickets that already have its answers keep them. It can't be restored.",
     "validation": {
       "nameRequired": "Name is required.",
       "selectOrgRequired": "Select an organization for an organization-scoped form.",
@@ -7318,18 +7449,18 @@
       "security": "Security",
       "securityDescription": "Access policies and MFA",
       "approvalSecurity": "Approval Security",
-      "approvalSecurityDescription": "Step-up verification",
+      "approvalSecurityDescription": "The rule for the whole partner account",
       "remoteAccess": "Remote Access",
       "remoteAccessDescription": "VNC, proxy, tunnels",
       "eventLogs": "Event Logs",
-      "eventLogsDescription": "Forwarding and retention",
+      "eventLogsDescription": "Forwarding to your log store",
       "auditRetention": "Audit Retention",
       "auditRetentionDescription": "How long audit logs are kept",
       "communications": "Communications",
       "notifications": "Notifications",
       "notificationsDescription": "Email, Slack, webhooks",
       "ticketing": "Ticketing",
-      "ticketingDescription": "SLA and billing overrides",
+      "ticketingDescription": "SLA, business hours and customer approval",
       "ai": "AI",
       "aiDescription": "Breeze AI budget, rate limits and approval mode"
     },
@@ -7499,6 +7630,7 @@
       "decreaseBlocked": "This commitment does not allow quantity decreases.",
       "cancelBlocked": "This commitment does not allow early cancellation.",
       "confirmCancel": "Stage cancellation for {{product}}?",
+      "confirmDetail": "Subscription {{subscription}}, quantity: {{quantity}}",
       "feeWarning": "Pax8 reports that an early-cancellation fee applies.",
       "confirm": "Stage cancellation",
       "keep": "Keep subscription"
@@ -7535,7 +7667,7 @@
       "editProvisioning": "Provisioning details",
       "saveDetails": "Save details",
       "cancelEdit": "Cancel",
-      "reviewSubmit": "Preflight and submit",
+      "reviewSubmit": "Review and submit",
       "reconcile": "Reconcile",
       "completed": "Order completed"
     },
@@ -7554,7 +7686,6 @@
       "lineAdded": "Product added to the order",
       "lineUpdated": "Provisioning details saved",
       "lineRemoved": "Order line removed",
-      "preflightPassed": "Pax8 preflight passed",
       "submitted": "Pax8 order submitted",
       "submitNeedsAttention": "Pax8 order finished with items that need attention",
       "reconciled": "Pax8 order reconciled"
@@ -7573,7 +7704,30 @@
       "removeLine": "The order line could not be removed.",
       "preflight": "Pax8 preflight failed.",
       "submit": "The Pax8 order could not be submitted.",
-      "reconcile": "The Pax8 order could not be reconciled."
+      "reconcile": "The Pax8 order could not be reconciled.",
+      "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again.",
+      "orderChanged": "This order has changed since you opened it. Nothing was ordered. Look at it again before you submit it.",
+      "notOrdered": "The order could not be read again. Nothing was ordered. Try again.",
+      "nothingOrdered": "Nothing was ordered.",
+      "submitRefused": {
+        "restage": "A quantity change no longer fits the contract in Breeze. Remove it from the order and stage it again.",
+        "contractLineChanged": "A subscription in this order is linked to another contract line now. Remove it from the order and stage it again.",
+        "contractLineMissing": "The contract line of an item in this order no longer exists.",
+        "baseline": "The contract quantity could not be noted before the order. Try again.",
+        "running": "Another submit of this order is running or did not finish."
+      }
+    },
+    "submitQuestion": {
+      "title": "Place this order with Pax8?",
+      "message": "The order for {{customer}} goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "messageNoName": "The order for this organization goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "confirm": "Place order",
+      "quantity": "Quantity: {{quantity}}",
+      "checked": "Pax8 checked the new subscriptions and found no errors.",
+      "notChecked": "Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.",
+      "noPrice": "This page does not know what the whole order costs. You see it in Pax8.",
+      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID.",
+      "quantityChange": "Quantity: {{quantity}} (before: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -8283,6 +8437,7 @@
       "importFromRmm": "Import from another RMM",
       "addFirst": "Add your first custom field",
       "addChoice": "Add Choice",
+      "removeChoice": "Remove choice {{number}}",
       "createField": "Create Field",
       "saveChanges": "Save Changes",
       "deleteField": "Delete Field"
@@ -8353,6 +8508,8 @@
       "dropdownChoices": "Dropdown Choices",
       "choiceLabel": "Label",
       "choiceValue": "Value",
+      "choiceLabelNumbered": "Label of choice {{number}}",
+      "choiceValueNumbered": "Value of choice {{number}}",
       "minValue": "Minimum Value (optional)",
       "maxValue": "Maximum Value (optional)",
       "maxLength": "Max Length (optional)",
@@ -8394,6 +8551,7 @@
     "object": "known guests",
     "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
+    "removeGuest": "Remove: {{label}}",
     "removeConfirm": {
       "title": "Remove known guest?",
       "message": "Remove {{label}} ({{mac}})? Devices with this MAC address will no longer be approved automatically across your managed organizations."
@@ -9205,7 +9363,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Character-key shortcuts",
-    "description": "Single-key shortcuts such as g then d, c then c, /, ? and the ticket queue keys. Turn off if they conflict with a screen reader or speech input. Ctrl/Cmd+K is not affected.",
+    "description": "Single-key shortcuts such as g then d, c then c, /, ? and the ticket queue keys. Turn off if they conflict with a screen reader or speech input. Ctrl/Cmd+K, the arrow keys, Home, End and Enter are not affected.",
     "label": "Enable character-key shortcuts",
     "enabledToast": "Character-key shortcuts turned on",
     "disabledToast": "Character-key shortcuts turned off",
@@ -9858,7 +10016,6 @@
       "addin_user": "AI for Office add-in"
     },
     "selectAll": "Select all requests",
-    "selectOne": "Select the request from {{email}}",
     "selectedElsewhere": "Selected on other pages: {{count}}",
     "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
@@ -9866,9 +10023,7 @@
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",
     "actions": {
       "approve": "Approve",
-      "deny": "Deny",
-      "approveSelected": "Approve selected ({{count}})",
-      "denySelected": "Deny selected ({{count}})"
+      "deny": "Deny"
     },
     "results": {
       "accountExists": "Already has an account",
@@ -10112,5 +10267,9 @@
     "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
     "saved": "Preferred remote tool saved.",
     "saveFailed": "Failed to save your preferred remote tool"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Delete key date?"
   }
 }

@@ -144,7 +144,7 @@
         "cpuUtilization": "Utilisation du CPU",
         "diskUsage": "Utilisation du disque",
         "memoryUtilization": "Utilisation de la mémoire",
-        "networkThroughput": "Débit réseau, entrant uniquement"
+        "networkThroughput": "Débit réseau, entrant uniquement (octets/s)"
       },
       "metricTypes": {
         "performance": "Performances"
@@ -1529,7 +1529,9 @@
       "otherOrgs": "d'autres organisations"
     },
     "reportExport": {
-      "deviceGroups": "Groupes d'appareils : {{names}}"
+      "deviceGroups": "Groupes d'appareils : {{names}}",
+      "noData": "Aucune donnée à exporter",
+      "slaSummaryUnreadable": "Cette exécution du rapport SLA n’a pas de résumé lisible ; ses manquements ne peuvent donc pas être exportés."
     }
   }
 }

@@ -52,3 +52,12 @@ describe('TicketPushoverSettings', () => {
     await waitFor(() => expect(mocks.fetchWithAuth.mock.calls[1]![1]).toMatchObject({ method: 'DELETE' }));
   });
 });
+
+describe('TicketPushoverSettings: names', () => {
+  it('names the key', async () => {
+    mocks.fetchWithAuth.mockResolvedValueOnce(ok({ userKeySet: false }));
+    render(<TicketPushoverSettings />);
+    await waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('ticket-pushover-key')).toHaveAccessibleName('30-character Pushover user key');
+  });
+});

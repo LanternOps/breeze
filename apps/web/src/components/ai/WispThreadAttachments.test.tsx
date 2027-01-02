@@ -143,3 +143,11 @@ describe('WispThreadAttachments', () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('WispThreadAttachments: names', () => {
+  it('names the text box and its label field', async () => {
+    render(<Attachments wisp={wisp} />);
+    expect(await screen.findByTestId('wisp-attachment-paste')).toHaveAccessibleName('Paste text');
+    expect(screen.getByTestId('wisp-attachment-label')).toHaveAccessibleName('Label');
+  });
+});

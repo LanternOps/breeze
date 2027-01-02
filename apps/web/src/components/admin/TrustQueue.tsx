@@ -12,22 +12,11 @@ import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
 import '../../lib/i18n';
 import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassifierBanner';
-import { TrustQueueList, trustStateLabel, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
-import { TrustActionDialog, type TrustAction } from './TrustActionDialog';
+import { TrustQueueList, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
+import { TrustActionDialog, withReasonLost, type TrustAction } from './TrustActionDialog';
+import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
+import { codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
-
-/** What a suspension could not end, with what to do about it. The server says it beside its yes. */
-type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
-
-function leftoversText(t: TFunction<'admin'>, name: string, left: SuspendLeftovers | null | undefined): string | null {
-  const sessions = left?.remoteSessionTeardownFailures ?? 0;
-  const parts = [
-    left?.billingCancelFailed && t('admin.trustQueue.leftovers.subscription'),
-    left?.billingCheckoutsCloseFailed && t('admin.trustQueue.leftovers.checkouts'),
-    sessions > 0 && t('admin.trustQueue.leftovers.sessions', { count: sessions }),
-  ].filter(Boolean);
-  return parts.length > 0 ? t('admin.trustQueue.leftovers.message', { name, rest: parts.join(' ') }) : null;
-}
 
 const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
   ? t('admin.trustQueue.errors.approve')
@@ -52,13 +41,15 @@ export default function TrustQueue() {
   const [rows, setRows] = useState<TrustQueueRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>('loading');
+  /** The last read was refused with this code, which asks for a second factor. */
+  const [factorCode, setFactorCode] = useState<unknown>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   /** A further page that could not be read; the rows already loaded stay. */
   const [moreError, setMoreError] = useState<LoadError | null>(null);
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
 
   const [question, setQuestion] = useState<Question | null>(null);
-  const { busy, error: questionError, run, clearError } = useDialogAction();
+  const { busy, error: questionError, errorCode: questionCode, run, clearError } = useDialogAction();
   const rootRef = useRef<HTMLDivElement>(null);
   // A partner who leaves the queue takes the button with them.
   const keepFocus = useFocusAfterAction(rootRef);
@@ -66,7 +57,7 @@ export default function TrustQueue() {
   const keptReasons = useRef(new Map<string, string>());
 
   const readingMore = useRef(false);
-  /** A 401 or 403 ended the page. An answer that arrives after it is older, and changes nothing. */
+  /** A signed-out session, or a 403 that does not ask for a second factor, ended the page. An answer that arrives after it is older, and changes nothing. */
   const lostAccess = useRef(false);
   const endPage = useCallback(() => {
     lostAccess.current = true;
@@ -79,10 +70,16 @@ export default function TrustQueue() {
     errorInWindow.current = question ? questionError : null;
   }, [question, questionError]);
   /** A refusal is shown in its window. Once the page has ended there is none, so a toast says why. */
-  const inWindow = (options: DialogActionOptions, endsPage: (status: number) => boolean): DialogActionOptions => ({
-    suppressErrorToast: (status, ...rest) =>
-      !lostAccess.current && !endsPage(status) && (options.suppressErrorToast?.(status, ...rest) ?? false),
+  const inWindow = (options: DialogActionOptions): DialogActionOptions => ({
+    suppressErrorToast: (status, code, ...rest) =>
+      !lostAccess.current && !endsAdminPage(status, code) && (options.suppressErrorToast?.(status, code, ...rest) ?? false),
   });
+  /** Sends what the open window asks for. Closes it when that worked, and ends the page when the person may not be here. */
+  const attempt = async (fallback: string, request: (options: DialogActionOptions) => Promise<void>) => {
+    const result = await run(fallback, (options) => request(inWindow(options)));
+    if (result.ok) setQuestion(null);
+    else if (endsAdminPage(result.status, result.code)) endPage();
+  };
 
   const loadPage = useCallback(async (cursor?: string) => {
     // One further page at a time: Load more and reading on can ask for the same one.
@@ -91,6 +88,7 @@ export default function TrustQueue() {
     if (cursor) setLoadingMore(true);
     else setLoadState('loading');
     setMoreError(null);
+    setFactorCode(null);
 
     try {
       // Cards are requested with each bounded page. Expansion is therefore
@@ -98,7 +96,16 @@ export default function TrustQueue() {
       const url = `/admin/trust/queue?limit=50&card=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
       const response = await fetchWithAuth(url);
       if (lostAccess.current) return;
-      if (response.status === 401 || response.status === 403) {
+      const refusal: unknown = response.status === 403 ? await response.json().catch(() => null) : null;
+      if (lostAccess.current) return;
+      if (needsSecondFactor(response.status, codeOf(refusal))) {
+        setFactorCode(codeOf(refusal));
+        // Retry works once the person signed in again, in another tab too.
+        if (cursor) setMoreError({ kind: 'error', retryable: true });
+        else setLoadState('error');
+        return;
+      }
+      if (endsAdminPage(response.status, codeOf(refusal))) {
         // The window goes with the page, and nobody may have read it yet.
         if (errorInWindow.current) showToast({ type: 'error', message: errorInWindow.current });
         endPage();
@@ -152,10 +159,7 @@ export default function TrustQueue() {
       setQuestion({ kind: 'override', row, reason });
       return;
     }
-    const result = await run(failedText(t, action), (options) =>
-      send(row, action, { reason, confirmEmail }, inWindow(options, (status) => status === 403)));
-    if (result.ok) setQuestion(null);
-    else if (result.status === 401 || result.status === 403) endPage();
+    await attempt(failedText(t, action), (options) => send(row, action, { reason, confirmEmail }, options));
   };
 
   /** Sends the action and shows its outcome in the row. Throws when it is refused. */
@@ -181,7 +185,7 @@ export default function TrustQueue() {
     const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
-      const message = action === 'suspend' ? leftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
+      const message = action === 'suspend' ? suspendLeftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
       if (message) showToast({ type: 'warning', duration: 0, message });
     };
 
@@ -195,7 +199,7 @@ export default function TrustQueue() {
       errorFallback: failedText(t, action),
       friendly: (code) => code === 'partial_suspend'
         ? t('admin.trustQueue.partialSuspend', { name: row.name })
-        : undefined,
+        : secondFactorText(t, code),
       successMessage: action === 'approve'
         ? t('admin.trustQueue.done.approve')
         : action === 'restrict'
@@ -230,6 +234,7 @@ export default function TrustQueue() {
         body: JSON.stringify({ flagIds: restorable.flags.map((flag) => flag.id) }),
       }),
       errorFallback: t('admin.trustQueue.errors.restore'),
+      friendly: (code) => secondFactorText(t, code),
       successMessage: t('admin.trustQueue.done.restore'),
     });
     if (trustState === 'trusted') {
@@ -249,11 +254,8 @@ export default function TrustQueue() {
   };
 
   const confirmed = async (asked: Exclude<Question, { kind: 'action' }>) => {
-    const result = asked.kind === 'override'
-      ? await run(failedText(t, 'approve'), (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, inWindow(options, () => false)))
-      : await run(t('admin.trustQueue.errors.restore'), (options) => sendRestore(asked.row, asked.restorable, inWindow(options, () => false)));
-    if (result.ok) setQuestion(null);
-    else if (result.status === 401) endPage();
+    if (asked.kind === 'override') await attempt(failedText(t, 'approve'), (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, options));
+    else await attempt(t('admin.trustQueue.errors.restore'), (options) => sendRestore(asked.row, asked.restorable, options));
   };
 
   if (loadState === 'unauthorized') {
@@ -268,7 +270,7 @@ export default function TrustQueue() {
 
       <StateRegion label={t('admin.trustQueue.title')} className="space-y-6">
       {loadState === 'error' ? (
-        <ErrorState testId="trust-queue-error" title={t('admin.trustQueue.loadFailed')} onRetry={() => void loadPage()} />
+        <ErrorState testId="trust-queue-error" title={t('admin.trustQueue.loadFailed')} message={secondFactorText(t, factorCode)} onRetry={() => void loadPage()} />
       ) : loadState === 'loading' || (readOn && !moreError) ? (
         <LoadingState layout="rows" columns={6} label={t('admin.trustQueue.loading')} testId="trust-queue-loading" />
       ) : readOn ? null : rows.length === 0 ? (
@@ -287,7 +289,7 @@ export default function TrustQueue() {
           testId="trust-queue-more-error"
           kind={moreError.kind === 'timeout' ? 'timeout' : 'error'}
           title={t('admin.trustQueue.loadMoreFailed')}
-          message={moreError.message}
+          message={secondFactorText(t, factorCode) ?? moreError.message}
           onRetry={moreError.retryable ? () => void loadPage(nextCursor) : undefined}
         />
       )}
@@ -314,6 +316,7 @@ export default function TrustQueue() {
           initialReason={(question.action === 'approve' && keptReasons.current.get(question.row.id)) || ''}
           busy={busy}
           error={questionError}
+          errorCode={questionCode}
           onClose={() => setQuestion(null)}
           onConfirm={(reason, confirmEmail) => void answered(question, reason, confirmEmail)}
         />
@@ -332,7 +335,7 @@ export default function TrustQueue() {
           title={question.kind === 'override' ? t('admin.trustQueue.override.title', { name: question.row.name }) : t('admin.trustQueue.restore.title', { name: question.row.name })}
           message={question.kind === 'override'
             ? t('admin.trustQueue.override.message', { name: question.row.name })
-            : t('admin.trustQueue.restore.message', { name: question.row.name, state: trustStateLabel(t, question.restorable.previousTrustState) })}
+            : t('admin.trustQueue.restore.message', { name: question.row.name, state: codeLabel(t, 'trustState', question.restorable.previousTrustState) })}
           confirmLabel={question.kind === 'override' ? t('admin.trustQueue.override.confirm') : t('admin.trustQueue.actions.restore')}
           isLoading={busy}
           dialogTestId={`trust-queue-${question.kind}-dialog`}
@@ -343,7 +346,7 @@ export default function TrustQueue() {
               {question.kind === 'override' && (
                 <p className="[overflow-wrap:anywhere]"><span className="font-medium">{t('admin.trustQueue.override.reason')}</span> {question.reason}</p>
               )}
-              <DialogError message={questionError} />
+              <DialogError message={question.kind === 'override' ? withReasonLost(t, questionError, questionCode) : questionError} code={questionCode} />
             </div>
           )}
         </ConfirmDialog>

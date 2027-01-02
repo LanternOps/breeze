@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { useAuthStore } from '@/stores/auth';
-import BackupDestinationSection, { destinationPrefixError, emptyConfigForm } from './BackupDestinationSection';
+import BackupDestinationSection, { destinationPrefixError, emptyConfigForm, providerLabel } from './BackupDestinationSection';
 import { FeatureReadOnlyContext } from './featureEditing';
 
 // DBT-5: Chrome ignores `autoComplete="off"` on password-type inputs and
@@ -230,5 +230,61 @@ describe('BackupDestinationSection for a read-only viewer (#12469)', () => {
     expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Test/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New destination/ })).toBeInTheDocument();
+  });
+});
+
+describe('Test connection keeps its name', () => {
+  const config = { id: 'cfg-1', name: 'Primary', provider: 's3', enabled: true, details: { bucket: 'b', region: 'r' } } as never;
+  const section = (testStatus: 'idle' | 'testing' | 'success' | 'failed' | 'unsupported', onTest = vi.fn(), onSelect = vi.fn()) => (
+    <BackupDestinationSection
+      configs={[config]} configsLoading={false} selectedConfigId="cfg-1" onSelect={onSelect} mode="select"
+      onStartCreate={vi.fn()} onCancelForm={vi.fn()} onBeginEdit={vi.fn()} form={{ ...emptyConfigForm }}
+      onFormChange={vi.fn()} fieldErrors={{}} testStatus={testStatus} onTest={onTest}
+    />
+  );
+  const button = () => screen.getByRole('button', { name: 'Test connection' });
+
+  it.each([
+    ['success', 'Connected'],
+    ['failed', 'Failed'],
+    ['unsupported', 'Not tested here'],
+  ] as const)('after a test (%s) the result stands beside it, and it can be pressed again', (status, words) => {
+    const onTest = vi.fn();
+    const view = render(section('idle', onTest));
+    // There before the result, so that a screen reader hears the text arrive.
+    const result = screen.getByRole('status');
+    expect(result).toBeEmptyDOMElement();
+    view.rerender(section(status, onTest));
+    expect(result).toHaveTextContent(words);
+    expect(button()).toHaveTextContent(/^Test connection$/);
+    fireEvent.click(button());
+    expect(onTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus while it tests, and a second press does nothing', () => {
+    const onTest = vi.fn();
+    const onSelect = vi.fn();
+    const view = render(section('idle', onTest, onSelect));
+    button().focus();
+    view.rerender(section('testing', onTest, onSelect));
+    expect(screen.getByRole('status')).toHaveTextContent('Testing...');
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveFocus();
+    fireEvent.click(button());
+    expect(onTest).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('the kind of a backup destination in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('names the local disk in that language and keeps a product name', () => {
+    expect(providerLabel('local')).toBe('Lokaler Datenträger');
+    expect(providerLabel('s3')).toBe('Amazon S3');
   });
 });
