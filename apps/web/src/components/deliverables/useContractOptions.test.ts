@@ -16,4 +16,19 @@ describe('useContractOptions', () => {
     expect(result.current.limited).toBe(limited);
     expect(result.current.options.every((option) => Number(option.id.slice(2)) % 2 === 1)).toBe(true);
   });
+
+  it('forgets it with the answer it belongs to: while the next organization is read, and when that fails', async () => {
+    let answerNext = (_response: unknown) => {};
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ data: contracts(100) }) })
+      .mockReturnValueOnce(new Promise((resolve) => { answerNext = resolve; })) as unknown as Fetcher;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result, rerender } = renderHook(({ org }) => useContractOptions(fetcher, org), { initialProps: { org: 'org-1' } });
+    await waitFor(() => expect(result.current).toMatchObject({ state: 'ready', limited: true }));
+    rerender({ org: 'org-2' });
+    expect(result.current).toMatchObject({ state: 'loading', limited: false });
+    answerNext({ ok: false, status: 500, json: async () => ({ error: 'x' }) });
+    await waitFor(() => expect(result.current).toMatchObject({ state: 'failed', limited: false }));
+    logged.mockRestore();
+  });
 });
