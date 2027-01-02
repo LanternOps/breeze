@@ -699,7 +699,14 @@
     "overrideErrorNoDevice": "Kein Zielgerät hat das Skript angenommen, es wurde also nichts ausgeführt. Sie können es erneut versuchen.",
     "overrideErrorPolicy": "Die KI-Datenrichtlinie lehnt dieses Skript ab, weil es einen Benutzerprofilpfad liest.",
     "overrideErrorStrict": "Das Bestätigen dieser Gefahrenmuster erfordert Skript-Schreibrechte und MFA, und jedes Muster muss angekreuzt sein.",
-    "savedToLibrary": "In der Skriptbibliothek gespeichert"
+    "savedToLibrary": "In der Skriptbibliothek gespeichert",
+    "lostSave": {
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies in der Bibliothek gespeichert wurde.",
+      "absent": "Es wurde danach gesucht, und dieses Skript ist noch nicht als gespeichert markiert. Ihre Eingaben sind noch da: Speichern Sie erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal nach.",
+      "already": "Es ist bereits in der Skriptbibliothek: Es wurde gespeichert.",
+      "savedBefore": "Es wurde so in der Bibliothek gespeichert, wie Sie es zuvor gesendet haben. Was Sie seitdem geändert haben, ist nicht gespeichert. Ändern Sie das Skript in der Bibliothek.",
+      "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob dies in der Bibliothek gespeichert wurde. Sehen Sie dort nach, bevor Sie erneut speichern."
+    }
   },
   "aiRunCard": {
     "title": "Analyselauf",

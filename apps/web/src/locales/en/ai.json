@@ -699,7 +699,14 @@
     "overrideErrorNoDevice": "No target device took the script, so nothing ran. You can try again.",
     "overrideErrorPolicy": "The AI data policy does not allow this script because it reads a user profile path.",
     "overrideErrorStrict": "Acknowledging these danger patterns needs script write permission and MFA, and every pattern must be ticked.",
-    "savedToLibrary": "Saved to the script library"
+    "savedToLibrary": "Saved to the script library",
+    "lostSave": {
+      "notKnown": "No answer came back, so it is not known whether this was saved to the library.",
+      "absent": "It was looked for, and this script is not marked as saved yet. What you entered is still here: save it again, or look once more with Retry.",
+      "already": "It is in the script library already: it was saved.",
+      "savedBefore": "It was saved to the library as you sent it before. What you changed since is not saved. Change the script in the library.",
+      "closed": "No answer came back, so it is not known whether this was saved to the library. Look there before you save it again."
+    }
   },
   "aiRunCard": {
     "title": "Analysis run",

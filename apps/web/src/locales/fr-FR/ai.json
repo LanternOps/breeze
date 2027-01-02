@@ -699,7 +699,14 @@
     "overrideErrorNoDevice": "Aucun appareil cible n’a accepté le script : rien n’a été exécuté. Vous pouvez réessayer.",
     "overrideErrorPolicy": "La politique de données d’IA refuse ce script, car il lit un chemin de profil utilisateur.",
     "overrideErrorStrict": "Reconnaître ces motifs de danger exige l’autorisation d’écriture de scripts et la MFA, et chaque motif doit être coché.",
-    "savedToLibrary": "Enregistré dans la bibliothèque de scripts"
+    "savedToLibrary": "Enregistré dans la bibliothèque de scripts",
+    "lostSave": {
+      "notKnown": "Aucune réponse n’est revenue : on ne sait donc pas si l’enregistrement dans la bibliothèque a eu lieu.",
+      "absent": "Vérification faite, ce script n’est pas encore marqué comme enregistré. Votre saisie est toujours là : enregistrez-la de nouveau, ou vérifiez encore avec « Réessayer ».",
+      "already": "Il est déjà dans la bibliothèque de scripts : l’enregistrement a eu lieu.",
+      "savedBefore": "Il a été enregistré dans la bibliothèque tel que vous l’avez envoyé. Ce que vous avez modifié depuis n’est pas enregistré. Modifiez le script dans la bibliothèque.",
+      "closed": "Aucune réponse n’est revenue : on ne sait donc pas si l’enregistrement dans la bibliothèque a eu lieu. Vérifiez-la avant d’enregistrer de nouveau."
+    }
   },
   "aiRunCard": {
     "title": "Exécution d’analyse",

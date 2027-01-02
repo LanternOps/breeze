@@ -1,9 +1,21 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { overrideSaveScriptProposal, promoteScriptProposal } from '@/lib/api/scriptProposals';
+import { fetchScriptProposal, overrideSaveScriptProposal, promoteScriptProposal, ScriptProposalLoadError } from '@/lib/api/scriptProposals';
+import { ReadRefusedError } from '@/lib/outcomeCheck';
 import { ActionError } from '@/lib/runAction';
+import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { showToast } from '../shared/Toast';
+
+const LOST_ID = 'promote-lost';
+
+/** The script that the proposal became, null while it is not saved. */
+async function savedAs(proposalId: string): Promise<string | null> {
+  const { proposal } = await fetchScriptProposal(proposalId);
+  return proposal.promotedScriptId;
+}
 
 export interface SaveProposalToLibraryDialogProps {
   proposalId: string;
@@ -35,18 +47,35 @@ export default function SaveProposalToLibraryDialog({
   const titleId = useId();
   // The proposal can be read again behind it: what this window proposed stays the measure.
   const [proposed] = useState(goal);
+  const lostSave = useLostAnswer();
+  /** Saved as it was sent before, with the form changed since. */
+  const kept = useRef<string | null>(null);
+  const close = () => {
+    // The card behind it reads the proposal again.
+    if (kept.current) onPromoted?.(kept.current);
+    onClose();
+  };
+  const sayAlready = (scriptId: string) => {
+    showToast({ type: 'success', message: t('ai:scriptProposal.lostSave.already') });
+    onPromoted?.(scriptId);
+    onClose();
+  };
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: name.trim() !== proposed.trim() || description.trim() !== '' || ownerScope !== 'organization',
     busy: submitting,
-    onClose,
+    onClose: close,
   });
 
-  const submit = async () => {
+  const submit = () => {
     const trimmed = name.trim();
     if (!trimmed) {
       setNameError(t('ai:scriptProposal.nameRequired'));
       return;
     }
+    void lostSave.press(() => send(trimmed));
+  };
+
+  const send = async (trimmed: string) => {
     setSubmitting(true);
     try {
       const input = {
@@ -64,6 +93,25 @@ export default function SaveProposalToLibraryDialog({
       // already toasted by runAction, and the dialog STAYS OPEN so the user
       // can correct the name or the scope rather than losing their input.
       if (err instanceof ActionError && err.status === 401) return;
+      if (isLostAnswer(err)) {
+        lostSave.begin(async () => {
+          const scriptId = await savedAs(proposalId).catch((failed: unknown) => {
+            throw failed instanceof ScriptProposalLoadError && (failed.status === 403 || failed.status === 404)
+              ? new ReadRefusedError(failed.message) : failed;
+          });
+          return scriptId ? {
+            name: trimmed,
+            done: () => sayAlready(scriptId),
+            keep: () => { kept.current = scriptId; return false; },
+          } : null;
+        }, () => showToast({ type: 'warning', message: t('ai:scriptProposal.lostSave.closed') }));
+        return;
+      }
+      // A saved proposal cannot be saved twice: the server refuses it for its state.
+      if (err instanceof ActionError && (err.status === 409 || err.status === 403) && !kept.current) {
+        const scriptId = await savedAs(proposalId).catch(() => null);
+        if (scriptId) return sayAlready(scriptId);
+      }
       if (!(err instanceof ActionError)) setNameError(String(err));
     } finally {
       setSubmitting(false);
@@ -80,6 +128,7 @@ export default function SaveProposalToLibraryDialog({
             {t('ai:scriptProposal.overrideSaveNotice')}
           </p>
         )}
+        <LostAnswerFields lost={lostSave} content={() => [name, description, ownerScope]} noticeId={LOST_ID} className="space-y-2">
         <label className="block text-sm font-medium" htmlFor="promote-name">
           {t('common:labels.name')}
         </label>
@@ -134,7 +183,20 @@ export default function SaveProposalToLibraryDialog({
             {t('ai:scriptProposal.ownerScopePartner')}
           </label>
         </fieldset>
+        </LostAnswerFields>
 
+        <LostAnswerNotice
+          lost={lostSave}
+          id={LOST_ID}
+          testId={LOST_ID}
+          messages={{
+            notKnown: t('ai:scriptProposal.lostSave.notKnown'),
+            savedBefore: t('ai:scriptProposal.lostSave.savedBefore'),
+            checking: t('common:lostAnswer.checking'),
+            unread: t('common:lostAnswer.checkFailed'),
+            absent: t('ai:scriptProposal.lostSave.absent'),
+          }}
+        />
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
@@ -148,8 +210,9 @@ export default function SaveProposalToLibraryDialog({
             type="button"
             data-testid="promote-submit"
             aria-disabled={submitting}
-            onClick={submitting ? undefined : () => void submit()}
-            className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            {...heldBy(lostSave, LOST_ID)}
+            onClick={submitting ? undefined : submit}
+            className={`rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-500 ${HELD_BUTTON}`}
           >
             {t('common:actions.save')}
           </button>

@@ -699,7 +699,14 @@
     "overrideErrorNoDevice": "Ningún dispositivo de destino aceptó el script, así que no se ejecutó nada. Puedes volver a intentarlo.",
     "overrideErrorPolicy": "La política de datos de IA rechaza este script porque lee una ruta de perfil de usuario.",
     "overrideErrorStrict": "Reconocer estos patrones de riesgo requiere permiso de escritura de scripts y MFA, y hay que marcar todos los patrones.",
-    "savedToLibrary": "Guardado en la biblioteca de scripts"
+    "savedToLibrary": "Guardado en la biblioteca de scripts",
+    "lostSave": {
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si esto se guardó en la biblioteca.",
+      "absent": "Se buscó, y este script aún no figura como guardado. Lo que escribiste sigue aquí: guárdalo de nuevo o búscalo otra vez con Reintentar.",
+      "already": "Ya está en la biblioteca de scripts: se guardó.",
+      "savedBefore": "Se guardó en la biblioteca tal como lo enviaste antes. Lo que cambiaste desde entonces no está guardado. Cambia el script en la biblioteca.",
+      "closed": "No llegó ninguna respuesta, así que no se sabe si esto se guardó en la biblioteca. Revísala antes de guardarlo de nuevo."
+    }
   },
   "aiRunCard": {
     "title": "Ejecución de análisis",
