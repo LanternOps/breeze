@@ -712,7 +712,7 @@
       "autoApprove": "Approbation automatique",
       "manual": "Manuel"
     },
-    "holdAfterRelease": "Arrêter après la libération",
+    "holdAfterRelease": "Délai après la publication",
     "days": "Jours",
     "fields": {
       "name": "Nom",
@@ -730,7 +730,7 @@
     },
     "help": {
       "rolloutOrder": "Définit uniquement la place de l’anneau dans la liste. Pour qu’un anneau attende plus longtemps qu’un autre, donnez-lui un délai plus long après la publication.",
-      "deadlineDays": "Jours après la fin du délai d’attente. Ensuite, un correctif approuvé qui manque encore compte comme en retard dans la conformité des correctifs. Sans valeur, il compte dès la fin du délai. Rien ne s’installe tout seul une fois les jours écoulés.",
+      "deadlineDays": "Jours après la fin du délai d’attente ou, sans délai, après la publication. Ensuite, un correctif approuvé qui manque encore compte comme en retard dans la conformité des correctifs. Sans valeur, il compte dès la fin du délai. Rien ne s’installe tout seul une fois les jours écoulés.",
       "rebootGraceHours": "Enregistré avec l’anneau, mais pas encore utilisé. La durée pendant laquelle un utilisateur peut reporter un redémarrage se règle dans les paramètres des correctifs de la politique de configuration."
     },
     "installEnforcement": {
