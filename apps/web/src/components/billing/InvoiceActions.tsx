@@ -178,6 +178,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     setIssuing(true);
     let done = false;
     let askAgain = false;
+    let turnedDown = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -222,13 +223,15 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       reportActionError(err, stableT('invoiceActions.issueError'));
       if (err instanceof ActionError) {
         askAgain = err.code === 'TIME_ENTRY_CHANGED';
+        turnedDown = err.status >= 400 && err.status < 500;
         setRefused(refusedLines(invoice.id, lines, err.code, err.body));
       }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      // When something changed, the question lies over the message, which keeps what was typed.
-      if (!askAgain) setIssueSendOpen(false);
+      // Turned down, nothing went out: the message stays with what was typed. If the
+      // invoice was issued elsewhere, the read below makes it no draft and ends it.
+      if (!turnedDown) setIssueSendOpen(false);
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
