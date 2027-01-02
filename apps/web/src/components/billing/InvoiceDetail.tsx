@@ -310,7 +310,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Deposit-aware charge amount — matches what the server's pay route charges
   // (computeChargeNow, the single source of truth), so the deposit strip never
   // advertises a figure different from the actual charge. `depositDue` null = no deposit.
-  const hasDeposit = invoice.depositDue != null;
+  // A void invoice asks for nothing.
+  const hasDeposit = invoice.depositDue != null && invoice.status !== 'void';
   const chargeNow = computeChargeNow({
     depositDue: invoice.depositDue ?? null,
     amountPaid: invoice.amountPaid,

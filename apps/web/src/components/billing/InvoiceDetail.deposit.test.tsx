@@ -96,6 +96,12 @@ describe('InvoiceDetail deposit + due-date + request payment', () => {
     expect(screen.queryByTestId('invoice-payment-form')).not.toBeInTheDocument();
   });
 
+  it('asks for no deposit on a void invoice', async () => {
+    render(<InvoiceDetail detail={detail({ status: 'void', depositDue: '300.00' })} onChanged={vi.fn()} />);
+    expect(await screen.findByTestId('invoice-detail-void-state')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-deposit-strip')).not.toBeInTheDocument();
+  });
+
   // A draft isn't payable yet (the portal has no Pay button for it), so nothing is "due now".
   it('keeps the balance-due headline on a draft invoice that has a deposit set', async () => {
     render(<InvoiceDetail detail={detail({ status: 'draft', depositDue: '300.00' })} onChanged={vi.fn()} />);
