@@ -196,13 +196,12 @@ describe('SecurityDashboard', () => {
       '/vulnerabilities'
     );
 
-    // Flagged devices link to the device. The audit page has no list of only the
-    // flagged ones, so the number of the others is text.
+    // Flagged devices link to the device, the number of the others to all of them.
     expect(screen.getByRole('link', { name: /FIN-WS-014/ })).toHaveAttribute(
       'href',
       '/devices/dev-1'
     );
-    expect(screen.getByText('+2 more').closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: '+2 more' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
   });
 
   it('says Refresh reloads the latest snapshot, and shows partial encryption separately (#9643)', async () => {
@@ -584,7 +583,7 @@ describe('SecurityDashboard', () => {
       const el = await card();
       expect(el).toHaveTextContent('14 devices flagged');
       expect(el).not.toHaveTextContent('43 devices');
-      expect(within(el).getByText('+11 more').closest('a')).toBeNull();
+      expect(within(el).getByRole('link', { name: '+11 more' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
     });
 
     it('uses the singular for one device', async () => {
@@ -598,6 +597,7 @@ describe('SecurityDashboard', () => {
       expect(el).toHaveTextContent('At least 10 devices flagged');
       expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
       expect(el).not.toHaveTextContent('+7 more');
+      expect(within(el).getByRole('link', { name: 'View all flagged devices' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
     });
 
     it('all clear only when devices have reported', async () => {

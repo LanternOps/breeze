@@ -714,6 +714,7 @@
     "high": "Alto",
     "low": "Basso",
     "medium": "Medio",
+    "viewAllFlagged": "Visualizza tutti i dispositivi segnalati",
     "moreDevices": "+{{count}} altri",
     "networkDefense": "Difesa di rete",
     "noDevicesReportingYet": "Nessun dispositivo sta ancora segnalando dati",

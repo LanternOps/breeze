@@ -714,6 +714,7 @@
     "high": "Élevée",
     "low": "Faible",
     "medium": "Moyenne",
+    "viewAllFlagged": "Voir tous les appareils à risque",
     "moreDevices": "+{{count}} autres",
     "networkDefense": "Défense réseau",
     "noDevicesReportingYet": "Aucun appareil ne signale encore",
