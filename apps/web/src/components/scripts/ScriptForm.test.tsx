@@ -1319,3 +1319,14 @@ describe('ScriptForm on a phone', () => {
     }
   });
 });
+
+describe('ScriptForm: locked choices look locked', () => {
+  it('the operating systems of a locked script', () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    render(<ScriptForm readOnly="View only." defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', osTypes: ['linux'], content: 'exit 0' }} />);
+    for (const name of ['Windows', 'macOS', 'Linux']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name })).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
+    }
+  });
+});

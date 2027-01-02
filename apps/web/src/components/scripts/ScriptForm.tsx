@@ -929,7 +929,7 @@ export default function ScriptForm({
                 aria-describedby={errors.osTypes ? 'script-os-error' : undefined}
                 onClick={() => handleOsToggle(os)}
                 className={cn(
-                  'rounded-md border px-3 py-2 text-sm font-medium transition',
+                  'rounded-md border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
                   watchOsTypes?.includes(os)
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-input bg-background hover:bg-muted'
