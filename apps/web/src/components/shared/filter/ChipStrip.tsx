@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
@@ -9,6 +9,10 @@ import type { PartId } from './partId';
 import type { QuickFilter } from './types';
 
 const SCROLL_BUTTON = 'absolute flex h-6 w-6 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted';
+/** The fade at an end, with the button in it: `w-10`, and `scroll-px-10` for a chip that the keyboard brings into view. */
+const FADE_PX = 40;
+/** What the strip asks for at most, in pixels. */
+const MOST_ASKED = 320;
 
 /** The one-click filters: one line that scrolls, with a fade and a button at an end that is cut off. */
 export function ChipStrip({
@@ -29,18 +33,41 @@ export function ChipStrip({
   // Chips that arrive, change their counts or get their mark change the width scrolled over.
   const content = chips.map((c) => `${c.label}${c.count ?? ''}${quickFilterOn(filter, c, holdsOne)}`).join('\u0000');
   const edges = useScrollEdges(ref, content);
+  // Beside the search the strip asks for room for the longest chip between its two buttons, or for all chips when they
+  // are short; with less, what follows it takes a line of its own.
+  const [all, setAll] = useState(MOST_ASKED);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const first = ref.current?.firstElementChild, last = ref.current?.lastElementChild;
+      if (first && last) setAll(Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) || MOST_ASKED);
+    };
+    measure();
+    // The web font makes the words wider.
+    document.fonts?.ready.then(measure, () => {});
+  }, [content]);
   const scroll = (direction: -1 | 1) => {
     const el = ref.current;
-    el?.scrollBy({ left: direction * Math.max(80, el.clientWidth * 0.8), behavior: 'smooth' });
+    if (!el) return;
+    const strip = el.getBoundingClientRect();
+    const boxes = [...el.children].map((chip) => chip.getBoundingClientRect());
+    // The first chip that the edge cuts comes to stand beside the button at the other edge.
+    const cut = direction === 1 ? boxes.find((box) => box.right > strip.right - FADE_PX) : boxes.findLast((box) => box.left < strip.left + FADE_PX);
+    const wanted = !cut ? 0 : direction === 1 ? cut.left - strip.left - FADE_PX : cut.right - strip.right + FADE_PX;
+    // One that is wider than the strip stands there already, and the strip goes on by its own width.
+    const left = wanted * direction > 1 ? wanted : direction * Math.max(80, el.clientWidth * 0.8);
+    el.scrollBy({ left, behavior: 'smooth' });
   };
 
   return (
-    <div className="relative flex min-w-0 flex-[1_999_auto] items-center">
+    <div
+      className="relative flex min-w-0 flex-[1_999_auto] items-center sm:basis-(--chips)"
+      style={{ '--chips': `${Math.min(all, MOST_ASKED)}px` } as CSSProperties}
+    >
       <div
         ref={ref}
         role="group"
         aria-label={t('filterBar.quickFilters')}
-        className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto"
+        className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto scroll-px-10"
         data-testid={idOf('quick')}
       >
         {chips.map((chip) => {

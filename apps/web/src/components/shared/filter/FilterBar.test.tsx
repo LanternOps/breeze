@@ -611,3 +611,65 @@ describe('FilterBar: the keyboard after Add filter', () => {
     expect(get('add')).toHaveFocus();
   });
 });
+
+describe('FilterBar: quick chips that do not all fit', () => {
+  // Chips of 150 px with 6 px between them, in a strip that shows 320 px.
+  function strip(chipWidth: number, shown = 320) {
+    const state = { scrollLeft: 0 };
+    const chipAt = (el: Element) => (el.parentElement?.getAttribute('role') === 'group' ? [...el.parentElement.children].indexOf(el) : -1);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = chipAt(this);
+      const left = at < 0 ? 0 : at * (chipWidth + 6) - state.scrollLeft;
+      return { left, right: left + (at < 0 ? shown : chipWidth) } as DOMRect;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(shown);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(CHIPS.length * (chipWidth + 6) - 6);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
+    const scrollBy = vi.fn(({ left }: { left: number }) => { state.scrollLeft += left; });
+    Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, value: scrollBy });
+    return state;
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (Element.prototype as { scrollBy?: unknown }).scrollBy;
+  });
+  const box = (index: number) => get('quick').children[index]!.getBoundingClientRect();
+
+  it('a press on a scroll button brings the next chip beside the buttons, not under one', async () => {
+    const state = strip(150);
+    show();
+    await userEvent.click(get('quick-right'));
+    // The second chip reached under the right button, so it comes to stand beside the left one.
+    expect(box(1).left).toBe(40);
+    expect(box(1).right).toBeLessThanOrEqual(320 - 40);
+    fireEvent.scroll(get('quick'));
+    await userEvent.click(get('quick-left'));
+    expect(box(0).right).toBe(320 - 40);
+    expect(state.scrollLeft).toBeLessThan(150);
+  });
+
+  it('goes on past a chip that is wider than the strip', async () => {
+    const state = strip(400);
+    show();
+    await userEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBe(256);
+    fireEvent.scroll(get('quick'));
+    await userEvent.click(get('quick-right'));
+    const before = state.scrollLeft;
+    expect(box(1).left).toBe(40);
+    await userEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBeGreaterThan(before);
+  });
+
+  it('asks for the width of all chips, and for 320 px at most, before what follows takes its own line', () => {
+    strip(40);
+    show();
+    const asked = () => get('quick').parentElement!.style.getPropertyValue('--chips');
+    expect(asked()).toBe(`${CHIPS.length * 46 - 6}px`);
+    cleanup();
+    strip(150);
+    show();
+    expect(asked()).toBe('320px');
+    expect(get('quick')).toHaveClass('scroll-px-10');
+  });
+});
