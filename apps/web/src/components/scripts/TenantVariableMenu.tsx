@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Braces } from 'lucide-react';
 import { variableToken } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { cn } from '@/lib/utils';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
@@ -82,7 +83,7 @@ export function VariableMenu({
   // The focus can come before the height is known: its row must not stay below the edge.
   useLayoutEffect(() => {
     const active = document.activeElement;
-    if (open && active !== listRef.current && listRef.current?.contains(active)) active?.scrollIntoView?.({ block: 'nearest' });
+    if (open && active instanceof HTMLElement && active !== listRef.current && listRef.current?.contains(active)) scrollWithinNearest(active);
   }, [open, style.maxHeight, listRef]);
   useLayoutEffect(() => {
     if (!open) return;
