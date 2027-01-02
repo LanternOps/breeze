@@ -679,8 +679,8 @@ describe('labour rule visibility (#9561)', () => {
   // jsdom lays nothing out: the width itself was measured in a browser.
   it('a long name does not push Log time to a second line: the choice has a greatest width, the open list the full name', async () => {
     const name = 'Maximiliane Alexandra Musterfrau-Beispielhausen (External)';
-    const mocked = vi.mocked(fetchWithAuth).getMockImplementation()!;
-    vi.mocked(fetchWithAuth).mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/users')
+    const mocked = fetchWithAuth.getMockImplementation() as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/users')
       ? ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'u-9', name, email: 'm@example.com' }] }) } as Response)
       : mocked(url, init)));
     render(<TimesheetPage />);

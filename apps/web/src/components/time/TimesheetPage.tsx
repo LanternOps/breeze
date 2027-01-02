@@ -644,7 +644,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     const movedTo = editForm.ticket && editForm.ticket.id !== openedForm.current.ticket?.id ? editForm.ticket : null;
     if (movedTo && (entry.isApproved || entry.billingStatus === 'billed')) {
       // Approved or invoiced since the form was opened: the choice is not dropped in silence.
-      showToast({ type: 'error', message: t(entry.isApproved ? 'longTail.time.TimesheetPage.friendly.approvedImmutable' : 'longTail.time.TimesheetPage.friendly.entryBilledEdit') });
+      showToast({ type: 'error', message: entry.isApproved ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : t('longTail.time.TimesheetPage.friendly.entryBilledEdit') });
       return;
     }
     const newDay = newTimes.startedAt ? timesheetDayOf(newTimes.startedAt) : null;
