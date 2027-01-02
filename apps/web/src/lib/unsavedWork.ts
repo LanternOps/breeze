@@ -23,6 +23,8 @@ import { claimHashChange, claimSamePageHistory } from './samePageHistory';
 export interface UnsavedWork {
   dirty: () => boolean;
   question: () => string;
+  /** What is dirty was sent. Its save goes on when the page only shows something else, but not when the page is left. */
+  sending?: () => boolean;
 }
 
 // How long a confirmed Leave stays armed waiting for its navigation to start.
@@ -98,6 +100,11 @@ export function confirmLeave({ hold = false } = {}): boolean {
     leavingTimer = undefined;
   }
   return leaving;
+}
+
+/** Whether showing something else on this page would lose work. The page asks; nothing here does. */
+export function viewHoldsWork(): boolean {
+  return held.some((w) => w.dirty() && !w.sending?.());
 }
 
 /** The confirmed navigation is over, or left to the browser. A page that is still here asks again after a moment. */

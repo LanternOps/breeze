@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Importar chamados",
-    "importedOnly": "Somente importados"
+    "importedOnly": "Somente importados",
+    "leaveUnsaved": "O que você inseriu neste chamado não foi salvo. Ao sair do chamado, isso será descartado."
   },
   "ticketWorkbench": {
     "ticketSubject": "Assunto do chamado",

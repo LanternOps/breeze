@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Importer des billets",
-    "importedOnly": "Importés seulement"
+    "importedOnly": "Importés seulement",
+    "leaveUnsaved": "Votre saisie dans ce ticket n’a pas été enregistrée. Si vous quittez le ticket, elle sera perdue."
   },
   "ticketWorkbench": {
     "ticketSubject": "Sujet du billet",

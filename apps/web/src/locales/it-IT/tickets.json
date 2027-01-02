@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Importa ticket",
-    "importedOnly": "Solo importati"
+    "importedOnly": "Solo importati",
+    "leaveUnsaved": "I dati inseriti in questo ticket non sono stati salvati. Uscendo dal ticket andranno persi."
   },
   "ticketWorkbench": {
     "ticketSubject": "Oggetto del ticket",

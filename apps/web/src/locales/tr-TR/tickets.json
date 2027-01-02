@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Biletleri içe aktar",
-    "importedOnly": "Yalnızca içe aktarılanlar"
+    "importedOnly": "Yalnızca içe aktarılanlar",
+    "leaveUnsaved": "Bu bilete girdikleriniz kaydedilmedi. Biletten ayrılırsanız silinir."
   },
   "ticketWorkbench": {
     "ticketSubject": "Bilet konusu",

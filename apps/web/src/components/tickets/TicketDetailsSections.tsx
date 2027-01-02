@@ -75,7 +75,8 @@ interface SentDay { day: string; waiting: boolean }
  * saved date back. Read from the field and not from state: only the field knows
  * that a date is half typed (`badInput`), which its value shows as no date.
  * A date that is not saved yet is unsaved work: reload, Back and closing ask, also
- * while its save is under way. One that could not be saved stays, with Retry.
+ * while its save is under way; a step to another ticket asks only for one that is not on its way.
+ * One that could not be saved stays, with Retry.
  */
 function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: boolean; onSave: (day: string | null) => void | Promise<void> }) {
   const { t } = useTranslation('tickets');
@@ -92,7 +93,9 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
   useUnsavedGuard(() => {
     const field = input.current;
     return !!field && !field.disabled && (field.validity.badInput || field.value !== saved);
-  }, t('settings:partnerSettingsPage.unsavedConfirm'));
+  }, t('settings:partnerSettingsPage.unsavedConfirm'),
+  // Its save is not lost with the field: when it is refused, the message names the ticket.
+  () => wanted.current !== null && wanted.current.day === input.current?.value && !input.current.validity.badInput);
 
   /** The newest day to send, null while no save is under way. With the save it was picked with:
    *  this field can be gone by then, and the page shows another ticket. */

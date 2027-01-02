@@ -15,6 +15,9 @@ import { navigateTo } from '@/lib/navigation';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { viewHoldsWork } from '@/lib/unsavedWork';
+import { claimSamePageHistory } from '@/lib/samePageHistory';
 import TicketQueueList, { queueOptionId, queueRowHasFocus } from './TicketQueueList';
 import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
@@ -752,12 +755,48 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     row.scrollIntoView?.({ block: 'nearest' });
   }, [inFocus, activeId, tickets]);
 
+  // A field of the open ticket can hold what is not saved, and goes with the ticket. Asked before
+  // a step of this page and before one of the address (Back, a link), each time once.
+  const mayLeave = useRef<string | null>(null);
+  useEffect(() => { mayLeave.current = null; }, [focusKey]);
+  const leaveStep = useRef<() => void>(() => {});
+  const losesWork = () => inFocus && mayLeave.current !== focusKey && viewHoldsWork();
+  const leavesTicket = (next: string) => {
+    const { selection } = parseQueueHash(next);
+    // On /tickets/[id] the address names the ticket, and a hash need not.
+    if (selection === null) return queueHash.selection !== null;
+    return selection !== focusKey && !(focused && isNamedBy(focused, selection));
+  };
+  // A link on the page is a `popstate` without a state first, at which the queue would show the
+  // other ticket already. The question comes with the `hashchange` after it.
+  const waitsForQuestion = useRef<() => boolean>(() => false);
+  waitsForQuestion.current = () => losesWork() && leavesTicket(window.location.hash.slice(1));
+  useEffect(() => claimSamePageHistory((e) => !e.state && waitsForQuestion.current(), { first: true }), []);
+  const { requestClose: askToLeave, discardDialog: leaveTicketDialog } = useDiscardGuard({
+    dirty: losesWork,
+    holdsPage: false,
+    belowWindows: true,
+    closesOnHash: leavesTicket,
+    onClose: () => {
+      // The way back to the board goes through the history, which asks too.
+      mayLeave.current = focusKey;
+      leaveStep.current();
+    },
+    question: {
+      title: t('settings:discardChanges.title'),
+      message: t('ticketsPage.leaveUnsaved'),
+      confirmLabel: t('settings:discardChanges.confirm'),
+    },
+  });
+  const leaveTicket = (step: () => void) => { leaveStep.current = step; askToLeave(); };
+
   // #8972: after a merge the source is a closed tombstone; follow the survivor
   // (by number when the dialog knew it, else by id).
   // The answer to a merge or a delete can come after the person has moved on,
   // also from a view that is gone: the page moves only from the ticket it is about.
   const latestBack = useRef(backToTriage);
-  latestBack.current = backToTriage;
+  // Of a ticket that is gone nothing is left to save.
+  latestBack.current = () => { mayLeave.current = focusKey; backToTriage(); };
   const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null, sourceId: string) => {
     if (openTicketId.current === sourceId) {
       // The dialog took keyboard focus with it: the survivor's heading gets it.
@@ -1015,25 +1054,26 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (readyTicket.current === focusTicketId) onWorkbenchReady(focusTicketId);
   }, [asked, focusTicketId, permissionsKnown, actionTaken, onWorkbenchReady]);
 
-  const onEscape = useCallback((e: KeyboardEvent) => {
+  const onEscape = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return;
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest(OVERLAY) || document.querySelector('[aria-modal="true"]')) return;
     const active = document.activeElement;
     // First Escape leaves the text field; only a second one leaves the ticket.
     if (isEditable(active) || isEditable(target)) { (active as HTMLElement | null)?.blur(); return; }
-    if (inFocus) { backToTriage(); return; }
+    if (inFocus) { leaveTicket(backToTriage); return; }
     (active as HTMLElement | null)?.blur();
-  }, [inFocus, backToTriage]);
+  };
 
-  const onPrevious = () => { const next = stepTarget(-1); if (next) openFocus(next); };
-  const onNext = () => { const next = stepTarget(1); if (next) openFocus(next); };
+  const onPrevious = () => { const next = stepTarget(-1); if (next) leaveTicket(() => openFocus(next)); };
+  const onNext = () => { const next = stepTarget(1); if (next) leaveTicket(() => openFocus(next)); };
+  const openOffer = () => { if (nextOffer) leaveTicket(() => openFocus(nextOffer.ticket)); };
 
   const unreadOnly = holds(filter, UNREAD, holdsOne);
   useQueueKeyboard({
     onMove: (delta) => (inFocus ? (delta === 1 ? onNext() : onPrevious()) : moveActive(delta)),
     onOpen: () => {
-      if (inFocus) { if (nextOffer) openFocus(nextOffer.ticket); return; }
+      if (inFocus) { openOffer(); return; }
       if (activeTicket) openFocus(activeTicket);
     },
     onAssignMe: () => { if (mayWrite) void assignMe(inFocus ? focused : activeTicket); },
@@ -1098,6 +1138,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-print="whole" data-testid="tickets-page">
+      {leaveTicketDialog}
       {/* Outside the board, which is hidden in focus: j/k on the board and
           every ticket opened (from the board, j/k in focus, the next-ticket
           offer) are announced here. */}
@@ -1321,7 +1362,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           <TicketFocusStrip
             tabLabel={isLiveTab(tab) ? tabLabel(tab) : tabLabel('open')}
             position={focusIndex >= 0 && listIsCurrent ? { index: (page - 1) * pageSize + focusIndex + 1, total: total ?? tickets.length } : null}
-            onBack={backToTriage}
+            onBack={() => leaveTicket(backToTriage)}
             onPrevious={onPrevious}
             onNext={onNext}
             canPrevious={prevTarget !== null}
@@ -1360,7 +1401,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                     : t('ticketsPage.ticketNotInView', { number: leftViewNotice })}
                 </p>
               )}
-              {nextOffer && <TicketNextOffer ticket={nextOffer.ticket} onOpen={() => openFocus(nextOffer.ticket)} />}
+              {nextOffer && <TicketNextOffer ticket={nextOffer.ticket} onOpen={openOffer} />}
             </div>
           )}
           <div className="min-h-0 flex-1">

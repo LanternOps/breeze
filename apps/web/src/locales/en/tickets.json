@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Import tickets",
-    "importedOnly": "Imported only"
+    "importedOnly": "Imported only",
+    "leaveUnsaved": "What you entered on this ticket has not been saved. Leaving the ticket discards it."
   },
   "ticketWorkbench": {
     "ticketSubject": "Ticket subject",

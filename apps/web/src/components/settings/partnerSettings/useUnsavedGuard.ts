@@ -11,13 +11,13 @@ import { guardUnsavedWork, noteAddress } from '@/lib/unsavedWork';
  * edits are asked about again.
  *
  * A function for `isDirty` is read when the person leaves: for input that changes
- * without a render of its owner.
+ * without a render of its owner. `isSending` is read then too: see `UnsavedWork.sending`.
  */
-export function useUnsavedGuard(isDirty: boolean | (() => boolean), confirmMessage: string): () => void {
+export function useUnsavedGuard(isDirty: boolean | (() => boolean), confirmMessage: string, isSending?: () => boolean): () => void {
   const released = useRef(false);
   if (isDirty === false) released.current = false;
-  const latest = useRef({ isDirty, confirmMessage });
-  latest.current = { isDirty, confirmMessage };
+  const latest = useRef({ isDirty, confirmMessage, isSending });
+  latest.current = { isDirty, confirmMessage, isSending };
   // Keyboard navigation chords stand down while a form is dirty.
   useRegisterDirtyForm(isDirty === true);
   useEffect(noteAddress);
@@ -28,6 +28,7 @@ export function useUnsavedGuard(isDirty: boolean | (() => boolean), confirmMessa
         return !released.current && (typeof now === 'function' ? now() : now);
       },
       question: () => latest.current.confirmMessage,
+      sending: () => latest.current.isSending?.() ?? false,
     }),
     [],
   );

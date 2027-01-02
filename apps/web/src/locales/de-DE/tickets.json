@@ -671,7 +671,8 @@
       }
     },
     "importTickets": "Tickets importieren",
-    "importedOnly": "Nur importierte"
+    "importedOnly": "Nur importierte",
+    "leaveUnsaved": "Ihre Eingabe in diesem Ticket wurde nicht gespeichert. Wenn Sie das Ticket verlassen, wird sie verworfen."
   },
   "ticketWorkbench": {
     "ticketSubject": "Betreff des Tickets",
