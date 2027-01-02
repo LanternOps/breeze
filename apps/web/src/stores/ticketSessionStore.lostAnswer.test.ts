@@ -170,6 +170,18 @@ describe('send() without an answer', () => {
       expect(state().attachments.t1).toMatchObject([{ id: 'a2' }]);
     });
 
+    it('lost again, and only the first one was stored: the file added since stays', async () => {
+      const file = (id: string) => ({ key: id, ticketId: 't1', name: `${id}.png`, size: 1, status: 'done' as const, id });
+      useTicketSessionStore.setState({ attachments: { t1: [file('a1')] } });
+      await miss();
+      useTicketSessionStore.setState({ attachments: { t1: [file('a1'), file('a2')] } });
+      let looks = 0;
+      read = async () => (++looks === 1 ? conversation()() : conversation(comment({ attachments: [{ id: 'a1' }] }))());
+      await state().send('t1', 'On my way', true);
+      expect(posts()).toBe(2);
+      expect(state().attachments.t1).toMatchObject([{ id: 'a2' }]);
+    });
+
     it.each([
       ['it is not there either', conversation()],
       ['the ticket cannot be read', lost],

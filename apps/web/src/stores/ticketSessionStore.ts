@@ -495,6 +495,8 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       }
       throw new Error('Held: another person answered meanwhile');
     }
+    // The files that the stored message has.
+    let sentIds = look === 'sent' && earlier ? earlier.attachmentIds : attachmentIds;
     const outcome = watchOutcome();
     const saySent = () => showToast({ type: 'success', message: text(isPublic ? i18n.t('tickets:ticketComposer.replyWasSent') : i18n.t('tickets:ticketComposer.noteWasAdded')) });
     try {
@@ -541,6 +543,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
         });
         throw err;
       }
+      if (earlier && !wasStored(lost, answer)) sentIds = earlier.attachmentIds;
       saySent();
     }
     if (generation !== owner) return;
@@ -552,7 +555,6 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       if (get().othersNews[ticketId]) set({ othersNews: { ...get().othersNews, [ticketId]: undefined } });
     }
     // Only what was sent leaves; a failed chip stays so the composer can say it was not sent.
-    const sentIds = look === 'sent' && earlier ? earlier.attachmentIds : attachmentIds;
     const sent = (get().attachments[ticketId] ?? []).filter(a => a.id !== undefined && sentIds.includes(a.id));
     for (const item of sent) files.delete(item.key);
     set({
@@ -667,7 +669,7 @@ async function lookBeforeSend(ticketId: string, earlier: LostMessage | undefined
   const mine = writing.get(ticketId);
   if (!stale || !mine || !now || sameNews(before, now)) return undefined;
   // A customer who goes on writing does not hold the same reply again; another answer does.
-  if (mine.held && sameNews(before && { answer: before.answer }, { answer: now.answer })) return undefined;
+  if (mine.held && sameNews({ answer: before?.answer }, { answer: now.answer })) return undefined;
   mine.held = true;
   return 'others';
 }
