@@ -189,7 +189,7 @@ it('the migration fails only the runs that never started, and running it again c
     // Written before #4804.
     { ...base, requestedByKind: null, requestedByUserId: null },
   ]).returning();
-  const migration = readFileSync(join(__dirname, '../../../migrations/2027-03-05-172500-fail-report-runs-never-started.sql'), 'utf8');
+  const migration = readFileSync(join(__dirname, '../../../migrations/2027-03-06-132000-fail-report-runs-never-started.sql'), 'utf8');
   await getTestDb().execute(sql.raw(migration));
   const first = new Map((await runsOf(report.id)).map((run) => [run.id, run]));
   expect(first.get(stuck!.id)).toMatchObject({ status: 'failed', errorMessage: expect.stringContaining('never generated') });
