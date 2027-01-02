@@ -230,6 +230,13 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     }
   };
 
+  // Neither the browser's own words for a lost connection nor the English text
+  // of the bootstrap error is for the person; both go to the log.
+  const redirectFailedText = (caught: unknown): string => {
+    console.warn('[login] the sign-in redirect could not start', caught);
+    return t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' });
+  };
+
   // Partner SSO: the (memoized) login context tells us whether this deployment
   // resolves to a single partner with an active SSO provider — or, on a
   // /login/<partner-slug> page, whether that partner has one (#4017). Presence
@@ -278,7 +285,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           await bootstrapThenNavigate(`/api/v1/auth/cf-access-login${nextParam}`);
         } catch (caught) {
           if (!cancelled) {
-            setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+            setError(redirectFailedText(caught));
             setCfAccessRedirectChecked(true);
           }
         }
@@ -421,7 +428,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     try {
       await bootstrapThenNavigate(url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+      setError(redirectFailedText(caught));
       setSsoBootstrapping(false);
     }
   };
@@ -434,7 +441,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     try {
       await bootstrapThenNavigate(url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+      setError(redirectFailedText(caught));
       setSsoBootstrapping(false);
     }
   };

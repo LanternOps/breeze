@@ -262,8 +262,35 @@ describe('LoginPage partner SSO button', () => {
 
     expect(btn).toHaveAttribute('aria-disabled', 'true');
     resolveBootstrap(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
-    expect(await screen.findByText('Authentication bootstrap failed')).toBeInTheDocument();
+    expect(await screen.findByText('Unable to complete sign in')).toBeInTheDocument();
     expect(btn).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('single sign-on without an answer of the server says it in the words of the page', async () => {
+    vi.mocked(getLoginContext).mockResolvedValue({
+      branding: null,
+      partnerSso: { providerName: 'Okta', loginUrl: '/api/v1/sso/login/partner/p1', enforceSSO: false },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (!String(input).endsWith('/api/v1/config')) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ cfAccessLogin: { enabled: false } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    render(<LoginPage />);
+    const button = await screen.findByTestId('partner-sso-button');
+    fireEvent.click(button);
+    expect(await screen.findByText('Unable to complete sign in')).toBeInTheDocument();
+    expect(screen.queryByText('Failed to fetch')).toBeNull();
+    expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a Cloudflare Access redirect that cannot start says it in the words of the page', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (!String(input).endsWith('/api/v1/config')) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ cfAccessLogin: { enabled: true } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    render(<LoginPage />);
+    expect(await screen.findByText('Unable to complete sign in')).toBeInTheDocument();
+    expect(screen.queryByText('Failed to fetch')).toBeNull();
   });
 
   it('enforceSSO=true says above the folded form why single sign-on could not start', async () => {
@@ -283,13 +310,13 @@ describe('LoginPage partner SSO button', () => {
     expect(region).toBeEmptyDOMElement();
     button.focus();
     fireEvent.click(button);
-    await waitFor(() => expect(region).toHaveTextContent('Authentication bootstrap failed'));
+    await waitFor(() => expect(region).toHaveTextContent('Unable to complete sign in'));
     expect(button).toHaveFocus();
     expect(region.compareDocumentPosition(reveal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Once, also when the form is opened then.
     fireEvent.click(reveal);
-    expect(screen.getAllByText('Authentication bootstrap failed')).toHaveLength(1);
+    expect(screen.getAllByText('Unable to complete sign in')).toHaveLength(1);
   });
 
   it('omits the SSO button when the login-context fetch degrades to null', async () => {
