@@ -82,7 +82,7 @@ describe('SystemCleanupPanel', () => {
     fireEvent.click(screen.getByTestId('system-cleanup-check'));
     const estimate = await screen.findByTestId('system-cleanup-estimate-win_dism_component_cleanup');
     expect(screen.getByTestId('system-cleanup-row-win_dism_component_cleanup')).toHaveTextContent(estimateDetail);
-    expect(estimate).toHaveTextContent('3 GB');
+    expect(estimate).toHaveTextContent('3.00 GB');
     expect(estimate).not.toHaveTextContent(/up to|systemCleanupPanel\.estimateUpTo/i);
   });
 
@@ -333,7 +333,7 @@ describe('SystemCleanupPanel', () => {
     expect(screen.getByTestId('system-cleanup-check').textContent).not.toContain('systemCleanupPanel.');
     fireEvent.click(screen.getByTestId('system-cleanup-check'));
     await screen.findByText('Package manager cache');
-    expect(screen.getByTestId('system-cleanup-estimate-linux_pkg_cache_clean')).toHaveTextContent(/up to 392\.91 MB/i);
+    expect(screen.getByTestId('system-cleanup-estimate-linux_pkg_cache_clean')).toHaveTextContent(/up to 393 MB/i);
     expect(screen.getByTestId('system-cleanup-estimate-linux_pkg_autoremove')).toHaveTextContent(/unknown/i);
     expect(screen.getByTestId('system-cleanup-risk-linux_pkg_autoremove-removes_packages').textContent)
       .not.toContain('systemCleanupPanel.');
@@ -362,7 +362,7 @@ describe('cleanmgr sub-action selection', () => {
     const previous = await screen.findByTestId(`system-cleanup-check-${previousId}`);
     expect(screen.queryByTestId('system-cleanup-check-win_cleanmgr')).not.toBeInTheDocument();
     expect(screen.getByTestId(`system-cleanup-risk-${previousId}-removes_os_rollback`)).toBeInTheDocument();
-    expect(screen.getByTestId(`system-cleanup-estimate-${previousId}`)).toHaveTextContent('1 KB');
+    expect(screen.getByTestId(`system-cleanup-estimate-${previousId}`)).toHaveTextContent('1.00 KB');
     fireEvent.click(previous);
     fireEvent.click(screen.getByTestId(`system-cleanup-check-${driverId}`));
     fireEvent.click(screen.getByTestId('system-cleanup-run'));

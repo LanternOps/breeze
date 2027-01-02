@@ -24,16 +24,25 @@ export function plural(n: number, word: string, pluralWord?: string): string {
   return `${n} ${n === 1 ? word : (pluralWord ?? `${word}s`)}`;
 }
 
-export function formatBytes(bytes: number, decimals = 2): string {
-  if (bytes === 0) return '0 Bytes';
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
-
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-
-  return formatLocaleNumber(bytes / Math.pow(k, i), { maximumFractionDigits: dm }) + ' ' + sizes[i];
+/**
+ * A size as people read it, in the language of the person: whole bytes, and
+ * above them three digits that count ("1.96 GB", "12.3 GB", "384 MB").
+ * `missing` stands for a size that is not known.
+ */
+export function formatBytes(bytes: number | null | undefined, missing = '0 B'): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return missing;
+  let value = bytes;
+  let unit = 0;
+  // From 1023.5 on the number would round to "1,024": the next unit says it shorter.
+  while (value >= 1023.5 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  // Decided on the rounded number: 9.999 is written "10.0", not "10.00".
+  const digits = unit === 0 || value >= 99.95 ? 0 : value >= 9.995 ? 1 : 2;
+  return `${formatLocaleNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${BYTE_UNITS[unit]}`;
 }
 
 export function formatSafeDate(value: string | null | undefined, fallback = '-'): string {

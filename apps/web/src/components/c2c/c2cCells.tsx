@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { formatNumber } from '@/lib/i18n/format';
 import { MissingValue } from '../shared/states';
 import { ALL_SCOPES, PRODUCT_SCOPES } from './c2cConfigDraft';
 
@@ -63,11 +62,4 @@ export function useScopeLabel(): (scope: string) => string {
     if (PRODUCT_SCOPES[scope]) return PRODUCT_SCOPES[scope];
     return ALL_SCOPES.includes(scope) ? t(/* i18n-dynamic */ `longTail.c2c.configForm.scopes.${scope}`) : scope;
   };
-}
-
-export function formatBytes(bytes: number | null): string {
-  if (!bytes) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  return `${formatNumber(bytes / 1024 ** exp, { maximumFractionDigits: 1 })} ${units[exp]}`;
 }

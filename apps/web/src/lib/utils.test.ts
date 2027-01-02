@@ -1,8 +1,9 @@
 import { applyLocale } from './i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { formatBytes as formatBackupBytes } from '@/components/backup/backupDashboardHelpers';
 import { HttpError } from './httpError';
-import { formatNumber, formatRelativeTime, formatSafeDate, formatToolName, friendlyFetchError, plural } from './utils';
+import { formatBytes, formatNumber, formatRelativeTime, formatSafeDate, formatToolName, friendlyFetchError, plural } from './utils';
 
 describe('plural', () => {
   it('uses the singular form for exactly 1', () => {
@@ -134,5 +135,27 @@ describe('numbers and dates in the language of the person', () => {
     expect(formatSafeDate('2026-03-09T12:00:00Z')).toBe('9.3.2026');
     expect(formatSafeDate('not a date')).toBe('-');
     expect(formatSafeDate(null, 'none')).toBe('none');
+  });
+});
+
+describe('formatBytes', () => {
+  it('keeps three digits that count, and whole bytes', () => {
+    expect([1, 512, 1024, 1_572_864, 12.34 * 1024 ** 3, 408.5 * 1024 ** 3, 5 * 1024 ** 4].map((bytes) => formatBytes(bytes)))
+      .toEqual(['1 B', '512 B', '1.00 KB', '1.50 MB', '12.3 GB', '409 GB', '5.00 TB']);
+  });
+
+  it('takes the next unit instead of "1,024", and ends at terabytes', () => {
+    expect(formatBytes(1024 * 1023.99)).toBe('1.00 MB');
+    expect(formatBytes(2 * 1024 ** 5)).toBe('2,048 TB');
+  });
+
+  it('writes zero as 0 B, and what is not known as the caller says', () => {
+    expect(formatBytes(0, '-')).toBe('0 B');
+    expect([undefined, null, Number.NaN, -1].map((bytes) => formatBytes(bytes, '-'))).toEqual(['-', '-', '-', '-']);
+    expect(formatBytes(null)).toBe('0 B');
+  });
+
+  it.each([1, 1023.6, 4_823_117, 99.96 * 1024 ** 2, 1024 ** 3 * 1023.7])('%s: as the pages of Backup write it', (bytes) => {
+    expect(formatBytes(bytes)).toBe(formatBackupBytes(bytes));
   });
 });

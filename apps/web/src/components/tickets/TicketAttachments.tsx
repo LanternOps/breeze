@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { formatBytes } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -20,14 +21,6 @@ import type { TicketAttachmentMeta } from './ticketConfig';
  * A failed fetch renders a VISIBLE broken-attachment placeholder rather than an
  * empty box — a silent hide is indistinguishable from "there was no attachment".
  */
-
-const KB = 1024;
-
-function formatSize(bytes: number): string {
-  if (bytes < KB) return `${bytes} B`;
-  if (bytes < KB * KB) return `${Math.round(bytes / KB)} KB`;
-  return `${(bytes / (KB * KB)).toFixed(1)} MB`;
-}
 
 function contentUrl(ticketId: string, attachmentId: string): string {
   return `/tickets/${ticketId}/attachments/${attachmentId}/content`;
@@ -146,7 +139,7 @@ function AttachmentFileChip({ ticketId, meta }: { ticketId: string; meta: Ticket
       title={t('ticketFeed.attachments.open')}
     >
       <span className="text-left font-medium [overflow-wrap:anywhere]">{meta.originalFilename}</span>
-      <span className="shrink-0 whitespace-nowrap text-muted-foreground">{formatSize(meta.byteSize)}</span>
+      <span className="shrink-0 whitespace-nowrap text-muted-foreground">{formatBytes(meta.byteSize)}</span>
     </button>
   );
 }
