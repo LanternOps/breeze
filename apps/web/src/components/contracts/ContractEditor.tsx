@@ -274,6 +274,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const [renewalTermMonths, setRenewalTermMonths] = useState<string>(contract?.renewalTermMonths != null ? String(contract.renewalTermMonths) : '');
   // Why the term was not taken, until it is changed or sent again.
   const [renewalTermError, setRenewalTermError] = useState<string | null>(null);
+  // The same for the notice.
+  const [renewalNoticeError, setRenewalNoticeError] = useState<string | null>(null);
   // Auto-renew went off only because the end date is empty: a date field is, too, while another date is typed.
   const renewCleared = useRef(false);
   const [renewalNoticeDays, setRenewalNoticeDays] = useState<string>(contract?.renewalNoticeDays != null ? String(contract.renewalNoticeDays) : '30');
@@ -895,6 +897,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     void savePatch({ startDate }, 'startDate', () => { startEdited.current = true; });
   }, [canWrite, isCreate, scheduleEditable, startDate, contract, savePatch, t]);
 
+  // Auto-renew is stored as off: a notice that was not taken is given up with it.
+  const giveUpNotice = () => {
+    if (renewalNoticeEdited.current) setRenewalNoticeDays(stored('renewalNoticeDays'));
+    renewalNoticeEdited.current = false;
+    setRenewalNoticeError(null);
+  };
+
   const commitEnd = useCallback(() => {
     if (!canWrite || isCreate) return;
     if (sendAgain('endDate', endEdited)) return;
@@ -909,7 +918,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     void savePatch(norm === null ? { endDate: null, autoRenew: false } : { endDate: norm }, 'endDate', () => { endEdited.current = true; })
       .then((ok) => {
         if (norm !== null) return;
-        if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); }
+        if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); giveUpNotice(); }
         else setAutoRenew(renewed || stored('autoRenew') === 'true');
       });
   }, [canWrite, isCreate, endDate, contract, savePatch]);
@@ -925,11 +934,26 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       .then((ok) => { if (!ok) setIntervalMonths(prevMonths); }); // custom input keeps its amber ring
   }, [canWrite, isCreate, scheduleEditable, intervalValid, effectiveMonths, intervalMonths, contract, savePatch]);
 
-  // A refused term stays as typed, and so does the box it stands under.
+  // A refused term or notice stays as typed, and so does the box it stands under.
+  const noticeRefused = useCallback((err: unknown) => {
+    renewalNoticeEdited.current = true;
+    setRenewalNoticeError(err instanceof ActionError ? err.message : t('contracts.contractEditor.errors.saveContract'));
+  }, [t]);
+  // Auto-renew goes with both: the reason stands under the field that the server names.
   const termRefused = useCallback((err: unknown) => {
+    if (err instanceof ActionError && validationFieldErrors(err.body)?.renewalNoticeDays) { noticeRefused(err); return; }
     renewalTermEdited.current = true;
     setRenewalTermError(err instanceof ActionError ? err.message : t('contracts.contractEditor.errors.saveContract'));
-  }, [t]);
+  }, [noticeRefused, t]);
+  // False: a notice that the server would refuse. It says so under the field.
+  const noticeFits = useCallback((): boolean => {
+    const n = Number(renewalNoticeDays);
+    if (Number.isInteger(n) && n >= 0 && n <= 365) return true;
+    renewalNoticeEdited.current = true;
+    setRenewalNoticeError(t('contracts.contractEditor.validation.advanceNoticeRange'));
+    handleActionError(new Error('invalid notice'), t('contracts.contractEditor.validation.advanceNoticeRange'));
+    return false;
+  }, [renewalNoticeDays, t]);
 
   const commitRenewalTerm = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -957,15 +981,27 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const commitRenewalNotice = useCallback(() => {
     if (!canWrite || isCreate) return;
     if (sendAgain('renewalNotice', renewalNoticeEdited)) return;
-    if (sameNumber(renewalNoticeDays, stored('renewalNoticeDays'))) { renewalNoticeEdited.current = false; return; }
-    const n = renewalNoticeDays === '' ? null : Number(renewalNoticeDays);
-    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 365)) {
-      handleActionError(new Error('invalid notice'), t('contracts.contractEditor.validation.advanceNoticeRange'));
+    // As with the term: an auto-renew that is on here and not stored goes along,
+    // unless the term or the box itself is bringing it there.
+    const term = Number(renewalTermMonths);
+    const autoRenewPending = autoRenew && stored('autoRenew') !== 'true'
+      && Number.isInteger(term) && term >= 1 && term <= 120
+      && !inFlight.current.has('renewalTerm') && !inFlight.current.has('autoRenew');
+    if (sameNumber(renewalNoticeDays, stored('renewalNoticeDays')) && !autoRenewPending) {
+      renewalNoticeEdited.current = false;
+      setRenewalNoticeError(null);
       return;
     }
+    if (!noticeFits()) return;
+    const n = renewalNoticeDays === '' ? null : Number(renewalNoticeDays);
     renewalNoticeEdited.current = false;
-    void savePatch({ renewalNoticeDays: n }, 'renewalNotice', () => { renewalNoticeEdited.current = true; });
-  }, [canWrite, isCreate, renewalNoticeDays, contract, savePatch, t]);
+    setRenewalNoticeError(null);
+    if (!autoRenewPending) { void savePatch({ renewalNoticeDays: n }, 'renewalNotice', noticeRefused); return; }
+    void savePatch({ autoRenew: true, renewalTermMonths: term, renewalNoticeDays: n }, 'renewalNotice', (err) => {
+      renewalNoticeEdited.current = true;
+      termRefused(err);
+    }).then((ok) => { if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); } });
+  }, [canWrite, isCreate, autoRenew, renewalTermMonths, renewalNoticeDays, contract, savePatch, noticeFits, noticeRefused, termRefused]);
 
   const commitNotes = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -1371,13 +1407,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         setAutoRenew(checked);
                         setRenewalTermError(null);
                         if (isCreate) return;
-                        const settled = () => { renewalTermEdited.current = false; renewalNoticeEdited.current = false; };
                         // A checkbox has no dirty ring, so a failed PATCH rolls the
                         // optimistic flip back rather than showing unpersisted state.
                         // Taken: what was typed under the box was given up with it.
                         if (!checked) {
                           void savePatch({ autoRenew: false }, 'autoRenew')
-                            .then((ok) => { if (ok) settled(); else setAutoRenew(true); });
+                            .then((ok) => { if (ok) { renewalTermEdited.current = false; giveUpNotice(); } else setAutoRenew(true); });
                           return;
                         }
                         // The server requires a renewal term alongside autoRenew:true.
@@ -1385,12 +1420,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         // reveal the fields — commitRenewalTerm carries autoRenew:true
                         // once a term is typed (an immediate PATCH would 400).
                         const term = renewalTermMonths === '' ? null : Number(renewalTermMonths);
-                        if (term !== null && Number.isInteger(term) && term >= 1 && term <= 120) {
+                        if (term !== null && Number.isInteger(term) && term >= 1 && term <= 120 && noticeFits()) {
                           void savePatch({
                             autoRenew: true,
                             renewalTermMonths: term,
                             renewalNoticeDays: renewalNoticeDays === '' ? null : Number(renewalNoticeDays),
-                          }, 'autoRenew', termRefused).then((ok) => { if (ok) settled(); });
+                          }, 'autoRenew', termRefused).then((ok) => {
+                            if (!ok) return;
+                            renewalTermEdited.current = false;
+                            renewalNoticeEdited.current = false;
+                            setRenewalNoticeError(null);
+                          });
                         }
                       }}
                     />
@@ -1422,12 +1462,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         {t('contracts.contractEditor.renewal.advanceNoticeDays')}
                         <input
                           type="number" min={0} max={365} value={renewalNoticeDays}
-                          onChange={(e) => { setRenewalNoticeDays(e.target.value); renewalNoticeEdited.current = true; }}
+                          onChange={(e) => { setRenewalNoticeDays(e.target.value); renewalNoticeEdited.current = true; setRenewalNoticeError(null); }}
                           onBlur={commitRenewalNotice}
                           disabled={!canWrite}
+                          aria-invalid={renewalNoticeError ? true : undefined}
+                          aria-describedby={renewalNoticeError ? 'contract-renewal-notice-error' : undefined}
                           data-testid="contract-renewal-notice-days"
                           className={`${baseInput} ${fieldRing(renewalNoticeDirty, isSaved('renewalNotice'))}`}
                         />
+                        {renewalNoticeError && (
+                          <span id="contract-renewal-notice-error" className="text-destructive" data-testid="contract-renewal-notice-error">{renewalNoticeError}</span>
+                        )}
                       </label>
                     </div>
                   )}

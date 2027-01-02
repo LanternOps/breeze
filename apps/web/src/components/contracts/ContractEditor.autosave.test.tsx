@@ -433,3 +433,79 @@ describe('ContractEditor — remove line confirm', () => {
     await waitFor(() => expect(api.removeContractLine).toHaveBeenCalledWith('ct-1', 'cl-1'));
   });
 });
+
+describe('ContractEditor — a refused notice and the auto-renew above it', () => {
+  const sent = () => (api.updateContract as any).mock.calls.map((c: unknown[]) => c[1]);
+  const open = async (over: Partial<ContractDetail['contract']> = {}) => {
+    render(<ContractEditor detail={{
+      ...draftDetail,
+      contract: { ...draftDetail.contract, endDate: '2027-06-01', autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45, ...over },
+    }} onChanged={vi.fn()} />);
+    return (await screen.findByTestId('contract-auto-renew-toggle')).querySelector('input')!;
+  };
+  const notice = () => screen.getByTestId('contract-renewal-notice-days');
+  const type = (field: HTMLElement, value: string) => { fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+  const refusal = (fieldErrors: Record<string, string[]>) => ({
+    ...resp({ error: 'Invalid request', details: { formErrors: [], fieldErrors } }, false), status: 400,
+  });
+
+  it('says under the notice why it was not taken, and sends nothing', async () => {
+    await open();
+    type(notice(), '400');
+    expect(screen.getByTestId('contract-renewal-notice-error')).toHaveTextContent(/365/);
+    expect(notice()).toHaveAccessibleDescription(/365/);
+    expect(notice()).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByTestId('contract-renewal-term-error')).toBeNull();
+    expect(sent()).toEqual([]);
+    type(notice(), '45');
+    expect(screen.queryByTestId('contract-renewal-notice-error')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
+  it('goes back to the stored notice once unticking is saved, so that ticking again is taken', async () => {
+    const box = await open();
+    type(notice(), '400');
+    fireEvent.click(box);
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: false }]));
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.click(box);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45 });
+    expect(notice()).toHaveValue(45);
+  });
+
+  it('keeps the refused notice while unticking is refused too', async () => {
+    const box = await open();
+    type(notice(), '400');
+    (api.updateContract as any).mockResolvedValueOnce(resp({ error: 'down' }, false));
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(notice()).toHaveValue(400);
+    expect(screen.getByTestId('contract-renewal-notice-error')).toBeInTheDocument();
+  });
+
+  it('sends a waiting auto-renew along with the corrected notice, also when that is the stored one', async () => {
+    const box = await open({ autoRenew: false });
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    // The server names the notice: the reason does not stand under the term.
+    expect(await screen.findByTestId('contract-renewal-notice-error')).toHaveTextContent('Notice refused');
+    expect(screen.queryByTestId('contract-renewal-term-error')).toBeNull();
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.blur(notice());
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45 });
+    await waitFor(() => expect(screen.queryByTestId('contract-renewal-notice-error')).toBeNull());
+    fireEvent.blur(notice());
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('leaves the auto-renew to the term that is bringing it', async () => {
+    const box = await open({ autoRenew: false, renewalTermMonths: null });
+    (api.updateContract as any).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(box);
+    type(screen.getByTestId('contract-renewal-term'), '12');
+    fireEvent.blur(notice());
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12 }]));
+  });
+});
