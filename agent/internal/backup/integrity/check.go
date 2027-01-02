@@ -69,14 +69,20 @@ func CheckStoredBytes(staged string, want Stored, e *Expectation) (CheckResult, 
 	if err != nil {
 		return CheckResult{}, fmt.Errorf("stat restored object: %w", err)
 	}
+	return checkStored(info.Size(), func() (string, error) { return fileSHA256(staged, want.WrapReader) }, want, e)
+}
+
+// checkStored holds the rules of CheckStoredBytes for bytes of the given
+// size, wherever they are; digest returns their SHA-256.
+func checkStored(size int64, digest func() (string, error), want Stored, e *Expectation) (CheckResult, error) {
 	if e.Attested() {
 		if want.SHA256 == "" {
 			return CheckResult{}, ErrMissingChecksum
 		}
-		if info.Size() != want.Size {
-			return CheckResult{}, fmt.Errorf("%w: size %d, attested manifest says %d", ErrIntegrityMismatch, info.Size(), want.Size)
+		if size != want.Size {
+			return CheckResult{}, fmt.Errorf("%w: size %d, attested manifest says %d", ErrIntegrityMismatch, size, want.Size)
 		}
-		got, err := fileSHA256(staged, want.WrapReader)
+		got, err := digest()
 		if err != nil {
 			return CheckResult{}, err
 		}
@@ -87,17 +93,17 @@ func CheckStoredBytes(staged string, want Stored, e *Expectation) (CheckResult, 
 	}
 
 	var res CheckResult
-	if info.Size() != want.Size {
+	if size != want.Size {
 		if !want.Volatile {
-			return CheckResult{}, fmt.Errorf("%w: manifest %d, restored %d", ErrSizeMismatch, want.Size, info.Size())
+			return CheckResult{}, fmt.Errorf("%w: manifest %d, restored %d", ErrSizeMismatch, want.Size, size)
 		}
-		res.Warning = fmt.Sprintf("size differs from manifest (manifest %d, restored %d) — file was volatile during backup", want.Size, info.Size())
+		res.Warning = fmt.Sprintf("size differs from manifest (manifest %d, restored %d) — file was volatile during backup", want.Size, size)
 	}
 	if want.SHA256 == "" {
 		res.SizeOnly = true
 		return res, nil
 	}
-	got, err := fileSHA256(staged, want.WrapReader)
+	got, err := digest()
 	if err != nil {
 		return CheckResult{}, err
 	}

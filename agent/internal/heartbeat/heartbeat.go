@@ -3042,6 +3042,7 @@ func (h *Heartbeat) Start() {
 		{name: "inventory", run: h.sendInventory},
 		{name: "hardware inventory", run: h.sendHardwareInventory},
 		{name: "patch inventory", run: h.sendPatchInventory},
+		{name: "backup temporary files", run: h.clearBackupLeftovers},
 	}, startupStaggerWindow, rand.Float64, time.After)
 	go h.runProcessSampler() // already waits one interval before its first sample
 
