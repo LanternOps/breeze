@@ -11,10 +11,14 @@ import { type TicketConfig } from '../../lib/ticketConfigApi';
 type TFunction = ReturnType<typeof useTranslation>['t'];
 
 const chip = TICKET_ROW_CHIP_CLASS;
+const WRAPS_ON_A_PHONE = 'max-w-full max-sm:whitespace-normal';
 
-/** The words of a priority or a status are the partner's own, so they can be longer than a phone is wide. */
+/**
+ * The words of a priority or a status are the partner's own, so they can be longer than a phone is wide.
+ * There they wrap: the tooltip of a name that is cut comes with a pointer, and a finger has none.
+ */
 function ChipName({ name }: { name: string }) {
-  return <span className="truncate" onPointerEnter={titleWhileCut}>{name}</span>;
+  return <span className="max-sm:min-w-0 max-sm:[overflow-wrap:anywhere] sm:truncate" onPointerEnter={titleWhileCut}>{name}</span>;
 }
 
 function translatedPriorityLabel(config: TicketConfig | null, priority: TicketPriority, t: TFunction): string {
@@ -36,7 +40,7 @@ interface ChipProps {
 export function TicketPriorityChip({ ticket, config }: ChipProps) {
   const { t } = useTranslation('tickets');
   return (
-    <span className={cn(chip, 'max-w-full', priorityConfig[ticket.priority].color)} data-testid={`ticket-priority-chip-${ticket.id}`}>
+    <span className={cn(chip, WRAPS_ON_A_PHONE, priorityConfig[ticket.priority].color)} data-testid={`ticket-priority-chip-${ticket.id}`}>
       <ChipName name={translatedPriorityLabel(config, ticket.priority, t)} />
     </span>
   );
@@ -45,7 +49,7 @@ export function TicketPriorityChip({ ticket, config }: ChipProps) {
 export function TicketStatusChip({ ticket, config }: ChipProps) {
   const { t } = useTranslation('tickets');
   return (
-    <span className={cn(chip, 'max-w-full gap-1', statusConfig[ticket.status].color)} data-testid={`ticket-status-chip-${ticket.id}`}>
+    <span className={cn(chip, WRAPS_ON_A_PHONE, 'gap-1', statusConfig[ticket.status].color)} data-testid={`ticket-status-chip-${ticket.id}`}>
       {ticket.statusColor && (
         <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: ticket.statusColor }} aria-hidden="true" />
       )}

@@ -46,7 +46,7 @@ function CommentTime({ comment }: { comment: TicketComment }) {
     : channel === 'portal' ? t('ticketFeed.channel.portal') : null;
   const time = formatDateTime(createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return (
-    <span className="ml-auto max-sm:whitespace-nowrap" title={formatDateTime(createdAt)}>
+    <span className="ml-auto whitespace-nowrap" title={formatDateTime(createdAt)}>
       {label ? `${label} · ${time}` : time}
     </span>
   );
@@ -306,7 +306,7 @@ function FeedRows({
               data-testid={`ticket-comment-${b.item.id}`}
             >
               <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground max-sm:flex-wrap">
-                <span className="font-medium text-foreground max-sm:[overflow-wrap:anywhere]">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
+                <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
                 {isCustomerSide(b.item) && b.item.authorRole !== 'participant' && b.item.authorName && (
                   // Same tag as message 1 (the description): who is speaking.
                   <span data-testid={`ticket-comment-requester-${b.item.id}`}>{t('ticketFeed.requester')}</span>

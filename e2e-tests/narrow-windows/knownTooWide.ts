@@ -1,6 +1,5 @@
 import { IN_GERMAN } from './language';
 import type { WordFault } from './measureWords';
-import { COMPOUND, ID } from './names';
 
 /**
  * Pages that are too wide today. This list only ever gets shorter: correct the page, then take
@@ -38,7 +37,6 @@ const PAGES_IN_GERMAN: readonly Known[] = [
   }),
   ...at(1024, {
     '/backup': 194,
-    [`/tickets/${ID.ticket}`]: 198,
   }),
   ...at(1280, {
     '/backup': 108,
@@ -59,8 +57,4 @@ export type KnownWord = {
 };
 
 /** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
-export const KNOWN_WORDS_IN_GERMAN: readonly KnownWord[] = [
-  // A name that the customer gave to a priority.
-  { path: '/tickets', widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40), element: 'ticket-priority-chip-' },
-  { path: `/organizations/${ID.org}#tickets`, widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40), element: 'ticket-priority-chip-' },
-];
+export const KNOWN_WORDS_IN_GERMAN: readonly KnownWord[] = [];

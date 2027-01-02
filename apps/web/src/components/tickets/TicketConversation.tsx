@@ -64,9 +64,9 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
       ) : (
         <article className="group rounded-lg border p-3" data-testid="ticket-description-message" aria-label={t('ticketFocus.descriptionAria', { author })}>
           <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground max-sm:flex-wrap">
-            <span className="font-medium text-foreground max-sm:[overflow-wrap:anywhere]">{author}</span>
+            <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{author}</span>
             <span>{t('ticketFeed.requester')}</span>
-            <time className="ml-auto max-sm:whitespace-nowrap" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
+            <time className="ml-auto whitespace-nowrap" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
               {formatDateTime(ticket.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </time>
             {!compact && canEdit && !editing && (
