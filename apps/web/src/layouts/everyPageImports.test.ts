@@ -13,6 +13,7 @@ const LAYOUT = join(SRC, 'layouts/DashboardLayout.astro');
 /** What must not come along, by package or by file in `src`. */
 const HEAVY = {
   'the chat (react-markdown)': /^react-markdown$/,
+  'the reply tool of the dock': /^components\/tickets\/TicketReplyTool$/,
   'the style of the code editor': /editor\.main\.css$/,
   'the filter of the alerts page': /^components\/alerts\/alertFilterQuery$/,
   'the devices of an application': /^components\/software\/softwareDeviceList$/,
@@ -86,6 +87,8 @@ describe('what every page loads', () => {
     expect(heavyChains(file('components/software/SoftwareInventory.tsx'))).toHaveProperty('the devices of an application');
     expect(heavyChains(file('components/devices/networkDevice/OpenPortsSection.tsx'))).toHaveProperty('the panel of a web page of a network device');
     expect(heavyChains(file('components/trustCenter/TrustCenterTab.tsx'))).toHaveProperty('the text editor');
+    // Only the dock has it, and loads it when it is needed.
+    expect(nameOf(fileOf(LAYOUT, '@/components/tickets/TicketReplyTool')!)).toMatch(HEAVY['the reply tool of the dock']);
     // Nothing imports it any more; this is how it was written.
     expect('monaco-editor/min/vs/editor/editor.main.css').toMatch(HEAVY['the style of the code editor']);
   });

@@ -23,7 +23,12 @@ const NAME_KEYS = {
 } as const satisfies Record<DockTool, string>;
 
 // Most pages are left without a look at the chat.
-const loadChat = () => import('@/components/ai/AiChatSidebar').then((file) => file.default);
+const loadChat = () => import('@/components/ai/AiChatSidebar').then((file) => {
+  // A question asked before this is the dock's to answer, see below. The chat would take the focus for it with
+  // its first drawing, also from a person who went on.
+  useAiStore.setState({ composerFocusRequest: 0 });
+  return file.default;
+});
 const loadReplyTool = () => import('@/components/tickets/TicketReplyTool').then((file) => file.default);
 
 // Small, and its docs wait for the first look by themselves.
@@ -127,13 +132,12 @@ export default function DockShell() {
     };
   }, []);
 
-  // A page that opens the chat with a question asks for its field. Until the chat is there the dock waits for it:
-  // the chat would take the focus with its first drawing, also from a person who went on, and also at a later look.
+  // A page that opens the chat with a question asks for its field. Until the chat is there the dock waits for it.
+  // The request stays in the store: the drawer of a Wisp page, in an island of its own, closes when it changes.
   const composerRequests = useAiStore((state) => state.composerFocusRequest);
   useEffect(() => {
-    if (chatHears || !composerRequests) return;
-    useAiStore.setState({ composerFocusRequest: 0 });
-    requestDockFocus();
+    // On a page that holds the chat itself the dock can show another tool.
+    if (!chatHears && composerRequests && useAiStore.getState().isOpen) requestDockFocus();
   }, [chatHears, composerRequests]);
 
   useLayoutEffect(() => {

@@ -1,10 +1,13 @@
+import { useEffect, useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { claimDock, useDockStore } from '@/stores/dockStore';
 import { useAiStore } from '@/stores/aiStore';
+import { useHelpStore } from '@/stores/helpStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
+import WispRailStrip from '@/components/wisp/WispRailStrip';
 import DockShell from './DockShell';
 
 // A plain list: the configuration clears the counts of a mock before each test, and with them a load at import.
@@ -15,7 +18,7 @@ vi.mock('@/stores/orgStore', () => ({ useOrgStore: { subscribe: vi.fn(), getStat
 vi.mock('@/components/ai/AiChatSidebar', () => {
   code.loaded.push('chat');
   if (code.refuse-- > 0) throw new Error('the file is gone');
-  return { default: () => <div data-dock-field><textarea data-testid="chat" /></div> };
+  return { default: ChatStandIn };
 });
 vi.mock('@/components/tickets/TicketReplyTool', () => {
   code.loaded.push('reply');
@@ -23,8 +26,26 @@ vi.mock('@/components/tickets/TicketReplyTool', () => {
   return { default: () => <textarea data-testid="reply" /> };
 });
 
+/** Takes the focus as `AiChatInput` does: also with its first drawing, for a request that is still there. */
+function ChatStandIn() {
+  const request = useAiStore((state) => state.composerFocusRequest);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef(0);
+  useEffect(() => {
+    if (!request || focused.current === request) return;
+    field.current?.focus();
+    focused.current = request;
+  }, [request]);
+  return <div data-dock-field><textarea ref={field} data-testid="chat" /></div>;
+}
+
 const carried = { ticketId: 't1', orgId: 'o1', number: '1', subject: 'Help', deviceId: null, deviceHostname: null, osAccount: null };
 const shortcut = () => fireEvent.keyDown(window, { key: 'A', ctrlKey: true, shiftKey: true });
+/** As "Discuss" and "Talk to Wisp": the store asks for the field and opens the chat. */
+const ask = () => act(() => {
+  useAiStore.setState((state) => ({ composerFocusRequest: state.composerFocusRequest + 1 }));
+  useAiStore.getState().open();
+});
 const dock = () => screen.getByTestId('right-dock');
 
 afterEach(() => {
@@ -32,6 +53,7 @@ afterEach(() => {
   resetTicketSessionStoreForTests();
   vi.restoreAllMocks();
   useAiStore.setState(useAiStore.getInitialState());
+  useHelpStore.setState(useHelpStore.getInitialState());
   useDockStore.setState(useDockStore.getInitialState());
 });
 
@@ -73,14 +95,24 @@ describe('the code of the tools in the dock', () => {
     expect(code.loaded).toEqual(['reply', 'reply']);
   });
 
-  it('a question from the page waits at the dock for the field, and is not kept for a later look', async () => {
+  it('a question that the page takes itself leaves the focus where it is, also with another tool in the dock', () => {
+    render(<DockShell />);
+    render(<textarea data-testid="on the page" />);
+    act(() => useHelpStore.getState().open());
+    screen.getByTestId('on the page').focus();
+    // As "Discuss" on a Wisp page: the store asks for the field, and the page holds the chat, so it stays closed.
+    act(() => useAiStore.setState((state) => ({ composerFocusRequest: state.composerFocusRequest + 1 })));
+    expect(useAiStore.getState().isOpen).toBe(false);
+    expect(screen.getByTestId('on the page')).toHaveFocus();
+    expect(code.loaded.filter((name) => name === 'chat')).toEqual([]);
+  });
+
+  it('a question from the page waits at the dock for the field', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     code.refuse = 1;
     render(<DockShell />);
-    act(() => useAiStore.setState((state) => ({ isOpen: true, composerFocusRequest: state.composerFocusRequest + 1 })));
+    ask();
     expect(dock()).toHaveFocus();
-    // The chat would take the focus with its first drawing for a number that is still there.
-    expect(useAiStore.getState().composerFocusRequest).toBe(0);
     await screen.findByRole('alert');
   });
 
@@ -118,5 +150,25 @@ describe('the code of the tools in the dock', () => {
     act(() => useAiStore.getState().open());
     expect(screen.getByTestId('chat')).toBe(chat);
     expect(chat).toHaveValue('a draft');
+  });
+
+  it('a question closes the drawer of Wisp, which covers the chat, and the person who goes on keeps the focus', async () => {
+    // Two islands: the dock is drawn to its end before the page hears of the change.
+    render(<DockShell />);
+    const wisp = { grantId: 'g1', threadId: 't1', scopeOrgId: null, focusOrgId: null, focusOrgName: null, status: 'active', expiresAt: '2030-01-01T00:00:00Z', summary: '', budgetCentsPerDay: 1, floorTickMinutes: 15, wideningAvailable: false } as const;
+    render(<><WispRailStrip wisp={wisp} current={null} needsYouCount={0} rail={<p />} /><input aria-label="on the page" /></>);
+    fireEvent.click(screen.getByTestId('wisp-rail-details'));
+    expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();
+    ask();
+    expect(screen.queryByTestId('wisp-rail-drawer')).toBeNull();
+    expect(dock()).toHaveFocus();
+
+    act(() => screen.getByLabelText('on the page').focus());
+    const chat = await screen.findByTestId('chat');
+    expect(screen.getByLabelText('on the page')).toHaveFocus();
+    expect(useAiStore.getState().composerFocusRequest).toBe(0);
+
+    ask();
+    expect(chat).toHaveFocus();
   });
 });
