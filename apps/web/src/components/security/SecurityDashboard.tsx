@@ -33,7 +33,7 @@ import { useDeviceOrganizations } from "./useDeviceOrganizations";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import ReadFailed from "../shared/ReadFailed";
-import { useRead, type Read } from "../shared/states";
+import { StateRegion, useRead, type Read } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
 import { scoreBand, scoreWord } from "./scoreBand";
 import { securityListHref } from "./securityListHref";
@@ -43,7 +43,7 @@ import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
-import EncryptionOverviewCard, { useEncryptionCounts } from "./EncryptionOverviewCard";
+import EncryptionOverviewCard, { CountsMissing, useEncryptionCounts } from "./EncryptionOverviewCard";
 import { chartDate } from "./chartDate";
 import { POSTURE_DEVICES_MAX } from "./securityPosture";
 import { PageHeader } from "../shared/PageHeader";
@@ -475,18 +475,37 @@ const OPEN_RECOMMENDATIONS = securityListHref("/security/recommendations", { fie
 
 type CountConditions<K extends string> = Readonly<Record<K, FilterCondition>>;
 
-/** The devices of the page's list in view under each condition. */
-function useDeviceCounts<K extends string>(name: string, conditions: CountConditions<K>): Read<Record<K, number>> {
+// One request holds at most 8 counts (MAX_LIST_COUNTS). These two cards share one of 7, and the encryption card
+// has one of its own, which reads "not reported" again: so each card stands by one answer.
+const PROTECTION_COUNTS = {
+  antivirusProtected: ANTIVIRUS_COUNTS.protected,
+  antivirusUnprotected: ANTIVIRUS_COUNTS.unprotected,
+  antivirusUnknown: ANTIVIRUS_COUNTS.unknown,
+  firewallEnabled: FIREWALL_COUNTS.enabled,
+  firewallDisabled: FIREWALL_COUNTS.disabled,
+  firewallUnknown: FIREWALL_COUNTS.unknown,
+  notReported: NOT_REPORTED,
+};
+type ProtectionCounts = Record<keyof typeof PROTECTION_COUNTS, number>;
+
+/** The devices of the two pages' lists in view under each condition of the antivirus and the firewall card. */
+function useProtectionCounts(): { antivirus: Read<Record<keyof typeof ANTIVIRUS_COUNTS, number>>; firewall: Read<Record<keyof typeof FIREWALL_COUNTS, number>>; reload: () => void } {
   const orgId = useReadOrgId();
-  return useRead<Record<K, number>>(`security-overview-${name}|${orgId ?? ""}`, async (_key, signal) => {
+  const read = useRead<ProtectionCounts>(`security-overview-protection|${orgId ?? ""}`, async (_key, signal) => {
     const query = toDeviceListQuery(
       { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },
       orgId ? { scope: "org", orgId } : { scope: "all" },
       { include: [{ name: "securityStatus", args: {} }] },
     );
-    const counts = (Object.keys(conditions) as K[]).map((key) => ({ key, filter: { operator: "AND" as const, conditions: [conditions[key]] } }));
-    return (await loadDeviceListCounts({ query, counts }, signal)) as Record<K, number>;
+    const counts = Object.entries(PROTECTION_COUNTS).map(([key, condition]) => ({ key, filter: { operator: "AND" as const, conditions: [condition] } }));
+    return (await loadDeviceListCounts({ query, counts }, signal)) as ProtectionCounts;
   }, { keepOnFailure: () => true });
+  const { data } = read;
+  return {
+    antivirus: { ...read, data: data && { protected: data.antivirusProtected, unprotected: data.antivirusUnprotected, unknown: data.antivirusUnknown, notReported: data.notReported } },
+    firewall: { ...read, data: data && { enabled: data.firewallEnabled, disabled: data.firewallDisabled, unknown: data.firewallUnknown, notReported: data.notReported } },
+    reload: read.reload,
+  };
 }
 
 interface CountRow {
@@ -553,7 +572,7 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
           <Icon className="h-4 w-4 text-muted-foreground" />
         </div>
       </div>
-      <div className="mt-4 space-y-3">
+      <StateRegion label={title} className="mt-4 space-y-3">
         {counts ? (
           <>
             {read.error && (
@@ -575,11 +594,9 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
             </div>
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            {read.loading ? t("common:states.loading") : t("securitySecurityDashboard.dataUnavailable")}
-          </p>
+          <CountsMissing read={read} />
         )}
-      </div>
+      </StateRegion>
       <div className="mt-4 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">{footer}</span>
         <a href={path} className="inline-flex items-center gap-1 text-primary hover:underline">
@@ -633,8 +650,7 @@ export default function SecurityDashboard({
   const [adminPending, setAdminPending] = useState(true);
   const adminLoading = !adminReporting && adminPending;
   const [loading, setLoading] = useState(true);
-  const antivirus = useDeviceCounts("antivirus", ANTIVIRUS_COUNTS);
-  const firewall = useDeviceCounts("firewall", FIREWALL_COUNTS);
+  const { antivirus, firewall, reload: reloadProtection } = useProtectionCounts();
   const encryption = useEncryptionCounts();
   // Monotonic request id: a slow response for the previous org must not
   // overwrite the data for the org just switched to.
@@ -695,15 +711,12 @@ export default function SecurityDashboard({
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, readOrgId]);
-  const { reload: reloadAntivirus } = antivirus;
-  const { reload: reloadFirewall } = firewall;
   const { reload: reloadEncryption } = encryption;
   const refreshAll = useCallback(() => {
     void fetchSecurityData();
-    reloadAntivirus();
-    reloadFirewall();
+    reloadProtection();
     reloadEncryption();
-  }, [fetchSecurityData, reloadAntivirus, reloadFirewall, reloadEncryption]);
+  }, [fetchSecurityData, reloadProtection, reloadEncryption]);
   const score = overview?.securityScore ?? null;
   const band = score === null ? null : scoreBand(score);
   const ovData = overview ?? defaultOverview;
