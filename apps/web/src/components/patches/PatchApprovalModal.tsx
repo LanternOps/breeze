@@ -3,6 +3,7 @@ import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Patch } from './PatchList';
+import { DeviceZoneNote, isOtherZone, isoToZoneInput, useDeviceTimezone, zoneInputToIso } from '../devices/deviceTimezone';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -56,8 +57,14 @@ const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionK
   }
 };
 
-function getDefaultDeferUntil(): string {
+/** 09:00 in a week: on the clock of the device's site on its page, else on the user's own. */
+function getDefaultDeferUntil(zone: string | undefined): string {
   const date = new Date();
+  if (zone) {
+    const day = new Date(`${isoToZoneInput(date.toISOString(), zone).slice(0, 10)}T09:00Z`);
+    day.setUTCDate(day.getUTCDate() + 7);
+    return day.toISOString().slice(0, 16);
+  }
   date.setDate(date.getDate() + 7);
   date.setHours(9, 0, 0, 0);
   // The field speaks the user's own time, not UTC.
@@ -78,9 +85,10 @@ export default function PatchApprovalModal({
   partnerWideDeniedReason
 }: PatchApprovalModalProps) {
   const { t } = useTranslation('patches');
+  const zone = useDeviceTimezone();
   const [action, setAction] = useState<PatchApprovalAction>('approve');
   const [notes, setNotes] = useState('');
-  const [deferUntil, setDeferUntil] = useState(getDefaultDeferUntil());
+  const [deferUntil, setDeferUntil] = useState(() => getDefaultDeferUntil(zone));
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
@@ -98,7 +106,7 @@ export default function PatchApprovalModal({
     if (open) {
       setAction(initialAction ?? 'approve');
       setNotes('');
-      setDeferUntil(getDefaultDeferUntil());
+      setDeferUntil(getDefaultDeferUntil(zone));
       setSubmitting(false);
       setSubmitError(undefined);
       setAllRings(false);
@@ -201,7 +209,7 @@ export default function PatchApprovalModal({
         if (!deferUntil.trim()) {
           throw new Error(t('patchApprovalModal.errors.chooseDeferUntil'));
         }
-        const until = new Date(deferUntil);
+        const until = new Date(zone ? zoneInputToIso(deferUntil, zone) : deferUntil);
         // A deferral that is over the moment it is made does nothing.
         if (!(until.getTime() > Date.now())) throw new Error(t('patchApprovalModal.errors.deferUntilPast'));
         deferUntilIso = until.toISOString();
@@ -363,9 +371,11 @@ export default function PatchApprovalModal({
               type="datetime-local"
               value={deferUntil}
               onChange={(event) => setDeferUntil(event.target.value)}
+              aria-describedby={isOtherZone(zone) ? 'patch-defer-until-zone' : undefined}
               className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               disabled={isSubmitting}
             />
+            <DeviceZoneNote zone={zone} id="patch-defer-until-zone" className="mt-1" />
           </div>
         )}
 

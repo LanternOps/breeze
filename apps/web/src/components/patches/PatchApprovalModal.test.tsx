@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
+import { browserTimezone } from '@/lib/defaultTimezone';
+import { DeviceTimezoneProvider } from '../devices/deviceTimezone';
 import PatchApprovalModal from './PatchApprovalModal';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -253,6 +255,50 @@ describe('PatchApprovalModal', () => {
     fireEvent.click(screen.getByTestId('patch-approval-submit'));
     expect(await screen.findByText(/Choose a time in the future/)).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('on the page of a device, whose site has a time zone', () => {
+    const ZONE = 'Asia/Kolkata';
+    const openDefer = (zone: string | undefined, onSubmit = vi.fn()) => {
+      // Still 3 March in UTC, already 4 March at the site.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-03T20:59:30.000Z') });
+      render(
+        <DeviceTimezoneProvider value={zone}>
+          <PatchApprovalModal open patch={PATCH} ringId={null} initialAction="defer" onClose={() => {}} onSubmit={onSubmit} />
+        </DeviceTimezoneProvider>
+      );
+      return screen.getByLabelText(/Defer Until/i);
+    };
+    beforeEach(() => expect(browserTimezone()).not.toBe(ZONE));
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('proposes 09:00 of the site in a week, names the zone, and sends that moment', async () => {
+      const onSubmit = vi.fn();
+      const input = openDefer(ZONE, onSubmit);
+      expect(input).toHaveValue('2026-03-11T09:00');
+      expect(input).toHaveAccessibleDescription(`Times are in the time zone of the device: ${ZONE}`);
+      fireEvent.click(screen.getByTestId('patch-approval-submit'));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('patch-1', 'defer', '', '2026-03-11T03:30:00.000Z'));
+      expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)).deferUntil).toBe('2026-03-11T03:30:00.000Z');
+    });
+
+    it('takes the clock of the site to tell whether a time has passed', async () => {
+      // 2:29 at the site now: 2:00 has passed there, and has not yet come on the clock of the browser.
+      const input = openDefer(ZONE);
+      fireEvent.change(input, { target: { value: '2026-03-04T02:00' } });
+      fireEvent.click(screen.getByTestId('patch-approval-submit'));
+      expect(await screen.findByText(/Choose a time in the future/)).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('stays on the clock of the browser, and names no zone, where the site has none', () => {
+      const input = openDefer(undefined);
+      const inAWeek = new Date();
+      inAWeek.setDate(inAWeek.getDate() + 7);
+      expect(input).toHaveValue(`${inAWeek.getFullYear()}-${String(inAWeek.getMonth() + 1).padStart(2, '0')}-${String(inAWeek.getDate()).padStart(2, '0')}T09:00`);
+      expect(input).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText(/time zone of the device/)).toBeNull();
+    });
   });
 
   it('keeps the Review Patch title for decline on a pending patch', async () => {
