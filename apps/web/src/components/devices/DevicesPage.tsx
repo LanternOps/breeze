@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
@@ -79,7 +78,9 @@ import ChangeSiteModal from './ChangeSiteModal';
 import { useDeviceConnect } from '../remote/useDeviceConnect';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
 import { purgeSkipReason } from './purgeSkipReason';
-import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
+import { createSiteMemory, refusedSiteMoves, summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
+import { namedRefusals, shortenDeviceNames, withStillSelected } from '@/lib/refusedDevices';
+import { useRefusedTicks, type KeptTicks } from './useRefusedTicks';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -126,15 +127,6 @@ type DeviceGroup = {
   deviceCount: number;
   deviceIds?: string[];
 };
-
-// Compact, bounded summary of which devices failed in a per-item bulk loop, so
-// a 50-device batch with failures yields one readable toast (not 50 toasts or
-// an opaque "some failed"). Caps the named list to avoid an unbounded string.
-function shortenDeviceNames(names: string[], t: TFunction<'devices'>): string {
-  const shown = names.slice(0, 3).join(', ');
-  const rest = names.length - 3;
-  return rest > 0 ? t('bulkGroupMembership.andMore', { names: shown, n: rest }) : shown;
-}
 
 // #3698: destructive single-device actions, confirm-gated to match the device
 // detail page. `lock` is deliberately NOT here: it is reversible and does not
@@ -339,7 +331,7 @@ interface DevicesPageContentProps {
 
 function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
-  const summarizeFailedDevices = (names: string[]) => shortenDeviceNames(names, t);
+  const summarizeFailedDevices = shortenDeviceNames;
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can, permissions } = usePermissions();
@@ -548,6 +540,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id));
   // Back from the flow editor ticks the devices again (#15675); inside another page the address is the host's.
   const ticksForReturn = useTicksForReturn(!inHost);
+  const refusedTicks = useRefusedTicks({ base: ticksForReturn.store, hosted: inHost, reload: () => setListV2RefreshKey((k) => k + 1) });
+  const [siteMemory] = useState(createSiteMemory);
   // Scripts are offered for the one organization of the devices: `null` when they have several, `undefined` when it is not known.
   const [scriptOrgId, setScriptOrgId] = useState<string | null>();
   const openScriptRun = (targets: Device[]) => {
@@ -1172,9 +1166,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
    *
    * Each refused device is named with WHY (#10082), grouped by outcome, so the
    * user can tell a retryable `conflict` (the list is refreshed after every
-   * bulk move) from a `forbidden` a retry will not fix.
+   * bulk move) from a `forbidden` a retry will not fix. Those stay ticked.
    */
   const reportBulkSiteMove = (devices: Device[], result: BulkSiteMoveResponse, site: string) => {
+    siteMemory.note(result, devices);
+    const refused = refusedSiteMoves(result);
+    void refusedTicks.keep(refusedTicks.begin(true), refused, (kept) => {
+      const read = new Map(kept.rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+      toastBulkSiteMove(devices.map((device) => read.get(device.id) ?? device), result, site, (message) => withStillSelected(message, kept.count, refused.length));
+    });
+  };
+  const toastBulkSiteMove = (devices: Device[], result: BulkSiteMoveResponse, site: string, withTicks: (message: string) => string) => {
     const summary = summarizeBulkSiteMove(result, devices.map(withName));
     if (summary.tone === 'success') {
       const name = onlyName(devices);
@@ -1183,8 +1185,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         : t('devicesPage.toasts.bulkMoveSiteSuccess', { count: summary.total, site }) });
       return;
     }
-    const notMoved = (outcome: BulkSiteMoveFailureOutcome, names: string[]): string => {
-      const list = summarizeFailedDevices(names);
+    const notMoved = (outcome: BulkSiteMoveFailureOutcome, list: string): string => {
       switch (outcome) {
         case 'conflict': return t('devicesPage.toasts.bulkMoveSiteNotMovedConflict', { devices: list });
         case 'forbidden': return t('devicesPage.toasts.bulkMoveSiteNotMovedForbidden', { devices: list });
@@ -1192,18 +1193,18 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         case 'error': return t('devicesPage.toasts.bulkMoveSiteNotMovedError', { devices: list });
       }
     };
-    const failedDevices = summary.failed.map((group) => notMoved(group.outcome, group.names)).join('; ');
+    const failedDevices = namedRefusals(summary.failed.map(({ outcome, names }) => ({ names, sentence: (list) => notMoved(outcome, list) })));
     if (summary.tone === 'warning') {
       showToast({
         type: 'warning',
-        message: t('devicesPage.toasts.bulkMoveSiteSomeFailed', {
+        message: withTicks(t('devicesPage.toasts.bulkMoveSiteSomeFailed', {
           moved: summary.moved, total: summary.total, site, devices: failedDevices,
-        }),
+        })),
       });
     } else {
       showToast({
         type: 'error',
-        message: t('devicesPage.toasts.bulkMoveSiteAllFailed', { site, devices: failedDevices }),
+        message: withTicks(t('devicesPage.toasts.bulkMoveSiteAllFailed', { site, devices: failedDevices })),
       });
     }
   };
@@ -1392,7 +1393,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
         return;
       }
-      setMoveSiteTarget({ kind: 'bulk', devices: bulkMoveSiteAgents(selectedDevices) });
+      setMoveSiteTarget({ kind: 'bulk', devices: bulkMoveSiteAgents(selectedDevices).map(siteMemory.current) });
       return;
     }
 
@@ -1497,6 +1498,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         case 'shutdown':
         case 'lock': {
           const restartOptions = restartBitLockerOptions(action, restartAnswer);
+          const ticksBefore = refusedTicks.begin();
           const result = await (restartOptions
             ? sendBulkCommand(deviceIds, action, undefined, restartOptions)
             : sendBulkCommand(deviceIds, action));
@@ -1536,7 +1538,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             // What was skipped is said once, in the first sentence.
             skippedTail: saysSent || (key === 'bulkCommandNeedsApproval' && checkInCount > 0) ? '' : skippedTail,
           })];
-          const failed = { failed: failedCount, failureSummary: summarizeBulkCommandFailures(result.failed ?? []) };
+          // The refused devices stay ticked; "all matching" first reads their rows, which hold their names.
+          let kept: KeptTicks = { count: 0, rows: [] };
+          await refusedTicks.keep(ticksBefore, (result.failed ?? []).map((failure) => failure.deviceId), (now) => { kept = now; });
+          const named = new Map([...selectedDevices.filter(d => d.hostname !== d.id), ...kept.rows.map(deviceRowToLegacyDevice)].map(d => [d.id, removalName(d)]));
+          const failed = { failed: failedCount, failureSummary: summarizeBulkCommandFailures(result.failed ?? [], (id) => named.get(id) ?? null) };
           const sentences = [
             ...(saysSent ? [t(/* i18n-dynamic */ `devicesPage.toasts.${failedCount > 0 ? 'bulkCommandPartialFailed' : 'bulkCommandSent'}`, {
               action: bulkLabel, count: sentCount, skippedTail, ...failed,
@@ -1551,7 +1557,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             // Nothing sent because every device was skipped is not a success.
             type: failedCount > 0 ? 'error' : successCount === 0 && (lockSkippedCount > 0 || alreadyWaiting) ? 'warning' : 'success',
             // The sentence of the sent devices has no full stop of its own.
-            message: sentences.map((sentence, index) => (index < sentences.length - 1 ? sentence.replace(/\.?$/, '.') : sentence)).join(' '),
+            message: withStillSelected(sentences.map((sentence, index) => (index < sentences.length - 1 ? sentence.replace(/\.?$/, '.') : sentence)).join(' '), kept.count, failedCount),
           });
           break;
         }
@@ -2322,7 +2328,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
         refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
         onAccessDenied={handleListV2AccessDenied}
-        selectionStore={ticksForReturn.store}
+        selectionStore={refusedTicks.store}
         onOpenManualRow={(row: DeviceRow) => handleSelectDevice(deviceRowToLegacyDevice(row))}
         networkAssetActions
         gridCard={

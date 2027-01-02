@@ -8,6 +8,7 @@ import { scriptOutcomeNotKnown } from '../lib/scriptExecute';
 import { wasNeverSent } from '../lib/neverSent';
 import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
+import { namedRefusals } from '../lib/refusedDevices';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
 export interface CommandResult {
@@ -77,14 +78,29 @@ export interface BulkCommandResponse {
  * Render a one-line failure-code summary suitable for the bulk-command
  * toast, grouping by code so a 50-device bulk doesn't spam the user.
  * Returns an empty string when there are no failures.
+ * With `nameOf` each reason names its devices; null from it: the name is not known.
  */
-export function summarizeBulkCommandFailures(failed: BulkCommandFailed[]): string {
+export function summarizeBulkCommandFailures(failed: BulkCommandFailed[], nameOf?: (deviceId: string) => string | null): string {
   if (failed.length === 0) return '';
+  if (nameOf) return nameBulkCommandFailures(failed, nameOf);
   return joinFailureReasons(
     failed,
     (failure) => bulkCommandFailureLabel(failure.code),
     () => i18n.t('devices:devicesPage.bulkFailureReasons.other'),
   );
+}
+
+/** "host-1, host-2, host-3 and 4 more (removed); ...". A reason whose devices are not all known by name keeps its count. */
+function nameBulkCommandFailures(failed: BulkCommandFailed[], nameOf: (deviceId: string) => string | null): string {
+  const byReason = new Map<string, BulkCommandFailed[]>();
+  for (const failure of failed) {
+    const reason = bulkCommandFailureLabel(failure.code) ?? errorCodeText(failure.code) ?? i18n.t('devices:devicesPage.bulkFailureReasons.other');
+    byReason.set(reason, [...(byReason.get(reason) ?? []), failure]);
+  }
+  return [...byReason].map(([reason, of]) => {
+    const names = of.flatMap(({ deviceId }) => nameOf(deviceId) ?? []);
+    return names.length === of.length ? namedRefusals([{ names, sentence: (devices) => `${devices} (${reason})` }]) : summarizeBulkCommandFailures(of);
+  }).join('; ');
 }
 
 /**
