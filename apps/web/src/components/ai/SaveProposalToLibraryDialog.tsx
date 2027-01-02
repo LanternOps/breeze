@@ -50,9 +50,14 @@ export default function SaveProposalToLibraryDialog({
   const lostSave = useLostAnswer();
   /** Saved as it was sent before, with the form changed since. */
   const kept = useRef<string | null>(null);
+  /** Saved by somebody else: what was typed here is in no script. */
+  const byOther = useRef<string | null>(null);
+  /** What was sent when the answer was lost. */
+  const lostInput = useRef<string | null>(null);
   const close = () => {
+    const scriptId = kept.current ?? byOther.current;
     // The card behind it reads the proposal again.
-    if (kept.current) onPromoted?.(kept.current);
+    if (scriptId) onPromoted?.(scriptId);
     onClose();
   };
   const sayAlready = (scriptId: string) => {
@@ -78,12 +83,12 @@ export default function SaveProposalToLibraryDialog({
 
   const send = async (trimmed: string) => {
     setSubmitting(true);
+    const input = {
+      name: trimmed,
+      ...(description.trim() ? { description: description.trim() } : {}),
+      ownerScope,
+    };
     try {
-      const input = {
-        name: trimmed,
-        ...(description.trim() ? { description: description.trim() } : {}),
-        ownerScope,
-      };
       const result = override
         ? await overrideSaveScriptProposal(proposalId, { ...input, acknowledgedPatterns: override.acknowledgedPatterns })
         : await promoteScriptProposal(proposalId, input);
@@ -95,6 +100,7 @@ export default function SaveProposalToLibraryDialog({
       // can correct the name or the scope rather than losing their input.
       if (err instanceof ActionError && err.status === 401) return;
       if (isLostAnswer(err)) {
+        lostInput.current = JSON.stringify(input);
         lostSave.begin(async () => {
           const scriptId = await savedAs(proposalId).catch((failed: unknown) => {
             throw failed instanceof ScriptProposalLoadError && (failed.status === 403 || failed.status === 404)
@@ -111,7 +117,12 @@ export default function SaveProposalToLibraryDialog({
       // A saved proposal cannot be saved twice: the server refuses it for its state.
       if (err instanceof ActionError && (err.status === 409 || err.status === 403)) {
         const scriptId = await savedAs(proposalId).catch(() => null);
-        if (scriptId) return sayAlready(scriptId);
+        // Only the save whose answer was lost holds what was typed here.
+        if (scriptId && lostInput.current === JSON.stringify(input)) return sayAlready(scriptId);
+        if (scriptId) {
+          byOther.current = scriptId;
+          showToast({ type: 'warning', message: t('ai:scriptProposal.lostSaveAlready') });
+        }
       }
       if (!(err instanceof ActionError)) setNameError(String(err));
     } finally {

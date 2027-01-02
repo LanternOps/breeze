@@ -58,13 +58,46 @@ describe('SaveProposalToLibraryDialog: a save without an answer', () => {
     expect(posts()).toBe(1);
   });
 
-  it.each([[409, 'proposal_not_verified'], [403, 'forbidden']])('a second save that gets %s because it is saved already closes the window', async (status, error) => {
-    promote = () => { promotedScriptId = 's1'; return json({ error }, status); };
+  const REFUSALS: [number, string][] = [[409, 'proposal_not_verified'], [403, 'forbidden']];
+  /** The first save is lost, reaches the server after the look, and the second one is refused for it. */
+  const lostThenRefused = async (status: number, error: string, between: () => void = () => {}) => {
     show();
     save();
+    await screen.findByText(/not marked as saved yet/);
+    between();
+    promote = () => { promotedScriptId = 's1'; return json({ error }, status); };
+    save();
+    await waitFor(() => expect(posts()).toBe(2));
+  };
+
+  it.each(REFUSALS)('a second save after a lost answer that gets %s because it is saved already closes the window', async (status, error) => {
+    await lostThenRefused(status, error);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(toast).toHaveBeenLastCalledWith(ALREADY);
     expect(onPromoted).toHaveBeenCalledWith('s1');
+  });
+
+  it.each(REFUSALS)('%s and no answer was lost, so a colleague saved it: says so and leaves what was typed', async (status, error) => {
+    promote = () => { promotedScriptId = 's1'; return json({ error }, status); };
+    show();
+    fireEvent.change(screen.getByTestId('promote-description-input'), { target: { value: 'My words' } });
+    save();
+    await waitFor(() => expect(toast).toHaveBeenLastCalledWith({ ...ALREADY, type: 'warning' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onPromoted).not.toHaveBeenCalled();
+    expect(screen.getByTestId('promote-description-input')).toHaveValue('My words');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: /discard/i }));
+    expect(onPromoted).toHaveBeenCalledWith('s1');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second save with other words than the lost one: leaves them, too', async () => {
+    await lostThenRefused(409, 'proposal_not_verified', () =>
+      fireEvent.change(screen.getByTestId('promote-description-input'), { target: { value: 'My words' } }));
+    await waitFor(() => expect(toast).toHaveBeenLastCalledWith({ ...ALREADY, type: 'warning' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('promote-description-input')).toHaveValue('My words');
   });
 
   it('a refusal of a proposal that is not saved leaves the window and the text', async () => {
