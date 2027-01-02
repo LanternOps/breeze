@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteWorkspace from './QuoteWorkspace';
 import { fetchWithAuth } from '../../../stores/auth';
+import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
 
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: vi.fn() }) }));
@@ -338,6 +339,48 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(notKnown()).toBeNull();
     await press('quote-send-undo');
     expect(cancels()).toBe(2);
+  });
+
+  describe.each(['quote-send-undo', 'quote-send-now'])('%s, and the page is left', (id) => {
+    type Said = { message: string; action?: { label: string; onClick: () => void } };
+    const leaveWith = async (answer: () => Response | Promise<Response>, doc: ReturnType<typeof document_>) => {
+      await counting();
+      let finish!: () => void;
+      server.write = () => new Promise<Response>((resolve, reject) => {
+        finish = () => { server.doc = doc; try { resolve(answer()); } catch (e) { reject(e); } };
+      });
+      await press(id);
+      cleanup();
+      expect(messages()).toEqual([]);
+      await act(async () => finish());
+      await waitFor(() => expect(messages()).toHaveLength(1));
+      const [said] = vi.mocked(showToast).mock.calls[0] as unknown as [Said];
+      expect(said.action?.label).toBe('Open the quote');
+      said.action!.onClick();
+      expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-1');
+      expect(posts()).toBe(0);
+      return said.message;
+    };
+
+    it('no answer: a message says that it is not known, with a link', async () => {
+      expect(await leaveWith(lost, document_())).toBe('It is not known whether the send was canceled.');
+    });
+
+    it('"nothing to cancel", and it was sent: the quote is read, and the message says so', async () => {
+      const said = await leaveWith(() => json({ data: { canceled: false } }), isSent());
+      expect(said).toMatch(id === 'quote-send-undo' ? /^Too late to undo/ : /^Already on its way/);
+    });
+
+    it('left while the quote is read: the same message, once', async () => {
+      await counting();
+      server.write = lost;
+      hold();
+      await press(id);
+      cleanup();
+      expect(messages()).toEqual(['It is not known whether the send was canceled.']);
+      await act(async () => { await new Promise((r) => { setTimeout(r, 3_200); }); });
+      expect(messages()).toHaveLength(1);
+    });
   });
 
   it('a slow answer: a second press asks nothing', async () => {

@@ -1466,6 +1466,8 @@
       }
     },
     "actions": {
+      "cancelNotKnownAway": "No se sabe si se canceló el envío.",
+      "openQuote": "Abrir la cotización",
       "cancelNotKnown": "No llegó respuesta, por lo que no se sabe si se canceló el envío. Se está volviendo a leer la cotización.",
       "sendNotKnown": "No llegó respuesta, por lo que no se sabe si esto se envió. El envío espera hasta que se vuelva a leer la cotización.",
       "sendNotSent": "No llegó respuesta. Se volvió a leer la cotización: no se envió y no hay ningún envío pendiente.",

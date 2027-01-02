@@ -1466,6 +1466,8 @@
       }
     },
     "actions": {
+      "cancelNotKnownAway": "On ne sait pas si l'envoi a été annulé.",
+      "openQuote": "Ouvrir le devis",
       "cancelNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a été annulé. Le devis est en cours de relecture.",
       "sendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a eu lieu. L'envoi attend que le devis ait été relu.",
       "sendNotSent": "Aucune réponse n'est revenue. Le devis a été relu : il n'a pas été envoyé et aucun envoi n'est en attente.",

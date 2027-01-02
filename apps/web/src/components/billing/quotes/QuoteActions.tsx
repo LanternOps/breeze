@@ -10,6 +10,7 @@ import ReadFailed from '../../shared/ReadFailed';
 import { SECOND_LOOK_MS } from '../shared/secondLook';
 import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { isDraftOf, readNewestDrafts } from './draftOf';
+import { sayFateAway } from './sendFateAway';
 import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
@@ -569,7 +570,19 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const [cancelDoubt, setCancelDoubt] = useState<{ by: 'undo' | 'now'; lost: boolean; retry: boolean; read: boolean; settled: boolean } | null>(null);
   const cancelDoubtRef = useRef(cancelDoubt);
   cancelDoubtRef.current = cancelDoubt;
+  /** False once the page was left: what is not said then is said by a message of its own. */
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+      const open = cancelDoubtRef.current;
+      cancelDoubtRef.current = null;
+      if (open) void sayFateAway(quote.id, open.by, open.lost);
+    };
+  }, [quote.id]);
   const askTheQuote = useCallback(async (by: 'undo' | 'now', lost: boolean, retry = false) => {
+    if (!onPage.current) { await sayFateAway(quote.id, by, lost); return; }
     const asked = { by, lost, retry, read: false, settled: !lost };
     const read = { ...asked, read: true };
     setCancelDoubt(asked);
@@ -582,7 +595,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       await refresh();
       setCancelDoubt((cur) => (cur === read ? { ...read, settled: true } : cur));
     });
-  }, [refresh]);
+  }, [quote.id, refresh]);
   const sendNow = useCallback(async () => {
     if (sendingNow || undoing || stale || cancelDoubt || !lastSendOpts) return;
     setSendingNow(true);

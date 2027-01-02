@@ -1466,6 +1466,8 @@
       }
     },
     "actions": {
+      "cancelNotKnownAway": "Gönderimin iptal edilip edilmediği bilinmiyor.",
+      "openQuote": "Teklifi aç",
       "cancelNotKnown": "Yanıt gelmediği için gönderimin iptal edilip edilmediği bilinmiyor. Teklif yeniden okunuyor.",
       "sendNotKnown": "Yanıt gelmediği için bunun gönderilip gönderilmediği bilinmiyor. Teklif yeniden okunana kadar gönderme bekletilir.",
       "sendNotSent": "Yanıt gelmedi. Teklif yeniden okundu: gönderilmedi ve bekleyen bir gönderim yok.",
