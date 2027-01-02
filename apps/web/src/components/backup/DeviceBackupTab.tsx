@@ -335,10 +335,10 @@ type DeviceBackupTabProps = {
  * both permissions the server refuses every read of the tab.
  */
 export default function DeviceBackupTab(props: DeviceBackupTabProps) {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation('backup');
   const { can } = usePermissions();
   return (
-    <PermissionsRegion label={t('deviceDetails.backup')} testId="device-backup-permissions">
+    <PermissionsRegion label={t('devices:deviceDetails.backup')} testId="device-backup-permissions">
       {mayReadTab('overview', can)
         ? <DeviceBackup key={props.deviceId} {...props} />
         : <AccessDenied testId="device-backup-denied" />}
