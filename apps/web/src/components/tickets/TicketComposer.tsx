@@ -644,10 +644,10 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
             // address the notify worker sends nothing (ticketNotifyWorker
             // collectRequesterEmail returns [] with no submitterEmail).
             <p
-              className={cn('mr-auto min-w-0 text-xs text-muted-foreground', recipient === 'email' ? 'break-words' : 'truncate')}
+              className="mr-auto min-w-0 break-words text-xs text-muted-foreground"
               data-testid="ticket-composer-recipient"
               data-recipient={recipient}
-              title={recipient === 'email' ? requesterEmail ?? undefined : recipient === 'none' ? t('ticketComposer.recipient.none') : undefined}
+              title={recipient === 'email' ? requesterEmail ?? undefined : undefined}
             >
               {recipient === 'assist'
                 ? t('ticketComposer.replyVia.assist', { name: requesterName?.trim() || t('ticketComposer.requesterFallback') })

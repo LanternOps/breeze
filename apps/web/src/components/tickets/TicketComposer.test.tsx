@@ -249,6 +249,13 @@ describe('TicketComposer', () => {
       expect(line).not.toHaveTextContent('Emails');
     });
 
+    it.each([['email', 'pat@example.com'], ['assist', null], [null, null]] as const)('is never cut short, whoever gets it (%s)', (replyChannel, requesterEmail) => {
+      render(<TicketComposer replyChannel={replyChannel} requesterName="Pat" requesterEmail={requesterEmail} onSend={onSend} />);
+      const line = screen.getByTestId('ticket-composer-recipient');
+      expect(line).toHaveClass('break-words');
+      expect(line).not.toHaveClass('truncate');
+    });
+
     it('in internal mode, says who sees it where the recipient line was, not in the toolbar', () => {
       render(<TicketComposer requesterName="Pat" requesterEmail="pat@example.com" onSend={onSend} onLogTime={vi.fn()} />);
       fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));
