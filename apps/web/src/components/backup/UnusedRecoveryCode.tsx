@@ -21,6 +21,10 @@ export interface RecoveryCodeFacts {
   startedBy: 'plan' | 'host' | null;
 }
 
+/** A moment of a recovery, its snapshot included: one way to write it in the whole panel. */
+export const formatRecoveryTime = (timestamp: string) =>
+  formatDateTime(timestamp, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
 /** Mirrors BARE_METAL_RECOVERY_TERMINAL on the API. */
 export const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['checked_in', 'completed', 'failed', 'refused']);
 
@@ -65,7 +69,7 @@ export function UnusedRecoveryCode<R extends RecoveryCodeFacts>({ recovery, devi
       </p>
     );
   }
-  const time = formatDateTime(recovery.codeExpiresAt);
+  const time = formatRecoveryTime(recovery.codeExpiresAt);
 
   if (state === 'valid') {
     return (

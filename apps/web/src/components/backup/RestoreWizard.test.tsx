@@ -1306,7 +1306,7 @@ describe('RestoreWizard', () => {
     await screen.findByText('Server snapshot');
 
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByText(formatDateTime(createdAt))).toBeTruthy();
+    expect(screen.getByText(formatDateTime(createdAt, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }))).toBeTruthy();
   });
 
   it('names a chosen snapshot without a label on Review by its time, and draws a part of a long list', async () => {

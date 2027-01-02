@@ -93,6 +93,8 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
   it('says that it blocks a new one, and ends it after a question that names what ends and what stays', async () => {
     await show(recovery());
     expect(screen.getByTestId('bare-metal-recovery-ran-out')).toHaveTextContent(/ran out .*nobody used it.*no new recovery/i);
+    // As the time of its snapshot (SB20).
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toHaveTextContent(/ran out on Mar 28, 2026, \d{2}:15:00 [AP]M/);
 
     const dialog = await ask();
     expect(dialog).toHaveTextContent('SRV01');

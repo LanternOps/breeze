@@ -20,11 +20,11 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import { formatTime } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
-import { TERMINAL_STATUSES, UnusedRecoveryCode, unusedCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
+import { TERMINAL_STATUSES, UnusedRecoveryCode, formatRecoveryTime, unusedCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -75,15 +75,6 @@ interface CreatedRecovery extends RecoverySummary {
 
 const POLL_INTERVAL_MS = 10_000;
 
-const formatSnapshotTime = (timestamp: string) =>
-  formatDateTime(timestamp, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -395,7 +386,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const snapshotTime = ({ snapshotId }: RecoverySummary): string => {
     if (!snapshotId) return t('bareMetalRecovery.subject.noSnapshot');
     const snapshot = snapshots.find((s) => s.id === snapshotId);
-    if (snapshot) return snapshot.timestamp ? formatSnapshotTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
+    if (snapshot) return snapshot.timestamp ? formatRecoveryTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
     if (snapshotsState === 'loading') return t('common:stateParts.loading');
     return snapshotsState === 'error'
       ? t('bareMetalRecovery.subject.listUnread')
@@ -432,7 +423,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
                   {recoveryOptionLabel(
                     t,
                     s,
-                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatSnapshotTime(s.timestamp)]
+                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatRecoveryTime(s.timestamp)]
                       .filter(Boolean)
                       .join(' — '),
                   )}

@@ -53,7 +53,7 @@ function formatSeconds(seconds: number): string {
 }
 
 /** `limitText` when older checks are missing: an order of a part would put the wrong check first. */
-function columnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn<Verification>[] {
+function columnsOf(t: TFunction<'backup'>, limitText: string | null, timezone: string | null | undefined): ListColumn<Verification>[] {
   const sortable = (key: string) => (limitText ? { sortDisabledReason: limitText } : { sortKey: key });
   const typeOf = (check: Verification) =>
     t(/* i18n-dynamic */ `verificationTypes.${check.verificationType}`, { defaultValue: check.verificationType.replace(/_/g, ' ') });
@@ -84,7 +84,11 @@ function columnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn
     },
     {
       id: 'started', label: t('backupVerificationTab.started'), ...sortable('started'),
-      exportValue: (check) => Date.parse(check.startedAt) || null, cell: (check) => formatDateTime(check.startedAt),
+      exportValue: (check) => Date.parse(check.startedAt) || null, cell: (check) => formatDateTime(check.startedAt, {
+        month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
+        // Other times on the page are in the zone of the device: this one names its own.
+        timeZone: timezone ?? undefined, timeZoneName: 'short',
+      }),
     },
     {
       id: 'duration', label: t('backupVerificationTab.duration'), ...sortable('duration'), align: 'right', exportValue: secondsOf,
@@ -112,15 +116,17 @@ function columnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn
 }
 
 /** The checks of one device, newest first as the server sends them. */
-export default function VerificationHistoryList({ verifications, limit }: {
+export default function VerificationHistoryList({ verifications, limit, timezone }: {
   verifications: Verification[];
   /** The most checks shown; more rows than that mean that there are older ones. */
   limit: number;
+  /** The zone of the other times on the page; without it, the zone of the browser. */
+  timezone?: string | null;
 }) {
   const { t } = useTranslation('backup');
   const limitText = verifications.length > limit ? t('backupVerificationTab.historyLimit', { count: limit }) : null;
   const rows = useMemo(() => verifications.slice(0, limit), [verifications, limit]);
-  const columns = useMemo(() => columnsOf(t, limitText), [t, limitText]);
+  const columns = useMemo(() => columnsOf(t, limitText, timezone), [t, limitText, timezone]);
   return (
     <>
       <ObjectList<Verification>
