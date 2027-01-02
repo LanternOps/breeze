@@ -483,6 +483,7 @@ baseline and fails only on new ones:
   `.json().catch(() => null)`; the body of a refusal stays as it is, inside
   `if (!res.ok)`; enforced by `no-unreadable-answer-as-nothing.test.ts`, whose
   baseline counts the places of each file;
+- no page that loads for ever, stays silent or shows technical text after one of its reads was refused: enforced in a real browser by `e2e-tests/narrow-windows/refused-reads.spec.ts` (`docs/agents/testing.md`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
