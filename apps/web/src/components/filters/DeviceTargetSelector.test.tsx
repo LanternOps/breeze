@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import type { DeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 import { DeviceTargetSelector } from './DeviceTargetSelector';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 vi.mock('../../hooks/useFilterPreview', () => ({
   useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }),
 }));

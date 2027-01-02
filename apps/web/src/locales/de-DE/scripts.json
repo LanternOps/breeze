@@ -856,6 +856,9 @@
       "title": "Ausführung bestätigen",
       "question_one": "„{{name}}“ auf {{count}} Gerät als {{runAs}} ausführen.",
       "question_other": "„{{name}}“ auf {{count}} Geräten als {{runAs}} ausführen.",
+      "questionDevice": "„{{name}}“ auf {{device}} als {{runAs}} ausführen.",
+      "questionDeviceOf": "„{{name}}“ auf {{device}} von {{organization}} als {{runAs}} ausführen.",
+      "questionOrganizations": "„{{name}}“ auf {{devices}} Geräten von {{organizations}} Organisationen als {{runAs}} ausführen.",
       "startsNow": "Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
       "offlineLater_one": "Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{count}} Offline-Gerät läuft, sobald es wieder online ist.",
       "offlineLater_other": "Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{count}} Offline-Geräte laufen, sobald sie wieder online sind.",
@@ -1386,12 +1389,9 @@
   "testRunner": {
     "title": "Testlauf",
     "devicePlaceholder": "Testgerät auswählen…",
+    "clearDevice": "Auswahl des Testgeräts aufheben",
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
-    "deviceStatus": {
-      "offline": "offline",
-      "maintenance": "Wartung"
-    },
     "run": "Testlauf starten",
     "saveAndRun": "Speichern & Testlauf",
     "saveFirst": "Speichern Sie das Skript einmal, um Testläufe zu aktivieren.",

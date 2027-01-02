@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { i18n } from '@/lib/i18n';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -270,5 +271,64 @@ describe('DeviceOptionPicker', () => {
     expect(screen.queryByText(/Main site/)).toBeNull();
     rerender(<DeviceOptionPicker result={ready} {...props} showSite />);
     expect(screen.getByText('Windows · Main site')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceOptionPicker: whose a device is', () => {
+  const NORTH = 'Association of Independent Municipal Waterworks, Northern Region';
+  const SOUTH = 'Association of Independent Municipal Waterworks, Southern Region';
+  const orgs = [{ id: 'north', name: NORTH }, { id: 'south', name: SOUTH }] as Organization[];
+  const start = useOrgStore.getState();
+  afterEach(() => useOrgStore.setState(start, true));
+  const desk = (id: string, orgId?: string): DeviceOption => ({ ...option(id, 'FRONTDESK-01'), orgId, siteName: 'Archive' });
+  const show = (options: DeviceOption[], more: { showSite?: boolean } = {}) => render(
+    <DeviceOptionPicker result={result({ state: 'ready', options })} selectedIds={[]} onSelectedIdsChange={vi.fn()} search="" onSearchChange={vi.fn()} {...more} />,
+  );
+
+  it('tells two devices of the same name apart by organization and site with all organizations', () => {
+    useOrgStore.setState({ organizations: orgs, currentOrgId: null, allOrgs: true });
+    show([desk('a', 'north'), desk('b', 'south')]);
+    // In the accessible name too: a screen reader hears which one it ticks.
+    expect(screen.getByRole('checkbox', { name: new RegExp(`FRONTDESK-01.*${NORTH} · Archive · Windows`) })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: new RegExp(`FRONTDESK-01.*${SOUTH} · Archive · Windows`) })).toBeInTheDocument();
+  });
+
+  it('leaves out an organization that it does not know', () => {
+    useOrgStore.setState({ organizations: orgs, currentOrgId: null, allOrgs: true });
+    show([desk('a', 'gone'), desk('b')]);
+    expect(screen.getAllByText('Archive · Windows')).toHaveLength(2);
+  });
+
+  it('names no organization where there is one, or the header is on one', () => {
+    useOrgStore.setState({ organizations: orgs.slice(0, 1), currentOrgId: null, allOrgs: true });
+    const one = show([desk('a', 'north')]);
+    expect(screen.getByText('Windows')).toBeInTheDocument();
+    one.unmount();
+    useOrgStore.setState({ organizations: orgs, currentOrgId: 'north', allOrgs: false });
+    show([desk('a', 'north')], { showSite: true });
+    expect(screen.getByText('Windows · Archive')).toBeInTheDocument();
+  });
+
+  it('names it where the list reaches beyond the organization of the header', () => {
+    useOrgStore.setState({ organizations: orgs, currentOrgId: 'north', allOrgs: false });
+    show([desk('a', 'north'), desk('b', 'south')]);
+    expect(screen.getByText(`${SOUTH} · Archive · Windows`)).toBeInTheDocument();
+  });
+
+  it('names it on a page that the header does not limit, such as the scripts', () => {
+    window.history.replaceState(null, '', '/scripts');
+    useOrgStore.setState({ organizations: orgs, currentOrgId: 'north', allOrgs: false });
+    show([desk('a', 'north')]);
+    window.history.replaceState(null, '', '/');
+    expect(screen.getByText(`${NORTH} · Archive · Windows`)).toBeInTheDocument();
+  });
+
+  it('cuts no name', () => {
+    useOrgStore.setState({ organizations: orgs, currentOrgId: null, allOrgs: true });
+    show([{ ...desk('a', 'north'), displayName: 'A front desk with a long name' }]);
+    for (const text of ['A front desk with a long name', 'FRONTDESK-01', `${NORTH} · Archive · Windows`]) {
+      expect(screen.getByText(text)).not.toHaveClass('truncate');
+      expect(screen.getByText(text)).toHaveClass('wrap-anywhere');
+    }
   });
 });

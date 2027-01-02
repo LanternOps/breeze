@@ -856,6 +856,9 @@
       "title": "Conferma esecuzione",
       "question_one": "Esegui “{{name}}” su {{count}} dispositivo come {{runAs}}.",
       "question_other": "Esegui “{{name}}” su {{count}} dispositivi come {{runAs}}.",
+      "questionDevice": "Esegui “{{name}}” su {{device}} come {{runAs}}.",
+      "questionDeviceOf": "Esegui “{{name}}” su {{device}} di {{organization}} come {{runAs}}.",
+      "questionOrganizations": "Esegui “{{name}}” su {{devices}} dispositivi di {{organizations}} organizzazioni come {{runAs}}.",
       "startsNow": "Gli script vengono accodati e iniziano l'esecuzione immediatamente.",
       "offlineLater_one": "Gli script vengono accodati ora: i dispositivi online iniziano subito e {{count}} dispositivo offline verrà eseguito quando torna online.",
       "offlineLater_other": "Gli script vengono accodati ora: i dispositivi online iniziano subito e {{count}} dispositivi offline verranno eseguiti quando tornano online.",
@@ -1386,12 +1389,9 @@
   "testRunner": {
     "title": "Esecuzione di prova",
     "devicePlaceholder": "Seleziona un dispositivo di prova…",
+    "clearDevice": "Annulla la selezione del dispositivo di prova",
     "noDevices": "Nessun dispositivo compatibile",
     "devicesLoadFailed": "Impossibile caricare i dispositivi",
-    "deviceStatus": {
-      "offline": "non in linea",
-      "maintenance": "manutenzione"
-    },
     "run": "Esegui prova",
     "saveAndRun": "Salva ed esegui prova",
     "saveFirst": "Salva lo script una volta per abilitare le esecuzioni di prova.",

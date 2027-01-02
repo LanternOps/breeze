@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import type { DeviceOption } from "@breeze/shared";
 import "@/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Play, RefreshCw } from "lucide-react";
@@ -16,7 +17,8 @@ import ProgressBar, {
   ProgressItemList,
   type ProgressItem,
 } from "../shared/ProgressBar";
-import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
+import { deviceOrgName, useDeviceOrgNamer } from "../filters/deviceOrganization";
 import FleetScans from "./FleetScans";
 import { parseScansHash, type ScansView } from "./scansHash";
 import { allScansHash, parseFailedOf, useFleetScans, type ChangeScansView } from "./useFleetScans";
@@ -68,7 +70,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   // read it is not known which ones did: the choice stays whole, and no scan starts.
   const optionsKnown = !["loading", "stale", "error"].includes(deviceOptions.state);
   const optionIds = new Set(deviceOptions.options.map((device) => device.id));
+  const orgName = useDeviceOrgNamer(deviceOptions.options);
+  // A name alone does not tell which device it is where several customers have one of it.
+  const deviceLabel = (device: DeviceOption) => deviceLabelWithHostname(device.displayName, device.hostname, "", deviceOrgName(device, orgName));
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
+  const onlyDevice = chosenIds.length === 1 ? deviceOptions.options.find((device) => device.id === chosenIds[0]) : undefined;
   const showAllScans = () => { window.location.hash = allScansHash(window.location.hash); };
   const startScan = async () => {
     if (runningScan || !optionsKnown || chosenIds.length === 0) return;
@@ -80,7 +86,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     const startedIn = failedOf;
     const deviceIds = chosenIds;
     const names = new Map(
-      deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
+      deviceOptions.options.map((device) => [device.id, deviceLabel(device)]),
     );
     setRunningScan(true);
     setError(undefined);
@@ -236,6 +242,9 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                   count: chosenIds.length,
                 })}
               </p>
+              {onlyDevice && (
+                <p className="wrap-anywhere text-sm font-medium" data-testid="scan-chosen-device">{deviceLabel(onlyDevice)}</p>
+              )}
             </div>
             <div
               role="group"

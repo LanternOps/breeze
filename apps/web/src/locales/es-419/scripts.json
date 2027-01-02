@@ -856,6 +856,9 @@
       "title": "Confirmar ejecución",
       "question_one": "Ejecutar “{{name}}” en {{count}} dispositivo como {{runAs}}.",
       "question_other": "Ejecutar “{{name}}” en {{count}} dispositivos como {{runAs}}.",
+      "questionDevice": "Ejecutar “{{name}}” en {{device}} como {{runAs}}.",
+      "questionDeviceOf": "Ejecutar “{{name}}” en {{device}} de {{organization}} como {{runAs}}.",
+      "questionOrganizations": "Ejecutar “{{name}}” en {{devices}} dispositivos de {{organizations}} organizaciones como {{runAs}}.",
       "startsNow": "Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
       "offlineLater_one": "Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{count}} dispositivo sin conexión se ejecuta cuando vuelva a estar en línea.",
       "offlineLater_other": "Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{count}} dispositivos sin conexión se ejecutan cuando vuelvan a estar en línea.",
@@ -1386,12 +1389,9 @@
   "testRunner": {
     "title": "Ejecución de prueba",
     "devicePlaceholder": "Seleccionar dispositivo de prueba…",
+    "clearDevice": "Quitar la selección del dispositivo de prueba",
     "noDevices": "No hay dispositivos compatibles",
     "devicesLoadFailed": "No se pudieron cargar los dispositivos",
-    "deviceStatus": {
-      "offline": "desconectado",
-      "maintenance": "mantenimiento"
-    },
     "run": "Ejecutar prueba",
     "saveAndRun": "Guardar y probar",
     "saveFirst": "Guarda el script una vez para habilitar las ejecuciones de prueba.",

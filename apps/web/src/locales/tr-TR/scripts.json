@@ -856,6 +856,9 @@
       "title": "Yürütmeyi Onayla",
       "question_one": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
       "question_other": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
+      "questionDevice": "“{{name}}” betiğini şu cihazda {{runAs}} olarak çalıştırın: {{device}}.",
+      "questionDeviceOf": "“{{name}}” betiğini şu cihazda {{runAs}} olarak çalıştırın: {{device}} ({{organization}}).",
+      "questionOrganizations": "“{{name}}” betiğini {{organizations}} kuruluşa ait {{devices}} cihazda {{runAs}} olarak çalıştırın.",
       "startsNow": "Betikler sıraya alınır ve hemen çalışmaya başlar.",
       "offlineLater_one": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
       "offlineLater_other": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
@@ -1386,11 +1389,8 @@
   "testRunner": {
     "title": "Test çalıştırması",
     "devicePlaceholder": "Bir test cihazı seçin…",
+    "clearDevice": "Test cihazı seçimini temizle",
     "noDevices": "Uyumlu cihaz yok",
-    "deviceStatus": {
-      "offline": "çevrimdışı",
-      "maintenance": "bakımda"
-    },
     "run": "Test Çalıştır",
     "saveAndRun": "Kaydet ve Test Çalıştır",
     "saveFirst": "Test çalıştırmalarını etkinleştirmek için betiği bir kez kaydedin.",

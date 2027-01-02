@@ -856,6 +856,9 @@
       "title": "Confirmer l’exécution",
       "question_one": "Exécuter « {{name}} » sur {{count}} appareil en tant que {{runAs}}.",
       "question_other": "Exécuter « {{name}} » sur {{count}} appareils en tant que {{runAs}}.",
+      "questionDevice": "Exécuter « {{name}} » sur {{device}} en tant que {{runAs}}.",
+      "questionDeviceOf": "Exécuter « {{name}} » sur {{device}} de {{organization}} en tant que {{runAs}}.",
+      "questionOrganizations": "Exécuter « {{name}} » sur {{devices}} appareils de {{organizations}} organisations en tant que {{runAs}}.",
       "startsNow": "Les scripts sont mis en file d’attente et commencent à s’exécuter immédiatement.",
       "offlineLater_one": "Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{count}} appareil hors ligne s’exécutera lorsqu’il sera de nouveau en ligne.",
       "offlineLater_other": "Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{count}} appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
@@ -1386,12 +1389,9 @@
   "testRunner": {
     "title": "Exécution de test",
     "devicePlaceholder": "Sélectionner un appareil de test…",
+    "clearDevice": "Effacer la sélection de l’appareil de test",
     "noDevices": "Aucun appareil compatible",
     "devicesLoadFailed": "Impossible de charger les appareils",
-    "deviceStatus": {
-      "offline": "hors ligne",
-      "maintenance": "en maintenance"
-    },
     "run": "Lancer le test",
     "saveAndRun": "Enregistrer et tester",
     "saveFirst": "Enregistrez le script une première fois pour activer les exécutions de test.",

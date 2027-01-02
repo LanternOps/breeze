@@ -22,6 +22,7 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { countDeviceOrgs, deviceOrgName, useDeviceOrgNamer } from '../filters/deviceOrganization';
 import { ChosenGroups } from './ChosenGroups';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
 import { ScheduleButton } from './schedule/ScheduleButton';
@@ -50,6 +51,7 @@ export type Device = {
 export type Site = {
   id: string;
   name: string;
+  orgId?: string;
 };
 
 type ScriptExecutionModalProps = {
@@ -548,6 +550,36 @@ export default function ScriptExecutionModal({
     () => deviceOptions.options.filter((option) => selectedDeviceIds.has(option.id) && option.status === 'offline').length,
     [deviceOptions.options, selectedDeviceIds]
   );
+  // Whose the chosen devices are. Nothing of it is said while one of them does not tell.
+  const orgNameOfDevice = useDeviceOrgNamer(deviceOptions.options);
+  const chosenDevices = useMemo(() => {
+    const known = new Map([...pickedOptions.values(), ...deviceOptions.options].map((option) => [option.id, option]));
+    return [...selectedDeviceIds].map((id) => known.get(id));
+  }, [deviceOptions.options, pickedOptions, selectedDeviceIds]);
+  const deviceQuestion = () => {
+    const [device] = chosenDevices;
+    if (chosenDevices.length === 1 && device) {
+      const named = { name: script.name, device: deviceDisplayLabel(device.displayName, device.hostname, device.id), runAs: runAsLabel };
+      const organization = deviceOrgName(device, orgNameOfDevice);
+      return organization
+        ? t('scriptExecutionModal.confirm.questionDeviceOf', { ...named, organization })
+        : t('scriptExecutionModal.confirm.questionDevice', named);
+    }
+    const organizations = countDeviceOrgs(chosenDevices.map((chosen) => chosen ?? {}));
+    return organizations !== null && organizations > 1
+      ? t('scriptExecutionModal.confirm.questionOrganizations', { name: script.name, devices: chosenDevices.length, organizations, runAs: runAsLabel })
+      : t('scriptExecutionModal.confirm.question', { name: script.name, count: chosenDevices.length, runAs: runAsLabel });
+  };
+  // Sites of several organizations: a name such as "Archive" stands there once for each.
+  const orgNameOfSite = useDeviceOrgNamer(sites);
+  const siteChoices = useMemo(() => {
+    const named = sites.map((site) => ({ id: site.id, site: site.name, org: deviceOrgName(site, orgNameOfSite) }));
+    if (new Set(named.map(({ org }) => org)).size < 2) return named.map(({ id, site }) => ({ id, label: site }));
+    // One of an organization that is not known comes last.
+    return named
+      .sort((a, b) => Number(!a.org) - Number(!b.org) || (a.org ?? '').localeCompare(b.org ?? '') || a.site.localeCompare(b.site))
+      .map(({ id, site, org }) => ({ id, label: org ? `${org} · ${site}` : site }));
+  }, [orgNameOfSite, sites]);
   const overGroupCap = groupDeviceCount !== null && groupSummary?.overLimit === true;
   const noGroupDevice = groupDeviceCount === 0;
   /** A run now leaves these devices out; a schedule runs on the groups as they are. */
@@ -1078,12 +1110,12 @@ export default function ScriptExecutionModal({
                   value={siteFilter}
                   aria-label={t('common:labels.site')}
                   onChange={e => setSiteFilter(e.target.value)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
                   <option value="all">{t('scriptExecutionModal.filters.allSites')}</option>
-                  {sites.map(site => (
-                    <option key={site.id} value={site.id}>
-                      {site.name}
+                  {siteChoices.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
                     </option>
                   ))}
                 </select>
@@ -1253,8 +1285,8 @@ export default function ScriptExecutionModal({
                     {groupsNotRead && <p>{t('scriptExecutionModal.groups.notReadAgain')}</p>}
                   </div>
                 ) : (
-                  <p data-testid="device-confirm-text" className="text-sm text-warning-ink mt-1">
-                    {t('scriptExecutionModal.confirm.question', { name: script.name, count: selectedDeviceIds.size, runAs: runAsLabel })}{' '}
+                  <p data-testid="device-confirm-text" className="wrap-anywhere text-sm text-warning-ink mt-1">
+                    {deviceQuestion()}{' '}
                     {startsText(selectedOfflineCount)}
                   </p>
                 )}

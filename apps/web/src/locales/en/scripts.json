@@ -864,6 +864,9 @@
       "title": "Confirm Execution",
       "question_one": "Run “{{name}}” on {{count}} device as {{runAs}}.",
       "question_other": "Run “{{name}}” on {{count}} devices as {{runAs}}.",
+      "questionDevice": "Run “{{name}}” on {{device}} as {{runAs}}.",
+      "questionDeviceOf": "Run “{{name}}” on {{device}} of {{organization}} as {{runAs}}.",
+      "questionOrganizations": "Run “{{name}}” on {{devices}} devices of {{organizations}} organizations as {{runAs}}.",
       "startsNow": "Scripts are queued and begin executing immediately.",
       "offlineLater_one": "Scripts are queued now: online devices start right away, and {{count}} offline device runs when it comes back online.",
       "offlineLater_other": "Scripts are queued now: online devices start right away, and {{count}} offline devices run when they come back online.",
@@ -1387,12 +1390,9 @@
     "title": "Test run",
     "deviceSelectLabel": "Test device",
     "devicePlaceholder": "Select a test device…",
+    "clearDevice": "Clear the test device selection",
     "noDevices": "No compatible devices",
     "devicesLoadFailed": "Couldn't load devices",
-    "deviceStatus": {
-      "offline": "offline",
-      "maintenance": "maintenance"
-    },
     "run": "Test Run",
     "saveAndRun": "Save & Test Run",
     "saveFirst": "Save the script once to enable test runs.",
