@@ -108,6 +108,8 @@ test.describe('Vulnerabilities', () => {
     // is only partially restored and poisons subsequent runs.
     await vulnPage.tabCves().click();
     await vulnPage.filterStatus().selectOption('accepted');
+    // The finding accepted above is in this list: until it shows, the list is still loading and a count says nothing.
+    await expect(vulnPage.cveRows().first()).toBeVisible({ timeout: 15_000 });
 
     const MAX_CVE_RESTORE_ITERATIONS = 20;
     for (let iteration = 0; iteration < MAX_CVE_RESTORE_ITERATIONS; iteration += 1) {
@@ -128,6 +130,7 @@ test.describe('Vulnerabilities', () => {
       }
       await vulnPage.drawerClose('vuln-cve-drawer').click();
       await expect(vulnPage.cveDrawer()).toBeHidden({ timeout: 15_000 });
+      await expect(vulnPage.cveRows()).toHaveCount(remainingCveRows - 1, { timeout: 15_000 });
     }
 
     // Self-verify: under the still-applied accepted filter, no CVE rows remain.
