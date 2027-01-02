@@ -56,10 +56,13 @@ export function MonitoringTab({
     );
   }
 
+  // Without an SNMP device the server sends an empty collection that was "never polled": nothing is set up.
+  const configured = !snmpDevice && collection?.oids.length === 0 ? null : collection;
+
   return (
     <div className="space-y-5">
       <PollConfigSummary
-        collection={collection}
+        collection={configured}
         snmpDevice={snmpDevice}
         templateName={templateName}
         timezone={timezone}
@@ -67,7 +70,7 @@ export function MonitoringTab({
         templateError={templateError}
         onRetry={() => void reload()}
       />
-      <OidTable collection={collection} timezone={timezone} />
+      <OidTable collection={configured} timezone={timezone} />
       <MetricHistoryCharts assetId={assetId} collection={collection} timezone={timezone} />
       <NetworkChecksSection assetId={assetId} checks={checks} timezone={timezone} checksError={checksError} onRetry={() => void reload()} />
       <ThresholdAlertsSection assetId={assetId} thresholds={thresholds} collection={collection} thresholdsError={thresholdsError} onRetry={() => void reload()} />
