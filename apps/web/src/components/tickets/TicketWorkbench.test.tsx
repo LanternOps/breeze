@@ -1398,7 +1398,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     await waitFor(() => expect(postCalls).toBe(1));
     // Card survives the failure — the technician can retry.
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).not.toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'false');
     });
     expect(screen.getByTestId('ai-agent-run-triage-summary')).toHaveTextContent('Spooler wedged.');
 
@@ -1425,7 +1425,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'true');
     });
 
     resolvePost(makeJsonResponse({ success: true }));

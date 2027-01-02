@@ -35,7 +35,7 @@ export function nextDeviceRead(): number {
  * The zone of every time on the record page. None for a name that no clock knows,
  * and for UTC: a site that never chose a zone has it, so it does not say where the site is.
  */
-function chosenTimezone(zone: unknown): string | undefined {
+export function chosenTimezone(zone: unknown): string | undefined {
   const known = canonicalizeTimezone(zone);
   return known && known !== "UTC" ? known : undefined;
 }

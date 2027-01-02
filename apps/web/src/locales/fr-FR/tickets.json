@@ -81,7 +81,7 @@
     },
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
-    "empty": "Pas de contraventions pour cet appareil.",
+    "empty": "Aucun ticket pour cet appareil.",
     "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "newestMatching": "Les {{shown}} tickets les plus récents sur {{count}} correspondants sont affichés.",
     "olderFailed": "Les tickets plus anciens n’ont pas pu être chargés.",
@@ -369,7 +369,7 @@
   },
   "inboundReviewQueue": {
     "title": "File d’attente pour les révisions",
-    "description": "Quarantaine (expéditeur inconnu) et e-mails entrants échoués. Convertissez en contravention ou rejetez.",
+    "description": "Quarantaine (expéditeur inconnu) et e-mails entrants échoués. Convertissez en ticket ou rejetez.",
     "loading": "Chargement.",
     "loadFailed": "La file d’attente de revue n’a pas réussi à se charger.",
     "adminsOnly": "La file d’attente de révision est accessible uniquement aux administrateurs.",

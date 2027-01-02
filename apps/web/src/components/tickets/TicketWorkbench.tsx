@@ -947,7 +947,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       : []),
     ...(ticket.pendingReason || (closed && ticket.resolutionNote)
       ? [
-        <div className="space-y-0.5 rounded-md bg-muted/40 px-3 py-1.5 text-xs">
+        <div className="space-y-0.5 rounded-md bg-muted/40 px-3 py-1.5 text-xs [overflow-wrap:anywhere]">
           {ticket.pendingReason && (
             <p data-testid="ticket-workbench-waiting-on"><span className="text-muted-foreground">{t('ticketWorkbench.waitingOn')}:</span> {ticket.pendingReason}</p>
           )}

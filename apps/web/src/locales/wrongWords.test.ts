@@ -15,7 +15,7 @@ import {
  * career, an outstanding amount an excellent one, a balance an equilibrium,
  * the due date of a ticket the date of a birth, all caught up all trapped,
  * resolving something determination or a screen resolution, what a rule or a
- * search finds a game of sport or a match to light a fire.
+ * search finds a game of sport or a match to light a fire, a ticket a fine for parking.
  */
 type Messages = { [key: string]: string | Messages };
 const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
@@ -32,8 +32,8 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 const WRONG: Record<string, RegExp> = {
   'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|erste Spiel|der Spiele\b/,
   'es-419': /Historial de Trabajo\b|todos atrapados|\b[Pp]artidos?\b/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette|contravention/i,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette|contravention/i,
   'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|\b[Mm]aç(lar|(?!\p{L}))/u,
 };
 

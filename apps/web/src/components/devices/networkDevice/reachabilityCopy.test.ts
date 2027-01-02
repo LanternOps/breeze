@@ -165,5 +165,7 @@ describe('resolveAssetTimezone', () => {
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(resolveAssetTimezone(null)).toBe(browserZone);
     expect(resolveAssetTimezone('')).toBe(browserZone);
+    // A site that never chose a zone is stored as UTC, so it does not say where the site is.
+    expect(resolveAssetTimezone('UTC')).toBe(browserZone);
   });
 });

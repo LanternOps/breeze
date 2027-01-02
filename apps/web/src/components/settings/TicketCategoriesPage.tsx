@@ -462,7 +462,7 @@ export default function TicketCategoriesPage() {
                 <td className="px-4 py-2 text-sm">
                   {/* Indent here, not on the cell: the density rules set the cell's
                       px-4 padding with !important and would flatten the hierarchy. */}
-                  <div className={c.depth > 0 ? 'pl-6' : undefined} data-testid={`ticket-category-name-${c.id}`}>
+                  <div className={`min-w-32 [overflow-wrap:anywhere] ${c.depth > 0 ? 'pl-6' : ''}`} data-testid={`ticket-category-name-${c.id}`}>
                     {c.depth > 0 && <span className="mr-1.5 text-muted-foreground" aria-hidden="true">└</span>}
                     <span className="mr-1.5 inline-block h-3 w-3 rounded-sm align-middle" style={{ backgroundColor: c.color }} />
                     {c.name}

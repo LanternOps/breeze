@@ -155,9 +155,9 @@ export function TicketProposalCard({
         <button
           type="button"
           data-testid="ai-agent-run-triage-post-note"
-          className="mt-2 rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-50"
-          disabled={posting}
-          onClick={() => { void onPostNote(proposal.summary); }}
+          className="mt-2 rounded-md border px-2 py-1 text-xs font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={posting}
+          onClick={() => { if (!posting) void onPostNote(proposal.summary); }}
         >
           {t('tickets:ticketWorkbench.aiProposal.postAsNote')}
         </button>

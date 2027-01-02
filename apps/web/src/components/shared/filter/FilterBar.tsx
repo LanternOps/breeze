@@ -218,7 +218,7 @@ export function FilterBar({
             !searchOnly && <div className="hidden flex-1 sm:block" />
           )}
           {!searchOnly && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {fieldless ? null : narrow ? (
               <button
                 ref={filtersRef}
