@@ -411,7 +411,7 @@ describe('recordActVerifyFailureAlert', () => {
     expect(text).toContain(`->>'runId'`);
     expect(text).toContain(`->'target'`);
     expect(params).toEqual(expect.arrayContaining([
-      RUN.orgId, RUN.deviceId, 'ai_agent_act_verify_manage_services.restart', RUN.id,
+      RUN.deviceId, 'ai_agent_act_verify_manage_services.restart', RUN.id,
       JSON.stringify({ kind: 'service', serviceName: 'Spooler' }),
       // Only an OPEN alert dedupes: a resolved one must not block a later real failure.
       'active', 'acknowledged', 'suppressed',

@@ -1,3 +1,5 @@
+import { i18n } from './i18n';
+
 /**
  * Reads an HTTP status off a thrown error, whether it's a `Response` (the
  * contract used by `fetchAll*` helpers, which `throw resp` on non-OK) or an
@@ -38,24 +40,24 @@ function isRefreshUnavailable(error: unknown): boolean {
 }
 
 /**
- * Maps fetch errors to user-friendly messages based on error type.
+ * Maps fetch errors to user-friendly messages in the page's language, based on error type.
  */
 export function getErrorMessage(error: unknown): string {
   if (isRefreshUnavailable(error)) {
-    return "Couldn't reach the server to renew your session. You're still signed in; try again in a moment.";
+    return i18n.t('common:shared.loadFailure.reconnecting');
   }
   if (error instanceof TypeError && error.message.includes('fetch')) {
-    return 'Unable to reach the server. Check your connection and try again.';
+    return i18n.t('common:shared.loadFailure.connection');
   }
   const status = getErrorStatus(error);
   if (status !== undefined) {
     // 403 is a permission denial, not an expired session — keep them distinct
     // so we don't tell a validly-signed-in user to "sign in again."
-    if (status === 403) return "You don't have permission to view this.";
-    if (status === 401) return 'Your session has expired. Please sign in again.';
+    if (status === 403) return i18n.t('common:shared.accessDenied.message');
+    if (status === 401) return i18n.t('common:shared.loadFailure.session');
     // A 429 clears on its own — a wait, not a failure (#11195).
-    if (status === 429) return 'Too many requests right now. Please try again in a moment.';
-    if (status >= 500) return "Something went wrong on our end. We're looking into it.";
+    if (status === 429) return i18n.t('common:shared.loadFailure.wait');
+    if (status >= 500) return i18n.t('common:shared.loadFailure.server');
   }
   const msg = error instanceof Error ? error.message : String(error);
   if (
@@ -63,25 +65,25 @@ export function getErrorMessage(error: unknown): string {
     msg.includes('ERR_CONNECTION') ||
     msg.includes('Failed to fetch')
   ) {
-    return 'Unable to reach the server. Check your connection and try again.';
+    return i18n.t('common:shared.loadFailure.connection');
   }
-  return "Couldn't load data. Try refreshing the page.";
+  return i18n.t('common:shared.loadFailure.other');
 }
 
 /**
  * Extracts a short title from a fetch error for the error UI header.
  */
 export function getErrorTitle(error: unknown): string {
-  if (isRefreshUnavailable(error)) return 'Reconnecting';
+  if (isRefreshUnavailable(error)) return i18n.t('common:shared.loadFailure.reconnectingTitle');
   if (error instanceof TypeError && error.message.includes('fetch')) {
-    return 'Connection error';
+    return i18n.t('common:shared.loadFailure.connectionTitle');
   }
   const status = getErrorStatus(error);
   if (status !== undefined) {
-    if (status === 403) return 'Access denied';
-    if (status === 401) return 'Session expired';
-    if (status === 429) return 'Please wait';
-    if (status >= 500) return 'Server error';
+    if (status === 403) return i18n.t('common:shared.accessDenied.title');
+    if (status === 401) return i18n.t('common:shared.loadFailure.sessionTitle');
+    if (status === 429) return i18n.t('common:shared.loadFailure.waitTitle');
+    if (status >= 500) return i18n.t('common:shared.loadFailure.serverTitle');
   }
   const msg = error instanceof Error ? error.message : String(error);
   if (
@@ -89,7 +91,7 @@ export function getErrorTitle(error: unknown): string {
     msg.includes('ERR_CONNECTION') ||
     msg.includes('Failed to fetch')
   ) {
-    return 'Connection error';
+    return i18n.t('common:shared.loadFailure.connectionTitle');
   }
-  return 'Failed to load';
+  return i18n.t('common:shared.loadFailure.otherTitle');
 }

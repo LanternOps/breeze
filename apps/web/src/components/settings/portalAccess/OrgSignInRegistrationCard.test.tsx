@@ -90,6 +90,23 @@ describe('OrgSignInRegistrationCard', () => {
     expect(within(row).getByTestId('org-sign-in-domains-link').getAttribute('href')).toBe('#domains');
   });
 
+  it('keeps a choice made while the save runs', async () => {
+    mockRoutes();
+    const onSaving = vi.fn();
+    const onSave = vi.fn();
+    render(<OrgSignInRegistrationCard orgId={ORG} onDirty={vi.fn()} onSaving={onSaving} onSave={onSave} />);
+    const allowed = await screen.findByTestId('portal-access-policy-password-allowed');
+    fireEvent.click(allowed);
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('portal-access-policy-password-sso_only'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(screen.getByTestId('org-sign-in-card-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    await waitFor(() => expect(patchCalls()).toHaveLength(2));
+    expect(JSON.parse(String((patchCalls()[1]![1] as RequestInit).body))).toEqual({ passwordMode: 'sso_only' });
+  });
+
   it('the card hides the Domains row without a toast when customer-domains returns 403', async () => {
     mockRoutes({ domains: () => json({ error: 'forbidden', code: 'ACCESS_DENIED' }, 403) });
     renderCard();
@@ -335,6 +352,28 @@ describe('OrgSignInRegistrationCard — W4', () => {
     fireEvent.click(screen.getByTestId('portal-access-policy-password-allowed'));
     fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
     await waitFor(() => expect(tenantReads()).toBe(2));
+  });
+
+  it('the keyboard stays in the card after the tenant is removed, though the panel is built anew', async () => {
+    const proven = { tenantId: '33333333-3333-4333-8333-333333333333', state: 'proven', provenAt: '2026-11-01T00:00:00.000Z', provenVia: 'proof_run', connectionTenantId: null, consentUrl: null };
+    let removed = false;
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') { removed = true; return json({ success: true }); }
+      if (input === TENANT_URL) return json({ data: removed ? { ...proven, tenantId: null, state: 'none', provenAt: null, provenVia: null } : proven });
+      if (input === POLICY) {
+        // As over a network: the page has drawn the closed question before this arrives.
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        return json({ data: makePolicyView({ capabilities: { entra: true }, entraTenantProven: !removed }) });
+      }
+      return json({ data: [] });
+    });
+    renderCard();
+    fireEvent.click(await screen.findByTestId('entra-tenant-remove'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /remove/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.filter(([u, i]) => u === TENANT_URL && !i?.method).length).toBeGreaterThanOrEqual(3));
+    await screen.findByTestId('entra-tenant-status');
+    expect(within(screen.getByTestId('org-sign-in-card')).getAllByRole('heading')[0]).toHaveFocus();
   });
 
   it('an invalid session length blocks Save until it is fixed', async () => {

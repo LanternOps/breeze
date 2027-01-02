@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FlowValidationResult } from '@breeze/shared';
+import { extractApiError } from '@/lib/apiError';
+import { i18n } from '@/lib/i18n';
+import { ActionError } from '@/lib/runAction';
 import { validateFlowDraftDocument } from '../api';
 
 export const VALIDATION_DEBOUNCE_MS = 400;
@@ -54,7 +57,9 @@ export function useFlowValidation(
         .catch((err: unknown) => {
           if (mine !== seq.current) return;
           setValidation(null);
-          setError(err instanceof Error ? err.message : String(err));
+          // The message is shown where the server gave a reason: the client's own one is English.
+          if (!(err instanceof ActionError)) setError(i18n.t('common:shared.loadFailure.connection'));
+          else setError(extractApiError(err.body, '') ? err.message : i18n.t('flows:flowEditor.validateNoReason'));
         })
         .finally(() => {
           if (mine === seq.current) setPending(false);

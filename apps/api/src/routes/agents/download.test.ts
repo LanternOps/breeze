@@ -64,7 +64,7 @@ vi.mock('../../services/promotedAgentVersion', () => ({
   getRegisteredComponentVersion: vi.fn(async () => null),
 }));
 
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -2109,6 +2109,75 @@ describe('install.sh functional pre-flight behavior', () => {
       server.close();
     }
   });
+
+  it.each(['trusted', 'legacy'] as const)(
+    'a macOS install ends with the permissions to grant, naming the programs where they are (%s dir)',
+    async (where) => {
+      const pkg = Buffer.from('xar!synthetic-pkg');
+      const publisher = 'Developer ID Installer: LanternOps LLC (D8W6N2JYMA)';
+      const legacyDir = join(tmp, 'usr-local-bin');
+      const trustedDir = join(tmp, 'Library-Breeze-bin');
+      mkdirSync(legacyDir);
+      mkdirSync(trustedDir);
+      const agentBin = join(where === 'trusted' ? trustedDir : legacyDir, 'breeze-agent');
+      const opened = join(tmp, 'something-opened');
+      const shim = (name: string, body: string) =>
+        writeFileSync(join(shimDir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      shim('uname', '[ "$1" = "-s" ] && echo Darwin || echo arm64');
+      shim('pkgutil', `echo "    1. ${publisher}"`);
+      shim('spctl', 'exit 0');
+      shim('launchctl', 'exit 0');
+      shim('open', `touch "${opened}"`);
+      shim('osascript', `touch "${opened}"`);
+      shim('installer', `printf '#!/bin/sh\\nexit 0\\n' > "${agentBin}" && chmod 755 "${agentBin}"`);
+      const original = readFileSync(scriptFile, 'utf8');
+      expect(original).toContain('INSTALL_DIR="/usr/local/bin"');
+      expect(original).toContain('MACOS_TRUSTED_BIN_DIR="/Library/Breeze/bin"');
+      writeFileSync(
+        scriptFile,
+        original
+          .replace('INSTALL_DIR="/usr/local/bin"', `INSTALL_DIR="${legacyDir}"`)
+          .replace('MACOS_TRUSTED_BIN_DIR="/Library/Breeze/bin"', `MACOS_TRUSTED_BIN_DIR="${trustedDir}"`),
+      );
+
+      const server = createServer((req, res) => {
+        if (req.url?.startsWith('/api/v1/agent-versions/latest')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ version: '1.2.3', checksum: 'a'.repeat(64) }));
+          return;
+        }
+        if (req.url?.includes('/download/darwin/arm64/pkg')) {
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'X-Breeze-Artifact-SHA256': createHash('sha256').update(pkg).digest('hex'),
+            'X-Breeze-MacOS-Team-ID': 'D8W6N2JYMA',
+            'X-Breeze-MacOS-Signing-Identity-Base64': Buffer.from(publisher).toString('base64'),
+          });
+          res.end(pkg);
+          return;
+        }
+        res.writeHead(404).end();
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address() as AddressInfo;
+      try {
+        const { code, killed, output } = await runScript(['--server', `http://127.0.0.1:${port}`, '--token', 'tok']);
+        expect(killed).toBe(false);
+        expect(code, output).toBe(0);
+        const ending = output.slice(output.indexOf('Breeze agent installation complete!'));
+        expect(ending).toMatch(/Full Disk Access: +breeze-desktop-helper, breeze-agent/);
+        expect(ending).toMatch(/Screen Recording: +breeze-desktop-helper$/m);
+        expect(ending).toMatch(/Accessibility: +breeze-desktop-helper$/m);
+        expect(ending).toContain('System Settings > Privacy & Security');
+        expect(ending).toContain(`${join(legacyDir, 'breeze-desktop-helper')}\n`);
+        expect(ending).toContain(`${agentBin}\n`);
+        expect(ending.trimEnd()).toMatch(/https:\/\/docs\.breezermm\.com\/agents\/macos-permissions\/$/);
+        expect(existsSync(opened)).toBe(false);
+      } finally {
+        server.close();
+      }
+    },
+  );
 
   it('rejects a missing enrollment token with guidance', async () => {
     const { code, output } = await runScript(['--server', 'http://127.0.0.1:1']);

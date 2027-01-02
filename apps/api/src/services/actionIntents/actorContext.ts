@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { users } from '../../db/schema/users';
 import { apiKeys } from '../../db/schema/apiKeys';
@@ -6,6 +6,7 @@ import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import { devices } from '../../db/schema/devices';
 import { tickets } from '../../db/schema/portal';
+import { invoices } from '../../db/schema/invoices';
 import type { ActionIntent } from '../../db/schema/actionIntents';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
 import { deserializeAiOrigin } from '@breeze/shared';
@@ -17,7 +18,10 @@ import { IntentScopeLostError, resolveIntentTargetDevice, resolveIntentTargetTic
 import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { getUserPermissions, canAccessOrg as permsCanAccessOrg } from '../permissions';
 import { buildOrgAccessClosures, siteAccessCheck, type AuthContext } from '../../middleware/auth';
+import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import type { TokenPayload } from '../jwt';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Tool/action pairs that are TENANT-SHAPE MUTATIONS whose approved intent
@@ -393,9 +397,12 @@ async function buildUserOwnedAuthContext(
     // all/none/selected org-access gate, so a narrowed actor fails release
     // closed. (Org-axis actors trivially pass — canAccessOrg checks
     // perms.orgId === intent.orgId, which resolveOrgAxis only returns on a
-    // live membership row.)
+    // live membership row.) The one org a selected-access member reaches
+    // without it being on their list is the partner's own Quick Support org.
     if (!permsCanAccessOrg(perms, intent.orgId)) {
-      return null;
+      if (perms.scope !== 'partner' || perms.orgAccess !== 'selected' || !perms.partnerId) return null;
+      const { isLiveQuickSupportOrgOf } = await import('../quickSupportOrg');
+      if (!(await isLiveQuickSupportOrgOf(perms.partnerId, intent.orgId))) return null;
     }
 
     // #4177: a user-owned release runs partner-scoped (see
@@ -453,6 +460,22 @@ async function buildUserOwnedAuthContext(
       if (targetOrg && intent.partnerId && targetOrg.partnerId === intent.partnerId) {
         accessibleOrgIds = [intent.orgId, targetOrgId];
       }
+    }
+    // A bulk push names invoices of several of the partner's organizations, and its approver answers for
+    // all of them. Reach follows the rows, under the same two checks as above.
+    if (scope === 'partner' && intent.partnerId && intent.actionName === 'manage_accounting_sync' && intent.arguments.action === 'push_bulk') {
+      const invoiceIds = Array.isArray(intent.arguments.invoiceIds)
+        ? intent.arguments.invoiceIds.filter((id): id is string => typeof id === 'string' && UUID_RE.test(id)) : [];
+      const rows = invoiceIds.length === 0 ? [] : await db
+        .selectDistinct({ orgId: invoices.orgId })
+        .from(invoices)
+        .innerJoin(organizations, eq(organizations.id, invoices.orgId))
+        // The organizations a live session reaches (`computeAccessibleOrgIds`), no more.
+        .where(and(
+          inArray(invoices.id, invoiceIds), eq(invoices.partnerId, intent.partnerId), eq(organizations.partnerId, intent.partnerId),
+          inArray(organizations.status, ['active', 'trial']), ne(organizations.type, UNASSIGNED_POOL_ORG_TYPE), isNull(organizations.deletedAt),
+        ));
+      accessibleOrgIds = [...new Set([...accessibleOrgIds, ...rows.map((row) => row.orgId).filter((orgId) => permsCanAccessOrg(perms, orgId))])];
     }
 
     const { orgCondition, canAccessOrg } = buildOrgAccessClosures(accessibleOrgIds);

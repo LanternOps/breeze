@@ -90,6 +90,11 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
+  defaultListLinkSoftwareChange: vi.fn(async () => null),
+}));
 import { checkAddArming } from './assignmentGates';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/configurationPolicy';
 import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';

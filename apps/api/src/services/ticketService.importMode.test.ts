@@ -62,7 +62,8 @@ vi.mock('../db', () => {
     return state.executeResults.shift() ?? [];
   });
   db.transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  return { db, runOutsideDbContext: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() };
+  const runAfterDbContextCommit = (_label: string, work: () => unknown) => { void work(); };
+  return { db, runAfterDbContextCommit, runOutsideDbContext: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() };
 });
 // #8972 W0: writers lock the ticket row first; the helper has its own tests, so here it
 // echoes the ticket back (same org as the fixtures) and records the id.
@@ -278,6 +279,12 @@ describe('changeTicketStatus in import mode', () => {
     expect(update!.set).toMatchObject({ status: 'resolved', resolvedAt: LATER });
     expect(inserted(ticketComments)[0]).toMatchObject({ commentType: 'status_change', newValue: 'resolved', createdAt: LATER, migrationWindowId: WINDOW });
     expectNoSideEffects();
+  });
+
+  it('an imported note is never made visible in the portal', async () => {
+    state.selectQueue.push([storedTicket({ status: 'open' })], [storedTicket({ status: 'open' })]); // pre-read, then the re-read under the ticket lock
+    await changeTicketStatus(TICKET, { status: 'resolved' }, { resolutionNote: 'Note from the old desk' }, actor, at(LATER));
+    expect(state.updates[0]!.set).toMatchObject({ resolutionNote: 'Note from the old desk', resolutionNotePortalVisible: false });
   });
 
   it('a live resolve still needs its note', async () => {

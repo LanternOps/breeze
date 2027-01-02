@@ -28,7 +28,8 @@ vi.mock('../../services/ticketMailbox/googleMailboxClient', async (importActual)
   };
 });
 const enqueue = vi.hoisted(() => ({ fn: vi.fn(async () => {}) }));
-vi.mock('../../services/inboundEmailQueue', () => ({ enqueueInboundEmail: enqueue.fn }));
+vi.mock('../../services/inboundEmail/intake', () => ({ acceptInboundEmail: enqueue.fn }));
+vi.mock('../../services/inboundEmail/intakeRun', () => ({ runInboundIntakePass: vi.fn(async () => {}) }));
 
 // The sweep builds ONE inbound session and verifies the mailbox's live account sub
 // through it before ingesting. Mock the session so identity() returns a
@@ -339,6 +340,34 @@ describe('Gmail sweep (sweepOneGmail via runMailboxSweep)', () => {
     await runMailboxSweep();
 
     expect((await readConn(connId)).historyId).toBe('H0'); // cursor unchanged; m2 not lost
+  });
+
+  it('a message that cannot be stored leaves the cursor where it is, on both paths (#15358)', async () => {
+    const incremental = await seedConnection({ historyId: 'H0' });
+    gmail.listInboxChanges.mockResolvedValue({ messageIds: ['m1', 'm2'], newHistoryId: 'H9' });
+    gmail.getFullMessage.mockImplementation(async (_g: unknown, id: string) => gmailMessage(id));
+    enqueue.fn.mockImplementationOnce(async () => {}).mockImplementationOnce(async () => { throw new Error('database is down'); });
+    await runMailboxSweep();
+    expect(enqueue.fn).toHaveBeenCalledTimes(2);
+    expect((await readConn(incremental.connId)).historyId).toBe('H0');
+
+    gmail.listInboxChanges.mockRejectedValue(new GmailHistoryExpiredError());
+    gmail.getStartHistoryId.mockResolvedValue('H50');
+    gmail.forEachInboxPageSince.mockImplementation(async (_g: unknown, _after: unknown, onPage: (ids: string[]) => Promise<boolean>) => { await onPage(['m1']); });
+    enqueue.fn.mockImplementationOnce(async () => { throw new Error('database is down'); });
+    await runMailboxSweep();
+    expect(enqueue.fn).toHaveBeenCalledTimes(3);
+    expect((await readConn(incremental.connId)).historyId).toBe('H0');
+  });
+
+  it('expiry recovery takes a page from its end, because Gmail lists the newest first (#15358)', async () => {
+    await seedConnection({ historyId: 'OLD' });
+    gmail.listInboxChanges.mockRejectedValue(new GmailHistoryExpiredError());
+    gmail.getStartHistoryId.mockResolvedValue('H50');
+    gmail.getFullMessage.mockImplementation(async (_g: unknown, id: string) => gmailMessage(id));
+    gmail.forEachInboxPageSince.mockImplementation(async (_g: unknown, _after: unknown, onPage: (ids: string[]) => Promise<boolean>) => { await onPage(['reply', 'first']); });
+    await runMailboxSweep();
+    expect((enqueue.fn.mock.calls as unknown as [{ subject: string }][]).map(([email]) => email.subject)).toEqual(['subject first', 'subject reply']);
   });
 
   it('a 404 on fetch (message deleted between listing and fetch) is skipped as a normal race and the page still advances', async () => {

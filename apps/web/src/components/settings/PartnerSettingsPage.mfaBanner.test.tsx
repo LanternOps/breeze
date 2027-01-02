@@ -8,7 +8,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../lib/authScope', () => ({ getJwtClaims: vi.fn(() => ({ scope: null, orgId: null, partnerId: null })) }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: vi.fn(() => ({ scope: null, orgId: null, partnerId: null })), useJwtClaims: () => ({ status: 'resolved', claims: { scope: null, orgId: null, partnerId: null } }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../auth/MfaPolicyOffBanner', () => ({
   PARTNER_SETTINGS_SAVED_EVENT: 'breeze:partner-settings-saved',
@@ -39,9 +39,8 @@ describe('PartnerSettingsPage MFA banner placement (#9171)', () => {
     render(<PartnerSettingsPage />);
     const banner = await screen.findByTestId('mfa-policy-off-banner');
     expect(banner).toHaveAttribute('data-placement', 'page');
-    const header = screen.getByRole('heading', { level: 1 }).closest('header');
-    expect(header).not.toBeNull();
+    const header = screen.getByTestId('partner-settings-header');
     expect(banner.previousElementSibling).toBe(header);
-    expect(banner.parentElement).toBe(header?.parentElement);
+    expect(banner.parentElement).toBe(header.parentElement);
   });
 });

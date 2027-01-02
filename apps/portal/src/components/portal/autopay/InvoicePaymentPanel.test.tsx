@@ -19,6 +19,13 @@ function panel(over: Partial<InvoicePaymentPanelProps> = {}) {
   return { onPay, props };
 }
 
+it('a void invoice asks for nothing: no balance due, no due date', () => {
+  panel({ status: 'void', canPay: false, balance: '100.00' });
+  expect(screen.queryByText('Balance due')).toBeNull();
+  expect(screen.getByTestId('invoice-panel-amount')).toHaveTextContent('$0.00');
+  expect(screen.queryByText(/^(Due|Was due) /)).toBeNull();
+});
+
 describe('not enrolled: one decision, consent only where it applies (D-4)', () => {
   it('leads with the balance and a plain card payment; no consent text by default', () => {
     const { onPay } = panel({ saveOffer, bankOffer });

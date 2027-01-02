@@ -101,8 +101,11 @@ import * as dbModule from '../db';
 import { aiAgentSchedules, aiAgents, organizations } from '../db/schema';
 import { envFlag } from '../config/env';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
+import { recoverAgentRuns } from './aiAgentRunRecovery';
 import { attachWorkerObservability } from './workerObservability';
 import { CronOccurrenceCache } from '../services/aiAgents/sweepOccurrence';
+import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import {
   effectiveSchedule,
   resolveEffectiveSchedulesForPartner,
@@ -216,7 +219,7 @@ interface DueBaselineRow {
  */
 async function loadDueBaselines(): Promise<DueBaselineRow[]> {
   const { db } = dbModule;
-  return db
+  const rows = await db
     .select({
       id: aiAgentSchedules.id,
       agentId: aiAgentSchedules.agentId,
@@ -234,7 +237,10 @@ async function loadDueBaselines(): Promise<DueBaselineRow[]> {
       eq(aiAgentSchedules.enabled, true),
       eq(aiAgents.enabled, true),
       isNull(aiAgents.disabledAt),
-    )) as Promise<DueBaselineRow[]>;
+    )) as DueBaselineRow[];
+  // A schedule that cannot be evaluated is named once a day; no occurrence is found for it.
+  for (const row of rows) scheduleIsEvaluable({ kind: 'ai_agent_schedule', id: row.id }, row.cron, row.timezone);
+  return rows;
 }
 
 /**
@@ -838,7 +844,17 @@ export function createAiAgentSweepWorker(): Worker<SweepJobData> {
     async (job: Job<SweepJobData>) => {
       switch (job.name) {
         case TICK_JOB:
-          return processSweepTick();
+          try {
+            return await processSweepTick();
+          } finally {
+            // Runs of every kind that no job will finish. Last and on its own,
+            // so that it neither delays a schedule nor costs it its tick, and
+            // also when the schedules could not be read.
+            await recoverAgentRuns().catch((error: unknown) => {
+              console.error('[AiAgentSweepScheduler] recovery of agent runs failed:', error);
+              captureException(error);
+            });
+          }
         case OCCURRENCE_JOB:
           return processSweepOccurrence(job.data as SweepOccurrenceJobData);
         default:

@@ -176,7 +176,7 @@ const W04_DOCUMENTED = [
   'execute_containment', 'create_incident', 'collect_evidence', 'request_elevation',
   'revoke_elevation', 'create_remote_session', 'manage_processes', 'manage_scheduled_tasks',
   'registry_operations', 'trigger_agent_restart', 'trigger_agent_upgrade', 'manage_software_policy',
-  'manage_browser_policy', 'manage_peripheral_policy', 'remediate_sensitive_data',
+  'manage_peripheral_policy', 'remediate_sensitive_data',
   'remediate_software_violation', 'assign_security_training', 'configure_network_baseline',
   'acknowledge_network_device',
 ] as const;

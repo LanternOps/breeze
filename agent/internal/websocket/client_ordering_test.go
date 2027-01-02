@@ -28,7 +28,7 @@ func TestIsOrderedCommand(t *testing.T) {
 		{"run_script", false},
 		{"list_processes", false},
 		{"start_desktop", false},
-		{"tunnel_data", false}, // tunnel bytes ride binary frames, not commands
+		{"tunnel_data", false}, // has a lane per tunnel, see stream_lanes.go
 		{"", false},
 	}
 	for _, tt := range tests {

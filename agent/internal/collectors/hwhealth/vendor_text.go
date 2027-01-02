@@ -29,8 +29,7 @@ func (s *cliSource) Detect(ctx context.Context) Availability {
 	if ctx.Err() != nil {
 		return Availability{}
 	}
-	path, ok := lookupTool(s.names, s.dirs)
-	return Availability{Path: path, Available: ok}
+	return lookupTool(s.names, s.dirs)
 }
 func (s *cliSource) Collect(ctx context.Context, a Availability) (Result, error) {
 	return collectCLI(ctx, s, a)
@@ -75,7 +74,7 @@ func collectCLI(ctx context.Context, s *cliSource, a Availability) (Result, erro
 		execute(s.expand(outputs))
 	}
 	if len(outputs) == 0 {
-		return Result{}, fmt.Errorf("%s: no usable command output", s.kind)
+		return Result{}, fmt.Errorf("%s: no usable command output: %s", s.kind, strings.Join(warnings, "; "))
 	}
 	result := s.parse(outputs)
 	result.Complete = result.Complete && complete

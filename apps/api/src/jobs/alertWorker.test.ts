@@ -210,6 +210,9 @@ vi.mock('../services/alertSweepScope', () => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: sentry.captureException }));
 
+const { recoverAlertNoticesMock } = vi.hoisted(() => ({ recoverAlertNoticesMock: vi.fn(async () => undefined) }));
+vi.mock('../services/alertNotices/recovery', () => ({ recoverAlertNotices: recoverAlertNoticesMock }));
+
 // W03 Task 10 — records the #1105 depth it was called at, so a drain
 // accidentally moved inside the evaluate-device/evaluate-all transaction is
 // caught the same way every other read/enqueue in this file is.
@@ -1064,6 +1067,19 @@ describe('alertWorker outbox backlog turns the per-device drain back on (#13616)
 
     expect(result).toMatchObject({ queued: 3, outboxBacklog: true });
     expect(deviceJobs().map((job) => job.data.drainOutbox)).toEqual([true, true, true]);
+  });
+
+  it.each(['succeeds', 'throws'])('the tick recovers overdue notices after a drain that %s', async outcome => {
+    const { drainSubjectAlertOutbox } = await import('../services/subjectAlertOutbox');
+    vi.mocked(drainSubjectAlertOutbox).mockClear();
+    if (outcome === 'throws') vi.mocked(drainSubjectAlertOutbox).mockRejectedValueOnce(new Error('drain failed'));
+    recoverAlertNoticesMock.mockClear();
+
+    await processEvaluateAll({ type: 'evaluate-all' });
+
+    expect(recoverAlertNoticesMock).toHaveBeenCalledTimes(1);
+    expect(recoverAlertNoticesMock.mock.invocationCallOrder[0]!)
+      .toBeGreaterThan(vi.mocked(drainSubjectAlertOutbox).mock.invocationCallOrder[0]!);
   });
 
   it('a marked evaluate-device job drains its device even when it staged nothing', async () => {

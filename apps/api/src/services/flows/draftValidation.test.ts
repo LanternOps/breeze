@@ -132,6 +132,21 @@ describe('validateFlowDraft', () => {
     expect(loadFlowCatalog).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER });
   });
 
+  it('with a flowId, a target filter no run uses is a warning when the flow already holds it, as at save', async () => {
+    const byHostname = (value: string) => ({ id: 'targets', tool: 'resolve_targets', input: { target: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value }] } } } });
+    const severities = async (stored: unknown, flowId?: string) => {
+      dbh.results.push([flowId ? flowRow({ definition: stored }) : { partnerId: PARTNER }]);
+      const r = await validateFlowDraft(orgAuth, { document: doc([byHostname('srv')]), ...(flowId ? { flowId } : {}) });
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return [r.validation.valid, r.validation.issues.map((i) => [i.code, i.severity])];
+    };
+    expect(await severities(doc([byHostname('srv')]), FLOW)).toEqual([true, [['target_filter_refused', 'warning']]]);
+    expect(await severities(doc([byHostname('other')]), FLOW)).toEqual([false, [['target_filter_refused', 'error']]]);
+    // A stored definition may be any JSON.
+    expect(await severities({ steps: [null, 'x', { input: null }] }, FLOW)).toEqual([false, [['target_filter_refused', 'error']]]);
+    expect(await severities(null)).toEqual([false, [['target_filter_refused', 'error']]]);
+  });
+
   it('validate writes nothing', async () => {
     dbh.results.push([flowRow()]);
     await validateFlowDraft(orgAuth, { document: doc([SCRIPT_STEP]), flowId: FLOW });

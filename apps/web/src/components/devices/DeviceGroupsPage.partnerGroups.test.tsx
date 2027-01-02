@@ -59,6 +59,16 @@ describe('partner device groups', () => {
       expect(scopes).toContainEqual({ groupIds: ['partner-group'] });
     });
   });
+  it.each([
+    ['one customer', { currentOrgId: 'org-1', allOrgs: false }, false],
+    ['all customers', { currentOrgId: null, allOrgs: true }, true],
+  ])('with %s in the switcher, the count opens the Devices page only when that shows the same devices', async (_name, scope, linked) => {
+    useOrgStore.setState(scope as never);
+    serve(); render(<DeviceGroupsPage />);
+    const count = await screen.findByTestId('group-device-count-partner-group');
+    expect(count).toHaveTextContent('1 device');
+    expect(count.tagName === 'A').toBe(linked);
+  });
   it.each(['pending', 'partial'])('shows %s evaluation status', async (state) => {
     serve([{ ...partner, evaluation: { ...partner.evaluation, state, failedOrgs: 2 } }]); render(<DeviceGroupsPage />);
     const status = await screen.findByTestId('group-evaluation-partner-group');
@@ -145,7 +155,7 @@ describe('partner device groups', () => {
     expect(screen.getByText('This removes the group from every organization and deletes its policy assignments.')).toBeInTheDocument();
     expect(screen.queryByText('Reassign devices (optional)')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Delete group' }));
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/partner-group', expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ reassignGroupId: null }) })));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/partner-group', { method: 'DELETE' }));
   });
   it('blocks a nested refused filter before sending an edit', async () => {
     serve([{ ...partner, filterConditions: { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field: 'orgId', operator: 'equals', value: 'org-1' }] }] } }]);

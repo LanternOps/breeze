@@ -11,6 +11,7 @@ import {
 } from "../../lib/api/contracts";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
 
 const NEW_LINE = "__new__";
 const MONEY_RE = /^\d+(\.\d{1,2})?$/;
@@ -66,6 +67,8 @@ export default function LinkSubscriptionPicker({
   );
   const [newQuantity, setNewQuantity] = useState("");
   const [syncEnabled, setSyncEnabled] = useState(true);
+  // The line this picker added, while it is not linked yet.
+  const [createdLineId, setCreatedLineId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,11 +124,14 @@ export default function LinkSubscriptionPicker({
     : !newQuantityValid
       ? t("linkSubscriptionPicker.billingQuantityInvalid")
       : null;
-  const canSubmit =
+  const mayLink = useMayChange("billing", "manage", { partnerWide: true });
+  // A new line is written to the contract before it is linked.
+  const mayAddLine = useMayChange("contracts", "write");
+  const canSubmit = mayLink &&
     !busy &&
     contractId !== "" &&
     lineId !== "" &&
-    (lineId !== NEW_LINE || (newDesc.trim() !== "" && newPriceValid && newQuantityValid));
+    (lineId !== NEW_LINE || (mayAddLine && newDesc.trim() !== "" && newPriceValid && newQuantityValid));
 
   const submit = useCallback(async () => {
     if (!canSubmit) return;
@@ -148,6 +154,14 @@ export default function LinkSubscriptionPicker({
           parseSuccess: (d) => (d as { data: { id: string } }).data,
         });
         contractLineId = line.id;
+        // The line exists from here on, whatever the link below answers: point
+        // the picker at it, so that Link again repeats only the link.
+        setLines((prev) => [
+          ...prev,
+          { id: line.id, lineType: "manual", description: newDesc.trim() } as ContractLine,
+        ]);
+        setLineId(line.id);
+        setCreatedLineId(line.id);
       }
       await runAction({
         request: () =>
@@ -216,6 +230,7 @@ export default function LinkSubscriptionPicker({
           <select
             value={contractId}
             onChange={(e) => void onContract(e.target.value)}
+            disabled={busy}
             data-testid="pax8-link-contract"
             className="h-9 w-full rounded-md border bg-background px-2 text-sm"
           >
@@ -237,6 +252,7 @@ export default function LinkSubscriptionPicker({
             <select
               value={lineId}
               onChange={(e) => setLineId(e.target.value)}
+              disabled={busy}
               data-testid="pax8-link-line"
               className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             >
@@ -248,13 +264,21 @@ export default function LinkSubscriptionPicker({
                   {l.description}
                 </option>
               ))}
-              <option value={NEW_LINE}>
-                {t("linkSubscriptionPicker.newManualLine")}
-              </option>
+              {mayAddLine && (
+                <option value={NEW_LINE}>
+                  {t("linkSubscriptionPicker.newManualLine")}
+                </option>
+              )}
             </select>
           </label>
         )}
       </div>
+
+      {!busy && createdLineId !== null && lineId === createdLineId && (
+        <p role="status" className="mt-2 text-xs text-warning" data-testid="pax8-link-line-created">
+          {t("linkSubscriptionPicker.lineCreatedNotLinked")}
+        </p>
+      )}
 
       {lineId === NEW_LINE && (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

@@ -67,12 +67,16 @@ async function seedContract(
   });
 }
 
-async function generate(contractId: string) {
-  return runOutsideDbContext(() => withSystemDbAccessContext(() => generateDueInvoice(contractId, BILL_AT)));
+async function generate(contractId: string, at = BILL_AT) {
+  return runOutsideDbContext(() => withSystemDbAccessContext(() => generateDueInvoice(contractId, at)));
 }
 
-function report(actor: ContractActor, query: Parameters<typeof listContractCurrencyMismatches>[0] = {}) {
-  return withSystemDbAccessContext(() => listContractCurrencyMismatches(query, actor));
+function report(
+  actor: ContractActor,
+  query: Parameters<typeof listContractCurrencyMismatches>[0] = {},
+  reader?: Parameters<typeof listContractCurrencyMismatches>[2],
+) {
+  return withSystemDbAccessContext(() => listContractCurrencyMismatches(query, actor, reader));
 }
 
 /**
@@ -159,6 +163,46 @@ describe.runIf(RUN)('contract vs org currency mismatch report (#3778, Task 15)',
     expect(after.items.map((i) => i.contractId)).not.toContain(ids.eligible);
     expect(after.items.map((i) => i.contractId).sort())
       .toEqual([ids.blocked, ids.cancelled].sort());
+  });
+
+  it('names the drafts it counts: the newest ten, each of this contract, to a reader of invoices only', async () => {
+    const f = await seedGateOrg('EUR');
+    const many = await seedContract(f, 'Twelve drafts', 'USD');
+    const one = await seedContract(f, 'One draft', 'USD', { unitPrice: '75.50' });
+    for (let month = 0; month < 12; month++) await generate(many, new Date(Date.UTC(2026, 6 + month, 1, 6)));
+    await generate(one);
+
+    const res = await report(manageActor(f), { limit: 100 }, { canReadInvoices: true });
+    const byId = new Map(res.items.map((i) => [i.contractId, i]));
+
+    const long = byId.get(many)!;
+    expect(long.draftMonetaryInvoiceCount).toBe(12);
+    expect(long.blockingDraftInvoices).toHaveLength(10);
+    const made = long.blockingDraftInvoices!.map((d) => d.createdAt);
+    expect(made).toEqual([...made].sort().reverse());
+    for (const d of long.blockingDraftInvoices!) expect(long.blockingDraftInvoiceIds).toContain(d.id);
+
+    const short = byId.get(one)!;
+    expect(short.blockingDraftInvoices).toEqual([{
+      id: short.blockingDraftInvoiceIds[0], invoiceNumber: null, issueDate: null,
+      createdAt: expect.any(String), total: '75.50', currencyCode: 'USD',
+    }]);
+
+    const plain = await report(manageActor(f), { limit: 100 }, { canReadInvoices: false });
+    expect(plain.items.find((i) => i.contractId === many)!.draftMonetaryInvoiceCount).toBe(12);
+    for (const item of plain.items) expect(item).not.toHaveProperty('blockingDraftInvoices');
+  });
+
+  it('does not name a draft that the invoice list would not show this reader', async () => {
+    const f = await seedGateOrg('EUR');
+    const id = await seedContract(f, 'Draft without a site', 'USD');
+    await generate(id);
+
+    const limited = { ...manageActor(f), allowedSiteIds: [f.siteId] };
+    const res = await report(limited, { limit: 100 }, { canReadInvoices: true });
+    const item = res.items.find((i) => i.contractId === id)!;
+    expect(item.draftMonetaryInvoiceCount).toBe(1);
+    expect(item.blockingDraftInvoices).toEqual([]);
   });
 
   it('never leaks another partner\'s mismatched contract', async () => {

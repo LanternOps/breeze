@@ -333,11 +333,11 @@ describe('TicketWorkbench Join live', () => {
     const send = vi.spyOn(useTicketSessionStore.getState(), 'send');
     const file = new File(['abc'], 'photo.png', { type: 'image/png' });
     await act(async () => { fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [file] } }); });
-    expect(upload).toHaveBeenCalledWith('tk-1', file);
+    expect(upload).toHaveBeenCalledWith('tk-1', file, expect.any(Function));
     const reads = gets('/tickets/tk-1');
     fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Hello' } });
     await act(async () => { fireEvent.click(screen.getByTestId('ticket-composer-send')); });
-    expect(send).toHaveBeenCalledWith('tk-1', 'Hello', true);
+    expect(send).toHaveBeenCalledWith('tk-1', 'Hello', true, expect.any(Function));
     const posts = fetchMock.mock.calls.filter(([url, init]) => url === '/tickets/tk-1/comments' && init?.method === 'POST');
     expect(posts).toHaveLength(1);
     expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ content: 'Hello', isPublic: true, attachmentIds: ['file1'] });

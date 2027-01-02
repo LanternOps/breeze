@@ -55,9 +55,9 @@ describe('onedrive api client', () => {
       await expect(fetchM365ConnectionStatus()).resolves.toBe(false);
     });
 
-    it('resolves false (does not throw) on any other non-ok response', async () => {
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
-      await expect(fetchM365ConnectionStatus()).resolves.toBe(false);
+    it.each([403, 500])('throws a %s with its status: it says nothing about the connection', async (status) => {
+      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status }));
+      await expect(fetchM365ConnectionStatus()).rejects.toMatchObject({ status, body: { error: 'boom' } });
     });
   });
 
@@ -97,6 +97,16 @@ describe('onedrive api client', () => {
         'This organization has no Microsoft 365 connection. Connect M365 first.',
       );
     });
+  });
+
+  it.each([
+    ['fetchOneDriveLibraries', () => fetchOneDriveLibraries('org-1')],
+    ['fetchDeviceOneDriveState', () => fetchDeviceOneDriveState('dev-1')],
+  ])('%s: a refusal keeps its status and body, and an answer without its content is a failed read', async (_name, read) => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 }));
+    await expect(read()).rejects.toMatchObject({ status: 403, body: { error: 'Forbidden' } });
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ message: 'ok' })));
+    await expect(read()).rejects.toThrow();
   });
 
   describe('fetchDeviceOneDriveState', () => {

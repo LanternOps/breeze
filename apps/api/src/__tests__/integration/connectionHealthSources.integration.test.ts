@@ -99,7 +99,7 @@ describe('vendor sources', () => {
   it('unifi reauth, backup sync error and edr stream error are observed', async () => {
     const [u, b, e] = [randomUUID(), randomUUID(), randomUUID()];
     await asSystem(async () => {
-      await db.insert(unifiIntegrations).values({ id: u, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'reauth_required', createdAt: OLD });
+      await db.insert(unifiIntegrations).values({ id: u, partnerId: await partner(), status: 'reauth_required', createdAt: OLD });
       await db.insert(backupProviderConnections).values({ id: b, partnerId: await partner(), provider: 'cove', name: 'Main', credentialsEncrypted: 'x', lastSyncStatus: 'error', lastSyncError: 'fetch failed', createdAt: OLD });
       await db.insert(edrConnections).values({ id: e, partnerId: await partner(), provider: 'gravityzone', name: 'GZ', credentialsEncrypted: 'x', lastDetectionSyncStatus: 'error', lastDetectionSyncError: '503', createdAt: OLD });
     });
@@ -114,7 +114,7 @@ describe('vendor sources', () => {
     const p = await partner();
     await asSystem(async () => {
       await db.insert(unifiIntegrations).values({
-        id: conn, partnerId: p, apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'partial', lastSyncAt: NOW,
+        id: conn, partnerId: p, status: 'connected', lastSyncStatus: 'partial', lastSyncAt: NOW,
         lastSyncError: '1 of 2 keys failed', createdAt: OLD,
       });
       await db.insert(unifiIntegrationKeys).values([
@@ -235,8 +235,8 @@ describe('broken query covers every broken verdict branch', () => {
     const [box4, box5] = [id(), id()];
     await asSystem(async () => {
       await db.insert(unifiIntegrations).values([
-        { id: uConnFailed, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'failed', createdAt: OLD },
-        { id: uStatusErr, partnerId: await partner(), apiKeyEncrypted: 'x', status: 'error', lastSyncStatus: 'success', createdAt: OLD },
+        { id: uConnFailed, partnerId: await partner(), status: 'connected', lastSyncStatus: 'failed', createdAt: OLD },
+        { id: uStatusErr, partnerId: await partner(), status: 'error', lastSyncStatus: 'success', createdAt: OLD },
       ]);
       await db.insert(backupProviderConnections).values([
         { id: bReauth, partnerId: p, provider: 'cove', name: 'R', credentialsEncrypted: 'x', status: 'reauth_required', lastSyncStatus: 'success', createdAt: OLD },

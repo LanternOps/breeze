@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
-import { conditionIsComplete, firstIncompleteRuleEntry, withoutIncompleteConditions } from './filterConditionCompleteness';
+import { POLARITY_FIELDS, conditionIsComplete, firstIncompleteRuleEntry, withoutIncompleteConditions } from './filterConditionCompleteness';
 
 const field = (key: string, type: FilterFieldDefinition['type']): FilterFieldDefinition =>
   ({ key, label: key, category: 'core', type, operators: [] }) as FilterFieldDefinition;
@@ -58,6 +60,54 @@ describe('conditionIsComplete with the field definition (saving a rule, #14356)'
   ])('%s → %s', (_case, condition, def, expected) => {
     expect(conditionIsComplete(condition, def)).toBe(expected);
   });
+});
+
+describe('a list with a blank item, read as the server reads it (filterEngine.ts)', () => {
+  it.each<[FilterCondition, boolean]>([
+    // Nothing but blanks is no value, whatever the operator.
+    [c('hostname', 'contains', ['']), false],
+    [c('hostname', 'notIn', ['  ']), false],
+    [c('hostname', 'in', ['', ' ']), false],
+    [c('tags', 'hasAll', ['']), false],
+    [c('groupId', 'in', ['']), false],
+    // A text operator reads the list as one text ("web,"): excluding that excludes less than "web".
+    [c('hostname', 'notContains', ['web', '']), false],
+    [c('software.installed', 'notContains', ['Chrome', '']), false],
+    [c('software.notInstalled', 'contains', ['Chrome', '']), false],
+    [c('software.notInstalled', 'equals', ['Chrome', '']), false],
+    // "Not all of them": no device has a program without a name, so every device would match.
+    [c('software.notInstalled', 'hasAll', ['Chrome', '']), false],
+    // A yes/no field reads any list of several as yes: right for "yes", the opposite of "no".
+    [c('patches.pending', 'equals', ['no', '']), false],
+    [c('alerts.critical', 'in', [false, '']), false],
+    [c('patches.pending', 'equals', ['yes', '']), true],
+    // "Any of these": the blank one adds every row whose value is empty.
+    [c('hostname', 'in', ['web', '']), false],
+    [c('tags', 'hasAny', ['a', ' ']), false],
+    [c('software.installed', 'hasAny', ['Chrome', '']), false],
+    [c('patches.pending', 'in', ['yes', '']), true],
+    // The other items keep their meaning: the blank one narrows or is dropped.
+    [c('groupId', 'in', ['g', '']), true],
+    [c('software.notInstalled', 'in', ['Chrome', '']), true],
+    [c('hostname', 'contains', ['web', '']), true],
+    [c('hostname', 'startsWith', ['web', '']), true],
+    [c('hostname', 'notIn', ['web', '']), true],
+    [c('tags', 'hasAll', ['a', '']), true],
+    [c('groupId', 'notIn', ['g', '']), true],
+    [c('software.installed', 'hasAll', ['Chrome', '']), true],
+    [c('software.notInstalled', 'hasAny', ['Chrome', '']), true],
+    [c('hostname', 'notContains', ['web']), true],
+    [c('uptimeSeconds', 'in', [0]), true],
+  ])('%j → %s', (condition, expected) => {
+    expect(conditionIsComplete(condition)).toBe(expected);
+    expect(conditionIsComplete(condition, text)).toBe(expected);
+  });
+});
+
+it('knows the yes/no fields the server reads by polarity', () => {
+  const api = readFileSync(resolve(process.cwd(), '../api/src/services/deviceListQuery/filter.ts'), 'utf8');
+  const names = /const POLARITY_FIELDS = new Set\(\[([^\]]*)\]\)/.exec(api)![1]!.match(/[\w.]+/g)!;
+  expect([...POLARITY_FIELDS].sort()).toEqual([...names].sort());
 });
 
 describe('conditionIsComplete without a field definition (the device list query)', () => {

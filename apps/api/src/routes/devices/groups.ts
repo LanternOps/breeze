@@ -12,7 +12,8 @@ import { createGroupSchema, updateGroupSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { applyOrgGroupUpdate, createOrgDeviceGroup, planOrgGroupUpdate } from '../../services/deviceGroupSave';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from '../../services/deviceGroupDelete';
+import { codeAuthorityFor } from '../../services/configPolicyCodeAuthoring';
 
 export const groupsRoutes = new Hono();
 
@@ -326,11 +327,16 @@ groupsRoutes.delete(
 
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      result = await deleteDeviceGroup(groupId, { orgId: group.orgId });
+      result = await deleteDeviceGroup(groupId, { orgId: group.orgId }, {
+        codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+      });
     } catch (err) {
+      const refusal = groupDeleteAuthorityRefusal(err);
+      if (refusal) return c.json(refusal.body, refusal.status);
       if (err instanceof DeviceGroupDeleteError) {
         if (err.code === 'NOT_FOUND') return c.json({ error: 'Group not found' }, 404);
         if (err.code === 'HAS_CHILDREN') return c.json({ error: 'Cannot delete group with child groups' }, 400);
+        if (err.code === 'HAS_OTHER_ASSIGNMENTS') return c.json({ error: err.message, code: 'GROUP_HAS_OTHER_ASSIGNMENTS' }, 409);
         // Contract and quote names/numbers are billing data — disclose each
         // list only to a caller with that domain's read permission.
         const perms = c.get('permissions') as UserPermissions | undefined;

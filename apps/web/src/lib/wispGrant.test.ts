@@ -50,6 +50,11 @@ describe('wispStateFromThread W06 fields (A32 spend, A29 pause reason)', () => {
   it('#10973: reads the effective unattended-reads switch, false unless literally true', () => {
     expect(wispStateFromThread(body({ unattendedReads: true }))!.unattendedReads).toBe(true);
     expect(wispStateFromThread(body({ unattendedReads: 'true' }))!.unattendedReads).toBe(false);
+    // Unknown (an older server) is not "off": the panel then shows no notice about it.
+    expect(wispStateFromThread(body({ unattendedReads: true }))!.unattendedEventLogs).toBeUndefined();
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: false }))!.unattendedEventLogs).toBe(false);
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: true }))!.unattendedEventLogs).toBe(true);
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: 'true' }))!.unattendedEventLogs).toBe(false);
     expect(wispStateFromThread(body({}))!.unattendedReads).toBe(false);
   });
 

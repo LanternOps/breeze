@@ -5,6 +5,7 @@ import { backupJobs, devices } from '../db/schema';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import type { CheckAlerts } from './backupSeedContinuation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
+import { isOnDemandTarget, type SelectionIdentity } from './backupSelection';
 
 export const ACTIVE_BACKUP_JOB_STATUSES = ['pending', 'running'] as const;
 
@@ -66,14 +67,6 @@ async function withBackupJobLock<T>(lockKey: string, fn: (tx: Tx) => Promise<T>)
   });
 }
 
-type SelectionIdentity = {
-  orgId: string;
-  deviceId: string;
-  configId: string;
-  featureLinkId: string | null;
-  backupMode?: BackupModeValue | null;
-};
-
 /**
  * Advisory-lock key of one backup selection: every path that decides whether
  * the selection already has an active job holds it while it decides and
@@ -95,6 +88,10 @@ export function selectionLockKey(input: SelectionIdentity, helperQueues: boolean
  * relaxation is only safe when the device's helper actually has the queue: an
  * older helper runs every dispatched job concurrently, so for it the
  * pre-queue scope stays — one active job per device+mode.
+ *
+ * One database or virtual machine backed up by hand is not a run of the
+ * selection, so it does not stand in for one. The older helper still counts
+ * it: there the two would run side by side.
  */
 function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
   return [
@@ -106,6 +103,7 @@ function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
           input.featureLinkId
             ? eq(backupJobs.featureLinkId, input.featureLinkId)
             : sql`${backupJobs.featureLinkId} IS NULL`,
+          sql`NOT ${isOnDemandTarget()}`,
         ]
       : []),
     input.backupMode
@@ -113,6 +111,40 @@ function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
       : sql`${backupJobs.backupMode} IS NULL`,
     inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES),
   ];
+}
+
+/**
+ * For a preview of a manual run: whether each selection already has an active
+ * job, by the rules `createManualBackupJobIfIdle` decides with. It only reads;
+ * the run decides again under the lock.
+ */
+export async function loadActiveBackupSelections(
+  orgId: string,
+): Promise<(selection: Omit<SelectionIdentity, 'orgId'>, helperQueues: boolean) => boolean> {
+  const active = await db
+    .select({
+      deviceId: backupJobs.deviceId,
+      configId: backupJobs.configId,
+      featureLinkId: backupJobs.featureLinkId,
+      backupMode: backupJobs.backupMode,
+      catchUpUntil: backupJobs.catchUpUntil,
+      onDemand: isOnDemandTarget(),
+    })
+    .from(backupJobs)
+    .where(and(eq(backupJobs.orgId, orgId), inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES)));
+  // A job that waits for its device counts while a first backup in parts is open.
+  const gates = active.some((job) => job.catchUpUntil) && progressiveSeedingEnabledForOrg(orgId)
+    ? await (await import('./backupSeedContinuation')).readOpenSeedSelections(db, orgId)
+    : [];
+  type Key = Omit<SelectionIdentity, 'orgId'>;
+  const sameMode = (a: Key, b: Key) => a.deviceId === b.deviceId && (a.backupMode ?? null) === (b.backupMode ?? null);
+  const same = (a: Key, b: Key) => sameMode(a, b)
+    && a.configId === b.configId && (a.featureLinkId ?? null) === (b.featureLinkId ?? null);
+  return (selection, helperQueues) => {
+    const waitingCounts = !helperQueues || gates.some((gate) => same(gate, selection));
+    return active.some((job) => (helperQueues ? !job.onDemand && same(job, selection) : sameMode(job, selection))
+      && (waitingCounts || !job.catchUpUntil));
+  };
 }
 
 /**
@@ -171,7 +203,10 @@ export async function createManualBackupJobIfIdle(
       return { job: existing, created: false };
     }
 
-    if (gate && !await gate.due()) {
+    // A waiting later series keeps its own schedule and pending pointer.
+    // A manual run can still produce an ordinary complete restore point.
+    const waiting = gate && !await gate.due();
+    if (waiting && gate && !gate.laterSeries) {
       if (input.reportSeedNotDue) return {job: null, created: false, reason: 'seed_not_due'} as const;
       // Preserve the existing no-new-job response for legacy callers.
       const [previous] = await tx.select().from(backupJobs).where(and(
@@ -189,7 +224,7 @@ export async function createManualBackupJobIfIdle(
         deviceId: input.deviceId,
         status: 'pending',
         type: 'manual',
-        ...(gate ? {seedSeriesId: gate.id} : {}),
+        ...(gate && !waiting ? {seedSeriesId: gate.id} : {}),
         backupMode: input.backupMode ?? null,
         modeTargets: input.modeTargets ?? null,
         createdAt,
@@ -345,7 +380,7 @@ async function selectionGate(tx: Tx, key: SelectionIdentity, now: Date) {
   if (!progressiveSeedingEnabledForOrg(key.orgId)) return null;
   const { readSeedGate, seedDue } = await import('./backupSeedContinuation');
   const gate = await readSeedGate(tx, key, now);
-  return gate && {id: gate.series.id, due: () => seedDue(tx, gate, now)};
+  return gate && {id: gate.series.id, laterSeries: gate.laterSeries, due: () => seedDue(tx, gate, now)};
 }
 
 export async function createSeedContinuation(

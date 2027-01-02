@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceChangeHistoryTab from './DeviceChangeHistoryTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -43,8 +44,8 @@ describe('DeviceChangeHistoryTab', () => {
   it('(b) renders rows from a mocked page and requests deviceId + limit', async () => {
     fetchWithAuthMock.mockResolvedValue(page([change()], true, 'abc'));
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    expect(await screen.findByText('Google Chrome')).toBeInTheDocument();
-    expect(screen.getByTestId('change-history-row')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Google Chrome')).toBeInTheDocument();
+    expect(tableScreen.getByTestId('change-history-table-row-c1')).toBeInTheDocument();
     const url = lastUrl();
     expect(url).toContain('deviceId=dev-1');
     expect(url).toContain('limit=100');
@@ -64,13 +65,13 @@ describe('DeviceChangeHistoryTab', () => {
     // Retry re-issues the request; a good page clears the error.
     fetchWithAuthMock.mockResolvedValueOnce(page([change()]));
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Google Chrome')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Google Chrome')).toBeInTheDocument();
   });
 
   it('(e) refetches with changeType= in the URL when the type filter changes', async () => {
     fetchWithAuthMock.mockResolvedValue(page([change()]));
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    await screen.findByText('Google Chrome');
+    await tableScreen.findByText('Google Chrome');
 
     await userEvent.selectOptions(
       screen.getByTestId('change-history-type-filter'),
@@ -83,20 +84,20 @@ describe('DeviceChangeHistoryTab', () => {
     // First page advertises another page via nextCursor='abc'.
     fetchWithAuthMock.mockResolvedValueOnce(page([change()], true, 'abc'));
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    await screen.findByText('Google Chrome');
+    await tableScreen.findByText('Google Chrome');
 
     fetchWithAuthMock.mockResolvedValueOnce(page([change({ id: 'c2', subject: 'Firefox' })]));
     await userEvent.click(screen.getByTestId('change-history-load-more'));
     await waitFor(() => expect(lastUrl()).toContain('cursor=abc'));
-    expect(await screen.findByText('Firefox')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Firefox')).toBeInTheDocument();
     // Append must NOT replace the first page — a regression to replace-on-load-more fails here.
-    expect(screen.getByText('Google Chrome')).toBeInTheDocument();
+    expect(tableScreen.getByText('Google Chrome')).toBeInTheDocument();
   });
 
   it('(g) a failed "Load more" surfaces an inline error and keeps loaded rows', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(page([change()], true, 'abc'));
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    await screen.findByText('Google Chrome');
+    await tableScreen.findByText('Google Chrome');
 
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false));
     await userEvent.click(screen.getByTestId('change-history-load-more'));
@@ -105,7 +106,7 @@ describe('DeviceChangeHistoryTab', () => {
     // must NOT appear and the already-loaded row stays visible.
     expect(await screen.findByTestId('change-history-load-more-error')).toBeInTheDocument();
     expect(screen.queryByTestId('change-history-error')).toBeNull();
-    expect(screen.getByText('Google Chrome')).toBeInTheDocument();
+    expect(tableScreen.getByText('Google Chrome')).toBeInTheDocument();
 
     // A fresh page-1 load (filter change) clears the stale inline error even
     // though the new page also has hasMore=true.
@@ -116,7 +117,7 @@ describe('DeviceChangeHistoryTab', () => {
       screen.getByTestId('change-history-type-filter'),
       'network',
     );
-    expect(await screen.findByText('Safari')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Safari')).toBeInTheDocument();
     expect(screen.queryByTestId('change-history-load-more-error')).toBeNull();
   });
 
@@ -138,7 +139,7 @@ describe('DeviceChangeHistoryTab', () => {
     });
 
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    await screen.findByText('Google Chrome');
+    await tableScreen.findByText('Google Chrome');
 
     // Kick off the append (still in flight), then change the filter.
     await userEvent.click(screen.getByTestId('change-history-load-more'));
@@ -146,14 +147,14 @@ describe('DeviceChangeHistoryTab', () => {
       screen.getByTestId('change-history-type-filter'),
       'network',
     );
-    expect(await screen.findByText('Edge')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Edge')).toBeInTheDocument();
 
     // Release the stale append; the generation guard must drop it.
     await act(async () => {
       releaseAppend(page([change({ id: 'c-stale', subject: 'StaleApp' })]));
     });
     expect(screen.queryByText('StaleApp')).toBeNull();
-    expect(screen.getByText('Edge')).toBeInTheDocument();
+    expect(tableScreen.getByText('Edge')).toBeInTheDocument();
     expect(screen.queryByText('Google Chrome')).toBeNull();
   });
 
@@ -181,7 +182,7 @@ describe('DeviceChangeHistoryTab', () => {
       ]),
     );
     render(<DeviceChangeHistoryTab deviceId="dev-1" />);
-    const row = await screen.findByTestId('change-history-row');
+    const row = await tableScreen.findByTestId('change-history-table-row-mem');
     expect(within(row).getByText('4 GB')).toBeInTheDocument();
     expect(within(row).getByText('8 GB')).toBeInTheDocument();
     expect(row.textContent).not.toContain('value:');

@@ -2,14 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDocument, FlowRunStepDetailDto, FlowRunStepSummaryDto } from '@breeze/shared';
+import { formatCurrency, formatNumber } from '@/lib/i18n/format';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, StateRegion } from '../shared/states';
 import { getFlowRunStep } from './api';
+import { FlowRunStepRecords } from './FlowRunStepRecords';
 import { formatDurationMs, statusChipClass } from './flowRunFormat';
+import { useApproverNames } from './useApproverNames';
+import { flowStepKind } from './useFlowStepNames';
 
 type BodyState =
   | { kind: 'loading' }
   | { kind: 'ready'; step: FlowRunStepDetailDto }
-  | { kind: 'error' };
+  | { kind: 'error' }
+  | { kind: 'denied' };
 
 function json(value: unknown): string {
   try {
@@ -19,8 +30,13 @@ function json(value: unknown): string {
   }
 }
 
-function formatCents(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
+/** The open rows, by id: `#step=<rowId>,<rowId>`. */
+const STEP_HASH_KEY = 'step';
+const NONE_OPEN: ReadonlySet<string> = new Set();
+
+function parseOpenRows(hash: string): ReadonlySet<string> | undefined {
+  const rows = parseHashGrammar(hash, []).params[STEP_HASH_KEY];
+  return rows && rows.length > 0 ? new Set(rows) : undefined;
 }
 
 /** One display unit: 1 item (its attempt rows) or 2+ items that ran in parallel. */
@@ -81,12 +97,15 @@ function clusterItems(rows: FlowRunStepSummaryDto[]): ItemCluster[] {
  */
 export function FlowRunTimeline({
   runId,
+  orgId,
   definition,
   steps,
   bodiesPrunedAt = null,
   runActive = false,
 }: {
   runId: string;
+  /** The organization of the run: its devices and scripts are read there, whichever one the header shows. */
+  orgId: string;
   definition: FlowDocument;
   steps: FlowRunStepSummaryDto[];
   /** Set once retention pruned the run's bodies; null + `bodiesPruned` rows means the API redacted them for this reader. */
@@ -95,7 +114,11 @@ export function FlowRunTimeline({
   runActive?: boolean;
 }) {
   const { t } = useTranslation('flows');
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useHashState<ReadonlySet<string>>(NONE_OPEN, parseOpenRows);
+  /** The rows that a click opened stay where they are; the first one that the address opened is brought into view. */
+  const clicked = useRef<ReadonlySet<string> | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const approverOf = useApproverNames(steps.map((row) => row.approvedByUserId));
   const [bodies, setBodies] = useState<Record<string, BodyState>>({});
   /** rowId -> the status key its in-flight / loaded body was fetched for. */
   const requested = useRef<Map<string, string>>(new Map());
@@ -112,32 +135,48 @@ export function FlowRunTimeline({
     ...[...byStep.keys()].filter((id) => !known.has(id)).map((id) => ({ id, tool: byStep.get(id)![0].tool })),
   ];
 
-  const load = (row: FlowRunStepSummaryDto) => {
+  const load = (row: FlowRunStepSummaryDto): Promise<void> | undefined => {
     const rowId = row.id;
     const key = `${row.status}|${row.finishedAt ?? ''}|${row.durationMs ?? ''}`;
     if (requested.current.get(rowId) === key) return;
     requested.current.set(rowId, key);
-    // Keep showing the previous body while a changed row reloads (no flicker).
-    setBodies((b) => (b[rowId]?.kind === 'ready' ? b : { ...b, [rowId]: { kind: 'loading' } }));
-    getFlowRunStep(runId, rowId)
+    // Keep showing what is there (the previous body, or the failure with its Retry) while the row is read again.
+    setBodies((b) => (b[rowId] ? b : { ...b, [rowId]: { kind: 'loading' } }));
+    return getFlowRunStep(runId, rowId)
       .then((step) => {
         if (requested.current.get(rowId) === key) setBodies((b) => ({ ...b, [rowId]: { kind: 'ready', step } }));
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (requested.current.get(rowId) !== key) return;
+        const failure = loadErrorFromThrown(err);
+        if (!failure) return; // the session ended: the auth redirect handles it
         requested.current.delete(rowId); // a failed load is never cached: the next expand / poll retries
-        setBodies((b) => ({ ...b, [rowId]: { kind: 'error' } }));
+        setBodies((b) => ({ ...b, [rowId]: { kind: failure.kind === 'forbidden' ? 'denied' : 'error' } }));
       });
   };
 
   useEffect(() => {
     for (const row of steps) {
-      if (open[row.id] && !row.bodiesPruned) load(row);
+      if (open.has(row.id) && !row.bodiesPruned) void load(row);
     }
   }, [steps, open]);
 
+  useEffect(() => {
+    if (open.size === 0 || open === clicked.current) return;
+    const first = list.current?.querySelector<HTMLElement>('[data-row-open="true"]');
+    if (first) scrollWithinNearest(first, { block: 'start' });
+  }, [open]);
+
   const toggle = (row: FlowRunStepSummaryDto) => {
-    setOpen((o) => ({ ...o, [row.id]: !o[row.id] }));
+    // Closed and opened again, a step that failed is read afresh.
+    if (open.has(row.id) && bodies[row.id]?.kind !== 'ready') setBodies(({ [row.id]: _failed, ...rest }) => rest);
+    const next = new Set(open);
+    if (!next.delete(row.id)) next.add(row.id);
+    clicked.current = next;
+    setOpen(next);
+    // Replaces the entry, so Back leaves the page and does not go through every opened step.
+    const hash = writeHashKeys(window.location.hash, { [STEP_HASH_KEY]: [...next] }, []);
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
   };
 
   const renderBody = (row: FlowRunStepSummaryDto) => {
@@ -149,7 +188,17 @@ export function FlowRunTimeline({
       return <p className="text-xs text-muted-foreground" data-testid={`flow-run-step-loading-${row.id}`}>{t('runDetail.step.loading')}</p>;
     }
     if (state.kind === 'error') {
-      return <p className="text-xs text-destructive" data-testid={`flow-run-step-error-${row.id}`}>{t('runDetail.step.loadFailed')}</p>;
+      return (
+        <ReadFailed
+          message={t('runDetail.step.loadFailed')}
+          onRetry={() => load(row)}
+          testId={`flow-run-step-error-${row.id}`}
+          retryTestId={`flow-run-step-retry-${row.id}`}
+        />
+      );
+    }
+    if (state.kind === 'denied') {
+      return <p role="alert" className="text-xs text-muted-foreground" data-testid={`flow-run-step-denied-${row.id}`}>{t('runDetail.step.redacted')}</p>;
     }
     const { step } = state;
     const out = step.output as { status?: unknown } | null;
@@ -161,6 +210,14 @@ export function FlowRunTimeline({
             {t('runDetail.step.httpStatus', { status: httpStatus })}
           </p>
         )}
+        <FlowRunStepRecords
+          rowId={row.id}
+          tool={row.tool}
+          orgId={orgId}
+          input={step.renderedInput}
+          output={step.output}
+          deviceRows={row.itemIndex === null ? (byStep.get(row.stepId) ?? []).filter((r) => r.itemIndex !== null) : []}
+        />
         <div>
           <div className="text-xs font-medium">{t('runDetail.step.input')}</div>
           <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{json(step.renderedInput)}</pre>
@@ -176,12 +233,25 @@ export function FlowRunTimeline({
     );
   };
 
+  const approvedBy = (userId: string): string => {
+    const approver = approverOf(userId);
+    if (approver.self) return t('runDetail.step.approverSelf');
+    return approver.name === null ? t('runDetail.step.approverUnknown') : t('runDetail.step.approver', { name: approver.name ?? '…' });
+  };
+
+  const costOf = ({ inputTokens, outputTokens, costCents }: NonNullable<FlowRunStepSummaryDto['aiUsage']>): string =>
+    // The server keeps whole cents, so 0 with tokens used is a cost below half a cent, not none.
+    costCents < 0.5 && inputTokens + outputTokens > 0
+      ? t('runDetail.step.costBelow', { amount: formatCurrency(0.01) })
+      : formatCurrency(costCents / 100);
+
   const renderRow = (row: FlowRunStepSummaryDto, itemRow: boolean) => {
-    const expanded = !!open[row.id];
+    const expanded = open.has(row.id);
     return (
       <li
         key={row.id}
-        className={cn('rounded border p-2', itemRow && 'ml-4')}
+        className={cn('scroll-mt-20 rounded border p-2', itemRow && 'ml-4')}
+        data-row-open={expanded}
         data-testid={itemRow ? `flow-run-item-${row.id}` : `flow-run-row-${row.id}`}
       >
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -193,8 +263,8 @@ export function FlowRunTimeline({
             {t(/* i18n-dynamic */ `runDetail.step.approval.${row.approvalMode}`)}
           </span>
           {row.approvedByUserId && (
-            <span className="text-xs text-muted-foreground" data-testid={`flow-run-step-approver-${row.id}`}>
-              {t('runDetail.step.approver', { id: row.approvedByUserId })}
+            <span className="text-xs text-muted-foreground" title={row.approvedByUserId} data-testid={`flow-run-step-approver-${row.id}`}>
+              {approvedBy(row.approvedByUserId)}
             </span>
           )}
           {row.attempt > 1 && <span className="text-xs text-muted-foreground">{t('runDetail.step.attempt', { n: row.attempt })}</span>}
@@ -212,9 +282,9 @@ export function FlowRunTimeline({
         {row.aiUsage && (
           <p className="mt-1 text-xs text-muted-foreground" data-testid={`flow-run-step-aiusage-${row.id}`}>
             {t('runDetail.step.aiUsage', {
-              input: row.aiUsage.inputTokens,
-              output: row.aiUsage.outputTokens,
-              cost: formatCents(row.aiUsage.costCents),
+              input: formatNumber(row.aiUsage.inputTokens),
+              output: formatNumber(row.aiUsage.outputTokens),
+              cost: costOf(row.aiUsage),
             })}
           </p>
         )}
@@ -223,13 +293,13 @@ export function FlowRunTimeline({
             {t(/* i18n-dynamic */ `runDetail.error.${row.errorCode}`, { defaultValue: row.errorCode })}
           </p>
         )}
-        {expanded && <div className="mt-2">{renderBody(row)}</div>}
+        {expanded && <StateRegion label={row.stepId} className="mt-2">{renderBody(row)}</StateRegion>}
       </li>
     );
   };
 
   return (
-    <ol className="space-y-2" data-testid="flow-run-timeline">
+    <ol ref={list} className="space-y-2" data-testid="flow-run-timeline">
       {groups.map((g) => {
         const rows = (byStep.get(g.id) ?? []).slice().sort((a, b) => (a.itemIndex ?? -1) - (b.itemIndex ?? -1) || a.attempt - b.attempt);
         const reached = rows.length > 0;
@@ -242,7 +312,7 @@ export function FlowRunTimeline({
           >
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-mono font-medium">{g.id}</span>
-              <span className="text-xs text-muted-foreground">{g.tool}</span>
+              <span className="text-xs text-muted-foreground" title={g.tool}>{flowStepKind(t, g.tool)}</span>
               {!reached && <span className="text-xs italic text-muted-foreground">{runActive ? t('runDetail.step.pending') : t('runDetail.step.notReached')}</span>}
             </div>
             {reached && (

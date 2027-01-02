@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 // A technician with every grant: the device record's actions are offered by
@@ -99,7 +99,7 @@ describe('DeviceDetails Homebrew bootstrap action', () => {
 
     expect(
       screen.getByText(
-        'Installs Homebrew as the currently signed-in user using a pinned, checksum-verified copy of ' +
+        'Installs Homebrew on mac-01 as the currently signed-in user using a pinned, checksum-verified copy of ' +
           'the official installer. Requires an admin console session with an active or passwordless ' +
           'sudo credential; otherwise the install fails and the error is reported back.',
       ),

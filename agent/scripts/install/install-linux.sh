@@ -304,7 +304,7 @@ systemctl enable breeze-agent
 
 # Install user helper systemd user unit
 USER_SERVICE_SRC="$SCRIPT_DIR/../../service/systemd/breeze-agent-user.service"
-USER_SERVICE_DST="/usr/lib/systemd/user/breeze-agent-user.service"
+USER_SERVICE_DST="/etc/systemd/user/breeze-agent-user.service"
 
 if [ -f "$USER_SERVICE_SRC" ]; then
     mkdir -p "$(dirname "$USER_SERVICE_DST")"
@@ -617,7 +617,7 @@ if [ "$AGENT_START" = ok ]; then
     echo "Helpful commands:"
     echo "  Status:  sudo systemctl status breeze-agent"
     echo "  Logs:    journalctl -u breeze-agent -f"
-    echo "  User helper: systemctl --user enable breeze-agent-user (per-user)"
+    [ -f "$XDG_DST" ] || echo "  User helper: systemctl --user enable breeze-agent-user (per-user)"
     exit 0
 fi
 
@@ -626,4 +626,4 @@ echo "  1. Enroll:  sudo breeze-agent enroll <enrollment-key> --server https://y
 echo "  2. Start:   sudo systemctl start breeze-agent"
 echo "  3. Status:  sudo systemctl status breeze-agent"
 echo "  4. Logs:    journalctl -u breeze-agent -f"
-echo "  5. User helper: systemctl --user enable breeze-agent-user (per-user)"
+[ -f "$XDG_DST" ] || echo "  5. User helper: systemctl --user enable breeze-agent-user (per-user)"

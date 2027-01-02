@@ -315,7 +315,7 @@ describe('executeRunScriptAction — dispatch via scriptDispatch core (#3409 PR0
     expect(updatedValues).toEqual([]);
   });
 
-  it('logs failure with the core error when the device is offline (reject policy)', async () => {
+  it('writes no execution row when an offline device is skipped (reject policy)', async () => {
     dispatchMock.mockResolvedValue({
       ok: false,
       code: 'device_offline',
@@ -328,11 +328,7 @@ describe('executeRunScriptAction — dispatch via scriptDispatch core (#3409 PR0
       buildContext(),
     );
 
-    expect(result.outcome.status).toBe('failed');
-    expect(result.log.details).toMatchObject({
-      error: 'Device is offline, cannot execute command',
-      scriptId: 'script-1',
-    });
+    expect(result.outcome.status).toBe('skipped');
     // No status write to make — the core never inserted an execution row for
     // an offline device (the reject policy is checked before any insert).
     expect(updatedValues).toEqual([]);

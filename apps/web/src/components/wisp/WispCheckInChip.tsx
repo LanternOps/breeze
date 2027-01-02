@@ -37,9 +37,11 @@ function waitingForLabel(t: TFunction<'ai'>, kind: WispCheckInTriggerEvent, time
  * when no row is scheduled.
  *
  * An event check-in (#11675) says what it waits for and that `dueAt` is its
- * deadline: "Waiting for the device to come online · gives up 15:30". The
- * tooltip is the `label` Wisp wrote for the technician, never the instruction
- * (Wisp's note to itself).
+ * deadline: "Waiting for the device to come online · gives up 15:30". When
+ * Wisp wrote a `label` for the technician, the chip shows that instead ("HL-DC-01
+ * back online · gives up 15:30"), so two chips can be told apart, and the
+ * general sentence is the tooltip. The instruction (Wisp's note to itself)
+ * never shows.
  */
 export default function WispCheckInChip({
   checkIns,
@@ -54,24 +56,27 @@ export default function WispCheckInChip({
   const now = new Date();
   return (
     <ul className="mx-3 mb-2 flex flex-wrap gap-2" aria-live="polite">
-      {scheduled.map((checkIn) => (
+      {scheduled.map((checkIn) => {
+        const time = dueLabel(checkIn.dueAt, now);
+        const sentence = checkIn.trigger ? waitingForLabel(t, checkIn.trigger.kind, time) : t('wisp.checkIn.scheduledAt', { time });
+        const label = checkIn.label?.trim();
+        const cancel = label ? `${t('wisp.checkIn.cancel')}: ${label}` : t('wisp.checkIn.cancel');
+        return (
         <li
           key={checkIn.id}
           data-testid="wisp-check-in-chip"
           data-check-in-id={checkIn.id}
-          title={checkIn.label ?? undefined}
+          title={sentence}
           className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs text-muted-foreground"
         >
           <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span>
-            {checkIn.trigger
-              ? waitingForLabel(t, checkIn.trigger.kind, dueLabel(checkIn.dueAt, now))
-              : t('wisp.checkIn.scheduledAt', { time: dueLabel(checkIn.dueAt, now) })}
+            {!label ? sentence : checkIn.trigger ? t('wisp.checkIn.labelledUntil', { label, time }) : `${label} · ${time}`}
           </span>
           <button
             type="button"
             data-testid="wisp-check-in-cancel"
-            aria-label={t('wisp.checkIn.cancel')}
+            aria-label={cancel}
             title={t('wisp.checkIn.cancel')}
             onClick={() => onCancel(checkIn.id)}
             className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-muted hover:text-foreground"
@@ -79,7 +84,8 @@ export default function WispCheckInChip({
             <X className="h-3 w-3" aria-hidden="true" />
           </button>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

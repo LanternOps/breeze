@@ -61,13 +61,15 @@ describe('Roles — force MFA (#5317)', () => {
           baseRole,
           { ...baseRole, id: 'role-plain', name: 'Technician', isSystem: false, forceMfa: false }
         ]}
+        onViewUsers={() => {}}
       />
     );
 
-    const adminRow = screen.getByText('Partner Admin').closest('tr')!;
+    const table = within(screen.getByTestId('roles-list-table'));
+    const adminRow = table.getByText('Partner Admin').closest('tr')!;
     const badge = within(adminRow).getByTestId('role-mfa-required-badge');
     expect(badge).toHaveTextContent('MFA required');
-    const techRow = screen.getByText('Technician').closest('tr')!;
+    const techRow = table.getByText('Technician').closest('tr')!;
     expect(within(techRow).queryByTestId('role-mfa-required-badge')).toBeNull();
   });
 

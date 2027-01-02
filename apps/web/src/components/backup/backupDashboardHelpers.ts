@@ -1,3 +1,6 @@
+import type { TFunction } from 'i18next';
+import { secondsText } from './durationUnits';
+import type { JobPhaseFields } from './backupJobProgress';
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +27,18 @@ export type BackupStat = {
   changeType?: StatChangeType;
 };
 
-export type BackupJob = {
+/** A saved part of a later backup. `partUnused`: the series ended without this
+ *  final part, so nothing continues it. */
+export type LaterPartFields = { laterSeries?: boolean; partUnused?: boolean };
+
+/** Label of a saved part, or null when the job is not part of a later backup. */
+export function laterPartLabel(job: LaterPartFields | null | undefined, t: TFunction<'backup'>): string | null {
+  if (!job?.laterSeries) return null;
+  return job.partUnused ? t('backup:parts.partUnused') : t('backup:parts.partSaved');
+}
+
+export type BackupJob = JobPhaseFields & LaterPartFields & {
+  autoRefusal?: string | null;
   id: string;
   deviceId?: string;
   deviceName?: string | null;
@@ -36,6 +50,8 @@ export type BackupJob = {
   totalSize?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  errorDetail?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   // Legacy fields for compatibility
@@ -50,8 +66,12 @@ export type OverdueDevice = {
   id?: string;
   name: string;
   lastBackup?: string;
-  schedule?: string;
-  owner?: string;
+  siteName?: string | null;
+  online?: boolean;
+  /** A backup of it is pending or running. */
+  running?: boolean;
+  /** A run would start a backup on it now. */
+  canStart?: boolean;
 };
 
 export type StorageProvider = {
@@ -74,11 +94,24 @@ export type AttentionItem = {
   severity?: 'warning' | 'critical' | 'info' | 'success';
   // #11768: a destination failing for several devices. The structured fields
   // let the web localize the item instead of showing the server's fallback text.
-  kind?: 'destination_failing';
+  // #14633: a later backup in parts whose own last complete backup is old.
+  // A device whose latest runs gave no whole backup: `problem` says what they gave.
+  kind?: 'destination_failing' | 'large_backup_in_parts' | 'backup_failing';
+  problem?: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  /** How many runs in a row, for `failures` and `unsuccessful`. */
+  failures?: number;
+  reason?: string | null;
+  at?: string;
+  /** An entry about one device; an older server names no id. */
+  deviceId?: string;
+  deviceName?: string;
+  stalled?: boolean;
   configId?: string;
   destinationName?: string;
   failureCategory?: BackupFailureCategory;
   failureCause?: BackupFailureCause | null;
+  /** #11781: no single cause, but every device was refused or told the bucket is missing. */
+  destinationRefusing?: boolean;
   failingDevices?: number;
   totalDevices?: number;
 };
@@ -99,26 +132,26 @@ export type UsageHistoryPoint = {
 export const statusConfig = {
   success: {
     icon: CheckCircle2,
-    label: 'Success',
-    className: 'text-success bg-success/10'
+    labelKey: 'backupOverviewContent.success',
+    className: 'text-success-ink bg-success/10'
   },
   running: {
     icon: Activity,
-    label: 'Running',
-    className: 'text-primary bg-primary/10'
+    labelKey: 'backupJobList.running',
+    className: 'text-primary-ink bg-primary/10'
   },
   failed: {
     icon: XCircle,
-    label: 'Failed',
-    className: 'text-destructive bg-destructive/10'
+    labelKey: 'backupJobList.failed',
+    className: 'text-destructive-ink bg-destructive/10'
   },
   // A partial run is a warning-severity outcome in its own right: restorable,
   // but a large share of the data is missing. Kept distinct from the generic
   // `warning` bucket so the dashboard can name what actually happened.
   partial: {
     icon: AlertTriangle,
-    label: 'Partial',
-    className: 'text-warning bg-warning/10'
+    labelKey: 'backupJobList.partial',
+    className: 'text-warning-ink bg-warning/10'
   },
   // completed_with_errors (#5396) is a milder, distinct degraded outcome from
   // `partial`: a restorable snapshot with some (under-threshold) file
@@ -126,25 +159,25 @@ export const statusConfig = {
   // `partial` or the generic `warning` bucket.
   completed_with_errors: {
     icon: AlertTriangle,
-    label: 'Completed with errors',
-    className: 'text-warning bg-warning/10'
+    labelKey: 'backupJobList.completedWithErrors',
+    className: 'text-warning-ink bg-warning/10'
   },
   // Neutral outcomes: a queued run (pending, e.g. a catch-up waiting for its
   // device) and a cancelled run are neither healthy nor a problem.
   pending: {
     icon: Clock,
-    label: 'Queued',
+    labelKey: 'backupJobList.queued',
     className: 'text-muted-foreground bg-muted'
   },
   cancelled: {
     icon: Ban,
-    label: 'Cancelled',
+    labelKey: 'backupJobList.cancelled',
     className: 'text-muted-foreground bg-muted'
   },
   warning: {
     icon: AlertTriangle,
-    label: 'Warning',
-    className: 'text-warning bg-warning/10'
+    labelKey: 'backupJobList.warningLabel',
+    className: 'text-warning-ink bg-warning/10'
   }
 } as const;
 
@@ -254,6 +287,18 @@ export function parseUsageHistory(payload: unknown): UsageHistoryPoint[] {
   return parsed;
 }
 
+export function formatSeedFiles(point: {
+  filesCoveredOnly?: number | null;
+  filesCovered?: number | null;
+  filesInventoried?: number | null;
+  inventoryComplete?: boolean;
+}) {
+  const covered = point.filesCoveredOnly ?? point.filesCovered ?? 0;
+  const total = point.filesInventoried;
+  if (!point.inventoryComplete || total == null) return formatNumber(covered);
+  return `${formatNumber(Math.min(covered, total))} / ${formatNumber(total)}`;
+}
+
 /**
  * The one byte formatter for every backup surface (#9931): binary units
  * (1 KB = 1024 B) and three significant digits, so one snapshot reads the
@@ -291,11 +336,7 @@ export function formatDuration(startedAt?: string | null, completedAt?: string |
   if (Number.isNaN(start)) return '--';
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
   if (Number.isNaN(end)) return '--';
-  const seconds = Math.max(0, Math.floor((end - start) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return secondsText(Math.max(0, end - start) / 1000);
 }
 
 export function resolveJobDevice(job: BackupJob): string {

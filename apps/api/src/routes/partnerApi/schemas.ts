@@ -13,6 +13,7 @@ export const PARTNER_EXPORT_RESOURCES = [
   'configuration-assignments',
   'scripts',
   'automations',
+  'flows',
   'backup-configurations',
   'custom-fields',
   'custom-field-values',
@@ -437,6 +438,33 @@ export const partnerAutomationExportRecordSchema = strictPartnerExportRecordSche
 });
 export const automationExportEnvelopeSchema = createPartnerExportEnvelopeSchema(
   partnerAutomationExportRecordSchema,
+);
+
+/**
+ * W04b (#12444): `id` is the flow id, the automations export's
+ * `conversion.flowId`. `draft` is the editable document and `live` the
+ * publication runs use; `live` is null when nothing is published. A paused
+ * flow keeps its publication. No webhook secret, no run-time state.
+ */
+export const partnerFlowExportRecordSchema = strictPartnerExportRecordSchema({
+  sourceScope: partnerDefinitionScopeSchema,
+  draft: z.object({
+    name: z.string().min(1).max(255),
+    description: nullableDefinitionString,
+    definition: partnerExportJsonSchema,
+    definitionVersion: z.number().int().positive(),
+    status: z.enum(['draft', 'enabled', 'paused', 'disabled']),
+  }).strict(),
+  live: z.object({
+    sequence: z.number().int().positive(),
+    enabledAt: partnerExportTimestampSchema.nullable(),
+    /** The user whose authority the publication runs with; null once that user is deleted. */
+    delegatorId: z.string().uuid().nullable(),
+    definition: partnerExportJsonSchema,
+  }).strict().nullable(),
+});
+export const flowExportEnvelopeSchema = createPartnerExportEnvelopeSchema(
+  partnerFlowExportRecordSchema,
 );
 
 const partnerBackupCommonShape = {

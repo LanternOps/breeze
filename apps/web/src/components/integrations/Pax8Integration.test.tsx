@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchWithAuth = vi.fn();
@@ -8,6 +8,13 @@ let scope: "system" | "partner" | "organization" | null = "partner";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+}));
+// Each row is drawn twice, as a table row and as a card for a phone; these tests are about the row.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
 }));
 vi.mock("../shared/Toast", () => ({
   showToast: (...args: unknown[]) => showToast(...args),
@@ -18,6 +25,7 @@ vi.mock("@/lib/navigation", () => ({
 vi.mock("../../lib/authScope", () => ({
   loginPathWithNext: () => "/login?next=/integrations",
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
 }));
 
 import Pax8Integration from "./Pax8Integration";
@@ -105,6 +113,8 @@ function mockLoad(
 describe("Pax8Integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The lists keep their page and search in the address.
+    window.location.hash = "#pax8";
     scope = "partner";
   });
 
@@ -403,7 +413,154 @@ describe("Pax8Integration", () => {
     );
   });
 
-  it("renders the read-only subscriptions list", async () => {
+  describe("a long subscription list", () => {
+    const total = 120;
+    function serve(answer: (params: URLSearchParams) => Response) {
+      mockLoad({ integration: existingIntegration });
+      const base = fetchWithAuth.getMockImplementation() as (url: string) => Promise<Response>;
+      fetchWithAuth.mockImplementation(async (url: string) =>
+        url.startsWith("/pax8/subscriptions") ? answer(new URL(url, "http://x").searchParams) : base(url));
+    }
+    const pageOf = (params: URLSearchParams) => {
+      const page = Number(params.get("page"));
+      if (params.get("search") === "nothing") return jsonResponse({ data: [], pagination: { total: 0 } });
+      if (params.get("search")) return jsonResponse({ data: [{ ...subscription, id: "found", productName: "Row 119" }], pagination: { total: 1 } });
+      return jsonResponse({
+        data: Array.from({ length: Math.min(50, total - (page - 1) * 50) }, (_, i) => ({ ...subscription, id: `sub-${(page - 1) * 50 + i}` })),
+        pagination: { total },
+      });
+    };
+
+    it("counts all of them and opens the later pages", async () => {
+      serve(pageOf);
+      render(<Pax8Integration />);
+      expect(await screen.findByTestId("pax8-subscriptions-pager-range")).toHaveTextContent("1–50 of 120");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      expect(await screen.findByTestId("pax8-subscriptions-table-row-sub-119")).toBeInTheDocument();
+      expect(screen.queryByTestId("pax8-subscriptions-table-row-sub-0")).toBeNull();
+    });
+
+    it("is the partner's list whatever organization is selected", async () => {
+      serve(pageOf);
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      const reads = fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith("/pax8/subscriptions"));
+      expect(reads.length).toBeGreaterThan(0);
+      for (const [, options] of reads) expect(options).toMatchObject({ skipOrgIdInjection: true });
+    });
+
+    it("searches on the server from the first page, and a search without a match is not an empty list", async () => {
+      serve(pageOf);
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      await screen.findByTestId("pax8-subscriptions-table-row-sub-119");
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "Row 119" } });
+      expect(await screen.findByTestId("pax8-subscriptions-table-row-found")).toBeInTheDocument();
+      expect(fetchWithAuth).toHaveBeenCalledWith("/pax8/subscriptions?page=1&limit=50&search=Row+119", expect.anything());
+
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "nothing" } });
+      expect(await screen.findByTestId("pax8-subscriptions-state-no-match")).toBeInTheDocument();
+      expect(screen.queryByTestId("pax8-subscriptions-empty")).toBeNull();
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-state-clear-filters"));
+      expect(await screen.findByTestId("pax8-subscriptions-table-row-sub-0")).toBeInTheDocument();
+    });
+
+    it("says that a later page could not be read, and offers that page again", async () => {
+      let fail = true;
+      serve((params) => (fail && params.get("page") === "3" ? jsonResponse({ error: "boom" }, 500) : pageOf(params)));
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      const retry = await screen.findByTestId("pax8-subscriptions-state-retry");
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByTestId("pax8-subscriptions-table-row-sub-119")).toBeInTheDocument();
+    });
+
+    /** Opens the last page, on which the first row is linked, and unlinks it. */
+    async function unlinkOnTheLastPage(answer: (params: URLSearchParams, read: number) => Response) {
+      const pages: string[] = [];
+      let unlinked = false;
+      serve((params) => { pages.push(params.get("page")!); return answer(params, unlinked ? 2 : 1); });
+      const base = fetchWithAuth.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url !== "/pax8/subscriptions/link") return base(url, init);
+        unlinked = true;
+        return jsonResponse({ data: {} });
+      });
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      fireEvent.click(await screen.findByTestId("pax8-subscriptions-menu-sub-100"));
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-action-unlink-sub-100"));
+      return pages;
+    }
+    const linkedRow = (linked: boolean) => jsonResponse({
+      data: [{ ...subscription, id: "sub-100", orgId: "org-1", contractLineId: linked ? "line-1" : null, syncEnabled: linked || null }], pagination: { total },
+    });
+
+    it("shows the new state of a row after its action, on the page that is open", async () => {
+      const pages = await unlinkOnTheLastPage((params, read) => (params.get("page") === "3" ? linkedRow(read === 1) : pageOf(params)));
+      expect(await screen.findByTestId("pax8-subscriptions-inline-link-sub-100")).toBeInTheDocument();
+      expect(screen.getByTestId("pax8-subscriptions-pager-range")).toHaveTextContent("of 120");
+      expect(pages.slice(-2)).toEqual(["3", "3"]);
+    });
+
+    it("keeps the rows, and says so, when they cannot be read again after an action", async () => {
+      await unlinkOnTheLastPage((params, read) => {
+        if (params.get("page") !== "3") return pageOf(params);
+        return read === 1 ? linkedRow(true) : jsonResponse({ error: "boom" }, 500);
+      });
+      expect(await screen.findByTestId("pax8-subscriptions-stale")).toHaveTextContent("out of date");
+      expect(screen.getByTestId("pax8-subscriptions-table-row-sub-100")).toBeInTheDocument();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
+    });
+
+    it("keeps nothing on screen after a refusal", async () => {
+      serve((params) => (params.get("page") === "3" ? jsonResponse({ error: "no" }, 403) : pageOf(params)));
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      await waitFor(() => expect(screen.queryByTestId("pax8-subscriptions-table-row-sub-0")).toBeNull());
+      expect(await screen.findByTestId("pax8-subscriptions-state-forbidden")).toBeInTheDocument();
+    });
+
+    it("does not show the rows of another search beside a search that failed", async () => {
+      serve((params) => (params.get("search") ? jsonResponse({ error: "boom" }, 500) : pageOf(params)));
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "x" } });
+      expect(await screen.findByTestId("pax8-subscriptions-state-error")).toBeInTheDocument();
+      expect(screen.queryByTestId("pax8-subscriptions-table-row-sub-0")).toBeNull();
+    });
+
+    it("does not let a late page replace a newer search", async () => {
+      let late: (response: Response) => void = () => {};
+      serve((params) => (params.get("page") === "3" ? new Promise<Response>((r) => { late = r; }) as unknown as Response : pageOf(params)));
+      render(<Pax8Integration />);
+      await screen.findByTestId("pax8-subscriptions-table");
+      fireEvent.click(screen.getByTestId("pax8-subscriptions-pager-last"));
+      fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "Row 119" } });
+      await screen.findByTestId("pax8-subscriptions-table-row-found");
+      await act(async () => { late(pageOf(new URLSearchParams("page=3"))); });
+      expect(screen.getByTestId("pax8-subscriptions-table-row-found")).toBeInTheDocument();
+      expect(screen.queryByTestId("pax8-subscriptions-table-row-sub-119")).toBeNull();
+    });
+
+    it("says that the read failed, not that there are none", async () => {
+      let fail = true;
+      serve((params) => (fail ? jsonResponse({ error: "boom" }, 500) : pageOf(params)));
+      render(<Pax8Integration />);
+      const retry = await screen.findByTestId("pax8-subscriptions-state-retry");
+      expect(screen.queryByTestId("pax8-subscriptions-empty")).toBeNull();
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByTestId("pax8-subscriptions-table")).toBeInTheDocument();
+    });
+  });
+
+  it("renders the subscriptions list", async () => {
     mockLoad({
       integration: existingIntegration,
       subscriptions: [subscription],
@@ -412,7 +569,7 @@ describe("Pax8Integration", () => {
 
     expect(await screen.findByTestId("pax8-subscriptions-table")).toBeTruthy();
     expect(screen.getByText("Microsoft 365 Business")).toBeTruthy();
-    expect(screen.getByText("USD 15.00")).toBeTruthy();
+    expect(screen.getByText("$15.00")).toBeTruthy();
   });
 
   it("shows a partner-scope-only message for org-scope users and never calls the API", async () => {

@@ -1,31 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES } from '@breeze/shared';
 
-import { ALL_FEATURE_TYPES, EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES } from './DeviceEffectiveConfigTab';
+import { ALL_FEATURE_TYPES, EFFECTIVE_CONFIG_APPLIED_BY_DEFAULT } from './DeviceEffectiveConfigTab';
 
 // Guards against the cross-package drift in issue #2004: the device Effective
-// Configuration tab must render exactly the canonical CONFIG_FEATURE_TYPES
-// (single source of truth in @breeze/shared) minus remote_access/pam, which it
-// can't represent (they apply a value even when unassigned — see the FeatureType
-// comment in DeviceEffectiveConfigTab.tsx). Mirrors the api-side enum parity test.
+// Configuration tab must know exactly the canonical CONFIG_FEATURE_TYPES
+// (single source of truth in @breeze/shared). Mirrors the api-side enum parity test.
 describe('device Effective Config tab feature-type parity (#2004)', () => {
-  it('excludes only the two baselines that apply a value when unassigned', () => {
-    expect([...EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES]).toEqual(['remote_access', 'pam']);
-  });
-  it('renders exactly the canonical feature types minus the documented exclusions', () => {
-    const expected = CONFIG_FEATURE_TYPES.filter(
-      (t) => !(EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES as readonly string[]).includes(t),
-    ).sort();
-    const actual = [...ALL_FEATURE_TYPES].sort();
-    expect(actual).toEqual([...expected]);
+  it('renders exactly the canonical feature types', () => {
+    expect([...ALL_FEATURE_TYPES].sort()).toEqual([...CONFIG_FEATURE_TYPES].sort());
   });
 
-  it('only excludes feature types that actually exist in the canonical registry', () => {
-    // Keeps the Exclude<…> in DeviceEffectiveConfigTab.tsx honest: a typo'd or
-    // stale exclusion would silently no-op at the type level.
-    for (const excluded of EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES) {
-      expect(CONFIG_FEATURE_TYPES).toContain(excluded);
-    }
+  it('keeps only the two baselines that apply a value out of the "Not enforced" strip', () => {
+    expect([...EFFECTIVE_CONFIG_APPLIED_BY_DEFAULT]).toEqual(['remote_access', 'pam']);
   });
 });
 

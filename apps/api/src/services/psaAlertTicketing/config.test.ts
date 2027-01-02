@@ -28,6 +28,7 @@ function connection(overrides: Partial<AlertTicketingConnectionRow> = {}): Alert
     alertTicketing: enabledConfig,
     alertTicketingRev: 4,
     alertTicketingPausedReason: null,
+    settings: {},
     ...overrides,
   };
 }
@@ -55,6 +56,7 @@ describe('resolveAlertTicketingConfig', () => {
     ['disabled', connection({ alertTicketing: { enabled: false, boardId: 7 } }), bound, instanceKey],
     ['invalid_config', connection({ alertTicketing: { enabled: true, boardId: 'x' } }), bound, instanceKey],
     ['invalid_config', connection({ alertTicketing: { ...enabledConfig, password: 'hunter2' } }), bound, instanceKey],
+    ['connection_paused', connection({ settings: { status: 'paused' } }), bound, instanceKey],
     ['paused', connection({ alertTicketingPausedReason: 'auth' }), bound, instanceKey],
     ['company_links_unverified', connection({ alertTicketing: { ...enabledConfig, companyLinksConfirmedFor: undefined } }), bound, instanceKey],
     ['company_links_unverified', connection(), bound, psaInstanceKey('connectwise', { ...credentials, baseUrl: 'https://other.example-psa.test' })],
@@ -62,6 +64,12 @@ describe('resolveAlertTicketingConfig', () => {
   ])('reports %s', (reason, row, partner, key) => {
     const resolved = resolveAlertTicketingConfig(row, partner, usable(key));
     expect(resolved).toMatchObject({ active: false, reason });
+  });
+
+  it('is active again after Resume, and for a connection that was never paused', () => {
+    for (const settings of [{ status: 'active' }, {}, null]) {
+      expect(resolveAlertTicketingConfig(connection({ settings }), bound, usable(instanceKey)).active).toBe(true);
+    }
   });
 
   it('returns the parsed config with an inactive reason so the card can preview it', () => {

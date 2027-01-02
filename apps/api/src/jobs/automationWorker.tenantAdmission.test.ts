@@ -93,15 +93,20 @@ vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../services/automationQuietPeriod', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
-vi.mock('../services/automationRunExecutionClaim', () => ({
+vi.mock('../services/automationRunExecutionClaim', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/automationRunExecutionClaim')>()),
   claimConfigPolicyRunExecution: vi.fn(async () => true),
   closeUnexecutedConfigPolicyRun: vi.fn(async () => true),
+  leaveOutRunDevicesInMaintenance: vi.fn(async () => new Set()),
 }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ checkDeviceMaintenanceWindows: vi.fn(async () => new Map()) }));
 
 vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(async () => []),
   resolveAutomationsForDevice: vi.fn(async () => []),
   resolveAutomationsForDeviceWithPolicy: vi.fn(async () => null),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
@@ -671,7 +676,7 @@ describe('a configuration-policy automation of a tenant that is not active', () 
   /** The run row the trigger stage recorded, as the execute stage reads it. */
   const RECORDED_RUN = {
     id: CP_RUN_ID, automationId: null, configPolicyId: 'cp-1',
-    occurrenceKey: 'cpa-1:schedule:202612080200', triggeredBy: 'schedule:202612080200', targetDeviceIds: ['dev-1'],
+    occurrenceKey: 'cpa-1:schedule:202612080200', triggeredBy: 'schedule:202612080200', targetDeviceIds: ['dev-1'], itemRowId: 'cpa-1',
   };
 
   it.each(NOT_ACTIVE)('its scheduled occurrence is skipped before any device is read when $label', async ({ row }) => {

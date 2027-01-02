@@ -3,7 +3,7 @@
 // to one lookup — adding a UPS or NAS card later is one entry and one file,
 // not a new tab and not a branch inside the page component.
 
-import type { DiscoveredAssetType } from '../../../discovery/DiscoveredAssetList';
+import type { DiscoveredAssetType } from '../../../networkAssets/assetTypes';
 import type { Collection } from '../types';
 import type { HealthCardComponent } from './types';
 import { EmptyHealth } from './EmptyHealth';

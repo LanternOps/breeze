@@ -18,6 +18,7 @@
  * so it carries the same visibility requirement as the audit trail itself.
  */
 import { and, asc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { shownDeviceStatusSql } from './deviceMaintenanceStatus';
 import { INVOICE_OPEN_STATUSES, TICKET_OPEN_STATUSES, sqlStatusList } from './openWorkStatuses';
 import { db } from '../db';
 import {
@@ -38,7 +39,16 @@ import { PG_UUID_REGEX } from '../utils/uuid';
 
 export interface OrgSummary {
   orgId: string;
-  devices?: { total: number; online: number; offline: number };
+  /** Each state under its own name; without the removed devices they add up to `total`. */
+  devices?: {
+    total: number;
+    online: number;
+    offline: number;
+    maintenance?: number;
+    quarantined?: number;
+    updating?: number;
+    pending?: number;
+  };
   alerts?: { open: number; critical: number; high: number };
   tickets?: { open: number; awaitingCustomer: number };
   contracts?: { active: number; nextRenewalAt: string | null };
@@ -122,11 +132,17 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
   };
 
   if (can(PERMISSIONS.DEVICES_READ)) {
+    // The status the Devices list shows: the strip opens that list.
+    const status = shownDeviceStatusSql();
     const [row] = await db
       .select({
         total: sql<string>`count(*)`,
-        online: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'online')`,
-        offline: sql<string>`count(*) FILTER (WHERE ${devices.status} <> 'online')`,
+        online: sql<string>`count(*) FILTER (WHERE ${status} = 'online')`,
+        offline: sql<string>`count(*) FILTER (WHERE ${status} = 'offline')`,
+        maintenance: sql<string>`count(*) FILTER (WHERE ${status} = 'maintenance')`,
+        quarantined: sql<string>`count(*) FILTER (WHERE ${status} = 'quarantined')`,
+        updating: sql<string>`count(*) FILTER (WHERE ${status} = 'updating')`,
+        pending: sql<string>`count(*) FILTER (WHERE ${status} = 'pending')`,
       })
       .from(devices)
       // Removed (decommissioned) devices are excluded from EVERY count here,
@@ -134,13 +150,17 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
       // `GET /devices`, which drops decommissioned rows by default — with the
       // exclusion applied only to `offline`, the Overview tile reported a
       // higher total than the tab it sits next to ("Devices 6" vs 5 rows).
-      // Filtering in the WHERE keeps `total`, `online` and `offline` on one
+      // Filtering in the WHERE keeps `total` and the count of each state on one
       // population, so the tile's "N of M online" sub-label stays coherent.
       .where(and(eq(devices.orgId, id), ne(devices.status, 'decommissioned')));
     summary.devices = {
       total: toCount(row?.total),
       online: toCount(row?.online),
       offline: toCount(row?.offline),
+      maintenance: toCount(row?.maintenance),
+      quarantined: toCount(row?.quarantined),
+      updating: toCount(row?.updating),
+      pending: toCount(row?.pending),
     };
   }
 
@@ -194,7 +214,9 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
       .select({
         outstanding: sql<string>`COALESCE(SUM(${invoices.total} - ${invoices.amountPaid}) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql})), 0)::text`,
         nextDueAt: sql<string | null>`MIN(${invoices.dueDate}) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql}))`,
-        overdueCount: sql<string>`count(*) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql}) AND ${invoices.dueDate} < CURRENT_DATE)`,
+        // By status, as the invoice list counts them: the overdue sweep sets it once
+        // the due day has ended for the partner, which a UTC date cannot tell.
+        overdueCount: sql<string>`count(*) FILTER (WHERE ${invoices.status} = 'overdue')`,
       })
       .from(invoices)
       .where(eq(invoices.orgId, id));

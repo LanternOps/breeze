@@ -65,6 +65,7 @@ const ACCEPTED_RESPONSE: DeviceVulnSoftwareResponse = {
 };
 
 beforeEach(() => {
+  window.location.hash = '';
   vi.clearAllMocks();
   authState.permissions = [{ resource: '*', action: '*' }];
   vi.mocked(api.fetchDeviceSoftwareGroups).mockResolvedValue(RESPONSE);
@@ -120,7 +121,10 @@ describe('DeviceVulnerabilitiesTab', () => {
     const remediate = vi.mocked(api.remediateVuln).mockResolvedValue({ scheduled: 2, installs: 2, alreadyQueued: [], skipped: [] });
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
-    await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b']));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Google Chrome');
+    expect(remediate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
+    await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b'], undefined));
   });
 
   it('disables Remediate all when the group has no patch-ready findings', async () => {
@@ -135,13 +139,79 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('remediate-a'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a']));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('CVE-1');
+    expect(api.remediateVuln).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('vuln-remediate-confirm'));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
   });
 
   it('shows the empty state when the device has no findings', async () => {
     vi.mocked(api.fetchDeviceSoftwareGroups).mockResolvedValue(EMPTY_RESPONSE);
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     expect(await screen.findByTestId('device-vulnerabilities-empty')).toBeInTheDocument();
+  });
+
+  it('says in the question that an offline device runs it only if it is back in time', async () => {
+    render(<DeviceVulnerabilitiesTab deviceId="d1" offline />);
+    fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('The device is offline. This runs only if the device comes back online in time; after that it expires and never runs.');
+  });
+
+  it('shows only the findings a number counts when it is pressed, and remediates only those', async () => {
+    vi.mocked(api.remediateVuln).mockResolvedValue({ scheduled: 1, installs: 1, alreadyQueued: [], skipped: [] });
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    const critical = await screen.findByTestId('vuln-show-critical');
+    await waitFor(() => expect(critical).toHaveTextContent('1'));
+    fireEvent.click(critical);
+    expect(critical).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('vuln-group-os:windows')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('vuln-group-toggle-sw:google chrome|'));
+    expect(screen.getByTestId('vulnerability-row-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('vulnerability-row-b')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('vuln-group-remediate-sw:google chrome|'));
+    fireEvent.click(await screen.findByTestId('vuln-remediate-confirm'));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
+    fireEvent.click(screen.getByTestId('vuln-show-critical'));
+    expect(await screen.findByTestId('vuln-group-os:windows')).toBeInTheDocument();
+  });
+
+  it('opens with the filters that its address names', async () => {
+    window.location.hash = '#vulnerabilities&vulnStatus=all&vulnShow=high';
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    expect(await screen.findByTestId('vuln-group-os:windows')).toBeInTheDocument();
+    expect(screen.queryByTestId('vuln-group-sw:google chrome|')).not.toBeInTheDocument();
+    expect(api.fetchDeviceSoftwareGroups).toHaveBeenLastCalledWith('d1', { status: 'all' }, undefined);
+    fireEvent.change(screen.getByTestId('vulnerability-device-status-filter'), { target: { value: 'patched' } });
+    await waitFor(() => expect(window.location.hash).toBe('#vulnerabilities&vulnShow=high&vulnStatus=patched'));
+  });
+
+  it('links a vulnerability id to its record', async () => {
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(desktop.getByRole('link', { name: 'CVE-1' })).toHaveAttribute('href', '/vulnerabilities#cves/CVE-1');
+  });
+
+  it('names what is asked in the dialogs and the filter', async () => {
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(screen.getByLabelText('Status')).toBe(screen.getByTestId('vulnerability-device-status-filter'));
+    fireEvent.click(desktop.getByTestId('accept-a'));
+    expect(await screen.findByRole('dialog', { name: 'Accept the risk of CVE-1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(desktop.getByTestId('mitigate-a'));
+    expect(await screen.findByRole('dialog', { name: 'Mark CVE-1 as mitigated' })).toBeInTheDocument();
+  });
+
+  it('offers no remediation without devices:execute, and no mitigation without devices:write', async () => {
+    authState.permissions = [{ resource: 'devices', action: 'read' }];
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
+    await screen.findByTestId('vulnerability-row-a');
+    expect(screen.queryByTestId('vuln-group-remediate-sw:google chrome|')).toBeNull();
+    expect(screen.queryByTestId('remediate-a')).toBeNull();
+    expect(screen.queryByTestId('mitigate-a')).toBeNull();
   });
 
   it('renders the status filter with default value "open"', async () => {
@@ -155,7 +225,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     // Wait for initial load
     await screen.findByTestId('device-vulnerabilities-empty');
-    expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'open' });
+    expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'open' }, undefined);
 
     // Change filter to "accepted"
     fireEvent.change(screen.getByTestId('vulnerability-device-status-filter'), {
@@ -163,7 +233,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'accepted' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'accepted' }, undefined),
     );
   });
 
@@ -177,7 +247,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'all' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'all' }, undefined),
     );
   });
 
@@ -192,7 +262,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(reopenBtn).toBeInTheDocument();
 
     fireEvent.click(reopenBtn);
-    await waitFor(() => expect(api.reopenVuln).toHaveBeenCalledWith('acc1'));
+    await waitFor(() => expect(api.reopenVuln).toHaveBeenCalledWith('acc1', undefined));
   });
 
   it('does not show Remediate/Accept/Mitigate buttons for accepted findings', async () => {
@@ -263,7 +333,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'patched' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'patched' }, undefined),
     );
   });
 

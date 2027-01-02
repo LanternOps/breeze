@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FolderMinus, FolderPlus, Loader2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";

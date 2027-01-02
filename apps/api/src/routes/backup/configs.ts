@@ -1,3 +1,9 @@
+import {
+  destinationTestReason,
+  readLastDestinationTest,
+  type DestinationTestOutcome,
+  type DestinationTestReason,
+} from '../../services/backupDestinationTest';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
@@ -157,8 +163,9 @@ async function probeS3Config(rawDetails: Record<string, unknown>): Promise<void>
   // route, i.e. the most directly triggerable outbound primitive on the backup
   // surface. Validate up front so the operator gets an actionable message
   // instead of an opaque socket error. This is UX, not the enforcement —
-  // createGuardedS3Client below pins every connection at connect time, which is
-  // what actually closes the DNS-rebinding window.
+  // the agents of createGuardedS3Client below check the address again whenever
+  // they open a connection, so a name that resolves to a blocked address by
+  // then is still refused.
   //
   // The policy must match the one createGuardedS3Client applies, or a
   // self-hosted install pointed at LAN MinIO would fail here with an SSRF
@@ -717,6 +724,7 @@ configsRoutes.post(
   let status: 'success' | 'failed' | 'unsupported' = 'success';
   let errorMessage: string | null = null;
   let capability: ProviderCapabilityStatus | null = null;
+  let reason: DestinationTestReason | null = null;
 
   try {
     if (row.provider === 'local') {
@@ -746,6 +754,7 @@ configsRoutes.post(
     }
   } catch (error) {
     status = 'failed';
+    reason = destinationTestReason(error);
     errorMessage = error instanceof Error ? error.message : 'Connection test failed';
     capability = {
       objectLock: {
@@ -758,9 +767,10 @@ configsRoutes.post(
   const [updated] = await db
     .update(backupConfigs)
     .set({
-      providerCapabilities: capability,
+      providerCapabilities: { ...capability, connection: { status, reason } satisfies DestinationTestOutcome },
+      // Not `updatedAt`: a test is not an edit of the destination, and a lost
+      // backup dispatch is offered again only while there was none.
       providerCapabilitiesCheckedAt: checkedAtDate,
-      updatedAt: new Date(),
     })
     .where(and(eq(backupConfigs.id, configId), eq(backupConfigs.orgId, orgId)))
     .returning();
@@ -771,6 +781,7 @@ configsRoutes.post(
     status,
     checkedAt,
     error: errorMessage,
+    reason,
     providerCapabilities: buildCapabilityState(checkedAt, capability),
     config: updated ? toConfigResponse(updated) : undefined,
   };
@@ -801,6 +812,7 @@ function toConfigResponse(row: typeof backupConfigs.$inferSelect) {
       checkedAt,
       (row.providerCapabilities as ProviderCapabilityStatus | null | undefined) ?? null,
     ),
+    lastTest: readLastDestinationTest(row.providerCapabilities, checkedAt),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

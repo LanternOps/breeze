@@ -11,7 +11,7 @@ import { devices, unifiCollectors, unifiDeviceTelemetry, unifiClients, unifiSite
 import { createUnifiClient, UnifiApiError } from '../../services/unifi/unifiClient';
 import { getConnection, upsertConnection, deleteConnection, createSelfHostedIntegration, UnifiMultiKeyError } from '../../services/unifi/unifiConnectionService';
 import { countEnabledKeys, getSyncKeys, listKeys, type UnifiSyncKey } from '../../services/unifi/unifiKeyService';
-import { readHostsAcrossKeys } from '../../services/unifi/unifiHostsAcrossKeys';
+import { tryReadHostsAcrossKeys } from '../../services/unifi/unifiHostsAcrossKeys';
 import { mergeKeyReads, readKeys } from '../../services/unifi/unifiKeyMerge';
 import { listControllerSitesForIntegration } from '../../services/unifi/unifiControllerSiteService';
 import { listCollectors, upsertCollector, deleteCollector, upsertSelfHostedController } from '../../services/unifi/unifiCollectorService';
@@ -259,7 +259,19 @@ unifiRoutes.get('/hosts', partnerScopes, readPerm, async (c) => {
     // Every enabled key, merged (#11808). Every host with a site is listed, whatever
     // its type. The response is additive: keyIds on each host and site, the per-key
     // outcome and `complete` (false when a key failed, so the list may be short).
-    const list = await runOutsideDbContext(() => readHostsAcrossKeys(creds.keys, creds.baseUrl));
+    const result = await runOutsideDbContext(() => tryReadHostsAcrossKeys(creds.keys, creds.baseUrl));
+    if (!result.ok) {
+      // Every key failed. `message` stays the first key's error for older clients;
+      // `reason` and `keys` are a classification only (label + auth flag, never key
+      // material or more upstream text), so the card can name the key to replace.
+      return c.json({
+        success: false,
+        message: result.cause.message,
+        reason: result.keys.every((k) => k.authFailure) ? 'auth_failed' : 'unavailable',
+        keys: result.keys.map((k) => ({ id: k.id, label: k.label, authFailure: k.authFailure })),
+      }, 502);
+    }
+    const list = result.list;
     return c.json({
       hosts: list.hosts,
       omitted: list.omitted,

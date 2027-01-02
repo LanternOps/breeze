@@ -17,6 +17,7 @@ vi.hoisted(() => {
   process.env.PATCH_JOB_RESULT_RETENTION_ENFORCE = 'true';
   process.env.SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE = 'true';
   process.env.CIS_BASELINE_RESULT_RETENTION_ENFORCE = 'true';
+  process.env.PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE = 'true';
   process.env.AUTOMATION_RUN_RETENTION_ENFORCE = 'true';
   process.env.REPORT_RUN_RETENTION_ENFORCE = 'true';
   process.env.USER_NOTIFICATION_READ_RETENTION_ENFORCE = 'true';
@@ -70,6 +71,8 @@ import {
   ticketDrafts,
   tickets,
   userNotifications,
+  patchInstallOutcomes,
+  deviceBrokenInstalls,
 } from '../../db/schema';
 import { HISTORY_REPORT_ONLY_TARGETS, HISTORY_RETENTION_TARGETS, runHistoryRetention } from '../../jobs/historyRetention';
 import type { RetentionTargetResult } from '../../jobs/retentionTarget';
@@ -92,15 +95,19 @@ const IDX = {
   patchJobResults: 1,
   securityPosture: 2,
   cisBaselineResults: 3,
-  automationRuns: 4,
-  reportRuns: 5,
-  notificationsRead: 6,
-  notificationsAll: 7,
-  remoteSessions: 8,
-  supportSessions: 9,
-  authSessions: 10,
-  networkChangeEvents: 11,
+  installOutcomes: 4,
+  brokenInstalls: 5,
+  automationRuns: 6,
+  reportRuns: 7,
+  notificationsRead: 8,
+  notificationsAll: 9,
+  remoteSessions: 10,
+  supportSessions: 11,
+  authSessions: 12,
+  networkChangeEvents: 13,
 } as const;
+/** The enforceable targets, run before the report-only second pass. */
+const ENFORCEABLE = 14;
 
 function eligible(r: RetentionTargetResult | undefined): number {
   if (!r || r.mode !== 'report') throw new Error(`expected a report result, got ${r?.mode}`);
@@ -112,17 +119,17 @@ function affected(r: RetentionTargetResult | undefined): number {
 }
 
 /**
- * For every one of the twelve targets, the report count equals the enforce count.
+ * For every one of the fourteen targets, the report count equals the enforce count.
  * The run also carries the ten report-only second-pass targets after them
  * (#4342 W6.c, `historyRetentionReportOnly.integration.test.ts`); those only
  * ever report, so both runs return them in report mode.
  */
 function expectParity(report: RetentionTargetResult[], enforce: RetentionTargetResult[]) {
-  const total = 12 + HISTORY_REPORT_ONLY_TARGETS.length;
+  const total = ENFORCEABLE + HISTORY_REPORT_ONLY_TARGETS.length;
   expect(report).toHaveLength(total);
   expect(enforce).toHaveLength(total);
-  for (let i = 12; i < total; i++) expect(enforce[i]?.mode).toBe('report');
-  for (let i = 0; i < 12; i++) {
+  for (let i = ENFORCEABLE; i < total; i++) expect(enforce[i]?.mode).toBe('report');
+  for (let i = 0; i < ENFORCEABLE; i++) {
     expect(eligible(report[i]), `eligible(report) === affected(enforce) for target #${i}`).toBe(affected(enforce[i]));
   }
 }
@@ -162,12 +169,14 @@ describe('history retention (#4342 W5, real Postgres)', () => {
     return enforce;
   }
 
-  it('runs the twelve targets in the documented order', () => {
+  it('runs the fourteen targets in the documented order', () => {
     expect(HISTORY_RETENTION_TARGETS.map((e) => e.target.table)).toEqual([
       'ai_agent_runs',
       'patch_job_results',
       'security_posture_snapshots',
       'cis_baseline_results',
+      'patch_install_outcomes',
+      'device_broken_installs',
       'automation_runs',
       'report_runs',
       'user_notifications',
@@ -526,6 +535,61 @@ describe('history retention (#4342 W5, real Postgres)', () => {
       expect(cisLeft.has(results.a3)).toBe(true);
       expect(cisLeft.has(results.bOnly)).toBe(true);
       expect(affected(enforce[IDX.cisBaselineResults])).toBe(2);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('patch_install_outcomes and device_broken_installs (#14129)', () => {
+    async function outcome(createdAt: Date): Promise<string> {
+      const commandId = randomUUID();
+      const [row] = await getTestDb().insert(patchInstallOutcomes).values({
+        orgId, deviceId, kind: 'install', commandId, reportedByCommandId: commandId,
+        source: 'winget', packageId: 'Zoom.Zoom', outcome: 'missing', bound: true, createdAt,
+      }).returning({ id: patchInstallOutcomes.id });
+      return row!.id;
+    }
+    async function record(openedOutcomeId: string, closedAt: Date | null): Promise<string> {
+      const [row] = await getTestDb().insert(deviceBrokenInstalls).values({
+        orgId, deviceId, source: 'winget', packageId: 'Zoom.Zoom', openedOutcomeId,
+        status: closedAt ? 'recovered' : 'open', openedAt: daysAgo(400), closedAt,
+      }).returning({ id: deviceBrokenInstalls.id });
+      return row!.id;
+    }
+
+    it('never deletes an outcome a record names or an open record; frees a closed record\'s outcome on the next run', async () => {
+      const o = {
+        free: await outcome(justPast(180)),
+        recent: await outcome(justInside(180)),
+        pinnedOpen: await outcome(daysAgo(400)),
+        pinnedClosed: await outcome(daysAgo(400)),
+      };
+      const r = {
+        open: await record(o.pinnedOpen, null),
+        closedOld: await record(o.pinnedClosed, justPast(180)),
+        closedRecent: await record(await outcome(daysAgo(400)), justInside(180)),
+      };
+      const outcomeIds = Object.values(o);
+      const recordIds = Object.values(r);
+
+      const enforce = await reportThenEnforce(async () => {
+        expect((await surviving(patchInstallOutcomes, patchInstallOutcomes.id, outcomeIds)).size).toBe(4);
+        expect((await surviving(deviceBrokenInstalls, deviceBrokenInstalls.id, recordIds)).size).toBe(3);
+      });
+
+      // Outcomes run first: only the unreferenced old row goes; the NO ACTION FK is never hit.
+      expect(affected(enforce[IDX.installOutcomes])).toBe(1);
+      expect([...await surviving(patchInstallOutcomes, patchInstallOutcomes.id, outcomeIds)].sort())
+        .toEqual([o.recent, o.pinnedOpen, o.pinnedClosed].sort());
+      // Then the record closed before the window; open and recently closed records stay.
+      expect(affected(enforce[IDX.brokenInstalls])).toBe(1);
+      expect([...await surviving(deviceBrokenInstalls, deviceBrokenInstalls.id, recordIds)].sort())
+        .toEqual([r.open, r.closedRecent].sort());
+
+      // Next run: the outcome the deleted record pinned is now free.
+      const next = await runHistoryRetention(KNOBS);
+      expect(affected(next[IDX.installOutcomes])).toBe(1);
+      expect([...await surviving(patchInstallOutcomes, patchInstallOutcomes.id, outcomeIds)].sort())
+        .toEqual([o.recent, o.pinnedOpen].sort());
     });
   });
 

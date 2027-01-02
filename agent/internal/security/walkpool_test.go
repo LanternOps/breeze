@@ -219,6 +219,23 @@ func TestFileSHA256ReportsErrors(t *testing.T) {
 	}
 }
 
+func TestFileSHA256IsOfTheFileItselfNotOfALinksTarget(t *testing.T) {
+	requireSymlinks(t)
+	p := placeFile(t, filepath.Join(t.TempDir(), "docs", "f"), "x", 0o600)
+	link := filepath.Join(filepath.Dir(p), "link")
+	folder := filepath.Join(t.TempDir(), "docs")
+	for at, target := range map[string]string{link: p, folder: filepath.Dir(p)} {
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{link, filepath.Join(folder, "f")} {
+		if sum, err := fileSHA256(path); err == nil || sum != "" {
+			t.Errorf("%s: %q %v", path, sum, err)
+		}
+	}
+}
+
 // A worker whose engine dies mid-scan retires; the others finish the scan.
 func TestWalkPoolRetiresWorkerThatLosesItsEngine(t *testing.T) {
 	dir := tree(t, 40)

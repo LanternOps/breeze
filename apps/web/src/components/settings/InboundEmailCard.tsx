@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { fetchInboundConfig, saveInboundConfig, type InboundConfig } from './inboundEmailConfig';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { CustomerDomainsCard } from './CustomerDomainsCard';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import MaturityBadge from '../shared/MaturityBadge';
+import { useUnsavedForm } from './unsavedForms';
 
 // The self-hosted setup section added in #3586.
 const INBOUND_DOCS_URL = 'https://docs.breezermm.com/deploy/environment/#inbound-email-to-ticket-mailgun';
@@ -23,6 +26,7 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 export default function InboundEmailCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const saveError = t('inboundEmail.saveError');
   const friendlyCode = (code: string): string | undefined =>
     code === 'ORG_NOT_ACCESSIBLE'
@@ -36,6 +40,10 @@ export default function InboundEmailCard() {
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localPartDraft, setLocalPartDraft] = useState('');
+  const [askAddress, setAskAddress] = useState(false);
+
+  const savedLocalPart = cfg?.inboundLocalPart ?? cfg?.address?.split('@')[0] ?? '';
+  useUnsavedForm(cfg !== null && localPartDraft.trim().toLowerCase() !== savedLocalPart);
 
   const loadConfig = useCallback(async () => {
     let nextCfg: InboundConfig;
@@ -118,12 +126,7 @@ export default function InboundEmailCard() {
   const saveLocalPart = useCallback(async () => {
     if (!cfg) return;
     const value = localPartDraft.trim().toLowerCase();
-    const current = cfg.inboundLocalPart ?? cfg.address.split('@')[0];
-    if (value === current) return;
-    const ok = window.confirm(
-      t('inboundEmail.changeAddressConfirm'),
-    );
-    if (!ok) return;
+    setAskAddress(false);
     setSaving(true);
     try {
       await runAction({
@@ -146,10 +149,34 @@ export default function InboundEmailCard() {
     }
   }, [cfg, localPartDraft, saveError, t]);
 
-  const copyAddress = useCallback(() => {
-    if (cfg?.address) {
-      void navigator.clipboard?.writeText(cfg.address);
+  const askSaveLocalPart = useCallback(() => {
+    if (!cfg) return;
+    if (localPartDraft.trim().toLowerCase() !== savedLocalPart) setAskAddress(true);
+  }, [cfg, localPartDraft, savedLocalPart]);
+
+  // The server keeps the original address (the slug) and one chosen address.
+  // A second choice replaces the first, so mail to that one is lost.
+  const addressQuestion = () => {
+    if (!cfg) return '';
+    const at = `@${cfg.address.split('@')[1] ?? ''}`;
+    const addresses = {
+      current: `${cfg.inboundLocalPart ?? cfg.slug}${at}`,
+      permanent: `${cfg.slug}${at}`,
+      next: `${localPartDraft.trim().toLowerCase()}${at}`,
+    };
+    return cfg.inboundLocalPart && cfg.inboundLocalPart !== cfg.slug
+      ? t('inboundEmail.changeAddressStops', addresses)
+      : t('inboundEmail.changeAddressConfirm', addresses);
+  };
+
+  const copyAddress = useCallback(async () => {
+    if (!cfg?.address) return;
+    try {
+      // No clipboard at all on a page served without HTTPS: that throws too.
+      await navigator.clipboard.writeText(cfg.address);
       showToast({ type: 'success', message: t('inboundEmail.addressCopied') });
+    } catch {
+      showToast({ type: 'error', message: t('inboundEmail.addressNotCopied') });
     }
   }, [cfg, t]);
 
@@ -184,12 +211,13 @@ export default function InboundEmailCard() {
         <p className="mb-3 text-xs text-muted-foreground">
           {t('inboundEmail.description')}
         </p>
+        <ReadOnlyNote allowed={mayChange} className="mb-3" />
 
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={cfg.enabled}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ enabled: e.target.checked })}
             data-testid="inbound-enabled-toggle"
           />
@@ -203,7 +231,7 @@ export default function InboundEmailCard() {
           <select
             id="inbound-triage-org"
             value={cfg.defaultTriageOrgId ?? ''}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ defaultTriageOrgId: e.target.value || null })}
             className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
             data-testid="inbound-triage-org"
@@ -228,7 +256,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'quarantine'}
-              disabled={saving}
+              disabled={!mayChange || saving}
               onChange={() => void saveConfig({ unknownSenderMode: 'quarantine' })}
               data-testid="inbound-unknown-quarantine"
             />
@@ -245,7 +273,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'triage'}
-              disabled={saving || !cfg.defaultTriageOrgId}
+              disabled={!mayChange || saving || !cfg.defaultTriageOrgId}
               onChange={() => void saveConfig({ unknownSenderMode: 'triage' })}
               data-testid="inbound-unknown-triage"
             />
@@ -263,7 +291,7 @@ export default function InboundEmailCard() {
               name="unknown-sender-mode"
               className="mt-0.5"
               checked={cfg.unknownSenderMode === 'drop'}
-              disabled={saving}
+              disabled={!mayChange || saving}
               onChange={() => void saveConfig({ unknownSenderMode: 'drop' })}
               data-testid="inbound-unknown-drop"
             />
@@ -281,7 +309,7 @@ export default function InboundEmailCard() {
             type="checkbox"
             className="mt-0.5"
             checked={cfg.dropUnverifiedSenders}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ dropUnverifiedSenders: e.target.checked })}
             data-testid="inbound-drop-unverified-toggle"
           />
@@ -298,7 +326,7 @@ export default function InboundEmailCard() {
             type="checkbox"
             className="mt-0.5"
             checked={cfg.staffForwardRouting === true}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ staffForwardRouting: e.target.checked })}
             data-testid="inbound-staff-forward-toggle"
           />
@@ -314,7 +342,7 @@ export default function InboundEmailCard() {
           <input
             type="checkbox"
             checked={cfg.autoresponderEnabled}
-            disabled={saving}
+            disabled={!mayChange || saving}
             onChange={(e) => void saveConfig({ autoresponderEnabled: e.target.checked })}
             data-testid="inbound-autoresponder-toggle"
           />
@@ -341,6 +369,7 @@ export default function InboundEmailCard() {
             <input
               value={localPartDraft}
               onChange={(e) => setLocalPartDraft(e.target.value)}
+              disabled={!mayChange}
               className="w-40 rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-localpart"
               aria-label={t('inboundEmail.localPart')}
@@ -348,8 +377,8 @@ export default function InboundEmailCard() {
             <span className="text-sm text-muted-foreground">@{cfg.address.split('@')[1] ?? ''}</span>
             <button
               type="button"
-              onClick={saveLocalPart}
-              disabled={saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
+              onClick={askSaveLocalPart}
+              disabled={!mayChange || saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
               className="rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-localpart-save"
             >
@@ -357,7 +386,7 @@ export default function InboundEmailCard() {
             </button>
             <button
               type="button"
-              onClick={copyAddress}
+              onClick={() => void copyAddress()}
               className="rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-address-copy"
             >
@@ -397,6 +426,18 @@ export default function InboundEmailCard() {
           </p>
         )}
       </section>
+
+      <ConfirmDialog
+        open={askAddress}
+        onClose={() => setAskAddress(false)}
+        onConfirm={() => void saveLocalPart()}
+        title={t('inboundEmail.changeAddressTitle')}
+        message={addressQuestion()}
+        confirmLabel={t('inboundEmail.changeAddress')}
+        variant="warning"
+        confirmTestId="inbound-address-confirm"
+        dialogTestId="inbound-address-dialog"
+      />
 
       <CustomerDomainsCard />
     </div>

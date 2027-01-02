@@ -39,7 +39,7 @@ import { executeScriptOnDevices } from '../services/scriptExecution';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { emitAlertStateFeedback } from '../services/mlFeedbackEmitters';
 import { resolveMobileInstallationId } from '../services/mobileDeviceBinding';
-import { planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
+import { holdLiveSession, planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -530,6 +530,9 @@ const summaryQuerySchema = z.object({
   orgId: z.string().guid().optional()
 });
 
+/** The answer of the auth middleware to a token that no longer counts. */
+const sessionEnded = (c: Context) => c.json({ error: 'Invalid or expired token' }, 401);
+
 // Apply auth middleware to all routes
 mobileRoutes.use('*', authMiddleware);
 
@@ -542,6 +545,7 @@ mobileRoutes.post(
     const auth = c.get('auth');
     const { token, platform, appVersion } = c.req.valid('json');
     const now = new Date();
+    if (!(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
 
     // #2913: key the row on the phone's per-install id (the value the
     // blocked-device middleware looks up) rather than on the push-token hash.
@@ -583,6 +587,7 @@ mobileRoutes.post(
 
     const tokenFields = {
       ...(appVersion !== undefined ? { appVersion } : {}),
+      installationId,
       fcmToken: platform === 'android' ? token : null,
       apnsToken: platform === 'ios' ? token : null,
       notificationsEnabled: true,
@@ -789,6 +794,7 @@ mobileRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const data = c.req.valid('json');
+    if (!(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
     // Key the row on the same installation id the blocked-device check looks
     // up (signed claim, then the pre-binding header). The body id is never a
     // key: every released app sends the installation header, so a caller
@@ -810,6 +816,7 @@ mobileRoutes.post(
 
     const updateSet: Record<string, unknown> = {
       userId: auth.user.id,
+      installationId: deviceId,
       platform: data.platform,
       fcmToken,
       apnsToken,
@@ -854,6 +861,7 @@ mobileRoutes.post(
       .values({
         userId: auth.user.id,
         deviceId: insertDeviceId,
+        installationId: deviceId,
         platform: data.platform,
         model: data.model,
         osVersion: data.osVersion,
@@ -912,6 +920,7 @@ mobileRoutes.patch(
     if (data.enabled === undefined && data.severities === undefined && data.quietHours === undefined) {
       return c.json({ error: 'No settings provided' }, 400);
     }
+    if (data.enabled && !(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
 
     const updates: Record<string, unknown> = {
       updatedAt: new Date()

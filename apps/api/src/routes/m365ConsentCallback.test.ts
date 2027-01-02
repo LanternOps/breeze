@@ -624,6 +624,30 @@ describe.each(HARNESSES)('%s identity-first callback', (_name, h) => {
     expect(transitionIdentityToConsent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['roles_claim_missing', 'admin_roles_claim_missing', 'identity_roles_claim_missing'],
+    ['nonce_mismatch', 'identity_token_invalid', 'identity_nonce_mismatch'],
+    // An executor from before the reasons.
+    [undefined, 'identity_token_invalid', 'identity_rejected'],
+  ] as const)('an invalid identity with the reason %s is logged, audited and counted (#15047)', async (reason, outcome, failureCause) => {
+    const logs = captureFailureLogs();
+    const audit = vi.fn();
+    const failureCauseMetric = vi.fn();
+    const res = await h.app({
+      verifyBindingCookie: () => identityBinding(null),
+      consumeSession: vi.fn().mockResolvedValue(identitySession({ tenantHintHash: null })),
+      verifyIdentity: vi.fn().mockResolvedValue({ success: false, errorCode: 'identity_token_invalid', ...(reason ? { reason } : {}) }),
+      markAttemptFailed: vi.fn().mockResolvedValue(h.snapshot()), audit, failureCauseMetric,
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt('pending-consent')),
+    }).request(`${h.path}?state=id-state&code=c`, { headers: { cookie: 'x' } });
+
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/${outcome}`);
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ outcome, failureCause }));
+    expect(failureCauseMetric).toHaveBeenCalledWith(failureCause);
+    expect(logs.lines()).toEqual([expect.objectContaining({ failureCause, correlationId: expect.any(String) })]);
+    logs.restore();
+  });
+
   it('a verified tenant different from the pinned one never continues, even if the executor claimed success', async () => {
     const transitionIdentityToConsent = vi.fn();
     const res = await h.app({

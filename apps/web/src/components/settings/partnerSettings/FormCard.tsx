@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FormLockContext } from './formLock';
 import { usePartnerSettingsSaveApi } from './partnerSettingsSaveContext';
 
 /**
@@ -12,12 +13,15 @@ export default function FormCard({
   onSubmit,
   className = 'rounded-lg border bg-card p-6 shadow-xs',
   testId,
+  locked = false,
 }: {
   children: ReactNode;
   /** Defaults to the page's header Save. */
   onSubmit?: () => void;
   className?: string;
   testId?: string;
+  /** The route behind this card refuses this person: its fields can only be read. */
+  locked?: boolean;
 }) {
   const { submit } = usePartnerSettingsSaveApi();
   return (
@@ -30,7 +34,7 @@ export default function FormCard({
         (onSubmit ?? submit)();
       }}
     >
-      {children}
+      <FormLockContext.Provider value={locked}>{children}</FormLockContext.Provider>
       {/* Implicit submission (Enter) needs a submit button once a form has more
           than one text field. Visually hidden, out of the tab order. */}
       <button type="submit" tabIndex={-1} aria-hidden="true" className="sr-only" />

@@ -1,3 +1,5 @@
+import { isPrivateRefusal } from './snapshotCoverage';
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { SeedRestoreNotice } from './RestoreSnapshotStep';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,9 +18,11 @@ import {
 } from 'lucide-react';
 import { cn, marginLeftPxClass } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
+import { ErrorState } from '../shared/states/ErrorState';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -29,25 +33,31 @@ import { formatBytes } from './backupDashboardHelpers';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
-import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { useHashParam } from '@/lib/useHashParam';
+import { DeviceNameLink } from './DeviceNameLink';
+import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
+import { foldersDownTo } from './snapshotAddress';
+import {
+  SnapshotProtectionQuestion,
+  effectiveEnforcement,
+  immutableUntilAfter,
+  protectionDoneText,
+  type AskedProtection,
+  type ProtectionAction,
+} from './SnapshotProtectionQuestion';
+import { retentionBlockedMessageKey, showsRetentionBlockedReason, type RetentionBlockedReason } from './retentionBlockedReason';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 
 type BackupType = 'file' | 'system_image' | 'database' | 'application';
 
-// Human labels for non-file backup types. Deliberately untranslated literals
-// (like the sibling immutability badge, though the legal-hold badge next to it
-// does use t()): these render in English across all locales as a tradeoff to
-// avoid fanning a new key out across all five translation bundles. Move to t()
-// keys if/when the badge cluster is localized as a whole.
-const BACKUP_TYPE_LABELS: Record<Exclude<BackupType, 'file'>, string> = {
-  system_image: 'System image',
-  database: 'Database',
-  application: 'Application',
-};
-
 type Snapshot = {
   coverageKind?: string | null;
   deviceId?: string | null;
+  /** The backup job that made it: a link may name the snapshot by that. */
+  jobId?: string | null;
   id: string;
   label: string | null;
   // Display name (then hostname) of the backed-up device, attached by
@@ -58,6 +68,7 @@ type Snapshot = {
   sizeBytes: number | null;
   fileCount: number | null;
   location: string | null;
+  seedProtectedSince?: string | null;
   expiresAt: string | null;
   legalHold: boolean;
   legalHoldReason: string | null;
@@ -95,6 +106,8 @@ type DirState = {
 
 const ROOT_DIR = '/';
 
+type BrowseProblem = { dir: string; cursor?: string | null; kind: 'timeout' | 'error' };
+
 type SearchHit = {
   name: string;
   path: string;
@@ -119,23 +132,29 @@ async function isIndexQueryTimeout(response: Response): Promise<boolean> {
   return body?.code === 'index_query_timeout';
 }
 
-function browseUrl(snapshotId: string, dir: string, cursor?: string | null): string {
+/** The most entries the server lists at once, and how many such pages are read to count one folder. */
+const COUNT_PAGE_SIZE = 1000;
+const MAX_COUNT_READS = 20;
+
+function browseUrl(snapshotId: string, dir: string, cursor?: string | null, limit?: number): string {
   const params: string[] = [];
   if (dir !== ROOT_DIR) params.push(`dir=${encodeURIComponent(dir)}`);
   if (cursor) params.push(`cursor=${encodeURIComponent(cursor)}`);
+  if (limit) params.push(`limit=${limit}`);
   return `/backup/snapshots/${snapshotId}/browse${params.length ? `?${params.join('&')}` : ''}`;
 }
 
 // Picker text: the device leads, so snapshots of several devices that share a
 // policy label ("Nightly") can be told apart.
-function snapshotOptionLabel(snapshot: Snapshot): string {
-  const parts = [snapshot.deviceName, snapshot.label ?? snapshot.id].filter(Boolean);
-  if (snapshot.backupType && snapshot.backupType !== 'file') {
-    parts.push(BACKUP_TYPE_LABELS[snapshot.backupType]);
-  }
-  return parts.join(' — ');
+// The time tells two backups of one day apart: a label holds a date at most.
+function snapshotOptionLabel(snapshot: Snapshot, typeLabel: string | null): string {
+  return [
+    snapshot.deviceName,
+    snapshot.label ?? snapshot.id,
+    snapshot.createdAt ? formatDateTime(snapshot.createdAt) : null,
+    typeLabel,
+  ].filter(Boolean).join(' — ');
 }
-
 
 function formatDateTime(value: string | null | undefined): string {
   return formatUserDateTime(value, {
@@ -149,16 +168,43 @@ function formatDateTime(value: string | null | undefined): string {
 }
 
 export default function SnapshotBrowser() {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
+  const stableT = useStableT(t);
+  const typeLabel = (type: BackupType | undefined): string | null => {
+    switch (type) {
+      case 'system_image': return t('backupJobList.kind.system_image');
+      case 'database': return t('snapshotBrowser.typeDatabase');
+      case 'application': return t('snapshotBrowser.typeApplication');
+      default: return null;
+    }
+  };
   // <option> text cannot hold the badge element, so the picker spells the status out.
   const integrityLabel = (status?: string | null): string | null => {
     const tone = snapshotIntegrityTone(status);
     return tone ? t(/* i18n-dynamic */ `snapshotIntegrityBadge.${tone}`) : null;
   };
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [needsSelection, setNeedsSelection] = useState(false);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
+  // The chosen snapshot, its open folder and the search are in the address, so a reload shows them again.
+  const [linkedSnapshot, setLinkedSnapshot] = useHashParam('snapshot');
+  const [linkedFolder, setLinkedFolder] = useHashParam('folder');
+  const [linkedSearch, setLinkedSearch] = useHashParam('q');
+  const folderOfAddress = useRef(linkedFolder);
+  folderOfAddress.current = linkedFolder;
+  // A folder or a search is one of a snapshot: the address names both, also for the newest that opened by itself.
+  const shownSnapshot = useRef(selectedSnapshotId);
+  shownSnapshot.current = selectedSnapshotId;
+  const nameSnapshot = useCallback(() => {
+    if (shownSnapshot.current) setLinkedSnapshot(shownSnapshot.current);
+  }, [setLinkedSnapshot]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedFolder, setSelectedFolder] = useState(ROOT_DIR);
+  const [selectedFolder, showFolder] = useState(ROOT_DIR);
+  const setSelectedFolder = (dir: string) => {
+    showFolder(dir);
+    if (dir !== ROOT_DIR) nameSnapshot();
+    setLinkedFolder(dir === ROOT_DIR ? '' : dir);
+  };
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
   // Bumped on every snapshot change so a slow page for a previous snapshot
   // can never land in the new snapshot's directory cache.
@@ -167,6 +213,7 @@ export default function SnapshotBrowser() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [reason, setReason] = useState('');
+  const [pendingProtection, setPendingProtection] = useState<AskedProtection | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
@@ -175,16 +222,16 @@ export default function SnapshotBrowser() {
   // #11026 search. `searchInput` is what is typed; `searchQuery` is the debounced
   // value that is actually sent. `searchSeq` orders requests so a slow answer for
   // an older query can never overwrite a newer one.
-  const [searchInput, setSearchInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchInput, setSearchInput] = useState(linkedSearch);
+  const [searchQuery, setSearchQuery] = useState(linkedSearch.trim().length >= SEARCH_MIN_CHARS ? linkedSearch : '');
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searchCursor, setSearchCursor] = useState<string | null>(null);
   const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle');
   const [searchLoadingMore, setSearchLoadingMore] = useState(false);
   const [searchRefresh, setSearchRefresh] = useState(0);
   const searchSeq = useRef(0);
-  // The directory whose last browse timed out (#11026), so the tree can offer a retry.
-  const [browseTimeoutDir, setBrowseTimeoutDir] = useState<string | null>(null);
+  // The directory whose last browse failed or timed out (#11026), and the page asked for, to offer a retry.
+  const [browseProblem, setBrowseProblem] = useState<BrowseProblem | null>(null);
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the tree again from the root.
@@ -193,9 +240,7 @@ export default function SnapshotBrowser() {
     onReady: () => {
       browseEpoch.current += 1;
       setDirs({});
-      setExpanded(new Set([ROOT_DIR]));
-      setSelectedFolder(ROOT_DIR);
-      void loadDir(ROOT_DIR);
+      openTree();
       setSearchRefresh((n) => n + 1);
     },
   });
@@ -206,28 +251,56 @@ export default function SnapshotBrowser() {
       setError(undefined);
       const response = await fetchWithAuth('/backup/snapshots');
       if (!response.ok) {
-        throw new Error('Failed to fetch snapshots');
+        throw new Error(`Snapshots: ${response.status}`);
       }
       const payload = await response.json();
       const data = payload?.data ?? payload ?? {};
       const snapshotList = Array.isArray(data) ? data : data.snapshots ?? [];
       setSnapshots(Array.isArray(snapshotList) ? snapshotList : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      console.error('Failed to fetch snapshots', err);
+      setError(stableT('snapshotBrowser.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchSnapshots();
   }, [fetchSnapshots]);
 
+  const linked = linkedSnapshot ? snapshots.find(({ id, jobId }) => id === linkedSnapshot || jobId === linkedSnapshot) : undefined;
+  const forgetLink = useCallback(() => {
+    setLinkedFolder('');
+    setLinkedSnapshot('');
+  }, [setLinkedFolder, setLinkedSnapshot]);
+  const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
+    id: linkedSnapshot,
+    found: linked !== undefined,
+    listed: !loading && !error,
+    clear: forgetLink,
+  });
+  // Back from a linked snapshot to the plain tab opens what the plain tab opens.
+  const wasLinked = useRef(false);
   useEffect(() => {
-    if (!selectedSnapshotId && snapshots.length > 0) {
+    if (linked) {
+      setNeedsSelection(false);
+      setSelectedSnapshotId(linked.id);
+    } else if (!needsSelection && !linkedSnapshot && snapshots.length > 0 && (!selectedSnapshotId || wasLinked.current)) {
       setSelectedSnapshotId(snapshots[0].id);
     }
-  }, [selectedSnapshotId, snapshots]);
+    wasLinked.current = linkedSnapshot !== '';
+  }, [linked, linkedSnapshot, selectedSnapshotId, snapshots, needsSelection]);
+
+  const removePrivatePoint = useCallback(() => {
+    setSnapshots(points => points.filter(point => point.id !== selectedSnapshotId));
+    setNeedsSelection(true);
+    setSelectedSnapshotId('');
+    forgetLink();
+    setSearchInput('');
+    setSearchQuery('');
+    setError(t('parts.private'));
+  }, [selectedSnapshotId, forgetLink, t]);
 
   const loadDir = useCallback(async (dir: string, cursor?: string | null) => {
     if (!selectedSnapshotId) return;
@@ -239,6 +312,10 @@ export default function SnapshotBrowser() {
     try {
       const response = await fetchWithAuth(browseUrl(selectedSnapshotId, dir, cursor));
       if (!response.ok) {
+        if (await isPrivateRefusal(response)) {
+          if (epoch === browseEpoch.current) removePrivatePoint();
+          return;
+        }
         if (await isIndexQueryTimeout(response)) {
           if (epoch !== browseEpoch.current) return;
           setDirs((prev) => {
@@ -249,14 +326,14 @@ export default function SnapshotBrowser() {
             }
             return { ...prev, [dir]: { ...existing, loading: false } };
           });
-          setBrowseTimeoutDir(dir);
+          setBrowseProblem({ dir, cursor, kind: 'timeout' });
           return;
         }
         throw new Error('Failed to browse snapshot');
       }
       const payload = await response.json();
       if (epoch !== browseEpoch.current) return;
-      setBrowseTimeoutDir(null);
+      setBrowseProblem((prev) => (prev?.dir === dir ? null : prev));
       const items = Array.isArray(payload?.data) ? payload.data as SnapshotTreeItem[] : [];
       setDirs((prev) => ({
         ...prev,
@@ -280,20 +357,40 @@ export default function SnapshotBrowser() {
         }
         return { ...prev, [dir]: { ...existing, loading: false } };
       });
-      setError(err instanceof Error ? err.message : 'Failed to browse snapshot');
+      console.error('Failed to browse snapshot', err);
+      setBrowseProblem({ dir, cursor, kind: 'error' });
     }
-  }, [selectedSnapshotId, reportIndexView]);
+  }, [selectedSnapshotId, reportIndexView, removePrivatePoint]);
 
-  // Reset + load the root level whenever the snapshot changes.
+  /** The root, or the folder of the address with every folder on the way to it. */
+  const openTree = useCallback(() => {
+    const folder = folderOfAddress.current || ROOT_DIR;
+    const open = [ROOT_DIR, ...foldersDownTo(folder)];
+    setExpanded(new Set(open));
+    showFolder(folder);
+    for (const dir of open) void loadDir(dir);
+  }, [loadDir]);
+
+  // Reset + load the open folder whenever the snapshot changes.
   useEffect(() => {
     browseEpoch.current += 1;
     setDirs({});
-    setExpanded(new Set([ROOT_DIR]));
-    setSelectedFolder(ROOT_DIR);
     setSelectedFiles(new Set());
-    setBrowseTimeoutDir(null);
-    if (selectedSnapshotId) void loadDir(ROOT_DIR);
-  }, [selectedSnapshotId, loadDir]);
+    setBrowseProblem(null);
+    if (selectedSnapshotId) openTree();
+    else showFolder(ROOT_DIR);
+  }, [selectedSnapshotId, openTree]);
+
+  // What is searched goes to the address; an address that changes by itself (Back, a link) is searched.
+  const searched = useRef(searchQuery);
+  useEffect(() => {
+    searched.current = searchQuery;
+    if (searchQuery) nameSnapshot();
+    setLinkedSearch(searchQuery);
+  }, [searchQuery, setLinkedSearch, nameSnapshot]);
+  useEffect(() => {
+    if (linkedSearch !== searched.current) setSearchInput(linkedSearch);
+  }, [linkedSearch]);
 
   // Debounce typing; only a trimmed length of 2+ is ever sent (as typed).
   useEffect(() => {
@@ -315,10 +412,14 @@ export default function SnapshotBrowser() {
     try {
       const response = await fetchWithAuth(searchUrl(selectedSnapshotId, searchQuery, cursor));
       if (!response.ok) {
+        if (await isPrivateRefusal(response)) {
+          if (seq === searchSeq.current) removePrivatePoint();
+          return;
+        }
         const timedOut = await isIndexQueryTimeout(response);
         if (seq !== searchSeq.current) return;
         setSearchStatus(timedOut ? 'timeout' : 'error');
-        if (!timedOut) setError('Failed to search snapshot');
+        if (!timedOut) setError(stableT('snapshotBrowser.searchFailed'));
         return;
       }
       const payload = await response.json();
@@ -331,11 +432,12 @@ export default function SnapshotBrowser() {
     } catch (err) {
       if (seq !== searchSeq.current) return;
       setSearchStatus('error');
-      setError(err instanceof Error ? err.message : 'Failed to search snapshot');
+      console.error('Failed to search snapshot', err);
+      setError(stableT('snapshotBrowser.searchFailed'));
     } finally {
       if (seq === searchSeq.current) setSearchLoadingMore(false);
     }
-  }, [selectedSnapshotId, searchQuery, reportIndexView]);
+  }, [selectedSnapshotId, searchQuery, reportIndexView, removePrivatePoint, stableT]);
 
   useEffect(() => {
     if (!searchQuery) {
@@ -353,21 +455,24 @@ export default function SnapshotBrowser() {
     if (!dirs[dir]) void loadDir(dir);
   };
 
-  const handleProtectionAction = useCallback(async (
-    action: 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability',
-  ) => {
-    if (!selectedSnapshotId) return;
-
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
-      setActionError('A reason is required for snapshot protection changes.');
+  /** Checks the form, then asks first about everything but adding a hold. */
+  const requestProtectionAction = (action: ProtectionAction) => {
+    if (!reason.trim()) {
+      setActionError(t('deviceBackupTab.protectionWords.reasonRequired'));
       return;
     }
-
     if (action === 'apply-immutability' && immutableDays < 1) {
-      setActionError('Immutable days must be at least 1.');
+      setActionError(t('deviceBackupTab.protectionWords.daysTooFew'));
       return;
     }
+    setActionError(undefined);
+    if (action === 'apply-hold') void handleProtectionAction(action);
+    else setPendingProtection(action);
+  };
+
+  const handleProtectionAction = useCallback(async (action: ProtectionAction) => {
+    if (!selectedSnapshotId) return;
+    const trimmedReason = reason.trim();
 
     const path = (() => {
       switch (action) {
@@ -383,15 +488,16 @@ export default function SnapshotBrowser() {
     })();
 
     const selectedSnapshot = snapshots.find((snapshot) => snapshot.id === selectedSnapshotId) ?? null;
+    const enforcement = effectiveEnforcement(selectedSnapshot, immutabilityMode);
     const body = action === 'apply-immutability'
       ? (
         selectedSnapshot?.isImmutable && selectedSnapshot.immutableUntil
           ? {
               reason: trimmedReason,
-              extendUntil: new Date(new Date(selectedSnapshot.immutableUntil).getTime() + immutableDays * 24 * 60 * 60 * 1000).toISOString(),
-              enforcement: immutabilityMode,
+              extendUntil: immutableUntilAfter(selectedSnapshot, immutableDays),
+              enforcement,
             }
-          : { reason: trimmedReason, immutableDays, enforcement: immutabilityMode }
+          : { reason: trimmedReason, immutableDays, enforcement }
       )
       : { reason: trimmedReason };
     const method = action === 'release-hold' ? 'DELETE' : 'POST';
@@ -401,18 +507,16 @@ export default function SnapshotBrowser() {
       setActionError(undefined);
       setActionMessage(undefined);
 
-      const response = await fetchWithAuth(path, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const payload = await runAction<{ data?: Partial<Snapshot> } & Partial<Snapshot>>({
+        request: () => fetchWithAuth(path, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('snapshotBrowser.protectionChangeFailed'),
       });
 
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload?.error ?? 'Failed to update snapshot protection');
-      }
-
-      const updated = payload?.data ?? payload;
+      const updated = payload?.data ?? payload ?? {};
       setSnapshots((prev) => prev.map((snapshot) => (
         snapshot.id === selectedSnapshotId
           ? {
@@ -422,29 +526,21 @@ export default function SnapshotBrowser() {
             }
           : snapshot
       )));
-      setActionMessage(
-        action === 'apply-hold'
-          ? 'Legal hold applied.'
-          : action === 'release-hold'
-            ? 'Legal hold released.'
-            : action === 'apply-immutability'
-              ? `${immutabilityMode === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
-              : 'Application immutability released.'
-      );
+      setActionMessage(protectionDoneText(t, action, enforcement, selectedSnapshot?.isImmutable === true));
       setReason('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update snapshot protection');
+      handleActionError(err, t('snapshotBrowser.protectionChangeFailed'));
     } finally {
       setActionLoading(false);
     }
-  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots]);
+  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
 
   const selectedSnapshot = useMemo(
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
     [selectedSnapshotId, snapshots]
   );
   const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
-  const selectedSnapshotDisplayLabel = selectedSnapshot?.label ?? selectedSnapshot?.id ?? 'Snapshot';
+  const selectedSnapshotDisplayLabel = selectedSnapshot?.label ?? selectedSnapshot?.id ?? t('snapshotBrowser.snapshot');
   // The "auto-select the first snapshot" effect below only fires (and commits
   // `selectedSnapshotId`) on the render AFTER the fetch resolves — so on the
   // fetch-resolution render itself `selectedSnapshotId` is still `''` even
@@ -470,6 +566,13 @@ export default function SnapshotBrowser() {
     [dirs, selectedFolder]
   );
   const folderCounts = useRef(new Map<string, number>());
+  /**
+   * The large folder that the question is about, what is asked for it, and how many files that would cover:
+   * null when they could not be counted.
+   */
+  const [largeFolder, setLargeFolder] = useState<{
+    snapshotId: string; path: string; name: string; files: number | null; from: 'tree' | 'search'; to: 'select' | 'restore';
+  } | null>(null);
   // Selecting a folder stores its tree path; the API expands it to the indexed
   // files beneath it when the restore is created (#9628).
   const toggleFolder = (item: SnapshotTreeItem) => {
@@ -480,14 +583,78 @@ export default function SnapshotBrowser() {
     if (state === 'checked' && !selectedFiles.has(item.path)) return;
     if (state !== 'checked' && count > 0) {
       const total = selectedFolderFileTotal(selectedFiles, folderCounts.current, count);
-      if (
-        total > LARGE_FOLDER_SELECTION_THRESHOLD &&
-        !window.confirm(t('snapshotBrowser.confirmLargeFolderSelection', { count: total }))
-      ) {
+      if (total > LARGE_FOLDER_SELECTION_THRESHOLD) {
+        setLargeFolder({ snapshotId: selectedSnapshotId, path: item.path, name: item.name, files: total, from: 'tree', to: 'select' });
         return;
       }
     }
     toggleFile(item.path);
+  };
+  // The question holds only while its folder is on screen: once another folder or
+  // another backup is open it goes, and does not come back with that folder.
+  const askedFolder = largeFolder
+    && largeFolder.snapshotId === selectedSnapshotId
+    && (largeFolder.from === 'tree' ? visibleFolders : searchHits).some((folder) => folder.path === largeFolder.path) ? largeFolder : null;
+  const questionGone = largeFolder !== null && askedFolder === null;
+  useEffect(() => {
+    if (questionGone) setLargeFolder(null);
+  }, [questionGone]);
+
+  // A folder in the search result can hold files (one with its own mode or owner is recorded, #11235), and the
+  // result does not say how many: the listing of its parent does.
+  const countFolder = async (path: string): Promise<number | null> => {
+    for (const dir of Object.values(dirs)) {
+      const known = dir?.items.find((item) => item.type === 'directory' && item.path === path)?.fileCount;
+      if (known !== undefined) return known;
+    }
+    const parent = path.slice(0, path.lastIndexOf('/')) || ROOT_DIR;
+    let cursor: string | null = null;
+    for (let reads = 0; reads < MAX_COUNT_READS; reads += 1) {
+      const response = await fetchWithAuth(browseUrl(selectedSnapshotId, parent, cursor, COUNT_PAGE_SIZE));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      const items = Array.isArray(payload?.data) ? payload.data as SnapshotTreeItem[] : [];
+      const found = items.find((item) => item.type === 'directory' && item.path === path);
+      if (found) return found.fileCount ?? null;
+      cursor = typeof payload?.nextCursor === 'string' ? payload.nextCursor : null;
+      // Folders come before files: behind the first file there is none.
+      if (!cursor || items.some((item) => item.type === 'file')) return null;
+    }
+    return null;
+  };
+  const [countingFolder, setCountingFolder] = useState<string | null>(null);
+  // Only the newest press counts, and only while its result is on screen.
+  const newestCount = useRef(0);
+  useEffect(() => () => {
+    newestCount.current += 1;
+    setCountingFolder(null);
+  }, [selectedSnapshotId, searchQuery]);
+  const selectedNow = useRef(selectedFiles);
+  selectedNow.current = selectedFiles;
+  const finishFolder = (path: string, to: 'select' | 'restore') => {
+    if (to === 'select') setSelectedFiles((prev) => new Set(prev).add(path));
+    else window.location.hash = buildRestoreHash(restoreLinkSnapshotId, [path]);
+  };
+  const takeFoundFolder = async (hit: SearchHit, to: 'select' | 'restore') => {
+    if (to === 'select' && selectedFiles.has(hit.path)) {
+      toggleFile(hit.path);
+      return;
+    }
+    const mine = ++newestCount.current;
+    setCountingFolder(hit.path);
+    let count: number | null = null;
+    try {
+      count = await countFolder(hit.path);
+    } catch (err) {
+      console.error('Failed to count the files of a folder', err);
+    }
+    if (mine !== newestCount.current) return;
+    setCountingFolder(null);
+    if (count !== null) folderCounts.current.set(hit.path, count);
+    const files = count === null || to === 'restore' ? count : selectedFolderFileTotal(selectedNow.current, folderCounts.current, count);
+    // An empty folder adds nothing to restore, as in the tree.
+    if (count === 0 || (files !== null && files <= LARGE_FOLDER_SELECTION_THRESHOLD)) finishFolder(hit.path, to);
+    else setLargeFolder({ snapshotId: selectedSnapshotId, path: hit.path, name: hit.name, files, from: 'search', to });
   };
   const rootLoaded = dirs[ROOT_DIR] !== undefined && !dirs[ROOT_DIR]!.loading;
   const rootEmpty = rootLoaded && dirs[ROOT_DIR]!.items.length === 0;
@@ -520,7 +687,7 @@ export default function SnapshotBrowser() {
   // Folder ids are the directory's tree path, exactly what the API takes as `dir`.
   const renderTree = (item: SnapshotTreeItem | null, depth = 0): ReactNode => {
     const dirPath = item ? item.path : ROOT_DIR;
-    const name = item ? item.name : 'Root';
+    const name = item ? item.name : t('snapshotBrowser.rootFolder');
     const state = dirs[dirPath];
     const isExpanded = expanded.has(dirPath);
 
@@ -562,7 +729,7 @@ export default function SnapshotBrowser() {
               .map((child) => renderTree(child, depth + 1))}
             {state?.loading && (
               <div className={cn('px-2 py-1 text-xs text-muted-foreground', marginLeftPxClass((depth + 1) * 14))}>
-                Loading...
+                {t('common:stateParts.loading')}
               </div>
             )}
             {state?.nextCursor && !state.loading && (
@@ -571,7 +738,7 @@ export default function SnapshotBrowser() {
                 onClick={() => void loadDir(dirPath, state.nextCursor)}
                 className={cn('px-2 py-1 text-xs text-primary hover:underline', marginLeftPxClass((depth + 1) * 14))}
               >
-                Load more
+                {t('snapshotBrowser.searchLoadMore')}
               </button>
             )}
           </div>
@@ -580,6 +747,21 @@ export default function SnapshotBrowser() {
     );
   };
 
+  // One problem is shown; the other folders on the way to the open one may have failed with it.
+  const retryBrowse = () => {
+    if (!browseProblem) return;
+    void loadDir(browseProblem.dir, browseProblem.cursor);
+    for (const dir of [ROOT_DIR, ...foldersDownTo(selectedFolder)]) {
+      if (dir !== browseProblem.dir && !dirs[dir]) void loadDir(dir);
+    }
+  };
+  const filesError = browseProblem && (
+    <ErrorState
+      testId="snapshot-files-error"
+      title={t('snapshotBrowser.filesLoadFailed')}
+      onRetry={retryBrowse}
+    />
+  );
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
   if (loading && snapshots.length === 0) {
@@ -600,7 +782,7 @@ export default function SnapshotBrowser() {
         <button
           type="button"
           onClick={fetchSnapshots}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('snapshotBrowser.tryAgain')} </button>
       </div>
@@ -609,20 +791,43 @@ export default function SnapshotBrowser() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={askedFolder !== null}
+        onClose={() => setLargeFolder(null)}
+        onConfirm={() => {
+          if (askedFolder) finishFolder(askedFolder.path, askedFolder.to);
+          setLargeFolder(null);
+        }}
+        variant="warning"
+        title={askedFolder?.to === 'restore'
+          ? t('snapshotBrowser.largeFolderRestoreTitle', { name: askedFolder.name })
+          : t('snapshotBrowser.largeFolderTitle', { name: askedFolder?.name ?? '' })}
+        message={askedFolder?.files === null
+          ? t('snapshotBrowser.largeFolderUncounted')
+          : askedFolder?.to === 'restore'
+            ? t('snapshotBrowser.largeFolderRestoreMessage', { files: formatNumber(askedFolder.files) })
+            : t('snapshotBrowser.confirmLargeFolderSelection', { files: formatNumber(askedFolder?.files ?? 0) })}
+        confirmLabel={askedFolder?.to === 'restore' ? t('snapshotBrowser.searchRestoreFolder') : t('snapshotBrowser.largeFolderConfirm')}
+        confirmTestId="snapshot-large-folder-confirm"
+        dialogTestId="snapshot-large-folder-dialog"
+      />
+      {linkNotFound && (
+        <LinkNotFound text={t('snapshotBrowser.linkNotFound')} onClose={dismissLinkNotFound} testId="snapshot-link-not-found" />
+      )}
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('snapshotBrowser.snapshots')}</h2>
         <p className="text-sm text-muted-foreground">
           {t('snapshotBrowser.manageBackupRestorePointsInspectProtectionStateAnd')} </p>
       </div>
 
       <div className="rounded-lg border bg-card p-5 shadow-xs space-y-4">
         {(error || actionError) && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {actionError ?? error}
           </div>
         )}
         {actionMessage && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">
+          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {actionMessage}
           </div>
         )}
@@ -635,11 +840,19 @@ export default function SnapshotBrowser() {
               id="snapshot-browser-picker"
               className="max-w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={selectedSnapshotId}
-              onChange={(event) => setSelectedSnapshotId(event.target.value)}
+              onChange={(event) => {
+                if (needsSelection) {
+                  setNeedsSelection(false);
+                  setError(undefined);
+                }
+                setLinkedFolder('');
+                setLinkedSnapshot(event.target.value);
+              }}
             >
+              {needsSelection && <option data-testid="snapshot-pick-again" value="" disabled>{t('restoreWizard.selectASnapshot')}</option>}
               {snapshots.map((snapshot) => (
                 <option key={snapshot.id} value={snapshot.id}>
-                  {snapshotOptionLabel(snapshot)}
+                  {snapshotOptionLabel(snapshot, typeLabel(snapshot.backupType))}
                   {snapshot.coverageKind === 'seed_checkpoint' ? ` — ${t('seedRestore.partial')}` : ''}
                   {integrityLabel(snapshot.integrityStatus) ? ` — ${integrityLabel(snapshot.integrityStatus)}` : ''}
                 </option>
@@ -664,16 +877,16 @@ export default function SnapshotBrowser() {
                 <SnapshotIntegrityBadge status={selectedSnapshot.integrityStatus} />
                 {selectedSnapshot.deviceName && (
                   <span data-testid="snapshot-device-name" className="text-sm text-muted-foreground">
-                    {selectedSnapshot.deviceName}
+                    <DeviceNameLink id={selectedSnapshot.deviceId ?? ''} name={selectedSnapshot.deviceName} tone="muted" />
                   </span>
                 )}
                 {selectedSnapshot.backupType && selectedSnapshot.backupType !== 'file' && (
-                  <span className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
-                    {BACKUP_TYPE_LABELS[selectedSnapshot.backupType]}
+                  <span className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-800 dark:text-violet-300">
+                    {typeLabel(selectedSnapshot.backupType)}
                   </span>
                 )}
                 {!partial && selectedSnapshot.bareMetalRestorable === true && (
-                  <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                     {t('snapshotBrowser.bareMetalRestorable')}
                   </span>
                 )}
@@ -681,18 +894,18 @@ export default function SnapshotBrowser() {
                   <span
                     data-testid="snapshot-bare-metal-no"
                     title={(selectedSnapshot.bareMetalReasons ?? []).join('; ')}
-                    className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700"
+                    className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                   >
                     {t('snapshotBrowser.bareMetalNotRestorable')}
                   </span>
                 )}
                 {selectedSnapshot.legalHold && (
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700">
+                  <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                     {t('snapshotBrowser.legalHold')} </span>
                 )}
                 {selectedSnapshot.isImmutable && (
-                  <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
-                    {selectedSnapshot.immutabilityEnforcement === 'provider' ? 'Provider immutability' : 'Application immutability'}
+                  <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
+                    {selectedSnapshot.immutabilityEnforcement === 'provider' ? t('deviceBackupTab.protectionWords.provider') : t('deviceBackupTab.protectionWords.application')}
                   </span>
                 )}
               </div>
@@ -704,7 +917,9 @@ export default function SnapshotBrowser() {
                     {t('snapshotBrowser.snapshotTiming')} </div>
                   <div className="mt-2 space-y-1 text-sm text-foreground">
                     <div>{t('snapshotBrowser.created')} {formatDateTime(selectedSnapshot.createdAt)}</div>
-                    <div>{t('snapshotBrowser.expires')} {formatDateTime(selectedSnapshot.expiresAt)}</div>
+                    {selectedSnapshot.seedProtectedSince
+                        ? <ProtectedRestorePoint since={selectedSnapshot.seedProtectedSince} />
+                        : <div>{t('snapshotBrowser.expires')} {formatDateTime(selectedSnapshot.expiresAt)}</div>}
                     <div>{t('snapshotBrowser.immutableUntil')} {formatDateTime(selectedSnapshot.immutableUntil)}</div>
                   </div>
                 </div>
@@ -735,7 +950,7 @@ export default function SnapshotBrowser() {
                     <div>
                       <span className="font-medium text-foreground">{t('snapshotBrowser.holdSource')}</span>{' '}
                       <span className="text-muted-foreground">
-                        {selectedSnapshot.legalHoldSource === 'policy' ? 'Inherited from backup policy' : 'Applied manually'}
+                        {selectedSnapshot.legalHoldSource === 'policy' ? t('deviceBackupTab.protectionWords.fromPolicy') : t('deviceBackupTab.protectionWords.manually')}
                       </span>
                     </div>
                   )}
@@ -744,8 +959,8 @@ export default function SnapshotBrowser() {
                       <span className="font-medium text-foreground">{t('snapshotBrowser.enforcement')}</span>{' '}
                       <span className="text-muted-foreground">
                         {selectedSnapshot.immutabilityEnforcement === 'provider'
-                          ? 'Provider-enforced WORM'
-                          : 'Application-level cleanup protection'}
+                          ? t('deviceBackupTab.protectionWords.worm')
+                          : t('deviceBackupTab.protectionWords.appCleanup')}
                       </span>
                     </div>
                   )}
@@ -754,9 +969,9 @@ export default function SnapshotBrowser() {
 
               {selectedSnapshot.requestedImmutabilityEnforcement === 'provider' &&
                 selectedSnapshot.immutabilityEnforcement === 'application' && (
-                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+                  <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
                     {t('snapshotBrowser.providerImmutabilityWasRequestedByPolicyButBreeze')} {selectedSnapshot.immutabilityFallbackReason && (
-                      <div className="mt-1 text-xs text-amber-900/80">
+                      <div className="mt-1 text-xs text-warning-ink">
                         {t('snapshotBrowser.reason')} {selectedSnapshot.immutabilityFallbackReason}
                       </div>
                     )}
@@ -770,7 +985,7 @@ export default function SnapshotBrowser() {
                 {t('snapshotBrowser.protectionControls')} </div>
               <p className="text-xs text-muted-foreground">
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
-              {selectedSnapshot.retentionBlockedReason && (
+              {selectedSnapshot.retentionBlockedReason && showsRetentionBlockedReason(selectedSnapshot) && (
                 <p className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
               )}
@@ -808,29 +1023,46 @@ export default function SnapshotBrowser() {
                   <option value="provider">{t('snapshotBrowser.providerEnforced')}</option>
                 </select>
               </div>
+              {effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
+                <p data-testid="snapshot-provider-note" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
+              )}
+              <SnapshotProtectionQuestion
+                action={pendingProtection}
+                snapshot={selectedSnapshot}
+                name={selectedSnapshotDisplayLabel}
+                chosen={immutabilityMode}
+                days={immutableDays}
+                formatTime={formatDateTime}
+                onClose={() => setPendingProtection(null)}
+                onConfirm={(action) => {
+                  setPendingProtection(null);
+                  void handleProtectionAction(action);
+                }}
+              />
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   disabled={actionLoading || selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('apply-hold')}
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
+                  onClick={() => requestProtectionAction('apply-hold')}
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50"
                 >
-                  {actionLoading ? 'Working...' : 'Apply legal hold'}
+                  {actionLoading ? t('deviceBackupTab.protectionWords.working') : t('deviceBackupTab.protectionWords.applyHold')}
                 </button>
                 <button
                   type="button"
                   disabled={actionLoading || !selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('release-hold')}
+                  onClick={() => requestProtectionAction('release-hold')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseLegalHold')} </button>
                 <button
                   type="button"
                   disabled={actionLoading}
-                  onClick={() => void handleProtectionAction('apply-immutability')}
-                  className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
+                  onClick={() => requestProtectionAction('apply-immutability')}
+                  className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50"
                 >
-                  {selectedSnapshot.isImmutable ? 'Extend immutability' : 'Apply immutability'}
+                  {selectedSnapshot.isImmutable ? t('deviceBackupTab.protectionWords.extend') : t('deviceBackupTab.protectionWords.apply')}
                 </button>
                 <button
                   type="button"
@@ -839,39 +1071,36 @@ export default function SnapshotBrowser() {
                     !selectedSnapshot.isImmutable ||
                     selectedSnapshot.immutabilityEnforcement === 'provider'
                   }
-                  onClick={() => void handleProtectionAction('release-immutability')}
+                  onClick={() => requestProtectionAction('release-immutability')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseAppImmutability')} </button>
               </div>
-              {selectedSnapshot.immutabilityEnforcement === 'provider' && selectedSnapshot.isImmutable && (
-                <p className="text-xs text-muted-foreground">
-                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
-              )}
             </div>
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+        <div data-testid="snapshot-columns" className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           <div className="rounded-md border bg-muted/10 p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">
-              {browseTimeoutDir !== null && (
-                <div data-testid="snapshot-browse-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
+              {browseProblem?.kind === 'timeout' && (
+                <div data-testid="snapshot-browse-timeout" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                   <p>{t('snapshotBrowser.browseTimeout')}</p>
                   <button
                     type="button"
                     data-testid="snapshot-browse-timeout-retry"
-                    onClick={() => void loadDir(browseTimeoutDir)}
+                    onClick={retryBrowse}
                     className="mt-1 font-medium text-primary hover:underline"
                   >
                     {t('snapshotBrowser.tryAgain')}
                   </button>
                 </div>
               )}
+              {browseProblem?.kind === 'error' && browseProblem.dir !== selectedFolder && filesError}
               {rootLoaded && !rootEmpty ? (
                 renderTree(null)
-              ) : (
+              ) : browseProblem?.kind === 'error' && browseProblem.dir === ROOT_DIR ? null : (
                 <div className="rounded-md border border-dashed bg-muted/30 p-3 text-xs text-muted-foreground">
                   {t('snapshotBrowser.noFileTreeAvailable')} </div>
               )}
@@ -903,7 +1132,7 @@ export default function SnapshotBrowser() {
                   <p className="text-xs text-muted-foreground">{t('snapshotBrowser.searchLoading')}</p>
                 )}
                 {searchStatus === 'timeout' && (
-                  <div data-testid="snapshot-search-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+                  <div data-testid="snapshot-search-timeout" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
                     <p>{t('snapshotBrowser.searchTimeout')}</p>
                     <button
                       type="button"
@@ -932,8 +1161,9 @@ export default function SnapshotBrowser() {
                         <input
                           type="checkbox"
                           checked={selectedFiles.has(hit.path)}
-                          onChange={() => toggleFile(hit.path)}
-                          aria-label={`Select ${hit.name}`}
+                          disabled={countingFolder === hit.path}
+                          onChange={() => (hit.type === 'directory' ? void takeFoundFolder(hit, 'select') : toggleFile(hit.path))}
+                          aria-label={t('snapshotBrowser.selectFile', { name: hit.name })}
                           className="h-4 w-4"
                         />
                         {/* A folder hit is a directory entry, e.g. an empty folder (#11235). */}
@@ -947,13 +1177,26 @@ export default function SnapshotBrowser() {
                         {typeof hit.sizeBytes === 'number' && (
                           <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(hit.sizeBytes, '-')}</span>
                         )}
-                        <HashLink
-                          hash={buildRestoreHash(restoreLinkSnapshotId, [hit.path])}
-                          data-testid="snapshot-search-restore-link"
-                          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                          {t('snapshotBrowser.searchRestoreFile')}
-                        </HashLink>
+                        {hit.type === 'directory' ? (
+                          // No link: opened in a new tab, it would pass the question about many files.
+                          <button
+                            type="button"
+                            data-testid="snapshot-search-restore-folder"
+                            disabled={countingFolder === hit.path}
+                            onClick={() => void takeFoundFolder(hit, 'restore')}
+                            className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                          >
+                            {t('snapshotBrowser.searchRestoreFolder')}
+                          </button>
+                        ) : (
+                          <HashLink
+                            hash={buildRestoreHash(restoreLinkSnapshotId, [hit.path])}
+                            data-testid="snapshot-search-restore-link"
+                            className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            {t('snapshotBrowser.searchRestoreFile')}
+                          </HashLink>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -1053,7 +1296,7 @@ export default function SnapshotBrowser() {
                           type="checkbox"
                           checked={selectedFiles.has(file.id)}
                           onChange={() => toggleFile(file.id)}
-                          aria-label={`Select ${file.name}`}
+                          aria-label={t('snapshotBrowser.selectFile', { name: file.name })}
                           className="h-4 w-4"
                         />
                       </td>
@@ -1077,19 +1320,20 @@ export default function SnapshotBrowser() {
                 onClick={() => void loadDir(selectedFolder, dirs[selectedFolder]?.nextCursor)}
                 className="text-xs font-medium text-primary hover:underline"
               >
-                Load more
+                {t('snapshotBrowser.searchLoadMore')}
               </button>
             )}
 
-            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseTimeoutDir === null && (
+            {browseProblem?.kind === 'error' && browseProblem.dir === selectedFolder && filesError}
+            {!needsSelection && visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseProblem === null && (
               <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {snapshots.length === 0
                   ? t('snapshotBrowser.noSnapshotsYetFilesAppearHere')
                   : !rootEmpty && rootLoaded
-                  ? 'Select a folder in the tree to view its files.'
+                  ? t('snapshotBrowser.pickFolder')
                   : indexNoticeKind(indexView)
                     ? <SnapshotIndexNotice view={indexView} retrying={retryingIndex} onRetry={() => void retryIndex()} />
-                    : 'No files in this snapshot. The backup may still be processing.'}
+                    : t('snapshotBrowser.noFiles')}
               </div>
             )}
             </>

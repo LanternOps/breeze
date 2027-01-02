@@ -23,4 +23,11 @@ describe('TicketProposalCard (#4211)', () => {
     await userEvent.click(screen.getByTestId('ai-agent-run-triage-post-note'));
     expect(onPostNote).toHaveBeenCalledWith('Spooler wedged; restarted.');
   });
+
+  it('names an approval by words when only its id is known, as on the ticket page', () => {
+    render(<TicketProposalCard proposal={{ ...proposal, intentIds: ['i-9'] }} t={t} />);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', '/approvals#intent-i-9');
+    expect(link).toHaveTextContent('settings:aiAgentsPage.runs.detail.trace.viewApproval');
+  });
 });

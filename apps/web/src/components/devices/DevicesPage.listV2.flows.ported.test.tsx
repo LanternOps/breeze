@@ -30,6 +30,7 @@ vi.mock('@/lib/featureFlags', () => flagState);
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
 }));
 
 vi.mock('@/lib/permissions', () => ({
@@ -159,10 +160,8 @@ vi.mock('./filterUrl', () => ({
 vi.mock('./AddDeviceModal', () => ({ default: () => null }));
 vi.mock('./ManualAssetModal', () => ({ default: () => null }));
 vi.mock('./LinkVmHostModal', () => ({ default: () => null }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({ DeviceFilterToolbar: () => null }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
-vi.mock('./DeviceList', () => ({ default: () => <div data-testid="device-list" /> }));
 
 // The stateful fake from postCreateHandoff: its own `created` state only
 // survives if the SAME instance stays mounted across the page's refresh.

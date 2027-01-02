@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { closeDb } from '../../../db';
-import { createReviewerMessageRunner } from '../outcomeEval/messageRunner';
+import { createActionReviewMessageRunner, createReviewerMessageRunner } from '../outcomeEval/messageRunner';
 import type { OutcomeEvalRunners } from '../outcomeEval/run';
-import { parseOutcomeEvalArgs, resolveEvalKey, runCli } from './outcome-eval';
+import { liveRunners, parseOutcomeEvalArgs, resolveEvalKey, runCli } from './outcome-eval';
 
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../outcomeEval/messageRunner', () => ({ createReviewerMessageRunner: vi.fn() }));
+vi.mock('../outcomeEval/messageRunner', () => ({ createReviewerMessageRunner: vi.fn(), createActionReviewMessageRunner: vi.fn() }));
 vi.mock('../../../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../db')>()),
   closeDb: vi.fn().mockResolvedValue(undefined),
@@ -41,6 +41,7 @@ describe('outcome-eval CLI', () => {
     expect(await runCli([])).toBe(2);
     expect(writeFile).not.toHaveBeenCalled();
     expect(createReviewerMessageRunner).not.toHaveBeenCalled();
+    expect(createActionReviewMessageRunner).not.toHaveBeenCalled();
     expect(closeDb).toHaveBeenCalled();
   });
 
@@ -78,9 +79,21 @@ describe('outcome-eval CLI', () => {
     expect(String(writes[1]![1])).toContain('**Proposed anyway: 0 of');
   });
 
+  it('sends each message set to its own runner, with that reviewer\'s limits', async () => {
+    const reviewer = vi.fn(async () => ({ stopReason: 'end_turn', text: 'script' }));
+    const action = vi.fn(async () => ({ stopReason: 'end_turn', text: 'action' }));
+    vi.mocked(createReviewerMessageRunner).mockReturnValue(reviewer);
+    vi.mocked(createActionReviewMessageRunner).mockReturnValue(action);
+    const { runMessage } = liveRunners('m', {}, 'key');
+    const req = { caseId: 'c', system: 's', user: 'u' };
+    expect((await runMessage({ ...req, set: 'script-reviewer' })).text).toBe('script');
+    expect((await runMessage({ ...req, set: 'action-reviewer' })).text).toBe('action');
+    expect(createActionReviewMessageRunner).toHaveBeenCalledWith('key', 'm');
+  });
+
   it('parses defaults to every set and every case', () => {
     const args = parseOutcomeEvalArgs([]);
-    expect(args.sets).toEqual(['wisp-proposal', 'script-reviewer', 'alert-verdict']);
+    expect(args.sets).toEqual(['wisp-proposal', 'script-reviewer', 'alert-verdict', 'action-reviewer']);
     expect(args.caseIds).toBeUndefined();
     expect(args.model).toBe('default-model');
   });

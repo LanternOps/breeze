@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, notInArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
-import { deviceReattachIntents, devices, manifestSigningKeys, partnerUsers } from '../../db/schema';
+import { deviceReattachIntents, devicePoolAssignmentEvents, devices, manifestSigningKeys, partners, partnerUsers } from '../../db/schema';
 import { sha256Hex } from '../../services/agentCredentialHashes';
 import { ensureActiveSigningKey, invalidateManifestTrustCaches } from '../../services/manifestSigning';
 import { declareParkedDeviceAdmission } from '../../services/unassignedPool/admission';
@@ -219,4 +219,33 @@ export function stagedSet() {
       confirmationTokenHash: sha256(confirmationToken),
     },
   };
+}
+
+/**
+ * #8318 §9 (wave H): turn the partner's technician-triage switch on (or off),
+ * written directly as the switch service would.
+ */
+export async function setTechnicianTriage(tenant: ReattachTenant, enabled: boolean): Promise<void> {
+  await getTestDb().update(partners).set({ holdingAreaTechnicianAccess: enabled }).where(eq(partners.id, tenant.partnerId));
+}
+
+/**
+ * The `enrolled` ledger row a parked device carries (§10.6): with a deploy
+ * key id when a deploy key parked it, null otherwise. Without one, §9.3
+ * counts the device as key-parked (fail closed).
+ */
+export async function recordParkedEnrollment(
+  tenant: ReattachTenant,
+  device: SeededAgentDevice,
+  deployKeyId: string | null,
+): Promise<void> {
+  await getTestDb().insert(devicePoolAssignmentEvents).values({
+    partnerId: tenant.partnerId,
+    deviceId: device.id,
+    deviceAgentId: device.agentId,
+    eventType: 'enrolled',
+    toOrgId: tenant.pool.orgId,
+    deployKeyId,
+    deployKeyName: deployKeyId ? 'Win11 image' : null,
+  });
 }

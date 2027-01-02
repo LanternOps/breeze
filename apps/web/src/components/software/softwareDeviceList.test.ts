@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import '@/lib/i18n';
 import { summary } from '../devices/list/deviceListTestKit';
+import { parseListHash } from '../shared/list/useListHashState';
 import {
   closeDrawerHash,
+  inventorySiteHash,
   readDrawerHash,
+  readSiteHash,
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
+  versionDevicesHash,
+  withoutSiteHash,
   writeDrawerHash,
 } from './softwareDeviceList';
 
@@ -48,6 +53,18 @@ describe('drawer hash', () => {
   });
 });
 
+describe('the devices with one version (F12)', () => {
+  it('opens the application with its list filtered to the version, and closing takes both away', () => {
+    const hash = versionDevicesHash('#inventory&sort=name.asc', { name: 'Chrome', vendor: 'Google LLC' }, '124.0.1');
+    expect(readDrawerHash(hash)).toEqual({ name: 'Chrome', vendor: 'Google LLC' });
+    expect(parseListHash(hash, { hashPrefix: 'devices' }).filter).toEqual({
+      operator: 'AND',
+      conditions: [{ field: 'software.app.version', operator: 'equals', value: '124.0.1' }],
+    });
+    expect(closeDrawerHash(hash)).toBe('#inventory&sort=name.asc');
+  });
+});
+
 describe('software preset and projection', () => {
   it('asks for the projection with an empty vendor for an application that reports none', () => {
     expect(softwareInclude('Tool', null)).toEqual([{ name: 'software', args: { name: 'Tool', vendor: '' } }]);
@@ -70,5 +87,39 @@ describe('version column', () => {
     const row = summary(1, { projections: { software: { installed: true, versions: ['2.0', '1.0'], lastSeen: null } } });
     expect(column.exportValue?.(row)).toBe('2.0, 1.0');
     expect(column.exportValue?.(summary(2))).toBeNull();
+  });
+});
+
+describe('site key in the inventory hash (#14521)', () => {
+  const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+  it('reads site beside app and vendor', () => {
+    const hash = `#inventory&site=${SITE}&app=Chrome&vendor=Google%20LLC`;
+    expect(readSiteHash(hash)).toBe(SITE);
+    expect(readDrawerHash(hash)).toEqual({ name: 'Chrome', vendor: 'Google LLC' });
+  });
+
+  it('reads no site from a hash without one, and keeps a malformed key for the resolver', () => {
+    expect(readSiteHash('#inventory&app=Chrome')).toBeNull();
+    expect(readSiteHash('')).toBeNull();
+    expect(readSiteHash('#inventory&site=not-a-uuid')).toBe('not-a-uuid');
+  });
+
+  it('opening and closing the drawer keeps the site key', () => {
+    const opened = writeDrawerHash(`#inventory&site=${SITE}`, { name: 'Edge', vendor: null });
+    expect(opened).toBe(`#inventory&site=${SITE}&app=Edge`);
+    expect(readSiteHash(opened)).toBe(SITE);
+    expect(closeDrawerHash(`${opened}&devices.page=2`)).toBe(`#inventory&site=${SITE}`);
+  });
+
+  it('removing the site keeps the tab and the drawer', () => {
+    expect(withoutSiteHash(`#inventory&site=${SITE}&app=Edge`)).toBe('inventory&app=Edge');
+    expect(withoutSiteHash(`#inventory&site=${SITE}`)).toBe('inventory');
+    expect(withoutSiteHash(`#site=${SITE}`)).toBe('inventory');
+  });
+
+  it('writes the inventory on one site', () => {
+    expect(inventorySiteHash(SITE)).toBe(`inventory&site=${SITE}`);
+    expect(readSiteHash(inventorySiteHash(SITE))).toBe(SITE);
   });
 });

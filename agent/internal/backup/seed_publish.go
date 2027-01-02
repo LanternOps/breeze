@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -25,13 +26,20 @@ type seedPublishTime struct {
 	Remaining                                         int64
 	ErrorCount                                        int
 	Partial                                           bool
+	Kept                                              []string `json:",omitempty"`
+	FilesCoveredOnly                                  *int64   `json:",omitempty"`
 	Outcomes                                          seedOutcomes
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
 
-func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
+func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time, jobID string) (err error) {
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
+	}
+	if c.autoSlice() {
+		if err := c.crashes.replaceBytes("directories", c.reconcile.volumes); err != nil {
+			return err
+		}
 	}
 	if ended.Before(c.coverage.CaptureStartedAt) {
 		ended = c.coverage.CaptureStartedAt
@@ -40,7 +48,9 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if err != nil {
 		return err
 	}
-	inputs := fmt.Sprintf("%x:%x", prefixDigest, sha256.Sum256(tail))
+	// A takeover can produce the same files under the same snapshot ID.
+	// Only a retry of this job may reuse its end time and saved counts.
+	inputs := fmt.Sprintf("%x:%x:%s", prefixDigest, sha256.Sum256(tail), jobID)
 	const name = "publish-time.json"
 	dir := c.state
 	unlock, err := lockSeedFile(dir, "series.lock")
@@ -48,21 +58,14 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 		return err
 	}
 	defer unlock()
-	if found, err := stateFileExists(dir, name); err != nil {
+	var prior seedPublishTime
+	err = readSeedRecord(dir, name, func(data []byte) error { return json.Unmarshal(data, &prior) })
+	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errDamagedRecord) {
 		return err
-	} else if found {
-		data, err := securefs.ReadRegularInRoot(dir, name)
-		if err != nil {
-			return err
-		}
-		var prior seedPublishTime
-		if err := json.Unmarshal(data, &prior); err != nil {
-			return err
-		}
-		if prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
-			c.coverage.CaptureEndedAt = prior.Ended
-			return nil
-		}
+	}
+	if err == nil && prior.Inputs == inputs && !prior.Ended.Before(c.coverage.CaptureStartedAt) {
+		c.coverage.CaptureEndedAt = prior.Ended
+		return nil
 	}
 	const tmp = name + ".tmp"
 	if stale, err := stateFileExists(dir, tmp); err != nil {
@@ -72,12 +75,15 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 			return err
 		}
 	}
-	record := seedPublishTime{Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
+	record := seedPublishTime{FilesCoveredOnly: &c.filesCoveredOnly, Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
 		Inventoried: c.inventoried, InventoryBytes: c.inventoryBytes, Unknown: c.unknownCount, Outstanding: c.outstandingCount}
 	if c.reconcile != nil {
 		record.Remaining = c.reconcile.remaining
 		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
-		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, int(c.inventoried)+c.reconcile.scanErrors) == jobStatusPartial
+		if s.CoverageKind == selectionComplete {
+			record.Kept = c.reconcile.keptWarnings()
+		}
+		record.Partial = len(record.Kept) > 0 || classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
 	}
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
@@ -107,6 +113,12 @@ func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
 		}
 		live := c.liveDirectory(item.Path)
 		if live == "" {
+			// The list is final, so an error here would come back in every
+			// later run. Name the selected folder that holds the entry.
+			label, _, _ := strings.Cut(item.Path, "/")
+			live = c.liveRoots[label]
+		}
+		if live == "" {
 			return fmt.Errorf("invalid skipped inventory path %q", item.Path)
 		}
 		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, live)
@@ -124,21 +136,22 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 		!sameSeedSeries(s.Coverage.SeriesID, r.Block.SeriesID) {
 		return errors.New("seed checkpoint does not match dispatch")
 	}
-	data, err := securefs.ReadRegularInRoot(state.config, "publish-time.json")
-	if err != nil {
-		return err
-	}
+	// A damaged record ends this job only. The next one makes the slice again.
 	var record seedPublishTime
-	if err := json.Unmarshal(data, &record); err != nil {
+	if err := readSeedRecord(state.config, "publish-time.json", func(data []byte) error { return json.Unmarshal(data, &record) }); errors.Is(err, errDamagedRecord) {
+		return errors.New("missing seed checkpoint counts")
+	} else if err != nil {
 		return err
 	}
 	if record.SnapshotID != s.ID || !record.Ended.Equal(s.Coverage.CaptureEndedAt) || record.StopReason == "" {
 		return errors.New("missing seed checkpoint counts")
 	}
 	r.BytesRemaining, r.adoptErrors, r.adoptPartial = record.Remaining, record.ErrorCount, record.Partial
+	r.adoptKept = record.Kept
 	r.StopReason = record.StopReason
 	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding
+	r.FilesCoveredOnly = record.FilesCoveredOnly
 	r.published(s, count, record.Outcomes)
 	return nil
 }

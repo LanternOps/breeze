@@ -15,6 +15,13 @@ import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
  *
  * Limitation: overlap is judged per subnet, so a stale /32 that still falls
  * inside the same attached network is not detected — only subnet-level drift.
+ *
+ * With several API processes (BREEZE_API_SLOTS, #13656 W5b) the proxy always
+ * sits on the compose network, so the same stale-subnet finding refuses to
+ * boot, and so does a missing or unusable list (`refuseOnTrustedProxyCidrFault`): a process that boots with the wrong pin
+ * attributes every client to the proxy, and the per-IP limits of all the
+ * processes collapse onto one address. A one-process install keeps the
+ * advisory behaviour above.
  */
 
 type InterfaceMap = NodeJS.Dict<NetworkInterfaceInfo[]>;
@@ -118,10 +125,18 @@ function compressIpv6(groups: number[]): string {
   return `${hex.slice(0, bestStart).join(':')}::${hex.slice(bestStart + bestLen).join(':')}`;
 }
 
+/** Stated in every refusal: there is deliberately no override while several API processes share one host. */
+const PROXY_NETWORK_LIMIT =
+  'With BREEZE_API_SLOTS set the proxy must be on a network this API is attached to; a proxy that is not on any network this API is attached to '
+  + '(an external load balancer, a routed overlay) cannot run with slots yet (multi-host is a later wave, #14267). '
+  + 'The only way out today is TRUST_PROXY_HEADERS=false.';
+
 export interface TrustedProxyCidrCheckInput {
   trustProxyHeaders: boolean;
   trustedProxyCidrs: string | undefined;
   interfaces: InterfaceMap;
+  /** The caller refuses to start on this finding rather than warns (several API processes). */
+  refusing?: boolean;
 }
 
 /**
@@ -148,7 +163,6 @@ export function findTrustedProxyCidrMismatch(input: TrustedProxyCidrCheckInput):
       if (net) attached.push(net);
     }
   }
-  if (attached.length === 0) return null;
 
   if (configured.some((c) => attached.some((a) => overlaps(c, a)))) return null;
 
@@ -157,7 +171,28 @@ export function findTrustedProxyCidrMismatch(input: TrustedProxyCidrCheckInput):
   const loopbacks = [parseCidr('127.0.0.0/8'), parseCidr('::1/128')].filter((l): l is ParsedCidr => l !== null);
   if (configured.some((c) => loopbacks.some((l) => overlaps(c, l)))) return null;
 
+  if (attached.length === 0) {
+    // Advisory callers cannot judge without a subnet; a refusing caller will not
+    // start on a pin it could not verify.
+    if (!input.refusing) return null;
+    return (
+      `[proxy-trust] TRUSTED_PROXY_CIDRS (${configured.map((c) => c.raw).join(', ')}) could not be verified: no attached subnets were found `
+      + 'for this API, and BREEZE_API_SLOTS is set, so this process refuses to start rather than trust an unverified pin. '
+      + `${PROXY_NETWORK_LIMIT}`
+    );
+  }
+
   const uniqueAttached = [...new Set(attached.map((a) => a.raw))];
+  if (input.refusing) {
+    return (
+      `[proxy-trust] TRUSTED_PROXY_CIDRS (${configured.map((c) => c.raw).join(', ')}) does not overlap any subnet this API is attached to `
+      + `(${uniqueAttached.join(', ')}). With BREEZE_API_SLOTS set the proxy is on one of these networks, so the list is STALE `
+      + '(for example a pinned container address that changed after a recreate or host reboot): this process refuses to start '
+      + 'rather than treat every proxied request as coming from an untrusted peer. '
+      + 'Set TRUSTED_PROXY_CIDRS to the proxy\'s current address (a /32 or /128), or leave it unset so it follows BREEZE_CADDY_IP. '
+      + PROXY_NETWORK_LIMIT
+    );
+  }
   return (
     `[proxy-trust] TRUSTED_PROXY_CIDRS (${configured.map((c) => c.raw).join(', ')}) does not overlap any subnet this API is attached to `
     + `(${uniqueAttached.join(', ')}). If your reverse proxy runs on one of these networks, the list is likely STALE `
@@ -195,4 +230,51 @@ export function warnOnTrustedProxyCidrMismatch(
       `[proxy-trust] could not verify TRUSTED_PROXY_CIDRS against attached subnets (check skipped): ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+/**
+ * The same check for a process that runs beside others (BREEZE_API_SLOTS):
+ * throws when proxy headers are trusted and the list names no usable proxy
+ * address, or names only addresses outside every attached subnet, and when the
+ * attached subnets cannot be read (a pin that was not verified is not a pin
+ * that passed). Nothing is checked when headers are not trusted: nothing reads
+ * the list then.
+ */
+export function refuseOnTrustedProxyCidrFault(
+  env: Record<string, string | undefined>,
+  options: BootCheckOptions = {},
+): void {
+  if (!proxyHeadersTrusted(env)) return;
+
+  const usable = (env.TRUSTED_PROXY_CIDRS ?? '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean)
+    .map(parseCidr)
+    .filter((c): c is ParsedCidr => c !== null);
+  if (usable.length === 0) {
+    throw new Error(
+      '[proxy-trust] TRUSTED_PROXY_CIDRS is missing or holds no usable address while proxy headers are trusted and BREEZE_API_SLOTS is set: '
+      + 'this process refuses to start rather than attribute every client to the proxy. '
+      + 'Set it to the proxy\'s address (a /32 or /128), or leave it unset in docker-compose so it follows BREEZE_CADDY_IP.',
+    );
+  }
+
+  let message: string | null;
+  try {
+    const interfaces = typeof options.interfaces === 'function'
+      ? options.interfaces()
+      : options.interfaces ?? networkInterfaces();
+    message = findTrustedProxyCidrMismatch({
+      trustProxyHeaders: true,
+      trustedProxyCidrs: env.TRUSTED_PROXY_CIDRS,
+      interfaces,
+      refusing: true,
+    });
+  } catch (err) {
+    throw new Error(
+      `[proxy-trust] could not verify TRUSTED_PROXY_CIDRS against attached subnets, and BREEZE_API_SLOTS is set: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (message) throw new Error(message);
 }

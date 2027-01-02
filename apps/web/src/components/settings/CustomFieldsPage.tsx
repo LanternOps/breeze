@@ -1,19 +1,34 @@
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Plus, Pencil, Trash2, Search, Settings, ChevronDown, AlertCircle } from 'lucide-react';
+import { Plus, Trash2, Settings, ChevronDown } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useDialogReturnFocus } from '../../hooks/useDialogReturnFocus';
+import { useFleetOrgOwner } from '../../hooks/useFleetOrgOwner';
+import { ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { EntityLink } from '../shared/EntityLink';
+import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import type { ListQueryState, ObjectAction } from '../shared/list/types';
+import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
+import { setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
 import type { CustomFieldDefinition, CustomFieldType, CustomFieldOptions } from '@breeze/shared';
 import { asList } from '@/lib/asList';
 import HelpTooltip from '../shared/HelpTooltip';
 import RmmCustomFieldImport from '../devices/RmmCustomFieldImport';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
+import { useDiscardGuard } from './useDiscardGuard';
 
 interface CustomField extends Omit<CustomFieldDefinition, 'createdAt' | 'updatedAt'> {
   createdAt: string | Date;
@@ -29,6 +44,7 @@ const FIELD_TYPES: Array<{ value: CustomFieldType; labelKey: string; description
   { value: 'dropdown', labelKey: 'customFieldsPage.fieldTypes.dropdown.label', descriptionKey: 'customFieldsPage.fieldTypes.dropdown.description' },
   { value: 'date', labelKey: 'customFieldsPage.fieldTypes.date.label', descriptionKey: 'customFieldsPage.fieldTypes.date.description' }
 ];
+const isFieldType = (value: string | null | undefined): value is string => FIELD_TYPES.some((type) => type.value === value);
 
 const DEVICE_TYPE_OPTIONS = [
   { value: 'windows', labelKey: 'customFieldsPage.deviceTypes.windows' },
@@ -36,15 +52,17 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'linux', labelKey: 'customFieldsPage.deviceTypes.linux' }
 ];
 
+const DEFAULT_COLUMNS = ['name', 'organization', 'key', 'type', 'required', 'scriptWrite', 'deviceTypes'];
+const fieldId = (field: CustomField) => field.id;
+const fieldName = (field: CustomField) => field.name;
+
 export default function CustomFieldsPage() {
   const { t } = useTranslation('settings');
   const uid = useId();
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [fields, setFields] = useState<CustomField[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<CustomFieldType | ''>('');
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
 
   // Modal state
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -80,57 +98,56 @@ export default function CustomFieldsPage() {
   const organizations = useOrgStore((s) => s.organizations);
   // #7122: org names for the Organization column, so an org-owned field is
   // attributable when several orgs' fields are listed together.
-  const orgNameById = new Map((organizations ?? []).map((o) => [o.id, o.name]));
+  const orgNameById = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
+  const { can } = usePermissions();
+  // What POST, PATCH and DELETE /custom-fields and both imports ask for. The values of a
+  // field belong to a device, so importing them stays open to who is limited to some sites.
+  const permitted = can('devices', 'write');
+  // A field holds for the whole organization.
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const canWrite = permitted && !siteLimited;
+  const canOpenOrg = isPartnerScope && can('organizations', 'read');
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
   const [formOwnerScope, setFormOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
+  // The organization an org-owned field is created for: the open one, or, with
+  // all organizations in view, the one picked in the form.
+  const fleet = useFleetOrgOwner();
+  const createsForOneOrg = isPartnerScope && !(showOwnerScope && formOwnerScope === 'partner');
   // Only a user who may manage partner-wide state can edit/delete a
   // partner-wide row — routes/customFields.ts canEditField refuses
   // otherwise, and an unconditional button just trades a create 403 for a
   // delete 403.
   const canMutateField = (field: CustomField) =>
-    field.orgId !== null || canManagePartnerWide;
+    canWrite && (field.orgId !== null || canManagePartnerWide);
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const fetchFields = useCallback(async () => {
+    const read = ++readRef.current;
     try {
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams();
-      if (typeFilter) params.set('type', typeFilter);
-      if (searchQuery) params.set('search', searchQuery);
-
-      const response = await fetchWithAuth(`/custom-fields?${params.toString()}`);
+      // The server returns every field; search and type filter what is loaded.
+      const response = await fetchWithAuth('/custom-fields');
+      const data = await response.json().catch(() => null);
+      if (read !== readRef.current) return;
       if (!response.ok) {
-        throw new Error(stableT('customFieldsPage.errors.fetch'));
+        setError(loadErrorFromStatus(response.status, data));
+        return;
       }
-      const data = await response.json();
       setFields(asList(data));
+      setLoaded(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('customFieldsPage.errors.fetch'));
+      if (read === readRef.current) setError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
-  }, [typeFilter, searchQuery, stableT]);
+  }, []);
 
   useEffect(() => {
     fetchFields();
   }, [fetchFields]);
-
-  const filteredFields = fields.filter((field) => {
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      if (
-        !field.name.toLowerCase().includes(query) &&
-        !field.fieldKey.toLowerCase().includes(query)
-      ) {
-        return false;
-      }
-    }
-    if (typeFilter && field.type !== typeFilter) {
-      return false;
-    }
-    return true;
-  });
 
   const resetForm = () => {
     setFormName('');
@@ -149,6 +166,7 @@ export default function CustomFieldsPage() {
     resetForm();
     setSelectedField(null);
     setFormOwnerScope(defaultOwnerScope);
+    fleet.setOrgId('');
     setModalMode('create');
   };
 
@@ -179,6 +197,24 @@ export default function CustomFieldsPage() {
     setSelectedField(null);
     resetForm();
   };
+
+  useCloseWhenSiteLimited(siteLimited, modalMode !== 'closed', handleCloseModal);
+
+  // The form as it was opened, to tell whether closing it loses anything.
+  const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
+    formDeviceTypes, formOptions, dropdownChoices, formOwnerScope, fleet.orgId]);
+  const latestForm = useRef(formState);
+  latestForm.current = formState;
+  const [openedForm, setOpenedForm] = useState<string | null>(null);
+  const formOpen = modalMode === 'create' || modalMode === 'edit';
+  useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
+  const formDirty = formOpen && openedForm !== null && formState !== openedForm;
+  useUnsavedGuard(formDirty, t('partnerSettingsPage.unsavedConfirm'));
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: formDirty,
+    busy: submitting,
+    onClose: handleCloseModal,
+  });
 
   // Rows created before the shared {label,value} shape existed — or via the
   // API directly — may still store choices as a bare string[] (the route's
@@ -275,8 +311,28 @@ export default function CustomFieldsPage() {
       return;
     }
 
-    if (formType === 'dropdown' && dropdownChoices.length < 2) {
+    // A row without a label or a value is not saved, so it does not count either.
+    const completeChoices = dropdownChoices.filter((c) => c.label.trim() && c.value.trim());
+    if (formType === 'dropdown' && completeChoices.length < 2) {
       setFormError(t('customFieldsPage.errors.dropdownChoices'));
+      return;
+    }
+
+    const largerThan = (low?: number, high?: number) => low !== undefined && high !== undefined && low > high;
+    if (
+      (formType === 'number' && largerThan(formOptions.min, formOptions.max))
+      || (formType === 'text' && largerThan(formOptions.minLength, formOptions.maxLength))
+    ) {
+      setFormError(t('customFieldsPage.errors.limitsContradict'));
+      return;
+    }
+
+    if (modalMode === 'create' && createsForOneOrg && !fleet.bodyOrgId) {
+      // The picker is there only with all organizations in view. Without it the
+      // open organization is not known (yet), and there is nothing to choose.
+      setFormError(fleet.isFleetScope
+        ? t('customFieldsPage.errors.organizationRequired')
+        : t('customFieldsPage.errors.organizationUnknown'));
       return;
     }
 
@@ -286,9 +342,7 @@ export default function CustomFieldsPage() {
     try {
       const options: CustomFieldOptions = {};
       if (formType === 'dropdown') {
-        options.choices = dropdownChoices
-          .filter((c) => c.label && c.value)
-          .map(({ label, value }) => ({ label, value }));
+        options.choices = completeChoices.map(({ label, value }) => ({ label, value }));
       }
       if (formType === 'number') {
         if (formOptions.min !== undefined) options.min = formOptions.min;
@@ -307,18 +361,14 @@ export default function CustomFieldsPage() {
       // the 403 above — omitting the key here would fall through to the
       // route's partner-wide branch and reproduce it). An org-scope user
       // sends neither; the route derives orgId from their own auth context.
-      // currentOrgId can be null during the org-context unresolved/loading
-      // window (useDefaultOwnerScope defaults to org-owned there too) — send
-      // {} rather than a literal orgId:null, which createCustomFieldRequest
-      // Schema rejects (orgId is .optional(), not .nullable()) and would
-      // reproduce this very PR's 403 bug under that race.
+      // With no organization to name, the submit stopped above: a request
+      // without one would create the field for every organization. ownerScope
+      // says which was meant, so the route can refuse that too.
       const ownerKey =
         modalMode === 'create' && isPartnerScope
-          ? showOwnerScope && formOwnerScope === 'partner'
-            ? { partnerId: getJwtClaims().partnerId }
-            : currentOrgId
-              ? { orgId: currentOrgId }
-              : {}
+          ? createsForOneOrg
+            ? { ownerScope: 'organization', orgId: fleet.bodyOrgId }
+            : { ownerScope: 'partner', partnerId: getJwtClaims().partnerId }
           : {};
 
       const payload = {
@@ -372,8 +422,10 @@ export default function CustomFieldsPage() {
         successMessage: t('customFieldsPage.toasts.deleted'),
       });
 
-      await fetchFields();
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setFields((shown) => shown.filter((field) => field.id !== selectedField.id));
+      void fetchFields();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -385,210 +437,176 @@ export default function CustomFieldsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
+  const matches = useCallback((field: CustomField, state: ListQueryState) => {
+    const wanted = state.search.trim().toLowerCase();
+    return (field.name.toLowerCase().includes(wanted) || field.fieldKey.toLowerCase().includes(wanted))
+      && (!isFieldType(state.cls) || field.type === state.cls);
+  }, []);
+  const source = useMemo<ListSource<CustomField, never>>(() => ({ kind: 'static', rows: fields, matches }), [fields, matches]);
+
+  const columns = useMemo<ListColumn<CustomField>[]>(() => {
+    // A type without a label is shown as the server stores it.
+    const typeLabel = (field: CustomField) => {
+      const known = FIELD_TYPES.find((type) => type.value === field.type);
+      return known ? t(/* i18n-dynamic */ known.labelKey) : field.type;
+    };
+    const deviceTypeLabel = (value: string) => {
+      const known = DEVICE_TYPE_OPTIONS.find((option) => option.value === value);
+      return known ? t(/* i18n-dynamic */ known.labelKey) : value;
+    };
+    const deviceTypesText = (field: CustomField) =>
+      field.deviceTypes?.length ? field.deviceTypes.map(deviceTypeLabel).join(', ') : t('common:labels.all');
+    const requiredText = (field: CustomField) => (field.required ? t('common:labels.required') : t('common:labels.optional'));
+    const orgText = (field: CustomField) =>
+      field.orgId === null ? t('customFieldsPage.allOrganizations') : (orgNameById.get(field.orgId) ?? field.orgId);
+    const organization: ListColumn<CustomField> = {
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (field) => {
+        const name = field.orgId === null ? undefined : orgNameById.get(field.orgId);
+        return field.orgId && name && canOpenOrg
+          ? <EntityLink kind="org" id={field.orgId} name={name} tone="muted" />
+          : orgText(field);
+      },
+      sortKey: 'organization',
+      exportValue: orgText,
+      card: 'subtitle',
+    };
+    return [
+      { id: 'name', label: t('common:labels.name'), cell: fieldName, sortKey: 'name', exportValue: fieldName, locked: true, card: 'title' },
+      ...(isPartnerScope ? [organization] : []),
+      {
+        id: 'key',
+        label: t('customFieldsPage.columns.key'),
+        cell: (field) => <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{field.fieldKey}</code>,
+        sortKey: 'key',
+        exportValue: (field) => field.fieldKey,
+      },
+      { id: 'type', label: t('common:labels.type'), cell: typeLabel, sortKey: 'type', exportValue: typeLabel },
+      { id: 'required', label: t('common:labels.required'), cell: requiredText, sortKey: 'required', exportValue: requiredText },
+      {
+        id: 'scriptWrite',
+        label: t('customFieldsPage.columns.scriptWrite'),
+        cell: (field) => (field.scriptWrite ? t('common:labels.yes') : '—'),
+        sortKey: 'scriptWrite',
+        exportValue: (field) => (field.scriptWrite ? 1 : 0),
+      },
+      { id: 'deviceTypes', label: t('customFieldsPage.columns.deviceTypes'), cell: deviceTypesText, sortKey: 'deviceTypes', exportValue: deviceTypesText },
+    ];
+  }, [t, isPartnerScope, canOpenOrg, orgNameById]);
+
+  const on = (act: (field: CustomField) => void): ObjectAction<CustomField, never>['run'] => async (targets) => {
+    const field = targets.mode === 'ids' ? fields.find((row) => row.id === targets.ids[0]) : undefined;
+    if (field) act(field);
+  };
+  const actions: ObjectAction<CustomField, never>[] = [
+    { id: 'edit', label: t('common:actions.edit'), visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
+    { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
+  ];
+
+  const asksDelete = modalMode === 'delete' && selectedField !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('customFieldsPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('customFieldsPage.description')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="custom-field-import-rmm"
-            onClick={() => setShowRmmImport(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-          >
-            {t('customFieldsPage.actions.importFromRmm')}
-          </button>
-          <button
-            type="button"
-            data-testid="custom-field-add"
-            onClick={handleOpenCreate}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('customFieldsPage.actions.add')}
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="text-sm">{error}</span>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('customFieldsPage.searchPlaceholder')}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <FilterSelect
-          label={t('customFieldsPage.typeFilterLabel')}
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as CustomFieldType | '')}
-          className="h-10"
-        >
-          <option value="">{t('customFieldsPage.allTypes')}</option>
-          {FIELD_TYPES.map((type) => (
-            <option key={type.value} value={type.value}>
-              {t(/* i18n-dynamic */ type.labelKey)}
-            </option>
-          ))}
-        </FilterSelect>
-      </div>
-
-      {filteredFields.length === 0 ? (
-        <div className="rounded-lg border bg-card p-8 text-center">
-          <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {searchQuery || typeFilter
-              ? t('customFieldsPage.empty.filtered')
-              : t('customFieldsPage.empty.none')}
-          </p>
-          {!searchQuery && !typeFilter && (
+    <div className="space-y-6" onClickCapture={notePressed}>
+      <PageHeader
+        title={t('customFieldsPage.title')}
+        description={t('customFieldsPage.description')}
+        actions={permitted && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              data-testid="custom-field-import-rmm"
+              onClick={() => setShowRmmImport(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted"
+            >
+              {t('customFieldsPage.actions.importFromRmm')}
+            </button>
+            {canWrite && <button
+              type="button"
+              data-testid="custom-field-add"
               onClick={handleOpenCreate}
-              className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
             >
               <Plus className="h-4 w-4" />
-              {t('customFieldsPage.actions.addFirst')}
-            </button>
-          )}
-        </div>
+              {t('customFieldsPage.actions.add')}
+            </button>}
+          </div>
+        )}
+      />
+
+      {siteLimited && <SiteLimitNotice about="customFields" />}
+      <StateRegion label={t('customFieldsPage.title')} className="space-y-4">
+      {error && (
+        <ErrorState
+          testId="custom-fields-error"
+          size={loaded ? 'sm' : undefined}
+          title={t('customFieldsPage.errors.fetch')}
+          message={error.message}
+          onRetry={error.retryable ? () => void fetchFields() : undefined}
+          busy={loading}
+        />
+      )}
+      {!loaded ? (
+        !error && <LoadingState layout="rows" columns={6} rows={5} testId="custom-fields-loading" />
       ) : (
-        <div className="rounded-lg border bg-card">
-          <table className="w-full">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('common:labels.name')}</th>
-                {isPartnerScope && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-                <th className="px-4 py-3">{t('customFieldsPage.columns.key')}</th>
-                <th className="px-4 py-3">{t('common:labels.type')}</th>
-                <th className="px-4 py-3">{t('common:labels.required')}</th>
-                <th className="px-4 py-3">{t('customFieldsPage.columns.scriptWrite')}</th>
-                <th className="px-4 py-3">{t('customFieldsPage.columns.deviceTypes')}</th>
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {filteredFields.map((field) => (
-                <tr key={field.id} className="hover:bg-muted/20">
-                  <td className="px-4 py-3">
-                    <div className="font-medium">
-                      {field.name}
-                    </div>
-                  </td>
-                  {isPartnerScope && (
-                    <td className="px-4 py-3" data-testid="custom-field-org">
-                      {field.orgId === null
-                        ? t('customFieldsPage.allOrganizations')
-                        : (orgNameById.get(field.orgId) ?? field.orgId)}
-                    </td>
-                  )}
-                  <td className="px-4 py-3">
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                      {field.fieldKey}
-                    </code>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="rounded-full border px-2 py-0.5 text-xs capitalize">
-                      {field.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        field.required
-                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      {field.required ? t('common:labels.required') : t('common:labels.optional')}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {field.scriptWrite ? (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                        {t('customFieldsPage.columns.scriptWrite')}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {field.deviceTypes && field.deviceTypes.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {field.deviceTypes.map((dt) => (
-                          <span
-                            key={dt}
-                            className="rounded bg-muted px-1.5 py-0.5 text-xs capitalize"
-                          >
-                            {dt}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{t('common:labels.all')}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {canMutateField(field) && (
-                        <>
-                          <button
-                            type="button"
-                            data-testid="custom-field-edit"
-                            onClick={() => handleOpenEdit(field)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                            title={t('common:actions.edit')}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="custom-field-delete"
-                            onClick={() => handleOpenDelete(field)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
-                            title={t('common:actions.delete')}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ObjectList<CustomField, never>
+          listId="settings.custom-fields"
+          label={t('customFieldsPage.title')}
+          object={t('customFieldsPage.object')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={source}
+          getRowId={fieldId}
+          getRowLabel={fieldName}
+          rowSelection={false}
+          actions={actions}
+          toolbar={(api) => (
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <SearchBox framed className="sm:w-96" value={api.search} onChange={api.setSearch} scope={t('customFieldsPage.searchPlaceholder')} testId="custom-field-search" />
+              <FilterSelect
+                label={t('customFieldsPage.typeFilterLabel')}
+                value={isFieldType(api.cls) ? api.cls : ''}
+                onChange={(e) => api.setClass(e.target.value || null)}
+                className="w-full sm:w-44"
+              >
+                <option value="">{t('customFieldsPage.allTypes')}</option>
+                {FIELD_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {t(/* i18n-dynamic */ type.labelKey)}
+                  </option>
+                ))}
+              </FilterSelect>
+            </div>
+          )}
+          states={{
+            empty: (
+              <div className="p-8 text-center">
+                <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
+                <p className="mt-4 text-sm text-muted-foreground">{canWrite ? t('customFieldsPage.empty.none') : t('customFieldsPage.empty.noneReadOnly')}</p>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreate}
+                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('customFieldsPage.actions.addFirst')}
+                  </button>
+                )}
+              </div>
+            ),
+          }}
+          testId="custom-fields"
+        />
       )}
 
+      </StateRegion>
+
       {/* Create/Edit Modal */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-          <div className="w-full max-w-2xl my-8 rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">
+      {!siteLimited && (modalMode === 'create' || modalMode === 'edit') && (
+        <Dialog open onClose={requestClose} title={t('customFieldsPage.title')} labelledBy={`${uid}-heading`} maxWidth="2xl" alignTop className="p-6">
+            <h2 id={`${uid}-heading`} className="text-lg font-semibold">
               {modalMode === 'create' ? t('customFieldsPage.modal.addTitle') : t('customFieldsPage.modal.editTitle')}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -660,9 +678,29 @@ export default function CustomFieldsPage() {
                       checked={formOwnerScope === 'organization'}
                       onChange={() => setFormOwnerScope('organization')}
                     />
-                    {t('customFieldsPage.ownerScope.thisOrganizationOnly')}
+                    {fleet.isFleetScope
+                      ? t('customFieldsPage.ownerScope.oneOrganizationOnly')
+                      : t('customFieldsPage.ownerScope.thisOrganizationOnly')}
                   </label>
                 </fieldset>
+              )}
+
+              {modalMode === 'create' && createsForOneOrg && fleet.isFleetScope && (
+                <div>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-ownerOrg`}>{t('common:labels.organization')}</label>
+                  <select
+                    id={`${uid}-ownerOrg`}
+                    data-testid="custom-field-owner-org-select"
+                    value={fleet.orgId}
+                    onChange={(e) => fleet.setOrgId(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">{t('customFieldsPage.ownerScope.chooseOrganization')}</option>
+                    {fleet.organizations.map((org) => (
+                      <option key={org.id} value={org.id}>{org.name}</option>
+                    ))}
+                  </select>
+                </div>
               )}
 
               <div>
@@ -778,6 +816,21 @@ export default function CustomFieldsPage() {
               {formType === 'text' && (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-minLength`}>{t('customFieldsPage.form.minLength')}</label>
+                    <input
+                      id={`${uid}-minLength`}
+                      type="number"
+                      value={formOptions.minLength ?? ''}
+                      onChange={(e) =>
+                        setFormOptions({
+                          ...formOptions,
+                          minLength: e.target.value ? Number(e.target.value) : undefined
+                        })
+                      }
+                      className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  <div>
                     <label className="text-sm font-medium" htmlFor={`${uid}-maxLength`}>{t('customFieldsPage.form.maxLength')}</label>
                     <input
                       id={`${uid}-maxLength`}
@@ -879,7 +932,8 @@ export default function CustomFieldsPage() {
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={handleCloseModal}
+                  data-testid="custom-field-cancel"
+                  onClick={requestClose}
                   className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('common:actions.cancel')}
@@ -898,57 +952,32 @@ export default function CustomFieldsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+      {discardDialog}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedField && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">{t('customFieldsPage.delete.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('customFieldsPage.delete.messagePrefix')}{' '}
-              <span className="font-medium text-foreground">{selectedField.name}</span>?
-              {t('customFieldsPage.delete.messageSuffix')}
-            </p>
-
-            {formError && (
-              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={submitting}
-                className="h-10 rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {submitting ? t('customFieldsPage.actions.deleting') : t('customFieldsPage.actions.deleteField')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={!siteLimited && asksDelete}
+        onClose={() => { if (!submitting) handleCloseModal(); }}
+        onConfirm={() => void handleDelete()}
+        isLoading={submitting}
+        title={t('customFieldsPage.delete.title')}
+        message={t('customFieldsPage.delete.message', { name: selectedField?.name ?? '' })}
+        confirmLabel={t('customFieldsPage.actions.deleteField')}
+        confirmTestId="custom-field-delete-confirm"
+        dialogTestId="custom-field-delete-dialog"
+      >
+        {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+      </ConfirmDialog>
 
       {showRmmImport && (
         <RmmCustomFieldImport
           organizationId={currentOrgId}
           onClose={() => {
             setShowRmmImport(false);
-            // The wizard writes its own step hash (#import-definitions /
-            // #import-values) while open; leaving it wound up would make the
-            // settings URL misleadingly point at a closed wizard's step.
-            window.location.hash = '';
+            // The wizard writes its step into the hash while open. Only that
+            // leaves it: the search, sorting and page of the list stay.
+            setDevicesDialogHash(null);
             void fetchFields();
           }}
         />

@@ -1,5 +1,5 @@
 import postgres from 'postgres';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InMemoryTokenCacheStore } from './inMemoryTokenCacheStore';
 import { PostgresTokenCacheStore } from './postgresTokenCacheStore';
 import type { TokenCacheStore } from './tokenCacheStore';
@@ -217,26 +217,38 @@ runTokenCacheStoreContract('InMemoryTokenCacheStore', makeInMemoryHarness);
 
 const PG_DSN = process.env.M365_COMMS_TOKEN_CACHE_TEST_DSN;
 
-async function makePostgresHarness(dsn: string): Promise<StoreHarness> {
-  const store = new PostgresTokenCacheStore(dsn);
-  await store.ensureSchema();
-  const sql = postgres(dsn, { max: 1, prepare: false });
-  await sql`TRUNCATE comms_token_cache`;
-  return {
-    store,
-    async expireLease(connectionId) {
-      await sql`
-        UPDATE comms_token_cache
-           SET lease_expires_at = now() - interval '1 second'
-         WHERE connection_id = ${connectionId}`;
-    },
-    async cleanup() {
-      await sql.end();
-      await store.close();
-    },
-  };
-}
+describe.runIf(!!PG_DSN)('PostgresTokenCacheStore (live)', { timeout: 30_000 }, () => {
+  let store: PostgresTokenCacheStore;
+  let sql: postgres.Sql;
 
-describe.runIf(!!PG_DSN)('PostgresTokenCacheStore (live)', () => {
-  runTokenCacheStoreContract('PostgresTokenCacheStore', () => makePostgresHarness(PG_DSN!));
+  // On a runner with a busy disk these tests waited for it at every commit
+  // (#14845). synchronous_commit=off takes that wait away and changes only what
+  // a crash of the server could lose. TRUNCATE waits all the same, so the table
+  // is emptied with DELETE. Connections and the table are made once, not per test.
+  beforeAll(async () => {
+    const dsn = new URL(PG_DSN!);
+    dsn.searchParams.set('synchronous_commit', 'off');
+    store = new PostgresTokenCacheStore(dsn.href);
+    await store.ensureSchema();
+    sql = postgres(dsn.href, { max: 1, prepare: false });
+  }, 30_000);
+
+  afterAll(async () => {
+    await sql?.end();
+    await store?.close();
+  });
+
+  runTokenCacheStoreContract('PostgresTokenCacheStore', async () => {
+    await sql`DELETE FROM comms_token_cache`;
+    return {
+      store,
+      async expireLease(connectionId) {
+        await sql`
+          UPDATE comms_token_cache
+             SET lease_expires_at = now() - interval '1 second'
+           WHERE connection_id = ${connectionId}`;
+      },
+      async cleanup() {},
+    };
+  });
 });

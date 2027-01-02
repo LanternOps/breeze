@@ -33,6 +33,7 @@ vi.mock('../db/schema', () => ({
   softwareDeployments: { id: 'id', orgId: 'org_id' },
   deploymentResults: { deploymentId: 'deployment_id', status: 'status' },
   softwareInventory: { deviceId: 'device_id', name: 'name' },
+  deviceSoftwareInventoryState: { deviceId: 'device_id', confirmedAt: 'confirmed_at' },
   devices: { id: 'id', orgId: 'org_id', siteId: 'site_id', agentId: 'agent_id' },
 }));
 
@@ -123,10 +124,11 @@ function rigOrgDeviceListLookup(devicesList: Array<{ id: string; siteId: string 
 
 function rigInventoryListLookup(rows: unknown[]) {
   // After org+site filtering, the handler runs:
-  //   db.select().from(softwareInventory).where(...).orderBy(...)
+  //   db.select({...}).from(softwareInventory).leftJoin(...).where(...).orderBy(...)
   const orderBy = vi.fn().mockResolvedValue(rows);
   const where = vi.fn().mockReturnValue({ orderBy });
-  const from = vi.fn().mockReturnValue({ where });
+  const leftJoin = vi.fn().mockReturnValue({ where });
+  const from = vi.fn().mockReturnValue({ leftJoin });
   vi.mocked(db.select).mockReturnValueOnce({ from } as never);
 }
 

@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
+const { moveMock, mintMock, sendSmsMock, mfaOptionsMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
   moveMock: vi.fn(),
   mintMock: vi.fn(),
+  sendSmsMock: vi.fn(),
+  mfaOptionsMock: vi.fn(),
   ssoMintMock: vi.fn(),
   ssoOptionsMock: vi.fn(),
   fetchMock: vi.fn(),
@@ -19,7 +21,7 @@ const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, org
     fetchOrganizations: vi.fn(async () => undefined),
   },
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock, apiGetMfaEnrollmentOptions: mfaOptionsMock }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgState) => unknown) => selector(orgState),
 }));
@@ -34,6 +36,7 @@ vi.mock('../../services/deviceActions', () => ({
 }));
 vi.mock('../../lib/mfaStepUp', () => ({
   mintStepUpGrant: mintMock,
+  sendStepUpSmsCode: sendSmsMock,
   StepUpMintError: class StepUpMintError extends Error {
     constructor(readonly code: string, message: string) {
       super(message);
@@ -102,7 +105,7 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     // (100) instead of a single fixed limit, so the request carries explicit
     // `page`/`limit` params.
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/orgs/sites?organizationId=o2&page=1&limit=100', undefined),
+      expect(fetchMock).toHaveBeenCalledWith('/orgs/sites?organizationId=o2&page=1&limit=100', { orgIdOverride: 'o2' }),
     );
     expect(screen.getByTestId('move-org-submit')).toBeDisabled();
     await userEvent.selectOptions(await screen.findByTestId('move-org-target-site'), 's2');
@@ -153,6 +156,21 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     await waitFor(() => expect(screen.getByTestId('move-org-stepup-code')).toBeInTheDocument());
     expect(moveMock.mock.calls[0]).toEqual(['d1', { orgId: 'o2', siteId: 's2', acceptCurrencyMismatch: false }]);
     expect(mintMock).not.toHaveBeenCalled();
+  });
+
+  it('confirms the code with Enter once it is complete, and calls a wrong code a wrong code', async () => {
+    moveMock.mockRejectedValueOnce(stepUpDenial);
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog();
+    await chooseTarget();
+    await userEvent.click(screen.getByTestId('move-org-submit'));
+    const code = await screen.findByTestId('move-org-stepup-code');
+    await userEvent.type(code, '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await userEvent.type(code, '6{Enter}');
+    expect(mintMock).toHaveBeenCalledWith(expect.objectContaining({ reauth: { method: 'totp', code: '123456' } }));
+    expect(await screen.findByTestId('move-org-error')).toHaveTextContent('This code is wrong.');
+    expect(screen.queryByText('Invalid credentials')).toBeNull();
   });
 
   it('mints against the SAME canonical resource it submitted, then resubmits carrying the grant', async () => {
@@ -278,8 +296,97 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     expect(screen.queryByTestId('move-org-stepup-code')).not.toBeInTheDocument();
   });
 
+  describe('with a text-message code', () => {
+    const options = (sms: boolean) => ({
+      success: true, options: { allowedMethods: { totp: true, sms, passkey: true }, phoneConfigured: true },
+    });
+    const send = () => userEvent.click(screen.getByTestId('move-org-stepup-send-sms'));
+    const submit = () => userEvent.click(screen.getByTestId('move-org-submit'));
+    async function toStepUp(props = {}) {
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog(props);
+      await chooseTarget();
+      await submit();
+    }
+    beforeEach(() => {
+      sendSmsMock.mockResolvedValue(undefined);
+      mfaOptionsMock.mockResolvedValue(options(true));
+      fetchMock.mockImplementation(async (path: string) => ({
+        ok: true,
+        json: async () => {
+          if (path === '/users/me') return { mfaEnabled: true, mfaMethod: 'sms' };
+          if (path === '/auth/passkeys') return { passkeys: [] };
+          if (path.startsWith('/orgs/sites?organizationId=o2')) return { data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] };
+          return {};
+        },
+      }));
+    });
+
+    it.each([
+      ['found by the dialog', {}],
+      ['known to the caller', { passkeyCount: 0, mfaMethod: 'sms' }],
+    ])('sends one on request and mints with it, the factors %s', async (_from, props) => {
+      await toStepUp(props);
+      await screen.findByTestId('move-org-stepup-send-sms');
+      expect(sendSmsMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      expect(screen.getByTestId('move-org-submit')).toBeDisabled();
+      await send();
+      await userEvent.type(await screen.findByLabelText('Text-message code'), '123456');
+      mintMock.mockResolvedValueOnce('sms-grant');
+      moveMock.mockResolvedValueOnce({ success: true, device: null });
+      await submit();
+      await waitFor(() => expect(moveMock).toHaveBeenCalledTimes(2));
+      expect(mintMock).toHaveBeenCalledWith({
+        operation: 'device_move_org', resource: RESOURCE, reauth: { method: 'sms', code: '123456' },
+      });
+      expect(moveMock.mock.calls[1][1]).toMatchObject({ stepUpGrant: 'sms-grant' });
+    });
+
+    it('does not talk about an authenticator app when the code is wrong', async () => {
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-send-sms');
+      await send();
+      await userEvent.type(await screen.findByTestId('move-org-stepup-code'), '111111');
+      mintMock.mockRejectedValueOnce(Object.assign(new Error('raw'), { responseCode: 'mfa_proof_invalid' }));
+      await submit();
+      expect(await screen.findByTestId('move-org-error')).toHaveTextContent('Verification was not accepted. Try again.');
+      expect(screen.getByTestId('move-org-stepup-code')).toBeInTheDocument();
+    });
+
+    it('asks for a new one after a move that used it failed', async () => {
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-send-sms');
+      await send();
+      await userEvent.type(await screen.findByTestId('move-org-stepup-code'), '123456');
+      mintMock.mockResolvedValueOnce('sms-grant');
+      moveMock.mockRejectedValueOnce(Object.assign(new Error('Server error'), { status: 500 }));
+      await submit();
+      await screen.findByTestId('move-org-error');
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      await send();
+      expect(await screen.findByTestId('move-org-stepup-code')).toHaveValue('');
+    });
+
+    it('is the Breeze factor beside single sign-on', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-sso');
+      expect(screen.queryByTestId('move-org-stepup-send-sms')).toBeNull();
+      await userEvent.selectOptions(screen.getByTestId('move-org-stepup-method'), '');
+      expect(screen.getByTestId('move-org-stepup-send-sms')).toBeInTheDocument();
+    });
+
+    it('is not offered when the policy does not allow SMS', async () => {
+      mfaOptionsMock.mockResolvedValue(options(false));
+      await toStepUp({ passkeyCount: 0, mfaMethod: 'sms' });
+      await screen.findByTestId('move-org-no-factor');
+      expect(screen.queryByTestId('move-org-submit')).toBeNull();
+    });
+  });
+
   it('a password-only account is only blocked after the server requests step-up', async () => {
-    renderDialog({ passkeyCount: 0, mfaMethod: 'sms' });
+    renderDialog({ passkeyCount: 0, mfaMethod: null });
     moveMock.mockRejectedValueOnce(stepUpDenial);
     await chooseTarget();
     await userEvent.click(screen.getByTestId('move-org-submit'));
@@ -509,11 +616,81 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
       const onCompleted = vi.fn();
       renderDialog({ onCompleted });
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ASSIGNMENTS_PATH));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ASSIGNMENTS_PATH, { orgIdOverride: 'o1' }));
       await chooseTarget();
       expect(screen.queryByTestId('move-org-policy-assignments')).not.toBeInTheDocument();
       await userEvent.click(screen.getByTestId('move-org-submit'));
       await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org' }));
+    });
+  });
+
+  describe('what the move drops: custom field values and static group memberships', () => {
+    const FIELDS = [
+      { id: 'f1', name: 'Asset owner', fieldKey: 'asset_owner', orgId: 'o1', partnerId: null },
+      { id: 'f2', name: 'Rack', fieldKey: 'rack', orgId: 'o1', partnerId: null },
+      { id: 'f3', name: 'Rack number', fieldKey: 'rack', orgId: 'o2', partnerId: null },
+      { id: 'f4', name: 'Tier', fieldKey: 'tier', orgId: null, partnerId: 'p1' },
+      { id: 'f5', name: 'Floor', fieldKey: 'floor', orgId: 'o1', partnerId: null },
+    ];
+    const DEVICE = {
+      id: 'd1',
+      customFields: { asset_owner: 'Kim', rack: 'A1', tier: 'gold', floor: null },
+      groups: [
+        { groupId: 'g1', groupName: 'Hand-picked', groupType: 'static' },
+        { groupId: 'g2', groupName: 'All Windows', groupType: 'dynamic' },
+      ],
+    };
+    const originalOrgs = orgState.organizations;
+    beforeEach(() => {
+      orgState.organizations = [
+        { id: 'o1', name: 'Current Org', status: 'active', partnerId: 'p1' },
+        { id: 'o2', name: 'Target Org', status: 'active', partnerId: 'p1' },
+      ];
+    });
+    afterEach(() => { orgState.organizations = originalOrgs; });
+    const serve = (answers: { device?: unknown; fields?: unknown }) => fetchMock.mockImplementation(async (path: string) => {
+      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+      if (path.startsWith('/orgs/sites?organizationId=o2')) return ok({ data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] });
+      if (path === '/devices/d1') return answers.device ? ok(answers.device) : new Response('{}', { status: 500 });
+      if (path === '/custom-fields') return answers.fields ? ok({ data: answers.fields }) : new Response('{}', { status: 403 });
+      return ok({});
+    });
+
+    it('names the values the target does not know and the static groups, and nothing that stays', async () => {
+      serve({ device: DEVICE, fields: FIELDS });
+      renderDialog();
+      await chooseTarget();
+      const block = await screen.findByTestId('move-org-losses');
+      expect(block).toHaveTextContent('Asset owner');
+      expect(block).toHaveTextContent('Hand-picked');
+      for (const kept of ['Rack', 'Tier', 'Floor', 'All Windows']) expect(block).not.toHaveTextContent(kept);
+      expect(fetchMock).toHaveBeenCalledWith('/custom-fields', { orgIdOverride: 'o2' });
+    });
+
+    it('says nothing when nothing is lost', async () => {
+      serve({ device: { ...DEVICE, customFields: { tier: 'gold' }, groups: [] }, fields: FIELDS });
+      renderDialog();
+      await chooseTarget();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/custom-fields', expect.anything()));
+      expect(screen.queryByTestId('move-org-losses')).toBeNull();
+    });
+
+    it.each([['the device', { fields: FIELDS }], ['the fields', { device: DEVICE }]])('names the two kinds when the read of %s fails', async (_what, answers) => {
+      serve(answers);
+      renderDialog();
+      await chooseTarget();
+      expect(await screen.findByTestId('move-org-losses')).toHaveTextContent(/custom fields.*static groups/i);
+    });
+
+    it('hands the numbers of the move on', async () => {
+      serve({ device: DEVICE, fields: FIELDS });
+      const lost = { customFieldValues: 1, staticGroupMemberships: 2 };
+      moveMock.mockResolvedValueOnce({ success: true, device: null, lost });
+      const onCompleted = vi.fn();
+      renderDialog({ onCompleted });
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org', lost }));
     });
   });
 
@@ -531,4 +708,20 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
       { id: 'o3', name: 'Archived Org', status: 'archived' },
     ];
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  vi.clearAllMocks();
+  fetchMock.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => (path.startsWith('/orgs/sites') ? { data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] } : {}),
+  }));
+  moveMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  renderDialog({ onClose });
+  await chooseTarget();
+  await userEvent.click(screen.getByTestId('move-org-submit'));
+  expect(moveMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

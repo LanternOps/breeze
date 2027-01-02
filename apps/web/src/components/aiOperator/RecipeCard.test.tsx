@@ -2,7 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+let viewerPermissions: unknown = [{ resource: '*', action: '*' }];
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } }) => unknown) =>
+    sel({ user: { id: 'u1', permissions: viewerPermissions } }),
+}));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../shared/Toast')>();
@@ -284,5 +289,20 @@ describe('RecipeCard — identity_onboarding (W07 R2b)', () => {
     expect(card).not.toHaveTextContent('Start this recipe from a device or an alert.');
     fireEvent.click(screen.getByTestId('recipe-start-identity_onboarding'));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ recipeKey: 'identity_onboarding' }));
+  });
+
+  it('leads to the devices and the alerts a recipe starts from, for a reader who may open them', () => {
+    const { unmount } = render(<RecipeCard workflow={workflow()} />);
+    expect(screen.getByRole('link', { name: 'Open devices' })).toHaveAttribute('href', '/devices');
+    expect(screen.getByRole('link', { name: 'Open alerts' })).toHaveAttribute('href', '/alerts');
+    unmount();
+    viewerPermissions = [{ resource: 'devices', action: 'read' }];
+    try {
+      render(<RecipeCard workflow={workflow()} />);
+      expect(screen.getByRole('link', { name: 'Open devices' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open alerts' })).toBeNull();
+    } finally {
+      viewerPermissions = [{ resource: '*', action: '*' }];
+    }
   });
 });

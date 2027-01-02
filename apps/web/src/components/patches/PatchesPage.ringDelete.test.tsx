@@ -9,12 +9,11 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { deleteItem } from './ringListTestKit';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [] });
@@ -29,7 +28,7 @@ vi.mock('../../lib/permissions', () => ({
   hasPermission: () => true,
 }));
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
@@ -67,7 +66,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
     ]);
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
 
     expect(await screen.findByText('Workstation patching')).toBeInTheDocument();
     expect(screen.getByText('Acme servers')).toBeInTheDocument();
@@ -82,7 +81,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
     setup([{ id: 'pol-1', name: 'Workstation patching', orgId: null }]);
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
     await screen.findByText('Workstation patching');
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
 
@@ -93,7 +92,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
     setup([]);
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
 
     expect(await screen.findByTestId('confirm-delete-ring')).toBeInTheDocument();
     expect(screen.getByText('Delete Pilot?')).toBeInTheDocument();
@@ -108,7 +107,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
     setup([]);
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
     await screen.findByTestId('confirm-delete-ring');
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
 
@@ -123,7 +122,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
       String(input) === '/update-rings/ring-1/linked-policies' ? json({ unexpected: true }) : base(input, init));
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(deleteCalls()).toHaveLength(0);
@@ -136,7 +135,7 @@ describe('PatchesPage — ring delete warns about linked policies (#8909)', () =
       String(input) === '/update-rings/ring-1/linked-policies' ? json({}, false, 500) : base(input, init));
     render(<PatchesPage />);
 
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(deleteCalls()).toHaveLength(0);

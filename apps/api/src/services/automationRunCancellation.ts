@@ -108,6 +108,30 @@ export async function assertRunNotCancelled(
   if (rows[0]?.status === 'cancelled') throw new RunCancelledError(runId);
 }
 
+/** The run ended while a job was about to start it; that job must send nothing. */
+export class RunFinishedError extends Error {
+  constructor(readonly runId: string, readonly status: string) {
+    super(`Automation run ${runId} is already ${status}`);
+    this.name = 'RunFinishedError';
+  }
+}
+
+/**
+ * The same fence for a run that was closed (jobs/automationRunSweep.ts, which
+ * takes the row `FOR UPDATE`). A cancelled run passes: the fence above and the
+ * cancel itself own that case.
+ */
+export async function assertRunNotFinished(executor: RunFenceExecutor, runId: string): Promise<void> {
+  const rows = await executor.execute(sql`
+    SELECT status
+    FROM automation_runs
+    WHERE id = ${runId}::uuid
+    FOR KEY SHARE
+  `) as unknown as Array<{ status: string }> | undefined;
+  const status = rows?.[0]?.status;
+  if (status && status !== 'running' && status !== 'cancelled') throw new RunFinishedError(runId, status);
+}
+
 /**
  * Action types a run-wide cancel cannot stop, and why. Both are reported to
  * the caller rather than silently folded into "cancelled", because claiming a

@@ -26,4 +26,13 @@ export interface WarrantyProvider {
   supports(manufacturer: string): boolean;
   lookup(serialNumbers: string[]): Promise<Map<string, WarrantyLookupResult>>;
   isConfigured(): boolean;
+  /** For a vendor that wants credentials (#12931, credentialState.ts). */
+  credentials?: {
+    label: string;
+    /** Env var names for the operator, never values. */
+    settings: string;
+    present(): boolean;
+    /** False when lookups still work without them. */
+    required(): boolean;
+  };
 }

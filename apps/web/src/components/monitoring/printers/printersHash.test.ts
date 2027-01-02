@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { parsePrintersHash, writePrintersHash } from './printersHash';
+import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash } from './printersHash';
 
 const SITE = '7f0c5d0e-3a1b-4c2d-9e8f-1a2b3c4d5e6f';
 
 describe('printersHash', () => {
-  it('round-trips tab, filters and period', () => {
-    const hash = writePrintersHash('', { tab: 'supplies', filters: { state: 'attention', siteId: SITE, query: 'hp' } });
-    expect(parsePrintersHash(hash)).toMatchObject({ tab: 'supplies', filters: { state: 'attention', siteId: SITE, query: 'hp' } });
+  it('round-trips the tab and the site', () => {
+    const hash = writePrintersHash('', { tab: 'supplies', filters: { siteId: SITE } });
+    expect(hash).toBe(`#supplies&site=${SITE}`);
+    expect(parsePrintersHash(hash)).toMatchObject({ tab: 'supplies', filters: { siteId: SITE } });
+  });
+
+  it('leaves the filter and the search to the filter bar', () => {
+    const hash = '#supplies&filters=abc&q=front%20%26%20back&state=attention';
+    expect(parsePrintersHash(hash)).toEqual(parsePrintersHash('#supplies'));
+    expect(writePrintersHash(hash, { tab: 'usage', period: 'last90', filters: { siteId: null } })).toBe('#usage&filters=abc&q=front%20%26%20back&state=attention&period=last90');
   });
 
   it('round-trips the usage tab with a custom period', () => {
@@ -16,13 +23,13 @@ describe('printersHash', () => {
   });
 
   it('falls back to defaults for an unknown hash', () => {
-    expect(parsePrintersHash('#nonsense&state=wat')).toMatchObject({ tab: 'supplies', filters: { state: 'all', siteId: null, query: '' }, period: 'last30' });
+    expect(parsePrintersHash('#nonsense&state=wat')).toMatchObject({ tab: 'supplies', filters: { siteId: null }, period: 'last30' });
   });
 
   it('parses the documented grammar', () => {
-    expect(parsePrintersHash(`#supplies&state=attention&site=${SITE}&q=hp`)).toEqual({
+    expect(parsePrintersHash(`#supplies&site=${SITE}&sort=-pages&page=2`)).toEqual({
       tab: 'supplies',
-      filters: { state: 'attention', siteId: SITE, query: 'hp' },
+      filters: { siteId: SITE },
       period: 'last30',
       from: null,
       to: null,
@@ -53,20 +60,26 @@ describe('printersHash', () => {
     expect(parsePrintersHash(`#supplies&site=${SITE.toUpperCase()}`).filters.siteId).toBe(SITE.toUpperCase());
   });
 
-  it('changes the tab and keeps the filters', () => {
-    const start = writePrintersHash('', { tab: 'supplies', filters: { state: 'attention', siteId: null, query: '' } });
-    const next = writePrintersHash(start, { tab: 'usage' });
-    expect(parsePrintersHash(next)).toMatchObject({ tab: 'usage', filters: { state: 'attention' } });
-  });
-
   it('removes default values from the hash', () => {
-    const start = '#supplies&state=attention&q=hp';
-    const next = writePrintersHash(start, { filters: { state: 'all', siteId: null, query: '' } });
-    expect(next).toBe('#supplies');
+    expect(writePrintersHash(`#usage&period=last90&site=${SITE}`, { period: 'last30', filters: { siteId: null } })).toBe('#usage');
   });
 
-  it('round-trips a query with spaces and an ampersand', () => {
-    const hash = writePrintersHash('', { filters: { state: 'all', siteId: null, query: 'front & back' } });
-    expect(parsePrintersHash(hash).filters.query).toBe('front & back');
+  it('leaves the order and the page to the list, but another site is another page 1', () => {
+    const hash = '#supplies&sort=pages.desc&page=3&size=50';
+    expect(writePrintersHash(hash, { tab: 'usage', period: 'last90' })).toBe('#usage&sort=pages.desc&page=3&size=50&period=last90');
+    expect(writePrintersHash(hash, { filters: { siteId: SITE } })).toBe(`#supplies&sort=pages.desc&size=50&site=${SITE}`);
+    expect(printersWithoutSite(`${hash}&site=${SITE}`)).toBe('supplies&sort=pages.desc&size=50');
+  });
+
+  it('reads the site key as spelled, so a malformed key reaches the resolver', () => {
+    expect(parsePrintersSite(`#supplies&site=${SITE}`)).toBe(SITE);
+    expect(parsePrintersSite('#supplies&site=not-a-uuid')).toBe('not-a-uuid');
+    expect(parsePrintersSite('#supplies&state=low')).toBeNull();
+    expect(parsePrintersSite('supplies')).toBeNull();
+  });
+
+  it('removes only the site', () => {
+    expect(printersWithoutSite(`#usage&site=${SITE}&period=last90`)).toBe('usage&period=last90');
+    expect(printersWithoutSite(`supplies&site=${SITE}`)).toBe('supplies');
   });
 });

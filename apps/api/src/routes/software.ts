@@ -3,12 +3,13 @@ import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator, optionalJsonValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, sql, desc, like, or, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, desc, ilike, isNotNull, like, or, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   softwareCatalog,
   softwareVersions,
   softwareInventory,
+  deviceSoftwareInventoryState,
   devices,
 } from '../db/schema';
 import {
@@ -50,6 +51,7 @@ import { softwareUploadRoutes } from './softwareUploads';
 import { softwareInstallMethodRoutes } from './softwareInstallMethods';
 import { packageSearchRoutes } from './packageSearch';
 import { createSoftwareDeployment } from '../services/softwareDeployment';
+import { inventoryStateJoin, softwareLastSeen } from '../services/softwareInventoryFreshness';
 import {
   detectionRulesSchema,
   successExitCodesSchema,
@@ -76,10 +78,13 @@ import {
   createVersionSchema,
   defaultSilentArgsForCatalogItem,
   deleteCatalogAndUploadedObjects,
+  deleteCatalogVersionAndUploadedObject,
+  deploymentNamesOfVersion,
   integrationInstallArgsError,
   isImmutableBuiltin,
   nullOrgCatalogBranches,
   platformSchema,
+  claimVersionOrRefuse,
   duplicateVersionRefusal,
   prepareSoftwareVersionCreate,
   prepareSoftwareVersionUpdate,
@@ -105,6 +110,11 @@ import {
   retrySoftwareDeployment,
   type PendingInstallDeliveries,
 } from '../services/softwareDeploymentOps';
+import {
+  deploymentListFilterFields,
+  SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES,
+} from '../services/softwareDeploymentQueries';
+import { escapeLike } from '../utils/sql';
 
 // Moved to services (W12); re-exported so existing importers keep working.
 export {
@@ -184,16 +194,23 @@ function getLimitOffset(query: { limit?: string; offset?: string }) {
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-const categorySchema = z.enum([
-  'browser', 'utility', 'compression', 'productivity',
-  'communication', 'developer', 'media', 'security'
-]);
+// Free text in the table (createCatalogSchema; an import stores 'application'),
+// so the lists filter on any stored value, not on a fixed set.
+const categorySchema = z.string().min(1).max(100);
 
 const listCatalogSchema = z.object({
   search: z.string().optional(),
   q: z.string().optional(),
   category: categorySchema.optional(),
   platform: platformSchema.optional(),
+  // Where the install comes from: an enabled package-manager method, or a
+  // stored version (uploaded file or URL).
+  source: z.enum(['winget', 'brew', 'installer']).optional(),
+  // Only the packages that an integration provides (integrationProvider set).
+  integrationsOnly: z.enum(['true', 'false']).optional(),
+  // Adds `categories`: every category of the library, whatever the page and
+  // the other filters.
+  includeCategories: z.enum(['true', 'false']).optional(),
   page: z.string().optional(),
   limit: z.string().optional()
 });
@@ -202,6 +219,30 @@ const catalogSearchSchema = z.object({
   q: z.string().min(1),
   category: categorySchema.optional()
 });
+
+/** Name, vendor or description holds the typed text: case ignored, `%`, `_` and `\` taken as text. */
+function catalogSearchCondition(typed: string): SQL {
+  const term = `%${escapeLike(typed)}%`;
+  return or(
+    ilike(softwareCatalog.name, term),
+    ilike(softwareCatalog.vendor, term),
+    ilike(softwareCatalog.description, term),
+  )!;
+}
+
+/** The same sources as the badges on a library card (methodKinds, versionCount below). */
+function catalogSourceCondition(source: 'winget' | 'brew' | 'installer'): SQL {
+  if (source === 'installer') {
+    return sql`EXISTS (SELECT 1 FROM software_versions WHERE software_versions.catalog_id = ${softwareCatalog}.id)`;
+  }
+  const kinds = source === 'winget' ? sql`('winget')` : sql`('homebrew_cask', 'homebrew_formula')`;
+  return sql`EXISTS (
+    SELECT 1 FROM software_install_methods
+    WHERE software_install_methods.catalog_id = ${softwareCatalog}.id
+      AND software_install_methods.enabled
+      AND software_install_methods.kind IN ${kinds}
+  )`;
+}
 
 const catalogIdParamSchema = z.object({ id: z.string().guid() });
 
@@ -222,7 +263,8 @@ function safeUrlHost(rawUrl: string): string {
 }
 
 const listDeploymentsSchema = z.object({
-  status: z.enum(['pending', 'in_progress', 'completed', 'completed_with_errors', 'failed', 'cancelled']).optional(),
+  ...deploymentListFilterFields,
+  scheduleType: z.enum(SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES).optional(),
   page: z.string().optional(),
   limit: z.string().optional()
 });
@@ -269,7 +311,11 @@ softwareRoutes.get(
     const searchTerm = query.search ?? query.q;
 
     if ('empty' in scopeResult) {
-      return c.json({ data: [], pagination: { page, limit, total: 0 } });
+      return c.json({
+        data: [],
+        pagination: { page, limit, total: 0 },
+        ...(query.includeCategories === 'true' ? { categories: [] } : {}),
+      });
     }
 
     const conditions: SQL[] = [activeCatalog];
@@ -280,22 +326,18 @@ softwareRoutes.get(
     if (scopeResult.orgCondition) {
       conditions.push(or(scopeResult.orgCondition, ...nullOrgCatalogBranches(auth))!);
     }
+    const libraryScope = and(...conditions);
     if (searchTerm) {
-      const term = `%${searchTerm}%`;
-      conditions.push(
-        or(
-          like(softwareCatalog.name, term),
-          like(softwareCatalog.vendor, term),
-          like(softwareCatalog.description, term)
-        )!
-      );
+      conditions.push(catalogSearchCondition(searchTerm));
     }
     if (query.category) {
       conditions.push(eq(softwareCatalog.category, query.category));
     }
+    if (query.source) conditions.push(catalogSourceCondition(query.source));
+    if (query.integrationsOnly === 'true') conditions.push(isNotNull(softwareCatalog.integrationProvider));
     const whereClause = conditions.length > 0 ? and(...conditions)! : sql`true`;
 
-    const [items, countResult] = await Promise.all([
+    const [items, countResult, categoryRows] = await Promise.all([
       db.select({
         id: softwareCatalog.id,
         orgId: softwareCatalog.orgId,
@@ -334,12 +376,18 @@ softwareRoutes.get(
         .limit(limit)
         .offset(offset),
       db.select({ count: sql<number>`count(*)` }).from(softwareCatalog)
-        .where(whereClause)
+        .where(whereClause),
+      query.includeCategories === 'true'
+        ? db.selectDistinct({ category: softwareCatalog.category }).from(softwareCatalog)
+          .where(and(libraryScope, isNotNull(softwareCatalog.category)))
+          .orderBy(softwareCatalog.category)
+        : null,
     ]);
 
     return c.json({
       data: items,
-      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) }
+      pagination: { page, limit, total: Number(countResult[0]?.count ?? 0) },
+      ...(categoryRows ? { categories: categoryRows.map((row) => row.category).filter(Boolean) } : {}),
     });
   }
 );
@@ -415,17 +463,12 @@ softwareRoutes.get(
     const { orgId } = orgResult;
 
     const query = c.req.valid('query');
-    const term = `%${query.q}%`;
     // Same widening as GET /catalog — search must not return a narrower set
     // than the list it searches.
     const conditions = [
       activeCatalog,
       or(eq(softwareCatalog.orgId, orgId), ...nullOrgCatalogBranches(auth))!,
-      or(
-        like(softwareCatalog.name, term),
-        like(softwareCatalog.vendor, term),
-        like(softwareCatalog.description, term)
-      )!
+      catalogSearchCondition(query.q),
     ];
     if (query.category) {
       conditions.push(eq(softwareCatalog.category, query.category));
@@ -887,8 +930,11 @@ softwareRoutes.post(
       }
 
       let versionRecord: Awaited<ReturnType<typeof insertLatestSoftwareVersion>> | null = null;
+      let taken: Awaited<ReturnType<typeof claimVersionOrRefuse>> = null;
       try {
-        versionRecord = await insertLatestSoftwareVersion(catalogId, {
+        // The same version may have been added while the bytes were stored (#13408).
+        taken = await claimVersionOrRefuse(catalogId, version, architecture);
+        if (!taken) versionRecord = await insertLatestSoftwareVersion(catalogId, {
           id: versionId,
           version,
           releaseDate: new Date(),
@@ -914,6 +960,7 @@ softwareRoutes.post(
 
       if (!versionRecord) {
         await deleteObjects([s3Key]).catch((cleanupErr) => captureException(cleanupErr, c));
+        if (taken) return c.json(taken.body, taken.status);
         return c.json({ error: 'Failed to create uploaded software version' }, 500);
       }
 
@@ -984,6 +1031,72 @@ softwareRoutes.patch(
     });
 
     return c.json({ data: updated });
+  }
+);
+
+// DELETE /catalog/:id/versions/:versionId - Delete a version that nothing uses (#13702)
+softwareRoutes.delete(
+  '/catalog/:id/versions/:versionId',
+  requireScope('organization', 'partner', 'system'),
+  requireSoftwareWrite,
+  requireMfa(),
+  zValidator('param', versionIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+
+    const { id, versionId } = c.req.valid('param');
+    // Dual-axis fetch + write authorization (#2135) — see version create above.
+    const [catalogItem] = await db.select().from(softwareCatalog)
+      .where(and(eq(softwareCatalog.id, id), activeCatalog));
+    if (!catalogItem) return c.json({ error: 'Catalog item not found' }, 404);
+    const denied = authorizeCatalogItemWrite(auth, catalogItem, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    if (isImmutableBuiltin(catalogItem, auth)) {
+      return c.json({ error: BUILTIN_PACKAGE_IMMUTABLE }, 403);
+    }
+    // Takes an installer away from every site of the package's owner.
+    const installerDenied = await denyInstallerChange(c, auth);
+    if (installerDenied) return installerDenied;
+
+    const deletion = await deleteCatalogVersionAndUploadedObject({
+      id: catalogItem.id,
+      orgId: catalogItem.orgId,
+      partnerId: catalogItem.partnerId,
+      integrationProvider: catalogItem.integrationProvider,
+    }, versionId);
+    if (deletion.kind === 'not_found') return c.json({ error: 'Version not found' }, 404);
+    if (deletion.kind === 'latest') {
+      return c.json({
+        error: 'This is the latest version. Set another version as latest first.',
+        code: 'VERSION_IS_LATEST',
+      }, 409);
+    }
+    if (deletion.kind === 'referenced') {
+      const { deploymentCount } = deletion;
+      const deployments = await deploymentNamesOfVersion(versionId);
+      const more = deploymentCount - deployments.length;
+      // The rest may belong to organizations the caller cannot see: a number only.
+      const named = deployments.length > 0
+        ? `: ${deployments.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+        : '';
+      return c.json({
+        error: `This version is kept for the history of ${deploymentCount} deployment${deploymentCount === 1 ? '' : 's'}${named}`,
+        code: 'VERSION_HAS_DEPLOYMENTS',
+        deploymentCount,
+        deployments,
+      }, 409);
+    }
+
+    writeRouteAudit(c, {
+      orgId: catalogItem.orgId,
+      action: 'software.catalog.version.delete',
+      resourceType: 'software_version',
+      resourceId: versionId,
+      resourceName: catalogItem.name,
+      details: { version: deletion.version },
+    });
+
+    return c.json({ success: true, id: versionId });
   }
 );
 
@@ -1098,12 +1211,14 @@ softwareRoutes.get(
     const query = c.req.valid('query');
     const { page, limit } = getPagination(query);
 
-    // ?status= is accepted but ignored — see listSoftwareDeployments.
     return c.json(await listSoftwareDeployments({
       auth,
       permissions: c.get('permissions') as UserPermissions | undefined,
       orgId,
       status: query.status,
+      scheduleType: query.scheduleType,
+      createdFrom: query.createdFrom,
+      createdBefore: query.createdBefore,
       page,
       limit,
     }));
@@ -1563,7 +1678,9 @@ softwareRoutes.get(
       conditions.push(like(softwareInventory.name, `%${query.search}%`));
     }
 
-    const items = await db.select().from(softwareInventory)
+    const items = await db.select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
+      .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(and(...conditions))
       .orderBy(softwareInventory.name);
 
@@ -1598,7 +1715,9 @@ softwareRoutes.get(
       }
     }
 
-    const items = await db.select().from(softwareInventory)
+    const items = await db.select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
+      .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(eq(softwareInventory.deviceId, deviceId))
       .orderBy(softwareInventory.name);
 

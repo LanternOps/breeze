@@ -44,10 +44,6 @@ const ADJACENCY = /\{(?:i18n\.)?t\((['"])([^'"]+)\1\)\}\{/g;
  */
 const REVIEWED_ADJACENCIES = new Map<string, string>([
   [
-    'components/alerts/SuppressAlertDialog.tsx: suppressAlertDialog.howLongShould',
-    'value closes on an opening curly quote that wraps the alert title; no space wanted (the raw entity is #3964)',
-  ],
-  [
     'components/backup/SeedSeriesRow.tsx: seedSeries.outstanding',
     'followed by a template literal that starts with its own space: ` (12)`',
   ],

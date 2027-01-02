@@ -7,6 +7,7 @@ export function Switch({
   testId,
   ariaLabel,
   disabled,
+  title,
 }: {
   checked: boolean;
   onToggle: () => void;
@@ -17,6 +18,8 @@ export function Switch({
    *  would be a switch that silently does nothing. Defaults to enabled, so
    *  every pre-existing caller is unchanged. */
   disabled?: boolean;
+  /** Why it is disabled. */
+  title?: string;
 }) {
   return (
     <button
@@ -26,6 +29,7 @@ export function Switch({
       {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
       onClick={onToggle}
       disabled={disabled}
+      title={title}
       {...(testId ? { 'data-testid': testId } : {})}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition',

@@ -31,11 +31,9 @@ describe('preview feature labels', () => {
       name: 'Session recording link',
       description: "A link to a remote session's recording in session history.",
     });
-    expect(HIDDEN_FEATURE_LABELS.remote_multi_monitor).toEqual({
-      name: 'Display picker (viewer)',
-      description: 'Choose which display to view in the remote desktop viewer.',
-    });
+    // Generally available now: no label left behind.
     expect(Object.keys(HIDDEN_FEATURE_LABELS)).not.toContain('device_list_v2');
+    expect(Object.keys(HIDDEN_FEATURE_LABELS)).not.toContain('remote_multi_monitor');
   });
 
   it('reason bounds are 10 to 500, and the module is exported from the root barrel', () => {

@@ -122,7 +122,8 @@ export default function AgentSummaryCard({
   /** Standalone (not tool-grouped) chip/list label: combines tool + action
    *  since, unlike CapabilityPicker's nested rows, nothing else on this card
    *  names the tool a bare action label belongs to. */
-  const opLabel = (key: string): string => {
+  const opLabel = ({ key, label }: AgentPreviewDto['operations'][number]): string => {
+    if (label) return label;
     const { tool, action } = splitOpKey(key);
     return action === null ? toolLabel(tool) : `${toolLabel(tool)}: ${actionLabel(tool, action)}`;
   };
@@ -187,7 +188,7 @@ export default function AgentSummaryCard({
   let executesUnattendedText: string;
   if (preview.mode !== 'act') executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedNone');
   else if (unattendedOps.length === 0) executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedNoneAct');
-  else executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedList', { list: listFormat(unattendedOps.map((op) => opLabel(op.key))) });
+  else executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedList', { list: listFormat(unattendedOps.map(opLabel)) });
   if (anyPreauthorized) executesUnattendedText = `${executesUnattendedText} ${t('aiAgentsPage.summary.preauthorizedNote')}`;
   // Act-eligible but held back by a missing prerequisite (`run_script` with
   // no authorized script): the server already downgraded the outcome to an
@@ -280,7 +281,7 @@ export default function AgentSummaryCard({
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
               {mutatingOps.map((op) => (
                 <li key={op.key} className="flex items-center gap-1" data-testid={`agent-summary-chip-${op.key}`}>
-                  <span className={badgeClass(OUTCOME_TONE[op.outcome], { size: 'sm' })}>{opLabel(op.key)}</span>
+                  <span className={badgeClass(OUTCOME_TONE[op.outcome], { size: 'sm' })}>{opLabel(op)}</span>
                   {!op.withinCeiling && <span className={badgeClass('muted', { size: 'sm' })}>{notInCeilingLabel}</span>}
                 </li>
               ))}
@@ -315,7 +316,7 @@ export default function AgentSummaryCard({
           )}
           {scriptGatedOps.length > 0 && (
             <p className="mt-1 text-xs text-muted-foreground" data-testid="agent-summary-script-gate">
-              {t('aiAgentsPage.summary.scriptGateNote', { list: listFormat(scriptGatedOps.map((op) => opLabel(op.key))) })}
+              {t('aiAgentsPage.summary.scriptGateNote', { list: listFormat(scriptGatedOps.map(opLabel)) })}
             </p>
           )}
         </SummaryRow>

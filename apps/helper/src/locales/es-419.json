@@ -177,6 +177,9 @@
   "requests.form.sendGeneric": "Enviar a tu equipo de TI",
   "requests.form.sending": "Enviando…",
   "requests.form.cancel": "Cancelar",
+  "requests.form.nowBlocking": "Esto me impide trabajar.",
+  "requests.form.nowNotBlocking": "Esto no me impide trabajar.",
+  "requests.form.nowContact": "La mejor forma de contactarme: {contact}",
   "requests.thread.back": "Todas las solicitudes",
   "requests.thread.sent": "Enviaste esta solicitud · {time} · {number}",
   "requests.thread.startedBy": "{name} inició esta solicitud · {time} · {number}",
@@ -202,6 +205,7 @@
   "requests.badgeOne": "{count} solicitud con una respuesta nueva",
   "requests.badgeOther": "{count} solicitudes con respuestas nuevas",
   "requests.error.maybe_sent": "Es posible que ya se haya enviado. Revisa la conversación antes de volver a enviarlo.",
+  "requests.thread.earlierSent": "Ya se envió una versión anterior de esta solicitud. Lo que cambiaste está abajo y aún no se ha enviado.",
   "requests.thread.gone": "Esta solicitud ya no está disponible.",
   "requests.thread.backToList": "Volver a tus solicitudes",
   "requests.thread.newMessage": "Mensaje nuevo",
@@ -268,5 +272,6 @@
   "requests.shot.error.reconnecting": "Reconectando con tu cuenta. Inténtalo de nuevo en un momento.",
   "requests.shot.error.network": "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.",
   "requests.shot.error.failed": "La captura de pantalla no se envió.",
-  "requests.shot.error.capture_failed": "No se pudo tomar la captura de pantalla. Puedes pegar una o agregar un archivo."
+  "requests.shot.error.capture_failed": "No se pudo tomar la captura de pantalla. Puedes pegar una o agregar un archivo.",
+  "welcome.row.messagesHintNamed": "Cuando {partnerName} necesite avisarte algo, como un reinicio, aparecerá aquí con su nombre."
 }

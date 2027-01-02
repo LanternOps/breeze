@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock("../../stores/orgStore", () => ({
 
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner", orgId: null, partnerId: null })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: null } }),
 }));
 
 vi.mock("../../lib/permissions", () => ({
@@ -369,7 +371,9 @@ describe("M365TenantSection — availability ordering", () => {
     await renderSettled();
     expect(screen.queryByTestId("m365-legacy-disclosure")).not.toBeInTheDocument();
     expect(screen.getByText(/Failed to load connection \(500\): Boom/)).toBeVisible();
-    expect(screen.getByRole("button", { name: /Save & verify/i })).toBeVisible();
+    // The stored connection was not read, so there is Retry and no form.
+    expect(screen.getByTestId("m365-load-error-retry")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).toBeNull();
   });
 
   it("omits the precedence note when no consent connection exists, even with consent available", async () => {

@@ -11,9 +11,12 @@ import SystemPage, { parseSystemTab } from './SystemPage';
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/admin/system');
+  // jsdom has no layout; without a width the strip puts its tabs under More.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
 });
 
@@ -30,6 +33,16 @@ describe('parseSystemTab', () => {
 });
 
 describe('SystemPage', () => {
+  it('draws the shared tab strip: arrow keys move, and the open tab names its panel', () => {
+    render(<SystemPage />);
+    const first = screen.getByRole('tab', { name: 'Connections' });
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', first.id);
+    expect(first).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Deprecations' })).toHaveFocus();
+  });
+
   it('renders the page title and opens Connections by default', () => {
     render(<SystemPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'System' })).toBeTruthy();

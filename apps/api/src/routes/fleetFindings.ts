@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { zValidator } from '../lib/validation';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { authMiddleware, requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
   createRemediationRun,
@@ -13,6 +13,7 @@ import {
 } from '../services/fleetFindings/dispatch';
 import {
   applyFleetFindingLifecycle,
+  fleetFindingAuditName,
   getFleetFinding,
   getFleetFindingCounts,
   getRemediationRun,
@@ -20,7 +21,7 @@ import {
   type FleetFindingLifecycleAction,
 } from '../services/fleetFindings/query';
 import { enqueueRemediationDispatch } from '../jobs/fleetRemediationDispatch';
-import { PERMISSIONS } from '../services/permissions';
+import { hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { captureException } from '../services/sentry';
 
 export const fleetFindingsRoutes = new Hono();
@@ -180,7 +181,13 @@ fleetFindingsRoutes.get(
     const auth = c.get('auth');
     const { runId } = c.req.valid('param');
 
-    const run = await getRemediationRun(auth, runId);
+    // Parameters and output of a script run need `scripts:read`, as on the
+    // script pages.
+    const permissions = c.get('permissions') as UserPermissions | undefined;
+    const run = await getRemediationRun(auth, runId, {
+      canReadScripts: !!permissions
+        && hasPermission(permissions, PERMISSIONS.SCRIPTS_READ.resource, PERMISSIONS.SCRIPTS_READ.action),
+    });
     if (!run) {
       return c.json({ error: 'Remediation run not found' }, 404);
     }
@@ -222,18 +229,20 @@ fleetFindingsRoutes.post(
     const { id } = c.req.valid('param');
     const body = c.req.valid('json') as RemediateRequest;
 
+    // Registered in SELF_MANAGED_DB_CONTEXT_ROUTES: the run commits in this
+    // short block, before its jobs are queued. A worker reads it on its own
+    // connection within milliseconds.
     let result;
     try {
-      result = await createRemediationRun(auth, id, body);
+      result = await withAuthDbAccessContext(auth, () => createRemediationRun(auth, id, body));
     } catch (err) {
       if (err instanceof RemediationRequestError) {
-        return c.json({ error: err.message }, err.status);
+        return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status);
       }
       throw err;
     }
 
-    // The run + its `pending` targets are already committed at this point
-    // (createRemediationRun succeeded). If enqueueing the dispatch/poll jobs
+    // The run + its `pending` targets are already committed at this point. If enqueueing the dispatch/poll jobs
     // itself fails (e.g. Redis is down), that run would otherwise be
     // stranded forever — `queued` with targets nothing will ever pick up,
     // and no poll job to notice. Catch it, fail the run out explicitly
@@ -260,7 +269,7 @@ fleetFindingsRoutes.post(
       // enqueue failure. Report it and still return the 502 below: the caller
       // gets the same answer either way, but the stranded run is now visible.
       try {
-        await markRunDispatchFailed(result.runId);
+        await withAuthDbAccessContext(auth, () => markRunDispatchFailed(result.runId));
       } catch (markErr) {
         console.error(
           `[fleetFindings] Failed to mark run ${result.runId} dispatch-failed — run is stranded:`,
@@ -357,8 +366,10 @@ fleetFindingsRoutes.patch(
       action: `fleet_finding.${body.action}`,
       resourceType: 'fleet_finding',
       resourceId: result.finding.id,
-      resourceName: result.finding.title,
-      details: { notes: body.notes ?? null, newStatus: result.finding.status },
+      // The audit row carries the kind and the status. The title and the note
+      // stay on the finding.
+      resourceName: fleetFindingAuditName(result.finding.kind),
+      details: { noteProvided: !!body.notes, newStatus: result.finding.status },
     });
 
     return c.json(result.finding);

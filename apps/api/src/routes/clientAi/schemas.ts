@@ -87,6 +87,9 @@ export type ClientAiDlpConfig = z.infer<typeof clientAiDlpConfigSchema>;
 /** Spec §6 defaults: redact for financial/credential types; email/phone off. */
 export const CLIENT_AI_DLP_DEFAULT_BUILTINS = DEFAULT_DLP_CONFIG.builtins;
 
+/** The largest amount the budget columns hold (a Postgres integer). */
+const MAX_BUDGET_CENTS = 2_147_483_647;
+
 export const putPolicySchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -101,8 +104,8 @@ export const putPolicySchema = z
     writeApproval: z.enum(['ask', 'allow_auto']).optional(),
     /** Validated + normalized (defaults filled), plus the RE2 compile gate above. */
     dlpConfig: clientAiDlpConfigSchema.optional(),
-    dailyBudgetCents: z.number().int().min(0).nullable().optional(),
-    monthlyBudgetCents: z.number().int().min(0).nullable().optional(),
+    dailyBudgetCents: z.number().int().min(0).max(MAX_BUDGET_CENTS).nullable().optional(),
+    monthlyBudgetCents: z.number().int().min(0).max(MAX_BUDGET_CENTS).nullable().optional(),
     perUserMessagesPerMinute: z.number().int().min(1).max(600).optional(),
     orgMessagesPerHour: z.number().int().min(1).max(100000).optional(),
     retentionDays: z.number().int().min(1).max(3650).nullable().optional(),

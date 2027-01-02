@@ -15,7 +15,7 @@ const baseDevice = {
   id: 'device', orgId: 'org', status: 'online', orgType: 'customer', installIncarnation: 1,
   osType: 'windows', agentVersion: '1.0.0',
 };
-const baseRow = { id: 'release', type: 'release_containment', payload: { isolationId, generation: 2, reason: 'Operator release' }, createdBy: 'requester', deviceIncarnation: 1, submittedOrgId: 'org', deliverBy: new Date(Date.now() + 3600_000), bitlockerSuspend: false };
+const baseRow = { id: 'release', type: 'release_containment', payload: { isolationId, generation: 2, reason: 'Operator release' }, createdBy: 'requester', deviceIncarnation: 1, submittedOrgId: 'org', deliverBy: new Date(Date.now() + 3600_000), bitlockerSuspend: false, authorizationSubject: null };
 beforeEach(() => { vi.clearAllMocks(); mocks.trust.mockRejectedValue(new Error('trust unavailable')); mocks.active.mockResolvedValue([{ active: false }]); });
 describe('release containment claim exemption', () => {
   it.each(['requester_deactivated','org_drift','erased_org','quarantined','restricted_partner'])('delivers under %s', async gate => {

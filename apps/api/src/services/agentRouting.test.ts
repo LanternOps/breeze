@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const local = vi.hoisted(() => ({
   sockets: {
     isAgentConnected: vi.fn((_agentId: string) => false),
-    sendCommandToAgent: vi.fn((_agentId: string, _command: unknown) => false),
+    writeCommandToLocalSocket: vi.fn((_agentId: string, _command: unknown): unknown => 'not_connected'),
     disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string) => 'closed'),
     disconnectAgentCredentialGeneration: vi.fn((..._args: unknown[]) => 'closed'),
     getAgentPresenceEpoch: vi.fn(() => null),
@@ -60,6 +60,7 @@ import {
   dispatch,
   isOnline,
   otherSocketOwnersKnown,
+  sendIfConnected,
 } from './agentRouting';
 
 const { disconnectAgentCredentialGeneration, disconnectAgent } = local.sockets;
@@ -243,18 +244,41 @@ describe('dispatch and isOnline', () => {
   // The real socket map's answers are in agentRouting.parity.test.ts.
   it('with one API process, dispatch is the direct local send and never reaches the relay facade', async () => {
     const command = { id: 'c1', type: 'network_ping', payload: {} };
-    local.sockets.sendCommandToAgent.mockReturnValueOnce(true);
+    local.sockets.writeCommandToLocalSocket.mockReturnValueOnce('written');
     expect(await dispatch('agent-1', command)).toEqual({ status: 'sent', via: 'local' });
     expect(await dispatch('agent-1', command)).toEqual({ status: 'offline' });
-    expect(local.sockets.sendCommandToAgent).toHaveBeenCalledWith('agent-1', command);
+    expect(local.sockets.writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', command, { recordUnder: undefined });
     expect(dispatchCommandToAgent).not.toHaveBeenCalled();
   });
 
+  it('passes the claim of a row\'s command on to the write, for its delivery record (#14621)', async () => {
+    const command = { id: 'c1', type: 'wake_on_lan', payload: {} };
+    const recordUnder = new Date('2027-03-01T10:00:00.123Z');
+    local.sockets.isAgentConnected.mockReturnValue(true);
+    local.sockets.writeCommandToLocalSocket.mockReturnValue('written');
+    await dispatch('agent-1', command, { recordUnder });
+    await sendIfConnected('agent-1', command, { recordUnder });
+    expect(local.sockets.writeCommandToLocalSocket.mock.calls).toEqual([
+      ['agent-1', command, { recordUnder }], ['agent-1', command, { recordUnder }],
+    ]);
+  });
+
   it('dispatch never rejects: a local send that throws is infrastructure_error, as the facade answers it', async () => {
-    local.sockets.sendCommandToAgent.mockImplementationOnce(() => { throw new Error('boom'); });
+    local.sockets.writeCommandToLocalSocket.mockImplementationOnce(() => { throw new Error('boom'); });
     expect(await dispatch('agent-1', { id: 'c1', type: 'network_ping', payload: {} }))
       .toEqual({ status: 'infrastructure_error', message: 'local send threw: boom' });
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the write of a command that is recorded first; one that could not be recorded was not sent (#14621)', async () => {
+    const command = { id: 'c1', type: 'network_ping', payload: {} };
+    local.sockets.isAgentConnected.mockReturnValue(true);
+    local.sockets.writeCommandToLocalSocket.mockResolvedValueOnce('written').mockResolvedValueOnce('not_recorded')
+      .mockResolvedValueOnce('written').mockResolvedValueOnce('not_recorded');
+    expect(await dispatch('agent-1', command)).toEqual({ status: 'sent', via: 'local' });
+    expect(await dispatch('agent-1', command)).toMatchObject({ status: 'infrastructure_error' });
+    expect(await sendIfConnected('agent-1', command)).toBe('delivered');
+    expect(await sendIfConnected('agent-1', command)).toBe('not_delivered');
   });
 
   it.each([

@@ -38,6 +38,10 @@ func handleBackupStop(h *Heartbeat, cmd Command) tools.CommandResult {
 	return forwardToBackupHelper(h, cmd, backupipc.BackupStopForwardTimeout)
 }
 
+// Six five-minute download stall windows allow retries and cleanup,
+// preserving the legacy silent wait while progress extends it indefinitely.
+const restoreIdleTimeout = 30 * time.Minute
+
 func handleBackupRestore(h *Heartbeat, cmd Command) tools.CommandResult {
-	return forwardToBackupHelper(h, cmd, 30*time.Minute)
+	return forwardToBackupHelper(h, cmd, restoreIdleTimeout)
 }

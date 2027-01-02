@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mutable state the mocked hooks/store read from, so each test can vary the
@@ -9,15 +9,18 @@ const state = vi.hoisted(() => ({
   defaultOwnerScope: 'organization' as 'organization' | 'partner',
   currentOrgId: 'org-1' as string | null,
   organizations: [] as Array<{ id: string; name: string }>,
+  allOrgs: false,
   partnerId: 'partner-1',
+  permissions: [] as { resource: string; action: string }[],
 }));
+
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-      selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+    (selector: (s: { user: { canManagePartnerWide?: boolean; permissions: typeof state.permissions } }) => unknown) =>
+      selector({ user: { canManagePartnerWide: state.canManagePartnerWide, permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -31,11 +34,18 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (
-    selector: (s: { currentOrgId: string | null; organizations: Array<{ id: string; name: string }> }) => unknown,
-  ) => selector({ currentOrgId: state.currentOrgId, organizations: state.organizations }),
+    selector: (s: Record<string, unknown>) => unknown,
+  ) => selector({
+    currentOrgId: state.currentOrgId,
+    organizations: state.organizations,
+    allOrgs: state.allOrgs,
+    organizationsLoaded: state.organizations.length > 0,
+    error: null,
+  }),
 }));
 
 vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'unresolved' }),
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: state.partnerId }),
   loginPathWithNext: () => '/login',
 }));
@@ -66,16 +76,23 @@ const PARTNER_WIDE_FIELD = {
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 };
 
+const tableRow = (id: string) => screen.findByTestId(`custom-fields-table-row-${id}`);
+const openMenu = async (id: string) => fireEvent.click(within(await tableRow(id)).getByTestId(`custom-fields-menu-${id}`));
+
 beforeEach(() => {
   vi.clearAllMocks();
+  window.location.hash = '';
+  window.localStorage.clear();
+  state.permissions = [{ resource: 'devices', action: 'write' }];
   state.canManagePartnerWide = undefined;
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';
   state.currentOrgId = 'org-1';
   state.organizations = [];
+  state.allOrgs = false;
   state.partnerId = 'partner-1';
-  fetchMock.mockImplementation(async (url: string) => {
-    if (String(url).startsWith('/custom-fields?')) {
+  fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+    if (String(url) === '/custom-fields' && !opts?.method) {
       return jsonResponse({ data: [PARTNER_WIDE_FIELD], total: 1 });
     }
     return jsonResponse({ data: PARTNER_WIDE_FIELD }, 201);
@@ -85,10 +102,7 @@ beforeEach(() => {
 describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('shows All organizations exactly once on a partner-wide row (column only, no name badge)', async () => {
     render(<CustomFieldsPage />);
-    const orgCell = await screen.findByTestId('custom-field-org');
-    expect(orgCell).toHaveTextContent('All organizations');
-    expect(screen.queryByTestId('custom-field-all-orgs-badge')).toBeNull();
-    const row = orgCell.closest('tr')!;
+    const row = await tableRow(PARTNER_WIDE_FIELD.id);
     expect(row.textContent!.match(/All organizations/g)).toHaveLength(1);
   });
 
@@ -108,7 +122,8 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('toasts success when a delete succeeds', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTestId('custom-field-delete'));
+    await openMenu(PARTNER_WIDE_FIELD.id);
+    fireEvent.click(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`));
     fireEvent.click(await screen.findByRole('button', { name: /delete field/i }));
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
@@ -118,17 +133,15 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('hides Edit and Delete on a partner-wide row from a user who cannot manage partner-wide state', async () => {
     state.canManagePartnerWide = false;
     render(<CustomFieldsPage />);
-    await screen.findByTestId('custom-field-org');
-    expect(screen.queryByTestId('custom-field-edit')).toBeNull();
-    expect(screen.queryByTestId('custom-field-delete')).toBeNull();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).queryAllByRole('button')).toEqual([]);
   });
 
   it('shows Edit and Delete on a partner-wide row to a user who can manage partner-wide state', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    await screen.findByTestId('custom-field-org');
-    expect(screen.getByTestId('custom-field-edit')).toBeInTheDocument();
-    expect(screen.getByTestId('custom-field-delete')).toBeInTheDocument();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    await openMenu(PARTNER_WIDE_FIELD.id);
+    expect(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`)).toBeInTheDocument();
   });
 
   it('does not offer the partner-wide owner option to a user who cannot manage it', async () => {
@@ -253,12 +266,8 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     });
   });
 
-  // The org context can be genuinely unresolved (loading, or a partner-scope
-  // user who hasn't picked an org yet) when currentOrgId is null. Sending a
-  // literal { orgId: null } would fail createCustomFieldRequestSchema (orgId
-  // is .optional(), not .nullable()) and reproduce this PR's own 403 bug
-  // under that race — the key must be omitted entirely instead.
-  it('omits orgId rather than sending a literal null when the org context is unresolved', async () => {
+  // Without an organization the route would create the field for all of them.
+  it('does not send a create for one organization while no organization is known', async () => {
     state.canManagePartnerWide = false;
     state.currentOrgId = null;
     render(<CustomFieldsPage />);
@@ -269,15 +278,35 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /create field/i }));
 
-    await waitFor(() => {
-      const createCall = fetchMock.mock.calls.find(
-        ([url, opts]) => url === '/custom-fields' && (opts as RequestInit | undefined)?.method === 'POST',
-      );
-      expect(createCall).toBeTruthy();
-      const body = JSON.parse(String((createCall![1] as RequestInit).body));
-      expect(body.orgId).toBeUndefined();
-      expect('orgId' in body).toBe(false);
-    });
+    // There is no picker here, so the message must not ask to choose.
+    expect(await screen.findByText(/The organization could not be determined/)).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-field-owner-org-select')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('with all organizations in view, asks which organization and creates the field for that one', async () => {
+    state.canManagePartnerWide = true;
+    state.defaultOwnerScope = 'partner';
+    state.currentOrgId = null;
+    state.allOrgs = true;
+    state.organizations = [{ id: 'org-2', name: 'Globex' }, { id: 'org-1', name: 'Acme' }];
+    render(<CustomFieldsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    expect(screen.queryByTestId('custom-field-owner-org-select')).toBeNull();
+    fireEvent.click(screen.getByTestId('custom-field-owner-org'));
+    fireEvent.change(screen.getByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Contract Tier' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    expect(await screen.findByText('Choose the organization this field is for.')).toBeInTheDocument();
+    const posts = () => fetchMock.mock.calls.filter(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST');
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('custom-field-owner-org-select'), { target: { value: 'org-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const body = JSON.parse(String((posts()[0]![1] as RequestInit).body));
+    expect(body).toMatchObject({ ownerScope: 'organization', orgId: 'org-2' });
+    expect(body).not.toHaveProperty('partnerId');
   });
 });
 
@@ -297,8 +326,8 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
   };
 
   beforeEach(() => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith('/custom-fields?')) {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (String(url) === '/custom-fields' && !opts?.method) {
         return jsonResponse({ data: [LEGACY_DROPDOWN_FIELD], total: 1 });
       }
       return jsonResponse({ data: LEGACY_DROPDOWN_FIELD }, 200);
@@ -307,7 +336,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('populates choice label/value from legacy string entries when editing', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
 
     const labelInputs = await screen.findAllByPlaceholderText('Label');
     const valueInputs = screen.getAllByPlaceholderText('Value');
@@ -317,7 +346,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('does not wipe legacy choices on save when they are untouched', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
     await screen.findAllByPlaceholderText('Label');
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
@@ -342,7 +371,31 @@ describe('CustomFieldsPage organization column (#7122)', () => {
     state.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
     fetchMock.mockImplementation(async () => jsonResponse({ data: [PARTNER_WIDE_FIELD, ORG_FIELD], total: 2 }));
     render(<CustomFieldsPage />);
-    const cells = await screen.findAllByTestId('custom-field-org');
-    expect(cells.map((c) => c.textContent)).toEqual(['All organizations', 'Globex']);
+    expect(await tableRow(PARTNER_WIDE_FIELD.id)).toHaveTextContent('All organizations');
+    expect(within(await tableRow(ORG_FIELD.id)).getByText('Globex')).toBeInTheDocument();
+    expect(within(await tableRow(ORG_FIELD.id)).queryByRole('link')).toBeNull();
+  });
+
+  it('leads from the name to the organization for someone who may open it', async () => {
+    state.permissions = [{ resource: 'organizations', action: 'read' }];
+    state.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [ORG_FIELD], total: 1 }));
+    render(<CustomFieldsPage />);
+    expect(within(await tableRow(ORG_FIELD.id)).getByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/org-2');
+  });
+});
+
+describe('CustomFieldsPage limits that contradict each other', () => {
+  it('says so and sends nothing', async () => {
+    state.isPartnerScope = false;
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Rack units' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Number/ }));
+    fireEvent.change(screen.getByLabelText(/^Minimum Value/), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText(/^Maximum Value/), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    expect(await screen.findByText('The minimum cannot be larger than the maximum.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
 });

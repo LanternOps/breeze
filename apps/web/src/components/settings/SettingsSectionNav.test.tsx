@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Building2, Shield, Ticket } from 'lucide-react';
 import '@/lib/i18n';
+
+const navigateToMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
 import SettingsSectionNav, { type SettingsNavGroup } from './SettingsSectionNav';
 
@@ -90,6 +93,8 @@ describe('SettingsSectionNav (#9168)', () => {
   });
 
   describe('link items (#9787)', () => {
+    beforeEach(() => navigateToMock.mockReset());
+
     const linkGroups: SettingsNavGroup[] = [
       {
         label: 'Comms',
@@ -113,21 +118,23 @@ describe('SettingsSectionNav (#9168)', () => {
       expect(onNavigate).not.toHaveBeenCalled();
     });
 
-    it('select option for a link item assigns location and leaves the selection unchanged', () => {
+    it('select option for a link item opens it through navigateTo, which asks for unsaved work, and leaves the selection unchanged', () => {
       const onNavigate = vi.fn();
-      const assign = vi.fn();
-      const original = window.location;
-      Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } });
-      try {
-        render(<SettingsSectionNav groups={linkGroups} activeKey="company" onNavigate={onNavigate} selectId="nav-select" testIdPrefix="nav" />);
-        const select = screen.getByRole('combobox') as HTMLSelectElement;
-        fireEvent.change(select, { target: { value: 'ticketing' } });
-        expect(assign).toHaveBeenCalledWith('/settings/ticketing');
-        expect(onNavigate).not.toHaveBeenCalled();
-        expect(select.value).toBe('company');
-      } finally {
-        Object.defineProperty(window, 'location', { configurable: true, value: original });
-      }
+      render(<SettingsSectionNav groups={linkGroups} activeKey="company" onNavigate={onNavigate} selectId="nav-select" testIdPrefix="nav" />);
+      const select = screen.getByRole('combobox') as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: 'ticketing' } });
+      expect(navigateToMock).toHaveBeenCalledWith('/settings/ticketing');
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(select.value).toBe('company');
+    });
+
+    it('select option for a section that leaves the page goes through the page, which asks its own question', () => {
+      const onNavigate = vi.fn();
+      const items = [linkGroups[0]!.items[0]!, { ...linkGroups[0]!.items[1]!, leavesPage: true }];
+      render(<SettingsSectionNav groups={[{ label: 'Comms', items }]} activeKey="company" onNavigate={onNavigate} selectId="nav-select" />);
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ticketing' } });
+      expect(onNavigate).toHaveBeenCalledWith('ticketing');
+      expect(navigateToMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { hasSlaTarget, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
-import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
+import { BACKUP_HEALTH_SORTS, EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
@@ -20,6 +20,10 @@ import {
   LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE,
   SMB_VAULT_UNSUPPORTED_MESSAGE,
 } from '../../services/localStoreTargets';
+
+export const idParamSchema = z.object({ id: z.string().guid() });
+export const deviceIdParamSchema = z.object({ deviceId: z.string().guid() });
+export const snapshotIdParamSchema = z.object({ snapshotId: z.string().guid() });
 
 const queryBoolean = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -238,7 +242,8 @@ export const jobListSchema = z.object({
   deviceId: z.string().optional(),
   date: z.string().optional(),
   from: z.string().optional(),
-  to: z.string().optional()
+  to: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional()
 });
 
 export const snapshotListSchema = z.object({
@@ -335,6 +340,8 @@ export const verificationListSchema = z.object({
   backupJobId: z.string().optional(),
   verificationType: z.enum(['integrity', 'test_restore']).optional(),
   status: z.enum(['pending', 'running', 'passed', 'failed', 'partial']).optional(),
+  /** Failed and partial checks that no later passed check of the same device and kind has replaced. */
+  currentFailures: queryBoolean.optional(),
   from: z.string().optional(),
   to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional()
@@ -356,10 +363,16 @@ export const backupHealthDevicesQuerySchema = z.object({
   source: csvEnum(['breeze', 'provider'] as const).optional(),
   health: csvEnum(['healthy', 'warning', 'critical', 'unknown'] as const).optional(),
   status: csvEnum([...EXTERNAL_BACKUP_STATUSES] as unknown as [string, ...string[]]).optional(),
+  /** The last result and the age of the newest backup, as the summary counts them (`byStatus`, `byRecency`). */
+  lastStatus: csvEnum([...EXTERNAL_BACKUP_STATUSES] as unknown as [string, ...string[]]).optional(),
+  recency: csvEnum(['under_24h', 'under_48h', 'over_48h', 'never'] as const).optional(),
   withBackup: queryBoolean.optional(),
   search: z.string().trim().max(200).optional(),
   cursor: z.string().max(4096).optional(),
   limit: z.coerce.number().int().min(1).max(BACKUP_HEALTH_MAX_LIMIT).optional(),
+  /** Without it the rows come by name, and `order` changes nothing. */
+  sort: z.enum(BACKUP_HEALTH_SORTS).optional(),
+  order: z.enum(['asc', 'desc']).optional(),
 });
 
 export const recoveryReadinessQuerySchema = z.object({
@@ -752,35 +765,67 @@ export const slaEventsQuerySchema = z.object({
   configId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
   eventType: z.string().optional(),
+  /** Not resolved yet, or resolved. Without it: both. */
+  state: z.enum(['open', 'resolved']).optional(),
   from: z.string().optional(),
   to: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 // ── DR plan schemas ────────────────────────────────────────────────────────
 
-export const drPlanCreateSchema = z.object({
-  name: z.string().min(1).max(200),
-  description: z.string().max(2000).optional(),
-  rpoTargetMinutes: z.number().int().min(1).optional(),
-  rtoTargetMinutes: z.number().int().min(1).optional(),
-});
-
-export const drPlanUpdateSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  description: z.string().max(2000).optional(),
-  status: z.enum(['draft', 'active', 'archived']).optional(),
-  rpoTargetMinutes: z.number().int().min(1).optional(),
-  rtoTargetMinutes: z.number().int().min(1).optional(),
-});
+// In every DR plan and group body, `null` clears an optional value and an
+// omitted key leaves it as it is.
+const drPlanDescriptionSchema = z.string().max(2000).nullable().optional();
+const drPlanTargetMinutesSchema = z.number().int().min(1).nullable().optional();
 
 export const drGroupCreateSchema = z.object({
   name: z.string().min(1).max(200),
   sequence: z.number().int().min(0).optional(),
-  dependsOnGroupId: z.string().guid().optional(),
+  dependsOnGroupId: z.string().guid().nullable().optional(),
   devices: z.array(z.string().guid()).optional(),
   restoreConfig: drRestoreConfigSchema.optional(),
-  estimatedDurationMinutes: z.number().int().min(0).optional(),
+  estimatedDurationMinutes: z.number().int().min(0).nullable().optional(),
+});
+
+/** Most groups one plan-create request may carry. */
+export const DR_PLAN_CREATE_GROUPS_MAX = 200;
+
+/**
+ * A group sent together with its new plan. No group has an id yet, so the
+ * predecessor is named by its position in the same list. Strict, so a
+ * `dependsOnGroupId` sent here is refused instead of dropped.
+ */
+const drPlanCreateGroupSchema = drGroupCreateSchema
+  .omit({ dependsOnGroupId: true })
+  .extend({ dependsOnIndex: z.number().int().min(0).nullable().optional() })
+  .strict();
+
+export const drPlanCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  description: drPlanDescriptionSchema,
+  rpoTargetMinutes: drPlanTargetMinutesSchema,
+  rtoTargetMinutes: drPlanTargetMinutesSchema,
+  groups: z.array(drPlanCreateGroupSchema).max(DR_PLAN_CREATE_GROUPS_MAX).optional(),
+}).superRefine((plan, ctx) => {
+  plan.groups?.forEach((group, index) => {
+    if (typeof group.dependsOnIndex === 'number' && group.dependsOnIndex >= index) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'dependsOnIndex must be the position of an earlier group in this request',
+        path: ['groups', index, 'dependsOnIndex'],
+      });
+    }
+  });
+});
+
+export const drPlanUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  description: drPlanDescriptionSchema,
+  status: z.enum(['draft', 'active', 'archived']).optional(),
+  rpoTargetMinutes: drPlanTargetMinutesSchema,
+  rtoTargetMinutes: drPlanTargetMinutesSchema,
 });
 
 export const drGroupUpdateSchema = z.object({
@@ -794,12 +839,16 @@ export const drGroupUpdateSchema = z.object({
 
 export const drExecutionTriggerSchema = z.object({
   executionType: z.enum(['rehearsal', 'failover', 'failback']),
+  // The `updatedAt` of the plan the caller read. A plan changed since then is not started.
+  updatedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const drExecutionsQuerySchema = z.object({
   planId: z.string().guid().optional(),
   status: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  // The `page.nextCursor` of an earlier answer: go on with the executions older than that page.
+  cursor: z.string().min(1).max(512).optional(),
 });
 
 // ── Local vault schemas ─────────────────────────────────────────────────────

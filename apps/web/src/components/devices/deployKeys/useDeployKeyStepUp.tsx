@@ -2,12 +2,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError, handleActionError } from '../../../lib/runAction';
 import { mintStepUpGrant } from '../../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../../lib/submitOnEnter';
 import { discoverReauthTier, ReauthDiscoveryError } from '../../../lib/reauthTier';
 import type { ReauthTier } from '../../settings/StepUpPrompt';
 import '../../../lib/i18n';
 
 /** The step-up operations of the holding area's key tab (routes/auth/schemas.ts). */
-export type DeployKeyStepUpOperation = 'deploy_key_mint' | 'deploy_key_rotate' | 'pre_assignment_enable';
+export type DeployKeyStepUpOperation =
+  | 'deploy_key_mint'
+  | 'deploy_key_rotate'
+  | 'pre_assignment_enable'
+  | 'holding_area_technician_access_enable';
 
 export interface DeployKeyStepUpRequest {
   operation: DeployKeyStepUpOperation;
@@ -40,7 +46,11 @@ function isStepUpRequired(err: unknown): boolean {
  * `run` resolves true when the request went through, false otherwise (the
  * prompt opened, or it failed and runAction already said why).
  */
-export function useDeployKeyStepUp(testIdPrefix: string): {
+/**
+ * `introKey` names the line under the prompt's heading that says why the action
+ * needs a second factor; the key tab's default speaks of enrolling machines.
+ */
+export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.stepUp.intro'): {
   run: (request: DeployKeyStepUpRequest) => Promise<boolean>;
   prompt: ReactNode;
   pending: boolean;
@@ -112,7 +122,7 @@ export function useDeployKeyStepUp(testIdPrefix: string): {
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        if (live.current) setError(err instanceof Error ? err.message : t('deployKeys.stepUp.failed'));
+        if (live.current) setError(stepUpErrorMessage(t, err, tier === 'totp', t('deployKeys.stepUp.failed')));
         return;
       }
       if (!live.current) return;
@@ -146,7 +156,7 @@ export function useDeployKeyStepUp(testIdPrefix: string): {
       className="space-y-2 rounded-md border border-primary/40 p-3"
     >
       <p id={`${testIdPrefix}-stepup-heading`} className="text-sm font-medium">{t('deployKeys.stepUp.heading')}</p>
-      <p className="text-xs text-muted-foreground">{t('deployKeys.stepUp.intro')}</p>
+      <p className="text-xs text-muted-foreground" data-testid={`${testIdPrefix}-stepup-intro`}>{t(/* i18n-dynamic */ introKey)}</p>
       {tier === 'password' ? (
         <p role="alert" className="text-sm text-destructive">{t('deployKeys.stepUp.noFactor')}</p>
       ) : tier === 'totp' ? (
@@ -160,6 +170,7 @@ export function useDeployKeyStepUp(testIdPrefix: string): {
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+            onKeyDown={submitOnEnter(code.length === 6, () => void confirm())}
             disabled={busy}
           />
         </label>

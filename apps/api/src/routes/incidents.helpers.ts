@@ -48,6 +48,11 @@ export function appendTimeline(
   return [...timeline, entry];
 }
 
+/** An incident for an answer that does not carry its timeline. */
+export function withoutTimeline<T extends { timeline: unknown }>({ timeline: _timeline, ...rest }: T): Omit<T, 'timeline'> {
+  return rest;
+}
+
 export function normalizeTimelineWithSort(value: unknown): IncidentTimelineEntry[] {
   const timeline = asTimeline(value);
   return [...timeline].sort((a, b) => a.at.localeCompare(b.at));
@@ -139,6 +144,30 @@ export async function getIncidentWithOrgCheck(incidentId: string, auth: AuthCont
     .limit(1);
 
   return incident ?? null;
+}
+
+/**
+ * `getIncidentWithOrgCheck` for a writer: the same row under the same access
+ * conditions, locked until the transaction ends. `timeline` is written whole,
+ * so a writer reads it under this lock and cannot lose another one's entry.
+ */
+export async function lockIncidentForCaller(
+  tx: Pick<typeof db, 'select'>,
+  incidentId: string,
+  auth: AuthContext
+) {
+  const [incident] = await tx
+    .select()
+    .from(incidents)
+    .where(and(...incidentAccessConditions(incidentId, auth)))
+    .limit(1)
+    .for('update');
+  return incident ?? null;
+}
+
+/** Who did a step, for the metadata of an entry whose actor is `user`. */
+export function timelineAuthor(auth: AuthContext): { userId: string; userName: string } {
+  return { userId: auth.user.id, userName: auth.user.name };
 }
 
 export type IncidentFeedSource = 'breeze' | 'huntress' | 's1' | EdrProviderKey;

@@ -36,7 +36,7 @@ func handedOffHarness(t *testing.T) (*Heartbeat, *atomic.Int32, string) {
 
 	root := t.TempDir()
 	h := newResultSubmitHeartbeat(srv.URL)
-	h.backupOutbox = newBackupResultOutbox(root)
+	h.resultOutbox = newResultOutbox(root)
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	if h.seenCommands == nil {
 		h.seenCommands = make(map[string]time.Time)
@@ -59,7 +59,7 @@ func TestProcessCommandDoesNotDeliverAHandedOffResult(t *testing.T) {
 	if left := jsonFilesIn(t, journal); len(left) != 1 {
 		t.Fatalf("journal = %v, want the entry kept for a restart to report", left)
 	}
-	if got := flushAll(t, h.backupOutbox); len(got) != 0 {
+	if got := flushAll(t, h.resultOutbox); len(got) != 0 {
 		t.Fatalf("handed-off result went to the outbox: %+v", got)
 	}
 }

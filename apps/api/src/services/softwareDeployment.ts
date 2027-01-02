@@ -20,6 +20,7 @@ import { buildInstallScriptPayload, type InstallScriptPayload } from './installS
 import {
   agentSupportsInstallScripts,
   agentUpdateRequiredInstallMessage,
+  MIN_AGENT_VERSION_INSTALL_SCRIPTS,
   stripUnsupportedDetectionClauses,
   versionNeedsInstallScriptSupport,
 } from './softwareInstallAgentSupport';
@@ -95,6 +96,12 @@ export interface CreateSoftwareDeploymentInput {
    * it on the very next pass, 15 minutes later).
    */
   softwarePolicyId?: string;
+  /**
+   * #13183: the fleet request (`POST /software/deployment-requests`) this row
+   * belongs to. Set only by `createSoftwareDeploymentFromRequest` on a fleet
+   * request's behalf; every other caller omits it and the row stores NULL.
+   */
+  requestId?: string | null;
   /**
    * #7187 — create every row but push nothing; the result carries a
    * `deliver()` that pushes the live devices' commands. For a caller whose
@@ -1308,7 +1315,7 @@ export async function buildAndDispatchSoftwareInstalls(
               ? `: ${[...variableFailureReasons][0]}`
               : '')
           : agentVersionFailureCount > 0 && scriptOsFailureCount === 0
-            ? `No target device runs a new enough agent: ${agentUpdateRequiredInstallMessage()}`
+            ? `No target device runs a new enough agent. Update the agent to ${MIN_AGENT_VERSION_INSTALL_SCRIPTS} or newer.`
           : scriptOsFailureCount > 0 && agentVersionFailureCount === 0
             ? `No target device runs this version's supported OS (${scriptOs ?? 'none declared'})`
           : agentVersionFailureCount > 0
@@ -1344,6 +1351,7 @@ export async function createSoftwareDeployment(
     targetType,
     targetIds,
     softwarePolicyId,
+    requestId,
   } = input;
 
   // Mirrors the DB CHECK (software_deployments_one_target_chk): a deployment
@@ -1432,6 +1440,7 @@ export async function createSoftwareDeployment(
       options: storedOptions,
       dependencyFingerprint,
       softwarePolicyId: softwarePolicyId ?? null,
+      requestId: requestId ?? null,
     })
     .returning();
 

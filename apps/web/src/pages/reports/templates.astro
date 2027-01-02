@@ -2,12 +2,15 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import ReportTemplates from '../../components/reports/ReportTemplates';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
 ---
 
 <DashboardLayout titleKey="titles.reportsTemplates">
   <Breadcrumbs client:load items={[
-    { label: 'Reports', href: '/reports' },
-    { label: 'Templates' }
+    { label: tServer(locale, 'titles.reports'), href: '/reports' },
+    { label: tServer(locale, 'titles.reportsTemplates') }
   ]} />
   <div class="mt-6">
     <ReportTemplates client:only="react" />

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let scope: "system" | "partner" | "organization" | null = "partner";
@@ -18,6 +18,7 @@ const orgState = vi.hoisted(() => ({
 // Mock authScope so we can drive the Distributors-tab scope gate.
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 // The QuickBooks sub-tab and panel are gated on `accounting:read`, and the
@@ -71,6 +72,7 @@ vi.mock("./M365CustomerGraphReadCard", () => ({
     "conditional_access_blocked",
     "consent_provider_error",
     "user_consent_blocked",
+    "admin_roles_claim_missing",
     "admin_role_required",
     "tenant_mismatch",
     "tenant_already_bound",
@@ -110,6 +112,7 @@ vi.mock("./M365CustomerGraphActionsCard", () => ({
     "conditional_access_blocked",
     "consent_provider_error",
     "user_consent_blocked",
+    "admin_roles_claim_missing",
     "admin_role_required",
     "tenant_mismatch",
     "tenant_already_bound",
@@ -200,6 +203,7 @@ vi.mock("../../stores/helpStore", () => ({
 
 import IntegrationsPage from "./IntegrationsPage";
 import { orgSwitchKeptHash } from "../../lib/orgSwitch";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Entries in the page's navigation list (desktop). The select that replaces it
 // below md carries the same entries.
@@ -217,6 +221,7 @@ const PUBLIC_RESULTS = [
   "conditional_access_blocked",
   "consent_provider_error",
   "user_consent_blocked",
+  "admin_roles_claim_missing",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",
@@ -232,6 +237,8 @@ const PUBLIC_RESULTS = [
   // W03: the identity callback parks at the confirm-tenant interstitial.
   "confirm-tenant",
 ] as const;
+
+giveTabsRoom();
 
 describe("IntegrationsPage — M365 coexistence", () => {
   beforeEach(() => {
@@ -927,6 +934,21 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     expect(window.location.hash).toBe("#stripe");
   });
 
+  // The lists inside a panel keep their search, order and page behind the key of the entry.
+  it.each([
+    ["#quickbooks&q=acme&page=2", "stub-quickbooks"],
+    ["#xero&q=acme", "stub-xero"],
+    ["#accounting&sort=name", "stub-quickbooks"],
+    ["#distributors&companies.size=50&companies.q=acme", "stub-pax8"],
+    ["#pax8&companies.q=acme", "stub-pax8"],
+  ])("opens the panel of %s, as the link without the state of its lists does", async (hash, panel) => {
+    providersBody = PROVIDERS_BOTH;
+    window.history.replaceState({}, "", `/integrations${hash}`);
+    render(<IntegrationsPage />);
+    expect(await screen.findByTestId(panel)).toBeTruthy();
+    expect(window.location.hash).toBe(hash);
+  });
+
   it("does not open an unconfigured provider's panel through its hash", async () => {
     window.history.replaceState({}, "", "/integrations#xero");
     render(<IntegrationsPage />);
@@ -1092,6 +1114,17 @@ describe("IntegrationsPage — scope bar (#9318)", () => {
     window.history.replaceState({}, "", "/integrations");
   });
 
+  it.each(["#psa", "#psa&connections.q=desk&tickets.page=2"])("opens the PSA tab at %s: its lists keep their state behind the tab", (hash) => {
+    window.history.replaceState({}, "", `/integrations${hash}`);
+    render(<IntegrationsPage />);
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#psa");
+    // As Back does it, from another tab.
+    act(() => { window.history.replaceState({}, "", "/integrations#unifi"); window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#unifi");
+    act(() => { window.history.replaceState({}, "", `/integrations${hash}`); window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(document.querySelector('a[aria-current="page"]')).toHaveAttribute("href", "#psa");
+  });
+
   it("names the org being configured and follows the org store", () => {
     const view = render(<IntegrationsPage />);
     expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("Contoso Ltd");
@@ -1217,6 +1250,119 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
     expect(screen.queryByTestId("integrations-nav-status-psa")).toBeNull();
     // Accessible name carries the count, not a bare number.
     expect(navLink(/Huntress/)).toHaveAccessibleName(/Open problems: 1/);
+  });
+
+  describe("after a repair", () => {
+    const answer = (list: unknown[]) => new Response(JSON.stringify({ data: list, truncated: false }), { status: 200 });
+    let open: () => Promise<Response>;
+    let recent: (() => Promise<Response>) | null;
+    // A read younger than ten seconds is not repeated for a return.
+    const comeBack = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      recent = null;
+      open = async () => answer([incident({ id: "a" })]);
+      const base = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) =>
+        url.includes("/connection-health/incidents?status=open")
+          ? open()
+          : recent && url.includes("/connection-health/incidents?status=recent") ? recent() : base(url, ...rest),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const badge = () => screen.queryByTestId("integrations-nav-status-huntress");
+
+    it("drops the old problem from the list and the overview when another entry is opened, without a spinner", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      let release: (r: Response) => void = () => undefined;
+      open = () => new Promise<Response>((resolve) => { release = resolve; });
+      fireEvent.click(navLink(/UniFi/));
+      fireEvent.click(navLink(/Connection health/));
+      expect(screen.queryByTestId("connection-health-loading")).toBeNull();
+      expect(badge()).toBeInTheDocument();
+      await act(async () => release(answer([])));
+      await waitFor(() => expect(badge()).toBeNull());
+      expect(screen.getByTestId("connection-health-empty")).toBeInTheDocument();
+    });
+
+    it("reads again when the person comes back to the window, and once a minute while it is open", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      open = async () => answer([]);
+      await comeBack();
+      await waitFor(() => expect(badge()).toBeNull());
+
+      open = async () => answer([incident({ id: "b" })]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      await waitFor(() => expect(badge()).toBeInTheDocument());
+    });
+
+    it("keeps the last list when a later read fails", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      const failing = vi.fn(async () => new Response("{}", { status: 500 }));
+      open = failing;
+      await comeBack();
+      expect(failing).toHaveBeenCalledTimes(1);
+      expect(badge()).toBeInTheDocument();
+      expect(screen.queryByTestId("connection-health-error")).toBeNull();
+    });
+
+    it("reads once for one return, and not again within ten seconds", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      const reads = vi.fn(async () => answer([]));
+      open = reads;
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(reads).not.toHaveBeenCalled(); // the page was read a moment ago
+      await comeBack(); // visibilitychange and focus
+      expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps what was recently resolved when only that part of a later read fails", async () => {
+      const row = incident({ id: "r", displayName: "Repaired Pax8", resolvedAt: new Date().toISOString(), resolution: "recovered" });
+      recent = async () => answer([row]);
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      const toggle = await screen.findByTestId("connection-health-recent-toggle");
+      open = async () => answer([]);
+      recent = async () => new Response("{}", { status: 500 });
+      await comeBack();
+      await waitFor(() => expect(badge()).toBeNull());
+      expect(toggle).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("connection-health-recent-toggle"));
+      expect(screen.getByText("Repaired Pax8")).toBeInTheDocument();
+    });
+
+    it("does not let an older answer replace a newer one", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      let releaseOld: (r: Response) => void = () => undefined;
+      open = () => new Promise<Response>((resolve) => { releaseOld = resolve; });
+      await comeBack();
+      open = async () => answer([]);
+      await comeBack();
+      await waitFor(() => expect(badge()).toBeNull());
+      await act(async () => releaseOld(answer([incident({ id: "a" })])));
+      expect(badge()).toBeNull();
+    });
+
+    it("says when a repaired connection leaves the list", async () => {
+      render(<IntegrationsPage />);
+      expect(await screen.findByTestId("connection-health-next-check")).toHaveTextContent(
+        "A repaired connection leaves this list once two checks in a row have found it working. This can take two hours or more.",
+      );
+    });
   });
 
   it("carries the same entries and counts in the narrow-screen select", async () => {

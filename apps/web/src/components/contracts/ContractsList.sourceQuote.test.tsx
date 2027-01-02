@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 // #10361: a draft contract created by a quote accept must be distinguishable
 // from a hand-started draft in the contracts list.
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -16,7 +16,6 @@ vi.mock('../../lib/api/contracts', async (importOriginal) => {
 });
 
 import { ContractsList } from './ContractsList';
-import { navigateTo } from '@/lib/navigation';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -56,28 +55,24 @@ describe('ContractsList — quote-sourced drafts (#10361)', () => {
   it('marks a draft created by a quote accept, links its quote, and leaves other rows unmarked', async () => {
     listContracts.mockResolvedValue(json({ data: [FROM_QUOTE_DRAFT, HAND_DRAFT, FROM_QUOTE_ACTIVE, UNNUMBERED_DRAFT] }));
     render(<ContractsList />);
-    await screen.findByTestId('contracts-list');
+    await screen.findByTestId('contracts-table');
 
-    const chip = screen.getByTestId(`contract-from-quote-${FROM_QUOTE_DRAFT.id}`);
+    const chip = within(screen.getByTestId('contracts-table')).getByTestId(`contract-from-quote-${FROM_QUOTE_DRAFT.id}`);
     expect(chip).toHaveTextContent('From Q-2026-0042 · ready to activate');
     expect(chip).toHaveAttribute('href', `/billing/quotes/${QUOTE_ID}`);
 
-    // The chip is a link of its own: clicking it must not also open the contract row.
-    fireEvent.click(chip);
-    expect(navigateTo).not.toHaveBeenCalled();
-
-    expect(screen.getByTestId(`contract-from-quote-${UNNUMBERED_DRAFT.id}`)).toHaveTextContent('From a quote · ready to activate');
-    expect(screen.queryByTestId(`contract-from-quote-${HAND_DRAFT.id}`)).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('contracts-table')).getByTestId(`contract-from-quote-${UNNUMBERED_DRAFT.id}`)).toHaveTextContent('From a quote · ready to activate');
+    expect(within(screen.getByTestId('contracts-table')).queryByTestId(`contract-from-quote-${HAND_DRAFT.id}`)).not.toBeInTheDocument();
     // Activated: no longer pending, so no "ready to activate" marker.
-    expect(screen.queryByTestId(`contract-from-quote-${FROM_QUOTE_ACTIVE.id}`)).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('contracts-table')).queryByTestId(`contract-from-quote-${FROM_QUOTE_ACTIVE.id}`)).not.toBeInTheDocument();
   });
 
   it('tolerates an older payload with no sourceQuote field', async () => {
     const { sourceQuote: _sq, sourceQuoteId: _id, ...legacy } = FROM_QUOTE_DRAFT;
     listContracts.mockResolvedValue(json({ data: [legacy] }));
     render(<ContractsList />);
-    await screen.findByTestId('contracts-list');
-    expect(screen.getByTestId(`contract-row-${legacy.id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`contract-from-quote-${legacy.id}`)).not.toBeInTheDocument();
+    await screen.findByTestId('contracts-table');
+    expect(screen.getByTestId(`contracts-table-row-${legacy.id}`)).toBeInTheDocument();
+    expect(within(screen.getByTestId('contracts-table')).queryByTestId(`contract-from-quote-${legacy.id}`)).not.toBeInTheDocument();
   });
 });

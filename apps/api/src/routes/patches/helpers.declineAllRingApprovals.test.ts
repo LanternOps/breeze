@@ -49,8 +49,8 @@ function boundParams(query: unknown): unknown[] {
 }
 
 // upsertPatchApproval's INSERT binds, in order: partnerId, patchId, ringId,
-// status, approvedBy, approvedAt, deferUntil, notes, NIL_UUID (the
-// ON CONFLICT COALESCE fallback). ringId is the 3rd bound value (index 2).
+// status, approvedBy, approvedAt, deferUntil, notes. ringId is the 3rd bound
+// value (index 2).
 const RING_ID_PARAM_INDEX = 2;
 
 describe('declineAllRingApprovals (#5585)', () => {

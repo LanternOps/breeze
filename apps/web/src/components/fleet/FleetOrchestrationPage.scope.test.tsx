@@ -70,9 +70,13 @@ describe('Fleet page stat strip follows the switcher', () => {
     setSwitcher(ORG_B);
 
     await waitFor(() => expect(h.fetchWithAuth.mock.calls.length).toBe(firstRound * 2));
-    // No stat request opts out of the switcher's organization: fetchWithAuth
-    // adds it to each (no skipOrgIdInjection / orgIdOverride).
-    for (const call of h.fetchWithAuth.mock.calls) expect(call[1]).toBeUndefined();
+    // No stat request leaves the switcher's organization out: fetchWithAuth adds
+    // it (no skipOrgIdInjection / orgIdOverride), and the policy reads name it.
+    h.fetchWithAuth.mock.calls.forEach(([path, options], i) => {
+      if (!String(path).startsWith('/configuration-policies')) return expect(options).toBeUndefined();
+      expect(options).toEqual({ skipOrgIdInjection: true });
+      expect(String(path)).toContain(`appliesToOrgId=${i < firstRound ? ORG_A : ORG_B}`);
+    });
   });
 
   it('waits for the switcher to resolve before loading the stat strip', async () => {
@@ -85,8 +89,8 @@ describe('Fleet page stat strip follows the switcher', () => {
     setSwitcher(ORG_A);
 
     await waitFor(() => expect(screen.queryByTestId('fleet-stats-loading')).not.toBeInTheDocument());
-    // One round of the nine stat endpoints (maintenance included: one org is picked).
-    expect(h.fetchWithAuth).toHaveBeenCalledTimes(9);
+    // One round of the ten stat reads (maintenance included: one org is picked).
+    expect(h.fetchWithAuth).toHaveBeenCalledTimes(10);
   });
 
   it('drops a late stat answer for the previous organization', async () => {
@@ -97,9 +101,9 @@ describe('Fleet page stat strip follows the switcher', () => {
       const mine = path === '/groups' ? ++round : round;
       if (path === '/groups' && mine === 1) {
         await firstGate;
-        return json({ data: [1, 2, 3, 4, 5, 6, 7] }); // org A: 7 groups
+        return json({ data: [], total: 7 }); // org A: 7 groups
       }
-      if (path === '/groups') return json({ data: [1, 2] }); // org B: 2 groups
+      if (path === '/groups') return json({ data: [], total: 2 }); // org B: 2 groups
       return json({ data: [] });
     });
     render(<FleetOrchestrationPage />);

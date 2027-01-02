@@ -34,7 +34,7 @@ The integration is **read-only**. Breeze reads backup status from the provider; 
 ## Connecting Cove
 
 <Steps>
-1. Go to **Integrations** and open the **Backup** tab. (The old address `/settings/integrations/backup` redirects here.)
+1. Go to **Settings → Integrations** and open the **Backup** tab. (The old address `/settings/integrations/backup` redirects here.)
 2. Click **Add connection** and choose **Cove Data Protection**.
 3. Enter a **Connection name** (for example, *Main Cove account*). For **Cove partner name**, enter the name of the customer the API user was created under, exactly as Cove shows it. Enter the API user's login name in **API user login name** and its token in **API user token**.
 4. Optionally turn on **Show the provider name in the client portal**. It is off by default, so customer-facing views use the generic label *Managed cloud backup* instead of the vendor name.
@@ -59,7 +59,7 @@ The card also shows the last sync time, customer and device counts, how many dev
 <BetaNote feature="backup_provider_dropsuite" />
 
 <Steps>
-1. Go to **Integrations**, open the **Backup** tab, click **Add connection** and choose **NinjaOne SaaS Backup (Dropsuite)** as the **Provider**.
+1. Go to **Settings → Integrations**, open the **Backup** tab, click **Add connection** and choose **NinjaOne SaaS Backup (Dropsuite)** as the **Provider**.
 2. Enter a **Connection name** (for example, *Main NinjaOne SaaS Backup account*).
 3. Enter the **Reseller token**, the **Authentication token** and the **API URL**. All three are required. The API URL is regional: copy it from the **API Settings** page in the vendor's console (for example, `https://dropsuite.us/api/`, `https://dropsuite-au.com/api/`, `https://dropsuite.ca/api/` or `https://dropsuite.uk/api/`).
 4. Optionally turn on **Show the provider name in the client portal**, as for Cove.
@@ -76,7 +76,7 @@ A NinjaOne SaaS Backup connection card and its customer mapping table count **wo
 
 <Steps>
 1. In x360Portal, go to **Settings → API Keys** and create an API key with both **x360Recover** and **Billing** ticked. The key is shown once, so copy it.
-2. In Breeze, go to **Integrations**, open the **Backup** tab, click **Add connection** and choose **Axcient x360Recover** as the **Provider**.
+2. In Breeze, go to **Settings → Integrations**, open the **Backup** tab, click **Add connection** and choose **Axcient x360Recover** as the **Provider**.
 3. Enter a **Connection name** (for example, *Main Axcient account*) and paste the key into **API key**. There is no base URL field.
 4. Optionally turn on **Show the provider name in the client portal**, as for Cove.
 5. Save. As with Cove, Breeze checks the key before anything is created.
@@ -159,7 +159,7 @@ To avoid noise from one bad poll, an alert is raised only when the **same condit
 
 ## Where Provider Data Appears
 
-- **Backup overview → Backup health.** One table of every managed device plus every device the provider reports, with status, last successful backup, data sources, selected and used size, errors and the 28-day history. Filter by health, by source (Breeze or provider), or search by device or organization. Summary counts show coverage, provider-only endpoints and SaaS accounts (Microsoft 365 / Google Workspace). Partner users in **all-organizations** mode see this health view across every organization.
+- **Backup overview → Backup health.** One table of every managed device plus every device the provider reports, with status, last successful backup, data sources, selected and used size, errors and the 28-day history. Filter by health, by source (Breeze or provider), or search by device or organization. Choose a part of the *Status* or *Last successful backup* summary to list exactly the devices it counts; the filter then stands above the table, where you can remove it. Summary counts show coverage, provider-only endpoints and SaaS accounts (Microsoft 365 / Google Workspace). Partner users in **all-organizations** mode see this health view across every organization.
 - **Device → Backup tab.** An **External backup** card sits above Breeze's own backup sections, showing the Cove device name, status, last successful backup, last session, provider customer, data sources, sizes, errors and the 28-day history.
 - **Attention items.** A device covered by a recent provider backup is no longer listed as overdue.
 - **Microsoft 365 and Google Workspace workloads.** In backup health, these rows are labelled by workload (for example, *OneDrive backup*) and counted under **SaaS accounts**, never as devices or endpoints. They cannot be linked to a device.

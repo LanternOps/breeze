@@ -41,7 +41,7 @@ describe('useAgentToolCatalog', () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ data: CATALOG })));
     vi.mocked(listFlows).mockResolvedValueOnce({
       flows: [
-        { slug: 'tier1', triggerType: 'manual', effectiveTier: 1 },
+        { slug: 'tier1', name: 'My flow (v2)', triggerType: 'manual', effectiveTier: 1 },
         { slug: 'tier2', triggerType: 'manual', effectiveTier: 2 },
         { slug: 'untiered', triggerType: 'manual', effectiveTier: null },
         { slug: 'scheduled', triggerType: 'schedule', effectiveTier: 1 },
@@ -53,7 +53,7 @@ describe('useAgentToolCatalog', () => {
 
     await waitFor(() => expect(result.current.catalog?.tools.some((t) => t.name.startsWith('flow__'))).toBe(true));
     const catalog = result.current.catalog!;
-    expect(catalog.tools.filter((t) => t.name.startsWith('flow__')).map((t) => t.name)).toEqual(['flow__tier1']);
+    expect(catalog.tools.filter((t) => t.name.startsWith('flow__')).map((t) => [t.name, t.label])).toEqual([['flow__tier1', 'My flow (v2)']]);
     expect(entriesToSelection(['flow__tier1'], catalog)).toEqual({ selected: new Set(['flow__tier1']), unrecognised: [] });
   });
 

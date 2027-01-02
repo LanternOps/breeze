@@ -74,10 +74,8 @@ type builtRunResult struct {
 type runBuilder struct{ commandID string }
 
 func (b runBuilder) finishBackupRun(job *backup.BackupJob, err error, syncVault func(string)) builtRunResult {
-	var id string
 	var index memoryResultIndex
 	if job != nil && job.Snapshot != nil {
-		id = job.Snapshot.ID
 		var encodeErr error
 		index, encodeErr = newMemoryResultIndex(job.Snapshot.Files)
 		if encodeErr != nil {
@@ -85,10 +83,17 @@ func (b runBuilder) finishBackupRun(job *backup.BackupJob, err error, syncVault 
 		}
 	}
 	built := b.buildBackupRunResult(job, err, index)
-	if built.result.Success && id != "" && syncVault != nil {
-		go syncVault(id)
-	}
+	built.startVaultSync(job, syncVault)
 	return built
+}
+
+func (built *builtRunResult) startVaultSync(job *backup.BackupJob, syncVault func(string)) {
+	if !built.result.Success || syncVault == nil || job == nil || job.Snapshot == nil {
+		return
+	}
+	if snap := job.Snapshot; snap.ID != "" && !snap.IsLaterCheckpoint() {
+		go syncVault(snap.ID)
+	}
 }
 
 func (b runBuilder) runEncodingFailure(runErr, encodeErr error) builtRunResult {
@@ -104,7 +109,7 @@ func (b runBuilder) buildBackupRunResult(job *backup.BackupJob, err error, index
 		return b.fitRunResult(raw, int64(len(raw.Stdout)), nil)
 	}
 	// Keep the manifest source unchanged. Only this copy has a placeholder.
-	summary := *withoutSecurityDescriptorTable(job)
+	summary := *withoutManifestTables(job)
 	snap := *summary.Snapshot
 	snap.Files = []backup.SnapshotFile{}
 	summary.Snapshot = &snap
@@ -148,4 +153,7 @@ func (b runBuilder) fitRunResult(raw backupipc.BackupCommandResult, size int64, 
 // Only the current dispatch receives this result, even when a queued
 // command reuses a cancellation context. Nothing is added to the IPC type.
 type runResultKey struct{}
-type runDelivery struct{ built *builtRunResult }
+type runDelivery struct {
+	built *builtRunResult
+	job   *backup.BackupJob
+}

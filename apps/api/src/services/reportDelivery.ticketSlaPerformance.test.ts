@@ -17,6 +17,7 @@ vi.mock('./email', () => ({
 import { emailReportRun } from './reportDelivery';
 import { emptyTicketSlaPerformanceSummary, type TicketSlaPerformanceSummary } from '@breeze/shared';
 import type { ReportBranding } from '@breeze/shared/reportPdf';
+import { pdfText } from '../__tests__/pdfText';
 
 const branding: ReportBranding = { name: 'Breeze', logoDataUrl: null, logoAspect: null };
 
@@ -58,7 +59,7 @@ describe('emailReportRun: ticket_sla_performance attachment', () => {
     expect(pdf?.filename).toMatch(/ticket_sla_performance/);
     expect(pdf?.content.byteLength).toBeGreaterThan(0);
 
-    const text = pdf!.content.toString('latin1');
+    const text = pdfText(pdf!.content);
     // Text only the designed renderer draws, and the notes it must carry.
     expect(text).toContain('Service Level Performance');
     expect(text).toContain('What this measures');

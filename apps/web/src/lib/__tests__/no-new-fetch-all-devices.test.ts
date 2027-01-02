@@ -1,8 +1,8 @@
 /**
  * Guard: no new caller of `fetchAllDevices` (lib/devicesFetch.ts).
  * It walks the whole device list into memory, which is the truncation and cost
- * problem the shared device list (DeviceListView) replaces. The two callers
- * below are the only ones allowed; the set may shrink, never grow.
+ * problem the shared device list (DeviceListView) replaces. The one caller
+ * below is the only one allowed; the set may shrink, never grow.
  * Spec: docs/superpowers/specs/web-ui/2026-12-11-shared-list-component-spec.md section 3.15.
  */
 import { readFileSync } from 'node:fs';
@@ -12,10 +12,7 @@ import { listSourceFiles, stripComments, WEB_SRC } from './uiCoherenceGuard';
 
 const DEFINITION = 'lib/devicesFetch.ts';
 
-const ALLOWED_CALLERS = [
-  'components/devices/DevicesPage.tsx',
-  'components/integrations/unifi/unifiHelpers.ts',
-];
+const ALLOWED_CALLERS = ['components/integrations/unifi/unifiHelpers.ts'];
 
 /** An import of the name, or a call to it. Run on comment-stripped source. */
 export function callsFetchAllDevices(strippedSource: string): boolean {
@@ -26,7 +23,7 @@ export function callsFetchAllDevices(strippedSource: string): boolean {
 }
 
 describe('no-new-fetch-all-devices', () => {
-  it('is called only from the two allowed files', () => {
+  it('is called only from the one allowed file', () => {
     const callers = listSourceFiles()
       .filter((rel) => rel !== DEFINITION)
       .filter((rel) => callsFetchAllDevices(stripComments(readFileSync(join(WEB_SRC, rel), 'utf8'))));

@@ -1,14 +1,20 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useId, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { Dialog } from '../shared/Dialog';
+import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
+import { fetchWithAuth } from '@/stores/auth';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { ScheduleButton } from '../scripts/schedule/ScheduleButton';
+import type { ScheduleBlock } from '../scripts/schedule/scheduleRules';
 import { RunContextChip, RunContextSelect, isRunContextValue, launchRunContextFor } from '../common/RunContext';
 
 export type ScriptLanguage = 'powershell' | 'bash' | 'python' | 'cmd';
@@ -43,11 +49,14 @@ export type Script = {
 type ScriptPickerModalProps = {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => void;
+  /** `false`: the choice was not taken and the caller has said why; the picker then stays open. */
+  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => unknown;
   deviceHostname?: string;
+  /** How many devices the script runs on, named when there is no single `deviceHostname`. */
+  deviceCount?: number;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
-  // runAs=user when the device reports on-demand helper lifecycle.
+  // runs as the logged-in user when the device reports on-demand helper lifecycle.
   deviceId?: string;
   helperLifecycleMode?: 'always-on' | 'on-demand' | null;
   /**
@@ -68,10 +77,45 @@ type ScriptPickerModalProps = {
   /**
    * The organization whose scripts are offered (#14310): a list pinned to an
    * organization other than the switcher's (an organization record) runs
-   * scripts on that organization's devices. Absent = the switcher's scope.
+   * scripts on that organization's devices. Null: a list over every
+   * organization, whatever the switcher names. Absent = the switcher's scope.
    */
-  orgId?: string;
+  orgId?: string | null;
+  /**
+   * Adds **Schedule…** to each script and to the parameter step (#15666).
+   * Absent = no such button. The host stores the choice and leaves the page;
+   * until then the picker stays open with what was typed.
+   */
+  schedule?: {
+    blockFor(script: Script): ScheduleBlock | null;
+    /** The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over. */
+    onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
+    busy: boolean;
+    /** What the host does with the press, or why the last one did not leave the page. */
+    message: string | null;
+    note?: string;
+  };
+  /** Why nothing can run now: shown once, and the run controls are disabled. */
+  runBlocked?: string;
 };
+
+/** Reasons that do not depend on the script: one text for all buttons. */
+const SHARED_BLOCKS: ReadonlySet<ScheduleBlock> = new Set<ScheduleBlock>(['no_permission', 'several_owners', 'partner_forbidden']);
+
+/**
+ * #3705: the parameter step puts Run Script where the pressed button was, or near
+ * it, and valid defaults would run at once. So the second half of the double click
+ * or double tap that opened the step is swallowed, as after an item of an
+ * ActionMenu. A key reports 0 and arms nothing.
+ */
+function guardStepOpenedBy(event: ReactMouseEvent) {
+  if (event.detail === 0) return;
+  armGestureTailGuard();
+  // Older browsers send a click without its pointer type.
+  const by = (event.nativeEvent as PointerEvent).pointerType
+    || (window.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
+  if (by !== 'mouse') armTouchTailGuard(event);
+}
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
   powershell: { label: 'PowerShell', color: 'bg-blue-500/20 text-blue-700', icon: 'PS' },
@@ -85,16 +129,28 @@ export default function ScriptPickerModal({
   onClose,
   onSelect,
   deviceHostname,
+  deviceCount,
   deviceOs,
   deviceId,
   helperLifecycleMode,
   showRunAsSelector = true,
-  orgId
+  orgId,
+  schedule,
+  runBlocked
 }: ScriptPickerModalProps) {
   const { t } = useTranslation('devices');
+  const { t: tScripts } = useTranslation('scripts');
+  const runBlockedId = useId();
+  const scheduleBlockId = useId();
+  // `busy` and `message` of the host can be those of an earlier dialog, or be about
+  // another script: they count only after a press for what is on screen.
+  const [schedulePressed, setSchedulePressed] = useState(false);
+  useEffect(() => setSchedulePressed(false), [isOpen]);
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
+  // An answer of an older read never replaces a newer one.
+  const readSeq = useRef(0);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   // #13076 — the run context starts from the script's SAVED value, mapped the
@@ -111,19 +167,26 @@ export default function ScriptPickerModal({
   const [runAsChoice, setRunAsChoice] = useState<ScriptRunAsSelection | null>(null);
   // The parameter step's context, prefilled for the selected script and bound
   // to it: a hand-made change survives Back + re-selecting the same script, and
-  // a different script starts again from its own saved value.
-  const [scriptRunAs, setScriptRunAs] = useState<{ scriptId: string; value: ScriptRunAsSelection } | null>(null);
+  // a different script starts again from its own saved value. Its session starts
+  // from the one chosen in the list.
+  const [scriptRunAs, setScriptRunAs] = useState<
+    { scriptId: string; value: ScriptRunAsSelection; sessionId?: number } | null
+  >(null);
 
   // RDS session targeting: only offered for a single on-demand device when
   // running as the logged-in user. All sessions (incl. disconnected) are
   // selectable for scripts — a process keeps running in a disconnected session.
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  // The session chosen in the list, for every script that runs as the user.
   const [targetSessionId, setTargetSessionId] = useState<number | undefined>();
   const sessionTargetEligible = showRunAsSelector && helperLifecycleMode === 'on-demand' && !!deviceId;
   // The session for a run in `runAs`: only a user run on an eligible device
-  // carries one (the API refuses it for anything else).
-  const sessionFor = (runAs: ScriptRunAsSelection) =>
-    sessionTargetEligible && runAs === 'user' ? targetSessionId : undefined;
+  // carries one (the API refuses it for anything else), and only one that the
+  // dropdown lists, so that what is sent is what is shown.
+  const sessionFor = (runAs: ScriptRunAsSelection, sessionId: number | undefined) =>
+    sessionTargetEligible && runAs === 'user' && liveSessions.some((session) => session.sessionId === sessionId)
+      ? sessionId
+      : undefined;
 
   // Parameter step state
   const [view, setView] = useState<'list' | 'params'>('list');
@@ -131,9 +194,12 @@ export default function ScriptPickerModal({
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [paramError, setParamError] = useState<string | undefined>();
 
-  // Whichever control is on screen decides whether the session dropdown shows.
+  // Whichever control is on screen decides whether a session can be chosen.
+  // "Script default" is a user run for the scripts saved that way.
   const visibleRunAs = view === 'params' ? scriptRunAs?.value ?? null : runAsChoice;
-  const showSessionTarget = sessionTargetEligible && visibleRunAs === 'user';
+  const showSessionTarget = isOpen && sessionTargetEligible
+    && (visibleRunAs === 'user'
+      || (visibleRunAs === null && scripts.some((script) => launchRunContextFor(script.runAs) === 'user')));
 
   useEffect(() => {
     if (isOpen) {
@@ -166,13 +232,21 @@ export default function ScriptPickerModal({
   }, [showSessionTarget, deviceId, canListLiveSessions]);
 
   async function fetchScripts() {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
-      setError(undefined);
+      setError(null);
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
-      const { data: scriptList } = await fetchAllScripts({ includeSystem: true, ...(orgId ? { orgId } : {}) });
+      const { data: scriptList } = await fetchAllScripts({
+        includeSystem: true,
+        ...(orgId ? { orgId } : {}),
+        ...(orgId === null
+          ? { fetcher: (url, init) => fetchWithAuth(url, { ...init, skipOrgIdInjection: true }) }
+          : {}),
+      });
+      if (seq !== readSeq.current) return;
 
       // Transform scripts
       const transformedScripts: Script[] = scriptList
@@ -193,14 +267,14 @@ export default function ScriptPickerModal({
         }));
 
       setScripts(transformedScripts);
+      setLoading(false);
     } catch (err) {
-      // fetchAllScripts throws the failed Response, not an Error.
-      if (err instanceof Response) {
-        setError(t('scriptPickerModal.errors.fetch'));
-        return;
-      }
-      setError(err instanceof Error ? err.message : t('scriptPickerModal.errors.load'));
-    } finally {
+      if (seq !== readSeq.current) return;
+      // fetchAllScripts throws the failed Response, not an Error: its status says what failed.
+      const failure = loadErrorFromThrown(err instanceof Response ? { status: err.status } : err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!failure) return;
+      setError(failure);
       setLoading(false);
     }
   }
@@ -229,7 +303,17 @@ export default function ScriptPickerModal({
     });
   }, [scripts, query, categoryFilter, deviceOs]);
 
-  const handleSelect = (script: Script) => {
+  // Nothing else starts while the host works on a press of Schedule….
+  const scheduling = schedulePressed && (schedule?.busy ?? false);
+  const runDisabled = Boolean(runBlocked) || scheduling;
+
+  const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+    setSchedulePressed(true);
+    schedule?.onSchedule(script, runAs, parameters);
+  };
+
+  const handleSelect = (script: Script, event: ReactMouseEvent, action: 'run' | 'schedule' = 'run') => {
+    setSchedulePressed(false);
     const runAs = runAsChoice ?? launchRunContextFor(script.runAs);
 
     // The parameter STEP is gated on the whole definition list: a fully-bound
@@ -238,10 +322,11 @@ export default function ScriptPickerModal({
     // fires the instant they click the row. Only a script with no parameters
     // at all runs straight through.
     if (!script.parameters || script.parameters.length === 0) {
-      // Only a session the operator could see here: the list-step dropdown
-      // shows for an explicit "Logged-in user" alone, so a session left over
-      // from another script's parameter step must not ride along.
-      onSelect(script, runAs, undefined, runAsChoice === 'user' ? sessionFor(runAs) : undefined);
+      if (action === 'schedule') {
+        handOver(script, runAs, undefined);
+        return;
+      }
+      if (onSelect(script, runAs, undefined, sessionFor(runAs, targetSessionId)) === false) return;
       onClose();
       return;
     }
@@ -265,14 +350,11 @@ export default function ScriptPickerModal({
     }
     setParamValues(defaults);
     if (scriptRunAs?.scriptId !== script.id) {
-      setScriptRunAs({ scriptId: script.id, value: runAs });
-      // A session picked on another script's parameter step belongs to that
-      // script; one picked on the list step (explicit "Logged-in user") is the
-      // operator's list-level choice and stays.
-      if (runAsChoice !== 'user') setTargetSessionId(undefined);
+      setScriptRunAs({ scriptId: script.id, value: runAs, sessionId: sessionFor(runAs, targetSessionId) });
     }
     setSelectedScript(script);
     setParamError(undefined);
+    guardStepOpenedBy(event);
     setView('params');
   };
 
@@ -283,19 +365,19 @@ export default function ScriptPickerModal({
   // where both halves are known. Advisory only: the server gate is
   // authoritative and the operator may still submit.
   const paramRunAs: ScriptRunAsSelection = scriptRunAs?.value ?? 'system';
+  const paramSessionId = sessionFor(paramRunAs, scriptRunAs?.sessionId);
   const secretsBlocked = hasSecretParameters(selectedScript?.parameters)
-    && secretsBlockedForRun({ runAs: paramRunAs, targetSessionId: sessionFor(paramRunAs) });
+    && secretsBlockedForRun({ runAs: paramRunAs, targetSessionId: paramSessionId });
 
-  const sessionTargetProp = sessionTargetEligible
-    ? {
-        sessions: liveSessions,
-        value: targetSessionId ?? null,
-        onChange: (value: number | null) => setTargetSessionId(value ?? undefined),
-        testId: 'script-session-target',
-      }
-    : undefined;
+  const sessionTargetFor = (value: number | undefined, choose: (sessionId: number | undefined) => void) => ({
+    sessions: liveSessions,
+    value: value ?? null,
+    onChange: (next: number | null) => choose(next ?? undefined),
+    testId: 'script-session-target',
+  });
 
   const handleBack = () => {
+    setSchedulePressed(false);
     setSelectedScript(null);
     setParamValues({});
     setParamError(undefined);
@@ -304,14 +386,44 @@ export default function ScriptPickerModal({
 
   const handleRunScript = () => {
     if (!selectedScript?.parameters) return;
-    const error = validateParameters(selectedScript.parameters, paramValues);
+    const error = validateParameters(selectedScript.parameters, paramValues, tScripts);
     if (error) {
       setParamError(error);
       return;
     }
-    onSelect(selectedScript, paramRunAs, paramValues, sessionFor(paramRunAs));
+    if (onSelect(selectedScript, paramRunAs, paramValues, paramSessionId) === false) return;
     onClose();
   };
+
+  const handleSchedule = () => {
+    if (!selectedScript?.parameters) return;
+    const error = validateParameters(selectedScript.parameters, paramValues, tScripts);
+    setParamError(error ?? undefined);
+    setSchedulePressed(false);
+    if (!error) handOver(selectedScript, paramRunAs, paramValues);
+  };
+
+  // The texts of both steps that belong to no single row: why nothing runs, why
+  // nothing can be scheduled, and what became of the last press.
+  const firstBlock = (scripts[0] && schedule?.blockFor(scripts[0])) ?? null;
+  const sharedBlock = firstBlock && SHARED_BLOCKS.has(firstBlock) ? firstBlock : null;
+  const stepBlock = !schedule
+    ? null
+    : view === 'params'
+      ? selectedScript && schedule.blockFor(selectedScript)
+      : sharedBlock;
+  const pressAnswer = schedulePressed ? schedule?.message : null;
+  const notices = (schedule || runBlocked) && (
+    <div className="px-6 text-sm text-muted-foreground [&:has(p)]:space-y-1 [&:has(p)]:border-b [&:has(p)]:py-3" data-testid="script-picker-notices">
+      {runBlocked && <p id={runBlockedId} className="text-foreground">{runBlocked}</p>}
+      {schedule?.note && <p>{schedule.note}</p>}
+      <div id={scheduleBlockId}>
+        {stepBlock && <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${stepBlock}`)}</p>}
+      </div>
+      {/* Always there, so that a text is read out when it appears. */}
+      <div role="status">{pressAnswer && <p className="text-foreground">{pressAnswer}</p>}</div>
+    </div>
+  );
 
   return (
     <Dialog open={isOpen} onClose={onClose} title={t('scriptPickerModal.title')} maxWidth="2xl" className="max-h-[80vh] overflow-hidden flex flex-col">
@@ -321,9 +433,11 @@ export default function ScriptPickerModal({
           <div className="flex items-center justify-between border-b px-6 py-4">
             <div>
               <h2 className="text-lg font-semibold">{t('scriptPickerModal.title')}</h2>
-              {deviceHostname && (
+              {(deviceHostname || deviceCount) && (
                 <p className="text-sm text-muted-foreground">
-                  {t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })}
+                  {deviceHostname
+                    ? t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })
+                    : t('scriptPickerModal.runOnDevices', { count: deviceCount })}
                 </p>
               )}
             </div>
@@ -363,36 +477,54 @@ export default function ScriptPickerModal({
                   ))}
                 </select>
               )}
-              {showRunAsSelector && (
-                <RunContextSelect
-                  id="script-picker-run-as"
-                  showLabel
-                  value={runAsChoice}
-                  onChange={(next) => {
-                    setRunAsChoice(next);
-                    // A new list-level decision supersedes one made for a
-                    // script, session included.
-                    setScriptRunAs(null);
-                    setTargetSessionId(undefined);
-                  }}
-                  allowScriptDefault
-                  testId="script-run-as"
-                  sessionTarget={sessionTargetProp}
-                />
-              )}
             </div>
+            {/* In a row of its own: its hints are wide and would take the width of the search field. */}
+            {showRunAsSelector && (
+              <RunContextSelect
+                id="script-picker-run-as"
+                className="mt-2"
+                showLabel
+                value={runAsChoice}
+                onChange={(next) => {
+                  setRunAsChoice(next);
+                  // A new list-level decision supersedes one made for a
+                  // script, session included.
+                  setScriptRunAs(null);
+                  setTargetSessionId(undefined);
+                }}
+                allowScriptDefault
+                disabled={scheduling}
+                testId="script-run-as"
+                // "Script default" names no identity, so it asks for a session
+                // only when there is one to choose.
+                sessionTarget={showSessionTarget && (runAsChoice === 'user' || liveSessions.length > 0)
+                  ? sessionTargetFor(targetSessionId, (sessionId) => {
+                      setTargetSessionId(sessionId);
+                      // Like the identity: a new list-level choice supersedes a script's own.
+                      setScriptRunAs(null);
+                    })
+                  : undefined}
+              />
+            )}
           </div>
+
+          {notices}
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4">
+            <StateRegion label={t('scriptPickerModal.title')}>
             {loading ? (
-              <div className="flex items-center justify-center py-12">
+              <div className="flex items-center justify-center py-12" data-state-loading="">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             ) : error ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {error}
-              </div>
+              <LoadErrorState
+                error={error}
+                onRetry={() => void fetchScripts()}
+                title={t('scriptPickerModal.errors.load')}
+                size="sm"
+                testId="script-picker-error"
+              />
             ) : filteredScripts.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 {scripts.length === 0 ? t('scriptPickerModal.empty') : t('scriptPickerModal.emptySearch')}
@@ -408,13 +540,19 @@ export default function ScriptPickerModal({
                   // device — a fully-bound script would look parameterless.
                   const runtimeCount = runtimeParameters(script.parameters).length;
                   const boundCount = (script.parameters?.length ?? 0) - runtimeCount;
-                  return (
+                  const row = (
                     <button
                       key={script.id}
                       type="button"
                       data-testid={`script-picker-row-${script.id}`}
-                      onClick={() => handleSelect(script)}
-                      className="flex w-full items-start gap-3 rounded-lg border p-4 text-left transition hover:bg-muted/50"
+                      onClick={(event) => handleSelect(script, event)}
+                      disabled={runDisabled}
+                      aria-describedby={runBlocked ? runBlockedId : undefined}
+                      className={cn(
+                        'flex w-full items-start gap-3 rounded-lg p-4 text-left transition hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-60',
+                        // Beside Schedule… the frame is around both buttons.
+                        schedule ? 'min-w-0 flex-1' : 'border'
+                      )}
                     >
                       <div className={cn(
                         'flex h-8 w-8 shrink-0 items-center justify-center rounded text-xs font-bold',
@@ -474,15 +612,33 @@ export default function ScriptPickerModal({
                       <Play className="h-4 w-4 shrink-0 text-muted-foreground" />
                     </button>
                   );
+                  if (!schedule) return row;
+                  const block = schedule.blockFor(script);
+                  return (
+                    <div key={script.id} className="flex flex-col rounded-lg border sm:flex-row sm:items-center">
+                      {row}
+                      <div className="px-4 pb-4 sm:py-4 sm:pl-0">
+                        <ScheduleButton
+                          testId={`script-picker-schedule-${script.id}`}
+                          scriptName={script.name}
+                          block={block}
+                          busy={scheduling}
+                          describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
+                          onPress={(event) => handleSelect(script, event, 'schedule')}
+                        />
+                      </div>
+                    </div>
+                  );
                 })}
               </div>
             )}
+            </StateRegion>
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-between border-t px-6 py-4">
             <p className="text-sm text-muted-foreground">
-              {t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
+              {!error && t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
             </p>
             <button
               type="button"
@@ -501,6 +657,7 @@ export default function ScriptPickerModal({
               <button
                 type="button"
                 onClick={handleBack}
+                disabled={scheduling}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                 aria-label={t('scriptPickerModal.backToList')}
               >
@@ -522,6 +679,8 @@ export default function ScriptPickerModal({
             </button>
           </div>
 
+          {notices}
+
           {/* Parameter step content */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {paramError && (
@@ -537,29 +696,35 @@ export default function ScriptPickerModal({
                 {t('scripts:secretParameters.requiresSystemContext')}
               </p>
             )}
-            {showRunAsSelector && scriptRunAs && (
-              <RunContextSelect
-                id="script-picker-param-run-as"
-                showLabel
-                value={scriptRunAs.value}
-                onChange={(next) => {
-                  if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
-                }}
-                testId="script-param-run-as"
-                sessionTarget={sessionTargetProp}
-              />
-            )}
-            {selectedScript?.parameters && (
-              <ScriptParametersForm
-                parameters={selectedScript.parameters}
-                values={paramValues}
-                onChange={(name, value) => setParamValues(prev => ({ ...prev, [name]: value }))}
-              />
-            )}
+            {/* What is typed while the host works on a press would not go along with it. */}
+            <fieldset disabled={scheduling} className="min-w-0 space-y-4 disabled:opacity-60">
+              {showRunAsSelector && scriptRunAs && (
+                <RunContextSelect
+                  id="script-picker-param-run-as"
+                  showLabel
+                  value={scriptRunAs.value}
+                  onChange={(next) => {
+                    if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
+                  }}
+                  testId="script-param-run-as"
+                  sessionTarget={showSessionTarget
+                    ? sessionTargetFor(scriptRunAs.sessionId, (sessionId) =>
+                        setScriptRunAs((current) => current && { ...current, sessionId }))
+                    : undefined}
+                />
+              )}
+              {selectedScript?.parameters && (
+                <ScriptParametersForm
+                  parameters={selectedScript.parameters}
+                  values={paramValues}
+                  onChange={(name, value) => setParamValues(prev => ({ ...prev, [name]: value }))}
+                />
+              )}
+            </fieldset>
           </div>
 
           {/* Parameter step footer */}
-          <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
             <button
               type="button"
               onClick={onClose}
@@ -567,10 +732,21 @@ export default function ScriptPickerModal({
             >
               {t('common:actions.cancel')}
             </button>
+            {schedule && selectedScript && (
+              <ScheduleButton
+                testId="script-picker-schedule"
+                block={stepBlock}
+                busy={scheduling}
+                describedBy={scheduleBlockId}
+                onPress={handleSchedule}
+              />
+            )}
             <button
               type="button"
               onClick={handleRunScript}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              disabled={runDisabled}
+              aria-describedby={runBlocked ? runBlockedId : undefined}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Play className="h-4 w-4" />
               {t('scriptPickerModal.runScript')}

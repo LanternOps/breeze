@@ -6,11 +6,11 @@ import '@/lib/i18n';
 import ScriptsPage from './ScriptsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: unknown) => unknown) => selector({ user: null, tokens: null }),
-    { getState: () => ({ user: null, tokens: null }) }
+    (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }),
+    { getState: () => ({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }) }
   )
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

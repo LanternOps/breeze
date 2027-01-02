@@ -7,16 +7,27 @@ const { executeMock, updateMock, publishEventMock, closeMock } = vi.hoisted(() =
   closeMock: vi.fn(),
 }));
 
-// inArray returns a plain marker so a test can read which row ids phase 3
-// marks published.
+// The WHERE of a phase 3 write becomes the row id it names, so a test can read
+// which rows were marked published and which were released after a failure.
 vi.mock('drizzle-orm', async (importOriginal) => ({
   ...(await importOriginal<typeof import('drizzle-orm')>()),
-  inArray: (_column: unknown, ids: unknown) => ({ markedPublishedIds: ids }),
+  eq: (column: unknown, value: unknown) => ({ [String(column)]: value }),
+  isNull: (column: unknown) => ({ [String(column)]: null }),
+  and: (...conditions: Array<Record<string, unknown>>) => Object.assign({}, ...conditions),
 }));
 
+const workerProcessor = vi.hoisted(() => ({ current: undefined as undefined | ((job: unknown) => Promise<unknown>) }));
 vi.mock('bullmq', () => ({
-  Queue: class {},
-  Worker: class {},
+  Queue: class {
+    getRepeatableJobs = async () => [];
+    add = async () => ({});
+    close = async () => undefined;
+  },
+  Worker: class {
+    constructor(_name: string, processor: (job: unknown) => Promise<unknown>) { workerProcessor.current = processor; }
+    on = () => this;
+    close = async () => undefined;
+  },
   Job: class {},
 }));
 
@@ -62,7 +73,13 @@ vi.mock('../db/schema/ticketOutbox', () => ({
     createdAt: 'created_at',
     publishedAt: 'published_at',
     publishAttempts: 'publish_attempts',
+    nextAttemptAt: 'next_attempt_at',
   },
+}));
+
+vi.mock('../services/eventOutbox', () => ({
+  startOwedDeliveriesPass: vi.fn(),
+  finishOwedDeliveriesPass: vi.fn(),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -88,17 +105,29 @@ vi.mock('../services/ticketEvents', () => ({
   enqueueTicketEvent: enqueueTicketEventMock,
 }));
 
-import { publishOutboxRows, requesterReplyNotificationFromOutboxRow, TICKET_OUTBOX_EVENT_BUS_TYPES } from './ticketOutboxPublisher';
+import { initializeTicketOutboxPublisher, publishOutboxRows, requesterReplyNotificationFromOutboxRow, TICKET_OUTBOX_EVENT_BUS_TYPES, ticketOutboxEventIdentity } from './ticketOutboxPublisher';
 import { captureException } from '../services/sentry';
+import { RedisUnavailableError } from '../services/redisWait';
+import { startOwedDeliveriesPass } from '../services/eventOutbox';
 import * as dbModule from '../db';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-function makeUpdateChain(returningValue: unknown = undefined) {
-  const where = vi.fn(() => Promise.resolve(returningValue));
-  const set = vi.fn(() => ({ where }));
-  return { set, where };
+/** Records the phase 3 writes: ids marked published, and ids released for a later try. */
+function makeUpdateChain() {
+  const published: number[] = [];
+  const released: number[] = [];
+  const attempts: unknown[] = [];
+  const set = vi.fn((values: Record<string, unknown>) => ({
+    where: vi.fn(async (where: Record<string, unknown>) => {
+      attempts.push(where.publish_attempts);
+      if ('publishedAt' in values) published.push(where.id as number);
+      else released.push(where.id as number);
+    }),
+  }));
+  return { set, published, released, attempts };
 }
+const CREATED_AT = '2027-03-01T08:00:00.000Z';
 
 function claimedRow(overrides: Partial<{
   id: number;
@@ -107,6 +136,8 @@ function claimedRow(overrides: Partial<{
   event_type: string;
   payload: Record<string, unknown> | null;
   publish_attempts: number;
+  created_at: string;
+  too_old: boolean;
 }> = {}) {
   return {
     id: 1,
@@ -115,6 +146,8 @@ function claimedRow(overrides: Partial<{
     event_type: 'ticket.created',
     payload: {},
     publish_attempts: 1,
+    created_at: CREATED_AT,
+    too_old: false,
     ...overrides,
   };
 }
@@ -140,7 +173,7 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     });
     expect(publishEventMock).not.toHaveBeenCalled();
     expect(Object.keys(TICKET_OUTBOX_EVENT_BUS_TYPES)).not.toContain(row.event_type);
-    expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [9] });
+    expect(chain.published).toEqual([9]);
   });
 
   it('drains invalid channels but retries a failed reply enqueue', async () => {
@@ -165,7 +198,8 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
       log.mockRestore();
     }
     expect(enqueueTicketEventMock).toHaveBeenCalledTimes(1);
-    expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [1] });
+    expect(chain.published).toEqual([1]);
+    expect(chain.released).toEqual([2]);
   });
 
   it('publishes a claimed ticket.created row onto the eventBus, id-only payload, marks published', async () => {
@@ -184,11 +218,12 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
       'org-1',
       { ticketId: 'ticket-1' },
       'ticket-outbox-publisher',
+      ticketOutboxEventIdentity(claimedRow()),
     );
 
-    expect(updateMock).toHaveBeenCalledTimes(1);
-    expect(chain.set).toHaveBeenCalledTimes(1);
-    expect(chain.where).toHaveBeenCalledTimes(1);
+    expect(chain.published).toEqual([1]);
+    // Only while this claim still holds the row.
+    expect(chain.attempts).toEqual([1]);
   });
 
   it('forwards row.payload id-only fields (commentId, assigneeId, from/to) alongside ticketId — never subject/description/resolutionNote/content', async () => {
@@ -264,12 +299,12 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     expect(result).toEqual({ published: 2, skipped: 0 });
     expect(publishEventMock).toHaveBeenCalledTimes(2);
     expect(publishEventMock).toHaveBeenCalledWith(
-      'ticket.updated', 'org-1', { ticketId: 'ticket-1', changed: ['subject', 'priority'] }, 'ticket-outbox-publisher',
+      'ticket.updated', 'org-1', { ticketId: 'ticket-1', changed: ['subject', 'priority'] }, 'ticket-outbox-publisher', expect.anything(),
     );
     expect(publishEventMock).toHaveBeenCalledWith(
-      'ticket.assigned', 'org-1', { ticketId: 'ticket-1', assigneeId: 'u-1' }, 'ticket-outbox-publisher',
+      'ticket.assigned', 'org-1', { ticketId: 'ticket-1', assigneeId: 'u-1' }, 'ticket-outbox-publisher', expect.anything(),
     );
-    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(chain.published).toEqual([4, 5]);
   });
 
   it('#8972: bridges ticket.merged onto the bus as ticket.merged (ids and numbers only)', async () => {
@@ -281,7 +316,7 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     const result = await publishOutboxRows();
 
     expect(result).toEqual({ published: 1, skipped: 0 });
-    expect(publishEventMock).toHaveBeenCalledWith('ticket.merged', 'org-1', { ticketId: 'ticket-1', ...payload }, 'ticket-outbox-publisher');
+    expect(publishEventMock).toHaveBeenCalledWith('ticket.merged', 'org-1', { ticketId: 'ticket-1', ...payload }, 'ticket-outbox-publisher', expect.anything());
   });
 
   it('drains the unmapped ticket.restored — marks published WITHOUT calling publishEvent', async () => {
@@ -333,7 +368,7 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
       // through the swallow-errors emitter.
       expect(publishEventMock).toHaveBeenCalledTimes(1);
       expect(publishEventMock).toHaveBeenCalledWith(
-        'ticket.assigned', 'org-1', { ticketId: 'ticket-1', ...assignedPayload }, 'ticket-outbox-publisher',
+        'ticket.assigned', 'org-1', { ticketId: 'ticket-1', ...assignedPayload }, 'ticket-outbox-publisher', expect.anything(),
       );
       expect(enqueueTicketEventMock.mock.invocationCallOrder[0]!)
         .toBeLessThan(publishEventMock.mock.invocationCallOrder[0]!);
@@ -376,8 +411,8 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
       // Nothing reached the bus for row 5 either: the queue runs first.
       expect(publishEventMock).not.toHaveBeenCalled();
       // Only row 6 is marked published; row 5 stays NULL for the next pass.
-      expect(chain.where).toHaveBeenCalledTimes(1);
-      expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [6] });
+      expect(chain.published).toEqual([6]);
+      expect(chain.released).toEqual([5]);
     });
 
     it('drains without queuing when there is nobody to notify, or for a row written before #7963', async () => {
@@ -418,7 +453,8 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
       expect(enqueueTicketEventMock).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ published: 0, skipped: 0 });
       expect(captureException).toHaveBeenCalledTimes(1);
-      expect(chain.where).not.toHaveBeenCalled();
+      expect(chain.published).toEqual([]);
+      expect(chain.released).toEqual([5]);
     });
   });
 
@@ -452,7 +488,7 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
         payload: { internalNumber: 'T-2026-0042', assigneeId: 'u-2', source: 'api' },
       });
       expect(publishEventMock).toHaveBeenCalledWith(
-        'ticket.created', 'org-1', { ticketId: 'ticket-1', ...createdPayload }, 'ticket-outbox-publisher',
+        'ticket.created', 'org-1', { ticketId: 'ticket-1', ...createdPayload }, 'ticket-outbox-publisher', expect.anything(),
       );
       expect(enqueueTicketEventMock.mock.invocationCallOrder[0]!)
         .toBeLessThan(publishEventMock.mock.invocationCallOrder[0]!);
@@ -517,12 +553,56 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     executeMock.mockResolvedValueOnce({ rows: [] });
     executeMock.mockResolvedValueOnce({ rows: [claimedRow({ id: 9 })] });
     publishEventMock.mockRejectedValueOnce(new Error('redis unavailable'));
+    const chain = makeUpdateChain();
+    updateMock.mockReturnValue({ set: chain.set });
 
     const result = await publishOutboxRows();
 
     expect(result).toEqual({ published: 0, skipped: 0 });
-    expect(updateMock).not.toHaveBeenCalled();
+    expect(chain.published).toEqual([]);
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a row the same event id and time every time, and every row its own id', () => {
+    const row = claimedRow({ id: 20 });
+    expect(ticketOutboxEventIdentity(row)).toEqual(ticketOutboxEventIdentity({ ...row, created_at: '2027-03-01 08:00:00+00' }));
+    expect(ticketOutboxEventIdentity(row)).toMatchObject({ occurredAt: CREATED_AT, eventId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/) });
+    // The same ticket changes its status twice: two rows, two events.
+    const ids = [
+      ticketOutboxEventIdentity(row), ticketOutboxEventIdentity({ ...row, id: 21 }),
+      // Row ids handed out again after a restore name another event.
+      ticketOutboxEventIdentity({ ...row, created_at: '2027-03-01T08:00:00.001Z' }),
+    ].map((identity) => identity.eventId);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it('claims batch after batch, and reports a stuck row once', async () => {
+    const stuckRow = { id: 70, ticket_id: 'ticket-70', event_type: 'ticket.created', publish_attempts: 6 };
+    const rows = Array.from({ length: 26 }, (_, i) => claimedRow({ id: 100 + i }));
+    executeMock.mockResolvedValueOnce([stuckRow]).mockResolvedValueOnce(rows.slice(0, 25).reverse()).mockResolvedValueOnce(rows.slice(25));
+    const chain = makeUpdateChain();
+    updateMock.mockReturnValue({ set: chain.set });
+    expect(await publishOutboxRows()).toEqual({ published: 26, skipped: 1 });
+    // In the order the rows were written, whatever order the claim returned.
+    expect(chain.published).toEqual(rows.map((row) => row.id));
+    executeMock.mockResolvedValueOnce([stuckRow]).mockResolvedValueOnce([]);
+    expect(await publishOutboxRows()).toEqual({ published: 0, skipped: 1 });
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops and gives its rows back, uncounted, while Redis is away', async () => {
+    executeMock.mockResolvedValueOnce([]).mockResolvedValueOnce([1, 2, 3].map((id) => claimedRow({ id, publish_attempts: 2 })));
+    publishEventMock.mockResolvedValueOnce('ok').mockRejectedValueOnce(new RedisUnavailableError('publishing'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const chain = makeUpdateChain();
+    updateMock.mockReturnValue({ set: chain.set });
+    expect(await publishOutboxRows()).toEqual({ published: 1, skipped: 0 });
+    expect(publishEventMock).toHaveBeenCalledTimes(2);
+    expect(chain.published).toEqual([1]);
+    expect(chain.released).toEqual([2, 3]);
+    expect(chain.set.mock.calls.slice(1).map(([values]) => values.publishAttempts)).toEqual([1, 1]);
+    expect(captureException).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   // #1105 regression: publishOutboxRows must release its DB access context
@@ -587,5 +667,21 @@ describe('ticketOutboxPublisher — claim order matches the (published_at, id) i
       expect(clause).not.toContain('createdAt');
     }
     expect(src).not.toContain('ORDER BY ${ticketOutbox.createdAt}');
+  });
+});
+
+describe('ticketOutboxPublisher — the tick', () => {
+  it('starts the pass over owed deliveries, also when the ticket outbox itself fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await initializeTicketOutboxPublisher();
+    vi.mocked(startOwedDeliveriesPass).mockClear();
+    executeMock.mockRejectedValue(new Error('outbox broken'));
+    try {
+      await expect(workerProcessor.current!({ data: {} })).rejects.toThrow('outbox broken');
+    } finally {
+      executeMock.mockReset();
+      log.mockRestore();
+    }
+    expect(startOwedDeliveriesPass).toHaveBeenCalledTimes(1);
   });
 });

@@ -426,7 +426,10 @@ const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * refuses it at boot). Empty or absent → empty set. Read at CALL time.
  */
 export function wispActOrgIds(): ReadonlySet<string> {
-  const raw = process.env.BREEZE_WISP_ACT_ORG_IDS;
+  return uuidList(process.env.BREEZE_WISP_ACT_ORG_IDS);
+}
+
+function uuidList(raw: string | undefined): ReadonlySet<string> {
   const ids = new Set<string>();
   if (!raw) return ids;
   for (const entry of raw.split(',')) {
@@ -434,6 +437,18 @@ export function wispActOrgIds(): ReadonlySet<string> {
     if (CANONICAL_UUID.test(id)) ids.add(id);
   }
   return ids;
+}
+
+/**
+ * AI auto mode, wave 1 (#11990): the partners whose already decided AI
+ * approvals jobs/aiActionReviewShadow.ts reviews, from
+ * BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (comma-separated UUIDs, parsed as
+ * above). Empty or absent = the job reads nothing and calls no model. Each
+ * review is paid from the AI budget of the conversation's org, so list only
+ * partners whose AI use you pay for. Read at CALL time.
+ */
+export function aiActionReviewShadowPartnerIds(): ReadonlySet<string> {
+  return uuidList(process.env.BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS);
 }
 
 export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';
@@ -912,9 +927,20 @@ export function breezeInstanceSlot(): string | null {
  */
 export const ROUTED_SLOT_MAX_LENGTH = 25;
 
-/** The entries of a `BREEZE_API_SLOTS` value, separated by commas or whitespace, unchecked. */
+/**
+ * The entries of a `BREEZE_API_SLOTS` value, separated by commas, spaces, tabs,
+ * CRs or LFs, unchecked. Exactly the separators of
+ * docker/render-caddy-api-slots.sh (#14260): any other whitespace (a vertical
+ * tab, a no-break space…) stays inside an entry, which is then not a valid
+ * name, so the API refuses every list the proxy renderer refuses.
+ */
 export function splitApiSlots(raw: string | undefined): string[] {
-  return (raw ?? '').split(/[\s,]+/).filter(Boolean);
+  return (raw ?? '').split(/[ \t\r\n,]+/).filter(Boolean);
+}
+
+/** A slot-valued variable with surrounding spaces, tabs, CRs and LFs dropped, as the proxy renderer reads it (#14260). */
+export function trimSlotValue(raw: string | undefined): string {
+  return (raw ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
 }
 
 export function isRoutableSlot(value: string): boolean {
@@ -943,7 +969,7 @@ export function breezeApiSlots(): string[] {
 export function breezeAiSlot(): string | null {
   const slots = breezeApiSlots();
   if (slots.length === 0) return null;
-  const named = (process.env.BREEZE_AI_SLOT ?? '').trim();
+  const named = trimSlotValue(process.env.BREEZE_AI_SLOT);
   return slots.includes(named) ? named : slots[0]!;
 }
 

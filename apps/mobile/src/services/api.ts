@@ -15,7 +15,7 @@ import {
   commitIfCurrent,
   currentSessionGeneration,
 } from './sessionGeneration';
-import { beginSessionInvalidation } from './sessionAuthority';
+import { beginSessionInvalidation, type SessionInvalidation } from './sessionAuthority';
 import { noteServerDate } from './serverClock';
 import { AUTH_TOKEN_KEY, NATIVE_AUTH_BINDING_KEY } from './authSessionKeys';
 import { createDetailedTokenRefresher } from './tokenRefresh';
@@ -511,8 +511,8 @@ async function requestWithPrefix<T>(
     );
     // Anchor the server clock from every response, INCLUDING failures: a phone
     // whose clock runs fast has its offline time entries rejected as too far in
-    // the future (createTimeEntrySchema refines startedAt with notFarFuture),
-    // and that 400 is permanent. Synchronous, never throws.
+    // the future (TIME_ENTRY_START_IN_FUTURE), and that 400 is permanent.
+    // Synchronous, never throws.
     noteServerDate(response.headers.get('date'));
     assertCurrentSession(capturedGeneration);
 
@@ -773,51 +773,52 @@ export async function sendMfaSms(tempToken: string): Promise<void> {
   });
 }
 
+/**
+ * Sign out: end the session on the server and wipe it from the phone.
+ *
+ * The server is told which session to end by the signed binding alone, so an
+ * access token that expired while the app was closed does not matter. Resolves
+ * even when the server cannot be reached: the phone is signed out either way.
+ */
 export async function logout(
-  options: Readonly<{
-    sessionGenerationAlreadyAdvanced?: boolean;
-    localCleanupAlreadyEnqueued?: boolean;
-    bearerToken?: string | null;
-  }> = {},
+  invalidation: SessionInvalidation = beginSessionInvalidation(),
 ): Promise<void> {
-  const invalidation = options.sessionGenerationAlreadyAdvanced
-    ? null
-    : beginSessionInvalidation();
-  const logoutGeneration = invalidation?.generation ?? currentSessionGeneration();
-  const networkLogout = requestWithPrefix(
-    '/auth/logout',
-    API_CORE_PREFIX,
-    { method: 'POST' },
-    undefined,
-    {
-      capturedGeneration: logoutGeneration,
-      ...(options.bearerToken !== undefined ? { bearerToken: options.bearerToken } : {}),
-    },
-  );
-  // Attach the rejection handler immediately; secure cleanup may be queued
-  // behind a slow old-session write and must not leave an early network error
-  // unhandled while we wait.
-  const networkResult = networkLogout.then(
-    () => undefined,
-    () => undefined,
-  );
-  const cleanup = options.localCleanupAlreadyEnqueued
-    ? Promise.resolve()
-    : invalidation?.cleanup ?? commitIfCurrent(logoutGeneration, async () => {
-      await Promise.all([
-        SecureStore.deleteItemAsync(AUTH_TOKEN_KEY),
-        SecureStore.deleteItemAsync(NATIVE_AUTH_BINDING_KEY),
-        forgetCsrfToken(),
-      ]);
-    });
-
-  // Cleanup is enqueued before waiting on the network. The request already
-  // captured its generation and optional bearer synchronously above.
+  const serverSignOut = endServerSession(invalidation);
   try {
-    await cleanup;
-    await networkResult;
+    await invalidation.cleanup;
   } catch {
-    // Ignore logout errors
+    // clearAuthData has reported it, and logoutAsync shows it.
+  }
+  await serverSignOut;
+}
+
+/**
+ * Not sent through `requestWithPrefix`, which drops a request once a newer
+ * sign-out advances the session generation. This one must still go out then:
+ * its binding names the session it ends, so it cannot touch another one.
+ */
+async function endServerSession(invalidation: SessionInvalidation): Promise<void> {
+  const binding = await invalidation.nativeBinding;
+  if (!binding) return;
+  let response: Response;
+  try {
+    const baseUrl = (await getServerUrl()) || FALLBACK_API_BASE_URL;
+    response = await fetchWithTimeout(`${baseUrl}${API_CORE_PREFIX}/auth/native/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [NATIVE_AUTH_BINDING_HEADER]: binding },
+      credentials: 'include',
+    });
+  } catch {
+    // Offline is ordinary: the phone is signed out, and nothing is reported.
+    return;
+  }
+  if (!response.ok) {
+    // Reported, because the phone does not show the server's answer.
+    Sentry.captureMessage('server sign-out refused', {
+      level: 'warning',
+      tags: { area: 'auth-logout-api' },
+      extra: { statusCode: response.status },
+    });
   }
 }
 

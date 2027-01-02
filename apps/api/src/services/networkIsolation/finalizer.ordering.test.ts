@@ -91,7 +91,7 @@ describe('ordered isolation finalizer', () => {
     await reconcileContainmentReport(tx, { id: deviceId, orgId: 'org' }, report, new Date());
     expect(state.writes.filter(x => x.table === alerts)).toHaveLength(1);
     await vi.waitFor(() => expect(state.published.mock.calls.filter(([type]) => type === 'alert.triggered')).toHaveLength(1));
-    expect(state.published).toHaveBeenCalledWith('alert.triggered', 'org', expect.objectContaining({ alertId: 'alert-id', source: 'network_isolation', ownerKey: `device:${deviceId}` }), 'network-isolation-result', { siteId: 'site' });
+    expect(state.published).toHaveBeenCalledWith('alert.triggered', 'org', expect.objectContaining({ alertId: 'alert-id', source: 'network_isolation', ownerKey: `device:${deviceId}` }), 'network-isolation-result', { siteId: 'site', eventId: 'alert-id' });
   });
 
   it('decides an early expiry result by the server receipt time, not a later time the agent stamped on its journal', async () => {

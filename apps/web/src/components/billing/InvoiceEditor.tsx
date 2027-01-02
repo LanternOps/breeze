@@ -1,4 +1,6 @@
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,6 +12,9 @@ import { showToast } from '../shared/Toast';
 import { UnsavedBadge, MarginPanel, useShowMargin } from './billingUi';
 import { useSavedFlash, SrSaved, fieldRing, unsavedHintId, UnsavedFieldHint } from './shared/saveCues';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
+import { useBarScrollPadding } from './shared/useBarScrollPadding';
+import { useHeldEdits } from './shared/useHeldEdits';
+import { hasText, isTyped, useUnsavedForm } from './shared/draftWork';
 import {
   type InvoiceDetail,
   type InvoiceLine,
@@ -19,11 +24,10 @@ import {
   lineWorkedVsBilledNote,
   computeInvoiceProfit,
 } from './invoiceTypes';
-import { toCents, roundToCurrency } from '@breeze/shared';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import PolishButton from '../catalog/PolishButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
-import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -36,14 +40,8 @@ interface Props {
   /** Reports "is work actually IN FLIGHT?" — an open mutation or a deferred
    *  deletion whose DELETE hasn't fired yet. The header's Issue buttons wait on
    *  this, because it is the only state that resolves on its own. Deliberately
-   *  NOT true for a merely-dirty field: see onUnsavedEditsChange. */
+   *  NOT true for a merely-dirty field: the field says that itself (useUnsavedForm). */
   onPendingEditsChange?: (hasPendingEdits: boolean) => void;
-  /** Reports a field holding an edit that is dirty with NOTHING in flight —
-   *  i.e. its save failed, or never fired. Waiting cannot clear this, so the
-   *  header must refuse the Issue and name the field instead of promising the
-   *  user that a save is on its way. Null when everything is clean or genuinely
-   *  saving. The string is a translated field label. */
-  onUnsavedEditsChange?: (unsavedFieldLabel: string | null) => void;
   /** Reports every save FAILURE. Quiescence alone is not a safe Issue signal:
    *  a failed delete-flush restores its rows and a failed line blur-save
    *  clears its in-flight key, both of which read as "quiet" — the workspace
@@ -72,7 +70,7 @@ const UNDO_GRACE_MS = 6000;
  *  filed under a key that disagrees with it. */
 type PendingDelete = { memberIds: string[]; timer: ReturnType<typeof setTimeout> };
 
-export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onUnsavedEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
+export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -126,43 +124,11 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // flushed but not yet dropped by the refetch) — the server totals still
   // include those lines, so for that window Subtotal/Tax/Total would
   // contradict the table the user is looking at (the quote editor's
-  // optimisticTotals pattern). The math mirrors the API's
-  // computeInvoiceTotals (services/invoiceMath.ts) EXACTLY: sum the persisted
-  // lineTotal over customer-visible lines — bundle children persist
-  // lineTotal '0.00', so recomputing qty×price here would double-count them —
-  // then tax = taxable basis × the invoice's committed rate, one
-  // round-half-up at the cent boundary — and then each of subtotal/tax/total
-  // is rounded at the CURRENCY's minor unit (`roundToCurrency`), the total
-  // built from the already-rounded subtotal + tax. That last step is not
-  // decoration: dropping back to a 2-decimal-only `fromCents` is exactly the
-  // zero-decimal bug of #6441. Same inputs, same rounding: the optimistic
-  // figures can never settle different from the next GET.
+  // optimisticTotals pattern). Same function as the coming total below, at the
+  // invoice's committed rate, so the figures settle to exactly the next GET.
   const optimisticTotals = useMemo(() => {
     if (pendingDeletedLineIds.size === 0 && flushedDeletedLineIds.size === 0) return null;
-    let subtotalCents = 0;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible) continue;
-      const c = toCents(l.lineTotal);
-      subtotalCents += c;
-      if (l.taxable) taxableCents += c;
-    }
-    const rate = invoice.taxRate ? Number(invoice.taxRate) : 0;
-    // Tax rounds half-up at the classic cent boundary FIRST (rounding the
-    // major-unit float instead loses ties to FP noise), then the CURRENCY
-    // decides each figure's final boundary — and the total is built from the
-    // already-rounded subtotal + tax, exactly as computeInvoiceTotals does.
-    // `fromCents` alone never rounds at the currency's minor unit at all, so on
-    // a zero-decimal currency (JPY) it summed unrounded cents and landed the
-    // total a whole yen away from the next GET (#6441).
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const subtotal = roundToCurrency(subtotalCents / 100, currency);
-    const taxTotal = roundToCurrency(taxCents / 100, currency);
-    return {
-      subtotal,
-      taxTotal,
-      total: roundToCurrency(Number(subtotal) + Number(taxTotal), currency),
-    };
+    return invoiceTotalsAtRate(lines, invoice.taxRate, currency);
   }, [pendingDeletedLineIds, flushedDeletedLineIds, lines, invoice.taxRate, currency]);
   const railSubtotal = optimisticTotals?.subtotal ?? invoice.subtotal;
   const railTax = optimisticTotals?.taxTotal ?? invoice.taxTotal;
@@ -278,7 +244,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   //   so a queued Issue may legitimately wait for it. Deferred deletions count:
   //   Issue must not snapshot an invoice the user has visibly already trimmed
   //   (clicking Issue also flushes them — see onRegisterPendingDeleteFlush).
-  // - unsavedFieldLabel: a field whose save FAILED and which is still dirty.
+  // - a refused field (useUnsavedForm): its save FAILED and it is still dirty.
   //   Waiting will never clear it, so the header refuses the Issue and names
   //   the field.
   //
@@ -292,20 +258,15 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // A field that is mid-save is dirty AND in flight; `pending.size > 0` is
   // checked first so that reads as "saving", not as "stuck".
   const hasPendingEdits = pending.size > 0 || pendingDeletedLineIds.size > 0;
-  const unsavedFieldLabel = useMemo(() => {
-    if (pending.size > 0) return null; // something is genuinely on its way
-    if (failedKeys.has('notes') && notesDirty) return t('invoiceEditor.notes.title');
-    if (failedKeys.has('terms') && termsDirty) return t('invoiceEditor.terms.title');
-    for (const key of failedKeys) if (dirtyLineKeys.has(key)) return t('invoiceEditor.unsavedField.lines');
-    return null;
-  }, [pending.size, failedKeys, notesDirty, termsDirty, dirtyLineKeys, t]);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || notesDirty || termsDirty || dirtyLineKeys.size > 0);
+  // What gets the focus stays clear of the bar at the lower edge.
+  const barRef = useRef<HTMLDivElement>(null);
+  useBarScrollPadding(barRef);
   useEffect(() => { onPendingEditsChange?.(hasPendingEdits); }, [hasPendingEdits, onPendingEditsChange]);
-  useEffect(() => { onUnsavedEditsChange?.(unsavedFieldLabel); }, [unsavedFieldLabel, onUnsavedEditsChange]);
   // Clear BOTH on unmount so a stale signal can't lock Issue after the editor is
   // gone (e.g. the invoice was just issued and the tab switched).
-  useEffect(() => () => { onPendingEditsChange?.(false); onUnsavedEditsChange?.(null); }, [onPendingEditsChange, onUnsavedEditsChange]);
+  useEffect(() => () => { onPendingEditsChange?.(false); }, [onPendingEditsChange]);
 
   // Add-line form
   const [addMode, setAddMode] = useState<AddMode>('catalog');
@@ -316,8 +277,21 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [manualTaxable, setManualTaxable] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  // An empty list is an answer only once the catalog was read.
+  const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
+  // What the page would lose if it were left now (each line says it for itself). A field
+  // whose save is on its way is not lost, and neither is a deletion in its undo time.
+  const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
+  useUnsavedForm(typed('notes', notesDirty, notes, serverNotes),
+    failedKeys.has('notes') && { name: t('invoiceEditor.notes.title'), fieldId: 'invoice-notes' });
+  useUnsavedForm(typed('terms', termsDirty, terms, serverTerms),
+    failedKeys.has('terms') && { name: t('invoiceEditor.terms.title'), fieldId: 'invoice-terms' });
+  // A new line counts from its first typed character; a picked item or "Taxable" alone does not.
+  useUnsavedForm(!isPending('addLine') && (
+    hasText(manualName, manualDesc) || isTyped(manualQty, 1) || isTyped(manualPrice, 0) || (picked !== null && isTyped(pickQty, 1))
+  ));
 
   // (notes/terms re-sync is derived during render — see the block by their
   // useState declarations above. It must NOT move back into a useEffect: #3277.)
@@ -336,6 +310,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       if (!body || !Array.isArray(body.data)) throw new Error('malformed catalog response');
       setCatalog(body.data);
       setCatalogFailed(false);
+      setCatalogRead(true);
     } catch (err) {
       handleActionError(err, stableT('invoiceEditor.errors.loadCatalog'));
       setCatalogFailed(true);
@@ -379,6 +354,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
         handleActionError(new Error('invalid price'), t('invoiceEditor.errors.nonNegativeUnitPrice'));
         return;
       }
+      if (!hasAtMostTwoDecimals(q) || !hasAtMostTwoDecimals(p)) {
+        handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
+        return;
+      }
       await runScoped('addLine', async () => {
         await runAction({
           request: () => fetchWithAuth(`/invoices/${invoice.id}/lines`, {
@@ -404,6 +383,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     const pq = Number(pickQty);
     if (!Number.isFinite(pq) || pq <= 0) {
       handleActionError(new Error('invalid quantity'), t('invoiceEditor.errors.quantityGreaterThanZero'));
+      return;
+    }
+    if (!hasAtMostTwoDecimals(pq)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
       return;
     }
     const path = picked.isBundle
@@ -675,21 +658,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const inheritedTaxPreview = useMemo(() => {
     const rate = effectiveTaxRate ? Number(effectiveTaxRate) : 0;
     if (!(rate > 0) || !noTaxRate || !hasTaxableLine) return null;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible || !l.taxable) continue;
-      taxableCents += toCents(l.lineTotal);
-    }
-    // Mirrors computeInvoiceTotals step for step, so the preview settles to
-    // exactly what issuing produces: round half-up at the classic cent boundary
-    // FIRST (rounding the major-unit float instead loses ties to FP noise), then
-    // let the CURRENCY decide each figure's final boundary — JPY rounds to whole
-    // units, so a preview built on 2-decimal `fromCents` alone would promise a
-    // fractional yen that issueInvoice will never produce.
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const tax = roundToCurrency(taxCents / 100, currency);
-    return { rate, tax, total: roundToCurrency(Number(railSubtotal) + Number(tax), currency) };
-  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, railSubtotal, currency]);
+    const { taxTotal, total } = invoiceTotalsAtRate(lines, effectiveTaxRate, currency);
+    return { rate, tax: taxTotal, total };
+  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, currency]);
 
   return (
     <div className="space-y-6" data-testid="invoice-editor">
@@ -877,7 +848,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                   {t('invoiceEditor.addLine.retry')}
                 </button>
               </p>
-            ) : catalog.length === 0 ? (
+            ) : catalogRead && catalog.length === 0 ? (
               <p className="text-sm text-muted-foreground" data-testid="invoice-catalog-empty">
                 {t('invoiceEditor.addLine.noCatalogItems')}{' '}
                 <a href="/settings/catalog" className="underline hover:text-foreground">{t('invoiceEditor.addLine.addInCatalog')}</a>.
@@ -903,13 +874,13 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceEditor.summary.title')}</h3>
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.subtotal')}</dt><dd data-testid="invoice-subtotal">{formatMoney(railSubtotal, currency)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${formatPercent(Number(invoice.taxRate), { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${formatPercent(Number(invoice.taxRate), { maximumFractionDigits: 3 })})` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
               <div className="flex justify-between border-t pt-1 font-semibold"><dt>{t('invoiceEditor.summary.total')}</dt><dd data-testid="invoice-total">{formatMoney(railTotal, currency)}</dd></div>
             </dl>
             {inheritedTaxPreview && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-tax-inherited-hint">
                 {t('invoiceEditor.summary.inheritedTaxRate', {
-                  rate: formatPercent(inheritedTaxPreview.rate, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                  rate: formatPercent(Number(inheritedTaxPreview.rate), { maximumFractionDigits: 3 }),
                   tax: formatMoney(inheritedTaxPreview.tax, currency),
                   total: formatMoney(inheritedTaxPreview.total, currency),
                 })}
@@ -956,6 +927,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <UnsavedBadge show={notesDirty} />
             </div>
             <textarea
+              id="invoice-notes"
               value={notes}
               onChange={(e) => editNotes(e.target.value)}
               // Gate ENTRY, not save (disabled, like the qty/price inputs) — a
@@ -1064,6 +1036,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <UnsavedBadge show={termsDirty} />
             </div>
             <textarea
+              id="invoice-terms"
               value={terms}
               onChange={(e) => editTerms(e.target.value)}
               onBlur={() => { if (canWrite) void saveTerms(); }}
@@ -1087,6 +1060,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
           the real rail). aria-hidden: purely a visual affordance; the rail's
           figures are the canonical ones (mirrors the quote editor's sticky bar). */}
       <div
+        ref={barRef}
         aria-hidden="true"
         data-testid="invoice-totals-sticky"
         className="sticky bottom-2 z-10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm shadow-md xl:hidden"
@@ -1186,6 +1160,12 @@ function LineRow({
     if (ok) flashSaved();
     return ok;
   }, [onPatch, line.id, flashSaved]);
+  // The same for what was typed: until it is saved, leaving the page would lose it.
+  const { refuse, hold, release, isHeld, isRefused } = useHeldEdits();
+  const editTyped = async (patch: Record<string, unknown>, key: string) => {
+    release(key);
+    if (!(await edit(patch, key))) refuse(key);
+  };
 
   // Per-field dirty cue (numeric compare for qty/price so re-typing "3.00" over
   // "3" reads as clean, not dirty).
@@ -1193,6 +1173,17 @@ function LineRow({
   const descDirty = desc.trim() !== (line.description ?? '');
   const qtyDirty = Number(qty) !== Number(line.quantity);
   const priceDirty = Number(price) !== Number(line.unitPrice);
+  const unsaved = ([
+    [nameKey, nameDirty, 'name'], [descKey, descDirty, 'lineDescription'], [qtyKey, qtyDirty, 'quantity'], [priceKey, priceDirty, 'unitPrice'],
+  ] as const).filter(([key, dirty]) => dirty && isHeld(key));
+  const refusedField = unsaved.find(([key]) => isRefused(key));
+  const refusedLine = name.trim() || (line.name ?? '').trim() || (line.description ?? '').trim();
+  useUnsavedForm(unsaved.length > 0, refusedField && {
+    name: refusedLine
+      ? t('invoiceEditor.unsavedField.line', { line: refusedLine, field: t(/* i18n-dynamic */ `invoiceEditor.fields.${refusedField[2]}`) })
+      : t('invoiceEditor.unsavedField.lines'),
+    fieldId: `invoice-line-${refusedField[0]}`,
+  });
 
   // Report each field's dirty state up so the header's Issue gate can see it.
   // The unmount cleanup is load-bearing: a row that disappears (deleted, or
@@ -1220,7 +1211,7 @@ function LineRow({
       setName(line.name ?? '');
       return;
     }
-    void edit({ name: next || null }, nameKey);
+    void editTyped({ name: next || null }, nameKey);
   };
   const commitDesc = () => {
     if (!canWrite) return;
@@ -1232,7 +1223,7 @@ function LineRow({
       setDesc(line.description ?? '');
       return;
     }
-    void edit({ description: next || null }, descKey);
+    void editTyped({ description: next || null }, descKey);
   };
   const commitQty = () => {
     if (!canWrite) return;
@@ -1245,7 +1236,12 @@ function LineRow({
       setQty(line.quantity);
       return;
     }
-    void edit({ quantity: n }, qtyKey);
+    if (!hasAtMostTwoDecimals(n)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
+      setQty(line.quantity);
+      return;
+    }
+    void editTyped({ quantity: n }, qtyKey);
   };
   const commitPrice = () => {
     if (!canWrite) return;
@@ -1257,7 +1253,12 @@ function LineRow({
       setPrice(line.unitPrice);
       return;
     }
-    void edit({ unitPrice: n }, priceKey);
+    if (!hasAtMostTwoDecimals(n)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
+      setPrice(line.unitPrice);
+      return;
+    }
+    void editTyped({ unitPrice: n }, priceKey);
   };
 
   return (
@@ -1284,10 +1285,11 @@ function LineRow({
             </div>
           )}
           <input
+            id={`invoice-line-${nameKey}`}
             type="text" value={name} disabled={!canWrite || isPending(nameKey)}
             aria-label={t('invoiceEditor.fields.lineName')} placeholder={t('invoiceEditor.fields.name')}
             aria-describedby={nameDirty ? unsavedHintId('invoice-line', line.id, 'name') : undefined}
-            onChange={(e) => { setName(e.target.value); nameEdited.current = true; }}
+            onChange={(e) => { setName(e.target.value); nameEdited.current = true; hold(nameKey); }}
             onBlur={commitName}
             data-testid={`invoice-line-name-${line.id}`}
             className={`h-8 w-full rounded-md border bg-background px-2 text-sm font-medium transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(nameDirty, saved)}`}
@@ -1296,10 +1298,11 @@ function LineRow({
         </td>
         <td className="px-3 py-2 text-right">
           <input
+            id={`invoice-line-${qtyKey}`}
             type="number" min="0" step="0.01" value={qty} disabled={!canWrite || isPending(qtyKey)}
             aria-label={t('invoiceEditor.fields.quantityFor', { item: rowLabelItem })}
             aria-describedby={qtyDirty ? unsavedHintId('invoice-line', line.id, 'qty') : undefined}
-            onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; }}
+            onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; hold(qtyKey); }}
             onBlur={commitQty}
             data-testid={`invoice-line-qty-${line.id}`}
             className={`h-8 w-20 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(qtyDirty, saved)}`}
@@ -1308,10 +1311,11 @@ function LineRow({
         </td>
         <td className="px-3 py-2 text-right">
           <input
+            id={`invoice-line-${priceKey}`}
             type="number" min="0" step="0.01" value={price} disabled={!canWrite || isPending(priceKey)}
             aria-label={t('invoiceEditor.fields.unitPriceFor', { item: rowLabelItem })}
             aria-describedby={priceDirty ? unsavedHintId('invoice-line', line.id, 'price') : undefined}
-            onChange={(e) => { setPrice(e.target.value); priceEdited.current = true; }}
+            onChange={(e) => { setPrice(e.target.value); priceEdited.current = true; hold(priceKey); }}
             onBlur={commitPrice}
             data-testid={`invoice-line-price-${line.id}`}
             className={`h-8 w-24 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(priceDirty, saved)}`}
@@ -1360,12 +1364,13 @@ function LineRow({
         <td colSpan={7} className="px-3 pb-2 pt-0">
           <textarea
             ref={descRef}
+            id={`invoice-line-${descKey}`}
             value={desc}
             disabled={!canWrite || isPending(descKey)}
             aria-label={t('invoiceEditor.fields.lineDescription')}
             placeholder={t('invoiceEditor.fields.descriptionOptional')}
             aria-describedby={descDirty ? unsavedHintId('invoice-line', line.id, 'desc') : undefined}
-            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; autoGrowDesc(); }}
+            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; hold(descKey); autoGrowDesc(); }}
             onBlur={commitDesc}
             rows={2}
             data-testid={`invoice-line-desc-${line.id}`}

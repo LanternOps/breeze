@@ -15,15 +15,27 @@ func requireManifestLimit(t *testing.T, j *BackupJob, err error) {
 	}
 }
 
-func TestManifestLimitOrdinary(t *testing.T) {
-	s := newSeriesServer(t, 2)
-	s.limits.capBytes = 1
-	s.limits.logicalSize = func(int64) int64 { t.Error("ordinary manifest measured"); return 2147483649 }
-	j, err := s.run(t, 10, "ordinary")
-	if err != nil || j.Snapshot == nil {
-		t.Fatalf("ordinary publish: %v", err)
+// A folder or a server disk has no session that could offer the segmented
+// format, and nothing the operator could update. Those runs publish as before.
+func TestManifestLimitDirectDestination(t *testing.T) {
+	root := t.TempDir()
+	createTempFile(t, root, "new", "abc")
+	for _, memory := range []bool{false, true} {
+		p := newMockProvider()
+		m := NewBackupManager(BackupConfig{Provider: p, Paths: []string{root}, StagingDir: privateStreamStage(t, t.TempDir())})
+		m.limits = manifestLimits{capBytes: 1, threshold: 1}
+		run := &streamRun{result: streamResult{limits: m.limits}}
+		if memory {
+			run = nil
+		}
+		j, err := m.runWithPass(t.Context(), nil, run)
+		if err != nil || j.Snapshot == nil || j.Metadata != nil {
+			t.Fatalf("memory=%t: %v", memory, err)
+		}
+		if _, format := readStoredManifest(t, p, j.Snapshot.ID, 0); format != "single" {
+			t.Fatal(format)
+		}
 	}
-	attestationOfStored(t, s.store, j.Snapshot.ID)
 }
 
 func TestManifestLimitSeedBoundary(t *testing.T) {
@@ -95,18 +107,20 @@ func TestManifestLimitCheckpoint(t *testing.T) {
 }
 
 func TestManifestLimitProjectionMargin(t *testing.T) {
-	l := manifestLimits{capBytes: 1000}
-	if l.project(1100) != nil || l.project(1101) == nil {
-		t.Error("expected ten percent tolerance")
+	p := (manifestLimits{capBytes: 1000}).projection(newFakeIssuer("id"), nil, nil)
+	for size, want := range map[int64]error{1100: nil, 1101: errManifestOverCap} {
+		if p.bytes = size; p.check() != want {
+			t.Error("expected ten percent tolerance", size)
+		}
 	}
 	f := backupFile{sourcePath: "a", snapshotPath: "path_0/a"}
-	short, err := projectedEntryBytes("snapshots/id", f)
+	short, err := projectedEntryBytes("snapshots/id", f, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.sourcePath += "&"
 	f.snapshotPath += "&"
-	long, err := projectedEntryBytes("snapshots/id", f)
+	long, err := projectedEntryBytes("snapshots/id", f, true)
 	if err != nil || long-short != 12 {
 		t.Fatalf("escaped source and object paths added %d bytes, err=%v", long-short, err)
 	}
@@ -163,7 +177,7 @@ func TestManifestLimitSeparator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := projectedEntryBytes("snapshots/id", f)
+	n, err := projectedEntryBytes("snapshots/id", f, true)
 	if err != nil || n != int64(len(data)+1) {
 		t.Fatalf("projected %d for %d bytes plus comma: %v", n, len(data), err)
 	}

@@ -3,6 +3,7 @@ import { AI_AGENT_IMPACT_REBUILD_DAYS } from '@breeze/shared';
 import { sql, type SQL } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { countedRunCondition, type CountedRunColumns } from './countedRuns';
 import { impactFixToolsArray } from './impactFixTools';
 
 /**
@@ -144,6 +145,16 @@ function fixToolsArraySql(): SQL {
   return sql`ARRAY[${sql.join(impactFixToolsArray().map((tool) => sql`${tool}`), sql`, `)}]::text[]`;
 }
 
+/** `ai_agent_runs` under the alias `r` that the statement below gives it. */
+const RUN_COLUMNS: CountedRunColumns = {
+  profile: sql.raw('r.profile'),
+  status: sql.raw('r.status'),
+  errorCode: sql.raw('r.error_code'),
+  outcome: sql.raw('r.outcome'),
+  reportRunId: sql.raw('r.report_run_id'),
+  finishedAt: sql.raw('r.finished_at'),
+};
+
 /**
  * ONE idempotent `INSERT … SELECT … ON CONFLICT DO UPDATE` over a
  * generate_series day grid for [fromDay, toDay] inclusive. Emits a ZERO row for
@@ -191,12 +202,7 @@ export async function rebuildOrgImpactRange(orgId: string, fromDay: UtcDay, toDa
       SELECT (r.finished_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS tickets_triaged
       FROM ai_agent_runs r
       WHERE r.org_id = ${orgId}::uuid
-        AND r.profile = 'triage'
-        AND r.status IN ('completed', 'awaiting_approval')
-        AND r.error_code IS NULL
-        AND r.outcome ? 'ticketProposal'
-        AND r.finished_at >= (${fromDay}::date)::timestamp AT TIME ZONE 'UTC'
-        AND r.finished_at <  (${toDay}::date + 1)::timestamp AT TIME ZONE 'UTC'
+        AND ${countedRunCondition('ticketsTriaged', RUN_COLUMNS, fromDay, toDay)}
       GROUP BY 1
     ),
     drafts AS (
@@ -283,26 +289,14 @@ export async function rebuildOrgImpactRange(orgId: string, fromDay: UtcDay, toDa
       SELECT (r.finished_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS narratives_delivered
       FROM ai_agent_runs r
       WHERE r.org_id = ${orgId}::uuid
-        AND r.profile = 'narrative'
-        AND r.status = 'completed'
-        AND r.report_run_id IS NOT NULL
-        AND r.finished_at >= (${fromDay}::date)::timestamp AT TIME ZONE 'UTC'
-        AND r.finished_at <  (${toDay}::date + 1)::timestamp AT TIME ZONE 'UTC'
+        AND ${countedRunCondition('narrativesDelivered', RUN_COLUMNS, fromDay, toDay)}
       GROUP BY 1
     ),
     designs AS (
-      -- W05 (#5655): the Fleet Design sibling of narratives above — a completed
-      -- design run that produced a report (report_run_id set by
-      -- persistFleetDesignReport). Drift-only reruns count too: they are a
-      -- delivered design like any other.
       SELECT (r.finished_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS fleet_designs_delivered
       FROM ai_agent_runs r
       WHERE r.org_id = ${orgId}::uuid
-        AND r.profile = 'design'
-        AND r.status = 'completed'
-        AND r.report_run_id IS NOT NULL
-        AND r.finished_at >= (${fromDay}::date)::timestamp AT TIME ZONE 'UTC'
-        AND r.finished_at <  (${toDay}::date + 1)::timestamp AT TIME ZONE 'UTC'
+        AND ${countedRunCondition('fleetDesignsDelivered', RUN_COLUMNS, fromDay, toDay)}
       GROUP BY 1
     ),
     cost AS (

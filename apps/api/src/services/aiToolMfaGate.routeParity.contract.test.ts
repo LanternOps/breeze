@@ -131,6 +131,9 @@ const TIER3_APPROVAL_ONLY: Row[] = [
   { route: 'routes/c2c/jobs.ts', method: 'post', path: '/configs/:id/run', tool: 'trigger_c2c_sync', actions: [undefined] },
   { route: 'routes/dr.ts', method: 'delete', path: '/plans/:id/groups/:gid', tool: 'manage_dr_plan', actions: ['delete_group'] },
   { route: 'routes/patches/operations.ts', method: 'post', path: '/:id/rollback', tool: 'manage_patches', actions: ['rollback'] },
+  { route: 'routes/security/threats.ts', method: 'post', path: '/threats/:id/quarantine', tool: 'security_scan', actions: ['quarantine'] },
+  { route: 'routes/security/threats.ts', method: 'post', path: '/threats/:id/remove', tool: 'security_scan', actions: ['remove'] },
+  { route: 'routes/security/threats.ts', method: 'post', path: '/threats/:id/restore', tool: 'security_scan', actions: ['restore'] },
 ];
 
 /** The middleware chain of `<x>Routes.<method>('<path>', ...mw, async (c) =>`. */

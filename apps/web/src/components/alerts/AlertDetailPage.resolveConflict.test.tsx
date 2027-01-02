@@ -19,7 +19,8 @@ vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => nu
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock('../shared/Toast', async (importOriginal) => {
 });
 
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 
 const ALERT_ID = 'a-cas-1';
 
@@ -95,7 +97,7 @@ function mockPlainServerError() {
 const countAlertReads = () =>
   fetchWithAuth.mock.calls.filter(
     ([url, init]) => typeof url === 'string' && url.includes(ALERT_ID)
-      && !url.endsWith('/tickets') && !url.endsWith('/external-tickets') && (init as { method?: string } | undefined)?.method !== 'POST'
+      && !url.endsWith('/tickets') && !url.endsWith('/external-tickets') && !url.endsWith('/correlations') && (init as { method?: string } | undefined)?.method !== 'POST'
   ).length;
 
 beforeEach(() => {
@@ -108,8 +110,10 @@ describe('AlertDetailPage — losing the resolve race', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    const resolveButton = await screen.findByRole('button', { name: /resolve/i });
+    await screen.findByRole('heading', { name: 'CPU high' });
+    const resolveButton = recordAction('Resolve')!;
     await userEvent.click(resolveButton);
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     await waitFor(() => {
       // Two reads: the mount read plus the post-409 refresh. Only one would mean
@@ -128,7 +132,9 @@ describe('AlertDetailPage — losing the resolve race', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     // Suppressing the banner must not become suppressing the FEEDBACK — a resolve
     // that silently does nothing is the failure mode `runAction` exists to prevent.
@@ -139,16 +145,20 @@ describe('AlertDetailPage — losing the resolve race', () => {
     });
   });
 
-  it('a plain 500 does NOT take the refetch/suppress path — the branch keys on the 409 status, not "any error"', async () => {
+  it('a plain 500 does NOT take the refetch path — the branch keys on the 409 status, not "any error"', async () => {
     mockPlainServerError();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
-    // A 500 means the alert was NOT resolved, so the persistent banner is the
-    // CORRECT outcome here — widening the `err.status === 409` guard to any
-    // ActionError would silently refetch instead and this banner would vanish.
-    expect(await screen.findByText(/resolve blew up server-side/i)).toBeInTheDocument();
+    // The toast is the answer (#14905); the record stays, still open and actionable.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', message: 'resolve blew up server-side' }),
+    ));
+    expect(screen.getByRole('heading', { name: 'CPU high' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('alert-resolve-confirm')).toBeEnabled());
 
     // ...and there is nothing fresher to fetch: exactly the mount-time read.
     expect(countAlertReads()).toBe(1);
@@ -168,7 +178,9 @@ describe('AlertDetailPage — resolve request body (#9622)', () => {
     mockRaceLostThenRefetch();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await screen.findByRole('heading', { name: 'CPU high' });
+    await userEvent.click(recordAction('Resolve')!);
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     await waitFor(() => {
       const call = fetchWithAuth.mock.calls.find(

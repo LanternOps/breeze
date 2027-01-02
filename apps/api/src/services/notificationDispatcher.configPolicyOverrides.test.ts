@@ -31,7 +31,9 @@ vi.mock('../db', () => {
     return chain;
   };
   return {
-    db: { select: vi.fn((fields?: Record<string, unknown>) => {
+    db: { insert: () => ({ values: (rows: Array<{ channelId: string }>) => ({ onConflictDoNothing: () => ({
+      returning: async () => rows.map(({ channelId }) => ({ channelId })),
+    }) }) }), update: () => ({ set: () => ({ where: async () => undefined }) }), select: vi.fn((fields?: Record<string, unknown>) => {
       if (fields && 'enabled' in fields && 'orgId' in fields && 'partnerId' in fields) {
         return { from: () => ({ where: () => channelEligibilityMock() }) };
       }

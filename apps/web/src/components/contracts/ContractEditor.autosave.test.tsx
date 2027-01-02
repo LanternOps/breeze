@@ -8,7 +8,11 @@ import * as api from '../../lib/api/contracts';
 import type { ContractDetail } from '../../lib/api/contracts';
 
 // Wildcard-admin grants so every gated control renders (mirrors ContractEditor.test.tsx).
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>

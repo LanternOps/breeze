@@ -41,26 +41,7 @@ export const MAINTENANCE_REASON_MAX = 500;
 export const MAINTENANCE_DURATION_OPTIONS = [1, 2, 4, 8, 24, 72, 168] as const;
 
 /**
- * "Is a technician holding this device in maintenance right now?"
- *
- * `status === 'maintenance'` alone is NOT the truth going forward: the agent
- * heartbeat writes `status: 'online'` on every beat
- * (routes/agents/heartbeat.ts, deliberately unchanged — RMM-QA-217), so a
- * device with a live lease can read back online between beats.
- *
- * The two are OR-ed rather than lease-first on purpose. There is no lease
- * expiry sweeper yet (also RMM-QA-217), so a row can carry a PAST
- * `maintenanceUntil` while `status` still says `maintenance`. Lease-first would
- * call that device "not in maintenance" and offer entry — while the status
- * badge next to it says maintenance, and with no way to clear the stale status.
- * OR-ing offers exit, which is the operation that actually resolves it.
+ * "Is a technician holding this device in maintenance right now?" The rule,
+ * and the status a list shows because of it, are shared with the API.
  */
-export function isInMaintenance(device: {
-  status?: string;
-  maintenanceUntil?: string | null;
-}): boolean {
-  if (device.status === 'maintenance') return true;
-  if (device.maintenanceUntil == null) return false;
-  const until = new Date(device.maintenanceUntil).getTime();
-  return !Number.isNaN(until) && until > Date.now();
-}
+export { isInMaintenance, shownDeviceStatus } from '@breeze/shared';

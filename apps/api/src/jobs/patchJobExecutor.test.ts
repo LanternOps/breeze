@@ -108,9 +108,15 @@ vi.mock('../db/schema', () => ({
     id: 'patchPolicies.id',
     kind: 'patchPolicies.kind',
   },
+  devicePatches: {
+    deviceId: 'devicePatches.deviceId',
+    patchId: 'devicePatches.patchId',
+    availableVersion: 'devicePatches.availableVersion',
+  },
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',
+    agentVersion: 'devices.agentVersion',
   },
   deviceCommands: {},
 }));
@@ -123,7 +129,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/patchEligibility', () => ({
   resolveApprovedPatchesForDevice: vi.fn(),
-  areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+  whyNoPendingPatchInstalls: vi.fn(async () => null),
   resolveDevicePatchEvaluation: vi.fn(),
 }));
 
@@ -145,19 +151,39 @@ vi.mock('../services/dispatchDeviceCommand', () => ({
 
 // A redelivered device job looks for an install it already sent. None by
 // default; the redelivery tests below set the answer.
+// #14423: the retried task's release of a stranded restart is a DB write of its own (integration-tested); here only
+// whether it is asked for.
+vi.mock('../services/patchJobFinalizer', async (importActual) => ({
+  ...await importActual<typeof import('../services/patchJobFinalizer')>(),
+  releaseStrandedPatchRestart: vi.fn(async () => 0),
+}));
 vi.mock('../services/patchInstallRedelivery', () => ({
   findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
+  lockPatchJobDevice: vi.fn(async () => undefined),
+  lockPatchRun: vi.fn(async () => undefined),
 }));
 
 vi.mock('../services/commandOfflinePolicy', () => ({
   deliveryTtlMs: vi.fn(() => 7 * 24 * 60 * 60 * 1000),
 }));
 
+vi.mock('../services/commandCancelPropagation', () => ({
+  cancelDeviceCommands: vi.fn(async () => []),
+}));
+
+// #14133: the install payload helper reads holds; a test that names a winget patch sets them.
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../services/patchHolds/match')>('../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
 
 import { db } from '../db';
+import { patchJobResults } from '../db/schema';
 import { captureException } from '../services/sentry';
 import {
   createPatchJobDeviceWorker,
@@ -173,18 +199,21 @@ import {
 } from './patchJobExecutor';
 import {
   resolveApprovedPatchesForDevice,
-  areAllPendingPatchesManagedByVendorLane,
+  whyNoPendingPatchInstalls,
   resolveDevicePatchEvaluation,
 } from '../services/patchEligibility';
 import { queueCommandForExecution } from '../services/commandQueue';
 import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import { evaluateRebootPolicy, executeReboot } from '../services/patchRebootHandler';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
+import { releaseStrandedPatchRestart } from '../services/patchJobFinalizer';
 
 function createSelectChain(rows: any[] = []) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
+  chain.for = vi.fn(() => chain);
   chain.limit = vi.fn(() => Promise.resolve(rows));
   return chain;
 }
@@ -202,6 +231,8 @@ function createUpdateChain(returnedRows: any[] = []) {
 function createWhereSelectChain(rows: any[] = []) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
+  // The install's patch-record read joins this device's device_patches row (#14129).
+  chain.leftJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => Promise.resolve(rows));
   return chain;
 }
@@ -277,6 +308,8 @@ describe('patch job executor queueing', () => {
         jobId: 'patch-job-device-job-1-device-1',
         removeOnComplete: { count: 100 },
         removeOnFail: { count: 200 },
+        // The device's place in its run.
+        priority: 1,
       },
     );
     expect(shared.addMock).toHaveBeenCalledWith(
@@ -346,7 +379,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {},
         targets: { deviceIds: ['device-1'] },
       }]) as any);
@@ -375,7 +408,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {},
         targets: { deviceIds: ['device-1'] },
       }]) as any);
@@ -404,7 +437,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {},
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -435,7 +468,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {}, sources: ['third_party'] },
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -479,13 +512,14 @@ describe('patch job executor queueing', () => {
   // #11243: a device whose only pending updates are left to a vendor lane must
   // not read as "nothing approved" — a tech would go hunting for an approval.
   it.each([
-    [true, 'all_managed_by_vendor_updates'],
-    [false, 'no_approved_patches'],
+    ['vendor_lane', 'all_managed_by_vendor_updates'],
+    ['decisions', 'all_patches_left_out_by_decision'],
+    [null, 'no_approved_patches'],
     ['throws', 'no_approved_patches'],
-  ])('records the skip reason when nothing is approved (all lane-managed=%s → %s)', async (allManaged, expectedReason) => {
+  ])('records the skip reason when nothing is approved (cause %s → %s)', async (why, expectedReason) => {
     vi.mocked(db.select)
       .mockImplementationOnce(() => createSelectChain([{
-        id: 'job-1', orgId: 'org-1', status: 'running',
+        id: 'job-1', orgId: 'org-1', status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -497,10 +531,10 @@ describe('patch job executor queueing', () => {
       set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })),
     }) as any);
     vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce([]);
-    if (typeof allManaged === 'boolean') {
-      vi.mocked(areAllPendingPatchesManagedByVendorLane).mockResolvedValueOnce(allManaged);
+    if (why !== 'throws') {
+      vi.mocked(whyNoPendingPatchInstalls).mockResolvedValueOnce(why as 'vendor_lane' | 'decisions' | null);
     } else {
-      vi.mocked(areAllPendingPatchesManagedByVendorLane).mockRejectedValueOnce(new Error('db down'));
+      vi.mocked(whyNoPendingPatchInstalls).mockRejectedValueOnce(new Error('db down'));
     }
 
     createPatchJobDeviceWorker();
@@ -520,7 +554,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {
           ringId: null,
           autoApprove: {},
@@ -573,7 +607,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {}, policyAutoApprove },
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -612,7 +646,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {
           ringId: null,
           autoApprove: {},
@@ -682,7 +716,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {
           ringId: null,
           autoApprove: {},
@@ -728,7 +762,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -767,7 +801,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches,
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -836,6 +870,23 @@ describe('patch job executor queueing', () => {
     warnSpy.mockRestore();
   });
 
+  it('threads the ring outcome switches to the evaluator; a job frozen without them means on (#14133)', async () => {
+    await runDeviceJobWithPatches({
+      ringId: null, autoApprove: {}, apps: [],
+      ringHoldFailingVersions: false, ringRestorePreviousOnMissing: false,
+    });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: false, restorePreviousOnMissing: false }),
+    );
+
+    await runDeviceJobWithPatches({ ringId: null, autoApprove: {}, apps: [] });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: true, restorePreviousOnMissing: true }),
+    );
+  });
+
   it('leaves ringAppRules undefined without a warning when the key is absent (pre-#8184 job)', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await runDeviceJobWithPatches({ ringId: null, autoApprove: {}, apps: [] });
@@ -856,7 +907,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: {
           ringId: null,
           autoApprove: {},
@@ -918,7 +969,7 @@ describe('patch job executor queueing', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {}, sources: [42, null] },
         targets: { deviceIds: ['device-1'] },
       }]) as any)
@@ -1143,7 +1194,7 @@ describe('patch job fanout survives one wedged queue id', () => {
   });
 
   function primeRunningJob(deviceIds: string[], finalizeRow: any[] = [
-    { status: 'running', devicesPending: deviceIds.length, devicesFailed: 1 },
+    { status: 'running', startedAt: new Date(), devicesPending: deviceIds.length, devicesFailed: 1 },
   ]) {
     vi.mocked(db.select)
       .mockImplementationOnce(() => createSelectChain([{
@@ -1425,76 +1476,90 @@ function agentCommandRow(summary: {
   };
 }
 
-/**
- * Drives the real per-device worker processor end to end (prepare → poll →
- * record) so the reboot decision is exercised through the shipped code path
- * rather than a hand-called internal.
- */
-async function runDeviceExecution(opts: {
-  approvedPatches: Array<{ patchId: string; externalId: string; requiresReboot: boolean }>;
-  rebootPolicy?: string;
-  command: { status: string; result: unknown } | null;
-  /** When provided, every `patchJobResults.values(...)` call is pushed here
-   *  (#4267 — asserting the per-row status the executor actually wrote). */
-  insertedRows?: any[];
-}) {
-  const { approvedPatches, rebootPolicy = 'if_required', command, insertedRows } = opts;
+/** Whether a drizzle condition carries this value. */
+function namesValue(node: unknown, value: string, seen = new Set<object>()): boolean {
+  if (node === value) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node).some((child) => namesValue(child, value, seen));
+}
 
-  vi.mocked(db.select)
-    // 1. patch job row
-    .mockImplementationOnce(() => createSelectChain([{
-      id: 'job-1',
-      orgId: 'org-1',
-      status: 'running',
-      patches: { ringId: null, autoApprove: {} },
-      targets: { deviceIds: ['device-1'], deployment: { rebootPolicy } },
-    }]) as any)
-    // 2. device-in-org check
-    .mockImplementationOnce(() => createSelectChain([{ id: 'device-1' }]) as any)
-    // 3. patch records for the install command (terminal .where(), no .limit())
-    .mockImplementationOnce(() => createWhereSelectChain(
-      approvedPatches.map((p) => ({
-        id: p.patchId,
-        source: 'windows_update',
-        externalId: p.externalId,
-        title: p.externalId,
-      })),
-    ) as any)
-    // 4. completion poll on device_commands
-    .mockImplementationOnce(() => createSelectChain(command ? [command] : []) as any)
-    // 5. finalizer idempotency read — the device's existing patch_job_results
-    //    rows. Empty on the synchronous path (nothing is written until now), so
-    //    the finalizer applies and INSERTS one row per approved patch.
-    .mockImplementationOnce(() => createWhereSelectChain([]) as any)
-    // 6. checkAndFinalizeJob — no row, so it returns early
-    .mockImplementationOnce(() => createSelectChain([]) as any);
+/**
+ * `db` for one device of a run, with `patch_job_results` as a list: an insert
+ * appends a row, an update changes the row its condition names. `rows` is what
+ * the table holds in the end, `inserts` and `updates` are what was written.
+ */
+function primeDeviceDb(opts: {
+  /** The job, the device, and what else is read before any row is written. */
+  setup: any[];
+  command?: unknown;
+  rows?: any[];
+  /** false: the counter UPDATE matches no job (it was cancelled). */
+  moveAccepted?: boolean;
+}) {
+  const { setup, command, rows = [], moveAccepted = true } = opts;
+  const inserts: any[] = [];
+  const updates: any[] = [];
+
+  const select = vi.mocked(db.select);
+  for (const chain of setup) select.mockImplementationOnce(() => chain);
+  select.mockImplementation(((fields?: Record<string, unknown>) => {
+    // The command is read whole.
+    if (!fields) return createSelectChain(command ? [command] : []);
+    // checkAndFinalizeJob: no job row, so it returns early.
+    if ('devicesPending' in fields) return createSelectChain([]);
+    const found = rows.map((row) => ({ ...row }));
+    const chain: any = {};
+    chain.from = vi.fn(() => chain);
+    chain.where = vi.fn(() => Object.assign(Promise.resolve(found), {
+      limit: vi.fn(() => Promise.resolve(found.slice(0, 1))),
+    }));
+    return chain;
+  }) as any);
 
   vi.mocked(db.insert).mockImplementation(() => ({
     values: vi.fn((v: any) => {
-      insertedRows?.push(v);
+      inserts.push(v);
+      rows.push({ ...v, id: `result-row-${rows.length + 1}` });
       return Promise.resolve();
     }),
   }) as any);
-  vi.mocked(db.update).mockImplementation(() => ({
-    set: vi.fn(() => ({
-      where: vi.fn(() =>
-        Object.assign(Promise.resolve([{ id: 'w0' }]), {
-          returning: vi.fn(() => Promise.resolve([{ id: 'w0' }])),
+  vi.mocked(db.update).mockImplementation(((table: unknown) => ({
+    set: vi.fn((v: any) => {
+      updates.push(v);
+      return {
+        where: vi.fn((condition: unknown) => {
+          let changed: Array<{ id: string }> = moveAccepted ? [{ id: 'w0' }] : [];
+          if (table === patchJobResults) {
+            const row = rows.find((r) => namesValue(condition, r.id));
+            if (row) Object.assign(row, v);
+            changed = row ? [{ id: row.id }] : [];
+          }
+          return Object.assign(Promise.resolve(changed), { returning: vi.fn(() => Promise.resolve(changed)) });
         }),
-      ),
-    })),
-  }) as any);
+      };
+    }),
+  })) as any);
 
-  vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce(approvedPatches as any);
-  vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
-    ok: true,
-    command: { id: 'cmd-1' },
-    delivery: 'delivered',
-    deliverBy: null,
-  } as any);
+  return { rows, inserts, updates };
+}
 
+function jobAndDevice(rebootPolicy: string) {
+  return [
+    createSelectChain([{
+      id: 'job-1',
+      orgId: 'org-1',
+      status: 'running', startedAt: new Date(),
+      patches: { ringId: null, autoApprove: {} },
+      targets: { deviceIds: ['device-1'], deployment: { rebootPolicy } },
+    }]),
+    createSelectChain([{ id: 'device-1' }]),
+  ];
+}
+
+function runDeviceTask() {
   createPatchJobDeviceWorker();
-  const running = shared.processorRefs['patch-job-devices']({
+  return shared.processorRefs['patch-job-devices']({
     data: {
       type: 'execute-patch-job-device',
       patchJobId: 'job-1',
@@ -1502,9 +1567,65 @@ async function runDeviceExecution(opts: {
       orgId: 'org-1',
     },
   });
-  // pollForPatchCommandResult sleeps 5s before its first read of device_commands.
-  await vi.advanceTimersByTimeAsync(5_000);
-  return running;
+}
+
+type TestPatch = { patchId: string; externalId: string; requiresReboot: boolean };
+
+/** A device's first task: it writes the install command and the queued rows, and ends. */
+async function sendInstall(opts: { approvedPatches: TestPatch[]; rebootPolicy?: string }) {
+  const { approvedPatches, rebootPolicy = 'if_required' } = opts;
+  const written = primeDeviceDb({
+    setup: [
+      ...jobAndDevice(rebootPolicy),
+      // patch records for the install command (terminal .where(), no .limit())
+      createWhereSelectChain(approvedPatches.map((p) => ({
+        id: p.patchId,
+        source: 'windows_update',
+        externalId: p.externalId,
+        title: p.externalId,
+      }))),
+    ],
+  });
+  vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce(approvedPatches as any);
+  const deliver = vi.fn(async () => ({
+    ok: true, command: { id: 'cmd-1' }, delivery: 'delivered', deliverBy: null,
+  }));
+  vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+    ok: true,
+    command: { id: 'cmd-1' },
+    delivery: 'queued_live',
+    deliverBy: null,
+    deliver,
+  } as any);
+
+  const outcome: any = await runDeviceTask();
+  return { outcome, deliver, ...written };
+}
+
+/**
+ * Drives the real per-device worker processor over an install that an earlier
+ * task sent without rows and whose command is over by now: the task writes the
+ * queued rows and records the result itself, so the reboot decision and the
+ * per-patch rows are exercised through the shipped code path.
+ */
+async function runDeviceExecution(opts: {
+  approvedPatches: TestPatch[];
+  rebootPolicy?: string;
+  command: { status: string; result: unknown } | null;
+  /** When provided, ends up holding the device's `patchJobResults` rows
+   *  (#4267 — asserting the per-row status the executor actually wrote). */
+  insertedRows?: any[];
+}) {
+  const { approvedPatches, rebootPolicy = 'if_required', command, insertedRows } = opts;
+
+  primeDeviceDb({ setup: jobAndDevice(rebootPolicy), command, rows: insertedRows });
+  vi.mocked(findEarlierPatchInstall).mockResolvedValueOnce({
+    kind: 'in_flight',
+    commandId: 'cmd-1',
+    approvedPatches,
+  });
+
+  return runDeviceTask();
 }
 
 const TWO_PATCHES = [
@@ -1517,7 +1638,6 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.useFakeTimers();
     shared.processorRef = undefined;
     shared.processorRefs = {};
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -1526,7 +1646,6 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -1559,7 +1678,8 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'Installed patch requires reboot',
-      { expectedOrgId: 'org-1', windowEndsAt: null, patchJobId: 'job-1' },
+      // #14423: written through the task's transaction, pushed after it commits.
+      { expectedOrgId: 'org-1', windowEndsAt: null, patchJobId: 'job-1', deferDelivery: true },
     );
   });
 
@@ -1595,7 +1715,7 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'In active maintenance window',
-      { expectedOrgId: 'org-1', windowEndsAt, patchJobId: 'job-1' },
+      { expectedOrgId: 'org-1', windowEndsAt, patchJobId: 'job-1', deferDelivery: true },
     );
   });
 
@@ -1738,7 +1858,7 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(logged).toContain('(deferred)');
   });
 
-  it('does not reboot when the install command never came back', async () => {
+  it('does not reboot when the install command is gone', async () => {
     await runDeviceExecution({
       approvedPatches: [
         { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true },
@@ -1883,7 +2003,6 @@ const THREE_PATCHES = [
 describe('per-patch patch_job_results status is not collapsed to the batch status (#4267)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.useFakeTimers();
     shared.processorRef = undefined;
     shared.processorRefs = {};
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -1898,11 +2017,10 @@ describe('per-patch patch_job_results status is not collapsed to the batch statu
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('stops polling when the command is cancelled mid-poll and records the device skipped with the reason', async () => {
+  it('records a device whose command was cancelled as skipped with the reason', async () => {
     const insertedRows: any[] = [];
 
     const result: any = await runDeviceExecution({
@@ -1917,6 +2035,30 @@ describe('per-patch patch_job_results status is not collapsed to the batch statu
     expect(insertedRows).toHaveLength(3);
     expect(insertedRows.every((r: any) => r.status === 'skipped' && r.errorMessage === 'device_moved_org')).toBe(true);
     expect(result).toMatchObject({ success: false, applied: true });
+  });
+
+  // #14133: a refused patch's skipped row goes in once, beside the queued rows, so the device
+  // keeps a row the agent's result can still close.
+  it('writes a held patch\'s skipped row once, beside the queued row of the one that is sent', async () => {
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_manual', reasonCode: 'manual', expiresAt: null,
+    }]]]));
+
+    const { outcome, rows } = await sendInstall({
+      approvedPatches: [
+        { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false },
+        // The device row carries no agent version, so the agent cannot check holds itself.
+        { patchId: 'patch-w', externalId: 'winget:Zoom.Zoom', requiresReboot: false },
+      ],
+    });
+
+    expect(outcome).toMatchObject({ kind: 'queued', patchCount: 1 });
+    const payload = vi.mocked(dispatchDeviceCommand).mock.calls[0]![0].payload as any;
+    expect(payload.patchIds).toEqual(['patch-1']);
+    expect(rows.map((r: any) => [r.patchId, r.status, r.errorMessage ?? null])).toEqual([
+      ['patch-1', 'queued', null],
+      ['patch-w', 'skipped', 'agent_too_old_for_held_package'],
+    ]);
   });
 
   it('records a mixed batch (one failed, two installed) with per-patch status, not all-failed', async () => {
@@ -2141,7 +2283,7 @@ describe('offline devices are queued instead of skipped (#5128 W3)', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: {
           deviceIds: ['device-1'],
@@ -2235,36 +2377,58 @@ describe('offline devices are queued instead of skipped (#5128 W3)', () => {
     // The rows carry the approved set's static reboot flags so the finalizer can
     // rebuild it without re-resolving approvals days later.
     expect(insertedRows.find((r) => r.patchId === 'patch-1').rebootRequired).toBe(true);
-    // One counter write: pending -1 / queued +1. Nothing else moved.
+    // One counter write: out of pending (or, after the completion check, out of
+    // failed: patchRunManyDevices.integration.test.ts) and into queued.
     expect(updateSets).toHaveLength(1);
-    expect(Object.keys(updateSets[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
+    expect(Object.keys(updateSets[0]).sort()).toEqual(['devicesFailed', 'devicesPending', 'devicesQueued']);
   });
 
-  it('a push the claim cancels closes the device as skipped with the reason, without the 30-minute poll', async () => {
-    vi.useFakeTimers();
-    try {
-      primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
-      // The finalizer's idempotency read (no rows yet on the synchronous path).
-      vi.mocked(db.select).mockImplementationOnce(() => createWhereSelectChain([]) as any);
-      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
-        ok: true,
-        command: { id: 'cmd-cancelled', status: 'cancelled' },
-        delivery: 'cancelled',
-        cancelReason: 'requester_inactive',
-        deliverBy: null,
-      } as any);
+  // #14042 review: the job was cancelled while the device was prepared. The
+  // install_patches row was already written through this transaction; it must
+  // not commit live.
+  it('cancels the install it just queued when the offline hand-off is refused', async () => {
+    primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true,
+      command: { id: 'cmd-refused' },
+      delivery: 'queued_offline',
+      deliverBy: null,
+    } as any);
+    // recordDeviceQueued's counter move: the fence matches nothing.
+    vi.mocked(db.update).mockImplementationOnce(() => ({
+      set: vi.fn((v: any) => {
+        updateSets.push(v);
+        return { where: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([])) })) };
+      }),
+    }) as any);
 
-      // No timer is advanced: a task that polled would never settle here.
-      const result: any = await runPrepared();
+    const result: any = await runPrepared();
 
-      expect(result).toMatchObject({ kind: 'cancelled', commandId: 'cmd-cancelled', reason: 'requester_inactive' });
-      expect(insertedRows).toHaveLength(2);
-      expect(insertedRows.every((r) => r.status === 'skipped' && r.errorMessage === 'requester_inactive')).toBe(true);
-      // The device leaves devices_pending (skips count toward completed).
-      expect(updateSets.some((s) => 'devicesPending' in s && 'devicesCompleted' in s)).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(result).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+    // No queued rows and no counter beyond the refused move.
+    expect(insertedRows).toHaveLength(0);
+    expect(updateSets).toHaveLength(1);
+    expect(Object.keys(updateSets[0]).sort()).toEqual(['devicesFailed', 'devicesPending', 'devicesQueued']);
+    expect(cancelDeviceCommands).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(cancelDeviceCommands).mock.calls[0]![0]).toMatchObject({
+      result: { status: 'cancelled', reason: 'job_timed_out_device' },
+      patchCancelReason: 'job_timed_out_device',
+    });
+  });
+
+  it('does not cancel anything when the offline hand-off succeeds', async () => {
+    primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true,
+      command: { id: 'cmd-queued' },
+      delivery: 'queued_offline',
+      deliverBy: null,
+    } as any);
+
+    const result: any = await runPrepared();
+
+    expect(result.kind).toBe('queued');
+    expect(cancelDeviceCommands).not.toHaveBeenCalled();
   });
 
   it('does not poll for a result — the BullMQ task ends immediately', async () => {
@@ -2278,12 +2442,13 @@ describe('offline devices are queued instead of skipped (#5128 W3)', () => {
         deliverBy: null,
       } as any);
 
-      // No timer is advanced: a task that still polled would never settle here.
+      // No timer is advanced: a task that waited for the agent would never settle here.
       const result: any = await runPrepared();
 
       expect(result.kind).toBe('queued');
-      // The only db.select calls are the three setup reads — no device_commands poll.
-      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(3);
+      // The only db.select calls are the three setup reads and the one that
+      // asks whether the device has rows already — the command is not read.
+      expect(vi.mocked(db.select)).toHaveBeenCalledTimes(4);
     } finally {
       vi.useRealTimers();
     }
@@ -2592,7 +2757,7 @@ describe('claim commits before device fan-out (#6632)', () => {
         targets: { deviceIds },
       }]) as any)
       .mockImplementation(() => createSelectChain([
-        { status: 'running', devicesPending: deviceIds.length, devicesFailed: 1 },
+        { status: 'running', startedAt: new Date(), devicesPending: deviceIds.length, devicesFailed: 1 },
       ]) as any);
     vi.mocked(db.update)
       .mockImplementationOnce(() => {
@@ -2668,7 +2833,7 @@ describe('claim commits before device fan-out (#6632)', () => {
     vi.mocked(db.select).mockImplementationOnce(() => createSelectChain([{
       id: 'job-1',
       orgId: 'org-1',
-      status: 'running',
+      status: 'running', startedAt: new Date(),
       targets: { deviceIds: ['device-1'] },
     }]) as any);
 
@@ -2869,12 +3034,18 @@ describe('device worker re-delays while the parent is still scheduled (#6632)', 
     async (status) => {
       primeParent(status);
       const job = deviceJob();
+      // The device has its rows: its earlier task recorded it.
+      vi.mocked(findEarlierPatchInstall).mockResolvedValueOnce({ kind: 'recorded', commandId: 'cmd-earlier' });
 
       createPatchJobDeviceWorker();
       const result = await shared.processorRefs['patch-job-devices'](job, 'lock-token');
 
-      expect(result).toEqual({ kind: 'skipped', skipped: true, reason: 'Job not running' });
+      expect(result).toMatchObject({ kind: 'skipped', skipped: true });
+      expect(dispatchDeviceCommand).not.toHaveBeenCalled();
       expect(job.moveToDelayed).not.toHaveBeenCalled();
+      // #14423: a finished job's retried task gives back a restart stranded `sent`; a cancelled job's never.
+      if (status === 'cancelled') expect(releaseStrandedPatchRestart).not.toHaveBeenCalled();
+      else expect(releaseStrandedPatchRestart).toHaveBeenCalledWith(job.data.patchJobId, job.data.deviceId);
     },
   );
 
@@ -2895,7 +3066,6 @@ describe('device worker re-delays while the parent is still scheduled (#6632)', 
 describe('a vendor lane is read at execution, not frozen in the job snapshot (#11073)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.useFakeTimers();
     shared.processorRef = undefined;
     shared.processorRefs = {};
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -2909,7 +3079,6 @@ describe('a vendor lane is read at execution, not frozen in the job snapshot (#1
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -2918,7 +3087,7 @@ describe('a vendor lane is read at execution, not frozen in the job snapshot (#1
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'never' } },
       }]) as any)
@@ -2938,17 +3107,11 @@ describe('a vendor lane is read at execution, not frozen in the job snapshot (#1
     expect(first).toEqual({ kind: 'skipped', skipped: true, reason: 'No approved patches' });
 
     // The lane has gone Overdue: the evaluator now hands the driver back.
-    await runDeviceExecution({
+    const { outcome } = await sendInstall({
       approvedPatches: [{ patchId: 'patch-1', externalId: 'wu-driver-1', requiresReboot: false }],
       rebootPolicy: 'never',
-      command: agentCommandRow({
-        success: true,
-        installedCount: 1,
-        failedCount: 0,
-        rebootRequired: false,
-        results: [{ id: 'patch-1', externalId: 'wu-driver-1', status: 'installed', rebootRequired: false }],
-      }),
     });
+    expect(outcome).toMatchObject({ kind: 'queued', patchCount: 1 });
 
     expect(resolveApprovedPatchesForDevice).toHaveBeenCalledTimes(2);
     expect(dispatchDeviceCommand).toHaveBeenCalledTimes(1);
@@ -2985,7 +3148,7 @@ describe('a job that names its patches installs only those', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: patchesJson,
         targets: { deviceIds: ['device-1'], deployment: { offlineBehavior: 'queue' } },
       }]) as any)
@@ -3075,7 +3238,7 @@ describe('a job that names its patches installs only those', () => {
     const result: any = await run();
 
     expect(resolveApprovedPatchesForDevice).toHaveBeenCalledWith(
-      'device-1', 'org-1', expect.any(Object), { patchIds: [A], excludeSuperseded: true },
+      'device-1', 'org-1', expect.any(Object), expect.objectContaining({ patchIds: [A], excludeSuperseded: true }),
     );
     expect(dispatchedPatchIds()).toEqual([A]);
     expect(result).toMatchObject({ kind: 'queued', patchCount: 1 });
@@ -3102,11 +3265,87 @@ describe('a job that names its patches installs only those', () => {
 
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
     // Not "nothing approved" and not the vendor-lane question: those describe the whole device.
-    expect(areAllPendingPatchesManagedByVendorLane).not.toHaveBeenCalled();
+    expect(whyNoPendingPatchInstalls).not.toHaveBeenCalled();
     expect(insertedRows).toContainEqual(expect.objectContaining({
       deviceId: 'device-1', patchId: null, status: 'skipped', errorMessage: 'requested_patches_not_eligible',
     }));
     expect(result).toEqual({ kind: 'skipped', skipped: true, reason: 'Requested patches are not eligible' });
+  });
+
+  describe('requested patches that a decision keeps out are recorded, one row per patch and device', () => {
+    /** The resolver as it is: eligible ones back, the others told to `onLeftOut`. */
+    function resolverLeavingOut(eligible: typeof ELIGIBLE, leftOut: Array<{ patchId: string; reason: string }>) {
+      vi.mocked(resolveApprovedPatchesForDevice).mockImplementation((async (
+        _d: string, _o: string, _c: unknown, requested?: { onLeftOut?: (e: unknown[]) => void },
+      ) => { requested?.onLeftOut?.(leftOut); return eligible; }) as any);
+    }
+    const skipRows = () => insertedRows.flat().filter((r: any) => r?.status === 'skipped');
+
+    it('installs A and records B as skipped with held_version', async () => {
+      primeJob({ patchIds: [A, B] });
+      resolverLeavingOut([ELIGIBLE[0]!], [{ patchId: B, reason: 'held_version' }]);
+      queuedDispatch();
+
+      const result: any = await run();
+
+      expect(result).toMatchObject({ kind: 'queued', patchCount: 1 });
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ deviceId: 'device-1', patchId: B, errorMessage: 'held_version' }),
+      ]);
+    });
+
+    it('records B also when the device could not be asked to install A', async () => {
+      primeJob({ patchIds: [A, B] });
+      resolverLeavingOut([ELIGIBLE[0]!], [{ patchId: B, reason: 'held_version' }]);
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code: 'device_offline', error: 'offline' } as any);
+
+      await run();
+
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: B, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'device_offline' }),
+      ]);
+    });
+
+    it('records a deferred patch, and none the device does not need', async () => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: 'not_outstanding' }, { patchId: B, reason: 'deferred_by_decision' }]);
+
+      await run();
+
+      expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: B, errorMessage: 'deferred_by_decision' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'all_patches_left_out_by_decision' }),
+      ]);
+    });
+
+    it.each([
+      ['every one is declined or deferred', 'explicitly_declined', 'declined', 'all_patches_left_out_by_decision'],
+      ['one of them waits for something else', 'awaiting_manual_approval', null, 'requested_patches_not_eligible'],
+    ])('with nothing to install, says so when %s', async (_name, refusal, recorded, summary) => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: refusal }, { patchId: B, reason: 'deferred_by_decision' }]);
+
+      await run();
+
+      expect(skipRows().map((r: any) => [r.patchId, r.errorMessage])).toEqual([
+        ...(recorded ? [[A, recorded]] : []), [B, 'deferred_by_decision'], [null, summary],
+      ]);
+    });
+
+    it('says all_patches_held when every patch the device needs is held', async () => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: 'held_version' }, { patchId: B, reason: 'held_version' }]);
+
+      await run();
+
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: A, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: B, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'all_patches_held' }),
+      ]);
+    });
   });
 
   it.each([
@@ -3357,7 +3596,7 @@ describe('a redelivered device job does not send install_patches twice', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required' } },
       }]) as any)
@@ -3414,6 +3653,7 @@ describe('a redelivered device job does not send install_patches twice', () => {
     const result: any = await runDeviceJob();
 
     expect(findEarlierPatchInstall).toHaveBeenCalledWith('job-1', 'device-1');
+    expect(releaseStrandedPatchRestart).toHaveBeenCalledWith('job-1', 'device-1');
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
     expect(resolveApprovedPatchesForDevice).not.toHaveBeenCalled();
     expect(result).toMatchObject({ kind: 'skipped', skipped: true });
@@ -3421,7 +3661,7 @@ describe('a redelivered device job does not send install_patches twice', () => {
     expect(updateSets).toHaveLength(0);
   });
 
-  it('follows the install already sent instead of sending a second one', async () => {
+  it('hands over the install already sent, at once, instead of sending a second one', async () => {
     vi.useFakeTimers();
     primeJobAndDevice();
     vi.mocked(findEarlierPatchInstall).mockResolvedValueOnce({
@@ -3429,44 +3669,27 @@ describe('a redelivered device job does not send install_patches twice', () => {
       commandId: 'cmd-earlier',
       approvedPatches: [{ patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false }],
     });
-    const pollChain = createSelectChain([{ id: 'cmd-earlier', status: 'completed', result: { exitCode: 0, stdout: '' } }]);
     vi.mocked(db.select)
-      .mockImplementationOnce(() => pollChain as any) // the poll reads the earlier command
-      .mockImplementationOnce(() => createWhereSelectChain([]) as any) // finalizer: no rows yet
-      .mockImplementationOnce(() => createSelectChain([]) as any); // checkAndFinalizeJob
+      .mockImplementationOnce(() => createSelectChain([{ id: 'cmd-earlier', status: 'sent' }]) as any) // the command, locked
+      .mockImplementationOnce(() => createSelectChain([]) as any); // no rows for the device yet
 
-    const running = runDeviceJob();
-    await vi.advanceTimersByTimeAsync(5_000);
-    const result: any = await running;
+    // No timer is advanced: a task that waited for the agent would never settle here.
+    const result: any = await runDeviceJob();
 
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
-    expect(pollChain.where).toHaveBeenCalled();
-    expect(insertedRows.map((r) => r.patchId)).toEqual(['patch-1']);
-    expect(result).toMatchObject({ deviceId: 'device-1', patchCount: 1, applied: true });
+    expect(insertedRows).toEqual([expect.objectContaining({ patchId: 'patch-1', status: 'queued' })]);
+    expect(result).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-earlier', stillRunning: true });
   });
 
   it('sends the install once when no earlier install exists (the first delivery)', async () => {
-    vi.useFakeTimers();
-    primeJobAndDevice();
-    vi.mocked(db.select)
-      .mockImplementationOnce(() => createWhereSelectChain([
-        { id: 'patch-1', source: 'windows_update', externalId: 'KB5000001', title: 'KB5000001' },
-      ]) as any)
-      .mockImplementationOnce(() => createSelectChain([{ status: 'completed', result: { exitCode: 0 } }]) as any)
-      .mockImplementationOnce(() => createWhereSelectChain([]) as any)
-      .mockImplementationOnce(() => createSelectChain([]) as any);
-    vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce([
-      { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false },
-    ] as any);
-    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
-      ok: true, command: { id: 'cmd-1' }, delivery: 'queued_live', deliverBy: null,
-    } as any);
-
-    const running = runDeviceJob();
-    await vi.advanceTimersByTimeAsync(5_000);
-    await running;
+    const { outcome, inserts, deliver } = await sendInstall({
+      approvedPatches: [{ patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false }],
+    });
 
     expect(dispatchDeviceCommand).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(inserts).toEqual([expect.objectContaining({ patchId: 'patch-1', status: 'queued' })]);
+    expect(outcome).toMatchObject({ kind: 'queued', commandId: 'cmd-1' });
   });
 });
 
@@ -3495,21 +3718,22 @@ describe('install_patches reaches the agent only after the device transaction en
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   function prime() {
     vi.mocked(db.select)
       .mockImplementationOnce(() => createSelectChain([{
-        id: 'job-1', orgId: 'org-1', status: 'running',
+        id: 'job-1', orgId: 'org-1', status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required' } },
       }]) as any)
       .mockImplementationOnce(() => createSelectChain([{ id: 'device-1' }]) as any)
       .mockImplementationOnce(() => createWhereSelectChain([
         { id: 'patch-1', source: 'windows_update', externalId: 'KB5000001', title: 'KB5000001' },
-      ]) as any);
+      ]) as any)
+      // The read for rows the device has already.
+      .mockImplementation(() => createSelectChain([]) as any);
     vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce([
       { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false },
     ] as any);
@@ -3523,12 +3747,7 @@ describe('install_patches reaches the agent only after the device transaction en
   }
 
   it('asks the seam to defer the push and pushes once no transaction is open', async () => {
-    vi.useFakeTimers();
     prime();
-    vi.mocked(db.select)
-      .mockImplementationOnce(() => createSelectChain([{ status: 'completed', result: { exitCode: 0 } }]) as any)
-      .mockImplementationOnce(() => createWhereSelectChain([]) as any)
-      .mockImplementationOnce(() => createSelectChain([]) as any);
     const depthAtDelivery: number[] = [];
     const deliver = vi.fn(async () => {
       depthAtDelivery.push(shared.txDepth);
@@ -3540,9 +3759,7 @@ describe('install_patches reaches the agent only after the device transaction en
       return { ok: true, command: { id: 'cmd-1' }, delivery: 'queued_live', deliverBy: null, deliver } as any;
     });
 
-    const running = runDeviceJob();
-    await vi.advanceTimersByTimeAsync(5_000);
-    await running;
+    await runDeviceJob();
 
     expect(dispatchDeviceCommand).toHaveBeenCalledWith(expect.objectContaining({ deferDelivery: true }));
     expect(depthAtDispatch[0]).toBeGreaterThan(0);
@@ -3568,27 +3785,165 @@ describe('install_patches reaches the agent only after the device transaction en
     expect(socketSend).not.toHaveBeenCalled();
   });
 
-  it('closes the device as cancelled when the deferred push is refused at claim', async () => {
+  it('reports the device as cancelled when the deferred push is refused at claim, and writes nothing more', async () => {
     prime();
-    vi.mocked(db.select)
-      .mockImplementationOnce(() => createWhereSelectChain([]) as any)
-      .mockImplementationOnce(() => createSelectChain([]) as any);
     const insertedRows: any[] = [];
     vi.mocked(db.insert).mockImplementation(() => ({
       values: vi.fn((v: any) => { insertedRows.push(v); return Promise.resolve(); }),
     }) as any);
+    let writesBeforeDelivery = -1;
+    const writes = () => vi.mocked(db.insert).mock.calls.length + vi.mocked(db.update).mock.calls.length;
     vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
       ok: true, command: { id: 'cmd-1' }, delivery: 'queued_live', deliverBy: null,
-      deliver: async () => ({
-        ok: true, command: { id: 'cmd-1', status: 'cancelled' }, delivery: 'cancelled',
-        cancelReason: 'requester_inactive', deliverBy: null,
-      }),
+      deliver: async () => {
+        writesBeforeDelivery = writes();
+        return {
+          ok: true, command: { id: 'cmd-1', status: 'cancelled' }, delivery: 'cancelled',
+          cancelReason: 'requester_inactive', deliverBy: null,
+        };
+      },
     } as any);
 
     const result: any = await runDeviceJob();
 
-    expect(result).toMatchObject({ kind: 'cancelled', commandId: 'cmd-1', reason: 'requester_inactive' });
-    expect(insertedRows.length).toBeGreaterThan(0);
-    expect(insertedRows.every((r) => r.status === 'skipped' && r.errorMessage === 'requester_inactive')).toBe(true);
+    expect(result).toEqual({ kind: 'cancelled', commandId: 'cmd-1', reason: 'requester_inactive', applied: true });
+    // The claim closes the queued rows with the command; the task leaves them to it.
+    expect(insertedRows.map((r) => r.status)).toEqual(['queued']);
+    expect(writes()).toBe(writesBeforeDelivery);
+    expect(cancelDeviceCommands).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================================================
+// The task does not wait for the install. One that an earlier task sent without
+// rows is handed over, not failed.
+// ============================================================================
+
+describe('install still running when its task ends', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    shared.processorRef = undefined;
+    shared.processorRefs = {};
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+      shouldReboot: false,
+      reason: 'Reboot policy is never',
+      deferred: false,
+      windowEndsAt: null,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** The hand-over of an earlier task's install, with the command as it is now. */
+  async function handOver(
+    command: { status: string; result: unknown; payload?: unknown },
+    // false = the fenced counter UPDATE matched no job (it was cancelled).
+    moveAccepted = true,
+  ) {
+    const written = primeDeviceDb({ setup: jobAndDevice('never'), command, moveAccepted });
+    vi.mocked(findEarlierPatchInstall).mockResolvedValueOnce({
+      kind: 'in_flight',
+      commandId: 'cmd-1',
+      approvedPatches: TWO_PATCHES,
+    });
+
+    const outcome: any = await runDeviceTask();
+    expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+    return { outcome, ...written };
+  }
+
+  it('ends right after the send, with the device queued instead of failed', async () => {
+    vi.useFakeTimers();
+
+    // No timer is advanced: a task that waited for the agent would never settle here.
+    const { outcome, inserts, updates, deliver } = await sendInstall({ approvedPatches: TWO_PATCHES, rebootPolicy: 'never' });
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(inserts.map((row) => row.status)).toEqual(['queued', 'queued']);
+    // Moved from pending to queued, so the completion check keeps the job open.
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]).sort()).toEqual(['devicesFailed', 'devicesPending', 'devicesQueued']);
+    expect(outcome).toEqual({ kind: 'queued', commandId: 'cmd-1', deliverBy: null, patchCount: 2 });
+  });
+
+  it('hands over a running install as queued', async () => {
+    const { outcome, inserts, updates } = await handOver({ status: 'sent', result: null });
+
+    expect(inserts.map((row) => row.status)).toEqual(['queued', 'queued']);
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]).sort()).toEqual(['devicesFailed', 'devicesPending', 'devicesQueued']);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', stillRunning: true });
+  });
+
+  it('does not list a patch the claim left out as waiting', async () => {
+    const { inserts } = await handOver({
+      status: 'sent', result: null, payload: { leftOutByDecision: { 'patch-1': 'declined' } },
+    });
+
+    expect(inserts.map((row) => [row.patchId, row.status, row.errorMessage ?? null])).toEqual([
+      ['patch-2', 'queued', null], ['patch-1', 'skipped', 'declined'],
+    ]);
+  });
+
+  it('a command cancelled because every patch was left out closes the device, with a reason for each', async () => {
+    const { inserts, rows, updates } = await handOver({
+      status: 'cancelled', result: { reason: 'all_patches_left_out_by_decision' },
+      payload: { leftOutByDecision: { 'patch-1': 'declined', 'patch-2': 'deferred_by_decision' } },
+    });
+
+    // The rows go in as waiting, so that the finalizer finds something to close.
+    expect(inserts.map((row) => row.status)).toEqual(['queued', 'queued']);
+    expect(rows.map((row) => row.status)).toEqual(['skipped', 'skipped']);
+    expect(updates.filter((u) => 'errorMessage' in u).map((u) => [u.status, u.errorMessage])).toEqual([
+      ['skipped', 'declined'], ['skipped', 'deferred_by_decision'],
+    ]);
+    const closing = updates.filter((u) => 'devicesCompleted' in u);
+    expect(closing.map((u) => Object.keys(u).sort())).toEqual([['devicesCompleted', 'devicesQueued']]);
+  });
+
+  // The job was cancelled during the install. The real fence is SQL; here: a
+  // refused move writes no rows and records no terminal.
+  it('writes nothing more when the job no longer takes the device', async () => {
+    const { outcome, inserts, updates } = await handOver(
+      { status: 'completed', result: { stdout: '{}', exitCode: 0 } },
+      false,
+    );
+
+    expect(inserts).toHaveLength(0);
+    // Only the refused move was attempted: no finalizer counter write.
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]).sort()).toEqual(['devicesFailed', 'devicesPending', 'devicesQueued']);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', handedOff: false, reason: 'already_recorded_or_cancelled' });
+  });
+
+  it('records a result that landed during the hand-off instead of losing it', async () => {
+    const { outcome, inserts, rows, updates } = await handOver({
+      status: 'completed',
+      result: {
+        stdout: JSON.stringify({
+          success: true,
+          installedCount: 2,
+          failedCount: 0,
+          rebootRequired: false,
+          results: [
+            { id: 'patch-1', externalId: 'KB5000001', status: 'installed' },
+            { id: 'patch-2', externalId: 'KB5000002', status: 'installed' },
+          ],
+        }),
+        exitCode: 0,
+      },
+    });
+
+    expect(inserts.map((row) => row.status)).toEqual(['queued', 'queued']);
+    expect(rows.map((row) => row.status)).toEqual(['completed', 'completed']);
+    // The finalizer closed the queued device as completed, out of devices_queued.
+    const closing = updates.filter((u) => 'devicesCompleted' in u);
+    expect(closing.map((u) => Object.keys(u).sort())).toEqual([['devicesCompleted', 'devicesQueued']]);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', success: true, applied: true });
   });
 });

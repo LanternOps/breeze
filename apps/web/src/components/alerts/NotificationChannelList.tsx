@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { ScopeBadge } from '../shared/ScopeBadge';
+import { useDeliveryHashKey } from './delivery/useDeliveryHash';
 import type { NotificationChannelType } from '@breeze/shared';
 import { formatRelativeTime } from './alertConfig';
 
@@ -173,8 +175,10 @@ export default function NotificationChannelList({
   pageSize = 10
 }: NotificationChannelListProps) {
   const { t } = useTranslation('alerts');
-  const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
+  // In the address, so a reload or a shared link shows the same channels.
+  const [query, setQuery] = useDeliveryHashKey('q');
+  const [typeValue, setTypeValue] = useDeliveryHashKey('type');
+  const typeFilter = Object.hasOwn(channelTypeConfig, typeValue) ? typeValue : 'all';
   const [currentPage, setCurrentPage] = useState(1);
   const [testingChannelId, setTestingChannelId] = useState<string | null>(null);
 
@@ -252,6 +256,7 @@ export default function NotificationChannelList({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
+              aria-label={t('notificationChannelList.searchChannels')}
               placeholder={t('notificationChannelList.searchChannels')}
               value={query}
               onChange={event => {
@@ -265,7 +270,7 @@ export default function NotificationChannelList({
             label={t('notificationChannelList.typeLabel')}
             value={typeFilter}
             onChange={event => {
-              setTypeFilter(event.target.value);
+              setTypeValue(event.target.value === 'all' ? '' : event.target.value);
               setCurrentPage(1);
             }}
             className="w-full sm:w-40"
@@ -288,7 +293,7 @@ export default function NotificationChannelList({
             {hasNoChannelsAtAll ? (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {t('notificationChannelList.noChannelsYet')}
+                  {onCreate ? t('notificationChannelList.noChannelsYet') : t('notificationChannelsPage.noChannelsConfiguredYet')}
                 </p>
                 {onCreate && (
                   <button
@@ -334,12 +339,8 @@ export default function NotificationChannelList({
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-semibold">{channel.name}</h3>
                         {channel.orgId === null && (
-                          <span
-                            className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
-                            title={t('notificationChannelList.partnerWideChannelReceivesAlertsFromEvery')}
-                            data-testid="notification-channel-partner-wide-badge"
-                          >
-                            {t('notificationChannelList.allOrgs')}
+                          <span title={t('notificationChannelList.partnerWideChannelReceivesAlertsFromEvery')}>
+                            <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="notification-channel-partner-wide-badge" />
                           </span>
                         )}
                       </div>
@@ -421,8 +422,8 @@ export default function NotificationChannelList({
                 )}
 
                 {/* Actions */}
-                <div className="mt-4 flex items-center gap-2 border-t pt-4">
-                  <button
+                {(onTest || onEdit || onDelete) && <div className="mt-4 flex items-center gap-2 border-t pt-4">
+                  {onTest && <button
                     type="button"
                     onClick={() => handleTest(channel)}
                     disabled={isTesting}
@@ -439,24 +440,26 @@ export default function NotificationChannelList({
                         {t('notificationChannelList.test')}
                       </>
                     )}
-                  </button>
-                  <button
+                  </button>}
+                  {onEdit && <button
                     type="button"
-                    onClick={() => onEdit?.(channel)}
+                    onClick={() => onEdit(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                     title={t('notificationChannelList.editChannel')}
+                    aria-label={t('notificationChannelList.editChannel')}
                   >
                     <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
+                  </button>}
+                  {onDelete && <button
                     type="button"
-                    onClick={() => onDelete?.(channel)}
+                    onClick={() => onDelete(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
                     title={t('notificationChannelList.deleteChannel')}
+                    aria-label={t('notificationChannelList.deleteChannel')}
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                  </button>}
+                </div>}
               </div>
             );
           })

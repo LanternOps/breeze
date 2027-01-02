@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   resolveInstallRemediationMaxAttempts,
   resolveInstallRemediationMaxPerPass,
+  resolveUninstallRemediationMaxAttempts,
 } from './softwareInstallRemediationKnobs';
 
 const KEYS = [
   'SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS',
   'SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS',
+  'SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS',
 ] as const;
 
 describe('softwareInstallRemediationKnobs', () => {
@@ -29,6 +31,15 @@ describe('softwareInstallRemediationKnobs', () => {
   it('returns the documented defaults when unset', () => {
     expect(resolveInstallRemediationMaxPerPass()).toBe(50);
     expect(resolveInstallRemediationMaxAttempts()).toBe(3);
+  });
+
+  // #14640 W1 (spec OD-7): 5 consecutive uninstall attempts, then gave_up.
+  it('the uninstall attempt limit defaults to 5, reads per call and keeps the floor', () => {
+    expect(resolveUninstallRemediationMaxAttempts()).toBe(5);
+    process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = '8';
+    expect(resolveUninstallRemediationMaxAttempts()).toBe(8);
+    process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = '0';
+    expect(resolveUninstallRemediationMaxAttempts()).toBe(1);
   });
 
   /**

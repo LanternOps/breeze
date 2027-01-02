@@ -34,7 +34,9 @@
  * keeps its row and backs off for a minute before a drain retries it.
  * Deleting it would strand references its creator already wrote (episode
  * links, `monitor_device_state.escalation_alert_id`, EDR `notified_severity`,
- * network-baseline change events) and lose one-shot alerts. A durable,
+ * network-baseline change events) and lose one-shot alerts. While Redis is away
+ * (`RedisUnavailableError`) every envelope keeps its row in the same way: the
+ * alert is not at fault, and the outcome of the publish is not known. A durable,
  * retried envelope is not the "active but never announced" row that #5241
  * deleted to avoid. A subject envelope keeps its W03 compensation: delete the
  * row, unlink its episode and escalation pointer, and let the next sweep raise
@@ -56,7 +58,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, isNotNull, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withSystemDbAccessContext } from '../db';
 import { alerts, monitorEpisodes, monitorDeviceState, monitorDefinitions, devices } from '../db/schema';
-import { publishEvent } from './eventBus';
+import { DeliveryNotStoredError, EventNotStoredError, publishEvent } from './eventBus';
 import { recordStateTransition, setCooldown } from './alertCooldown';
 import { enqueueAlertCorrelation } from '../jobs/alertCorrelation';
 import { captureException } from './sentry';
@@ -67,6 +69,7 @@ import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { SUBJECT_MONITOR_KINDS } from './monitors/subjectMonitorKinds';
 import { outsideFlowExecutionContext } from './flows/flowExecutionContext';
 import { ALERT_OUTBOX_DRAIN_BATCH, noteAlertOutboxStaged } from './alertOutboxStaging';
+import { noticesDueAfterInsert } from './alertNotices/marks';
 
 type Claimed = {
   id: string;
@@ -192,8 +195,9 @@ export async function dispatchStagedAlerts(
         console.error('[SubjectAlertOutbox] Publication failed', row.id, error);
         try {
           await withSystemDbAccessContext(async () => {
-            if (triggering && row.pending.retryOnPublishFailure) {
-              // #10926: keep the row. Push the lease out instead of releasing
+            if (triggering && (row.pending.retryOnPublishFailure || error instanceof EventNotStoredError || error instanceof DeliveryNotStoredError)) {
+              // #10926: keep the row. So too when the database was at fault, or when
+              // the handlers have run: people may know this alert already. Push the lease out instead of releasing
               // it, so failing rows step aside and the oldest failures cannot
               // monopolise every drain's batch of 100.
               await db.update(alerts).set({
@@ -395,6 +399,7 @@ async function stagePendingSubjectEscalations(deviceId?: string): Promise<number
         ownerKind: 'device',
         id, ruleId: null, deviceId: device.id, orgId: device.orgId,
         severity, title, message, monitorId: monitor.id, episodeId, requiresHuman: true,
+        noticesDueAt: noticesDueAfterInsert(),
         status: 'active', context: {
           source: 'monitor_recurrence', monitorId: monitor.id, episodeId,
           episodesInWindow: n, recurrenceThreshold: monitor.recurrenceThreshold,

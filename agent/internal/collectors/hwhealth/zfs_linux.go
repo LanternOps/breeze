@@ -26,10 +26,11 @@ func newZFSSource(dirs []string) *zfsSource {
 func (s *zfsSource) Name() Kind { return "zfs" }
 func (s *zfsSource) Tier() Tier { return "raid" }
 func (s *zfsSource) Detect(ctx context.Context) Availability {
-	path, ok := lookupTool([]string{"zpool"}, s.dirs)
-	if !ok {
-		return Availability{}
+	a := lookupTool([]string{"zpool"}, s.dirs)
+	if !a.Available {
+		return a
 	}
+	path := a.Path
 	out, err := s.run(ctx, 30*time.Second, path, "list", "-H", "-o", "name,health,size,alloc,free")
 	// A discovered binary whose pool probe fails must surface as failed during Collect.
 	text := strings.TrimSpace(string(out.Stdout))

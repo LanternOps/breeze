@@ -1,22 +1,32 @@
 // Live per-device PoE health + connected clients viewer (cloud). Split out of
 // UnifiIntegration.tsx (#2382) — verbatim move, no behavior change.
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatUptime } from "@/lib/utils";
 import { formatLastSeen } from "@/lib/formatTime";
+import { MissingValue } from "../../shared/states/MissingValue";
+import { ListPager } from "../../shared/list/ListPager";
+import { SortableTh } from "../../shared/SortableTh";
+import { useSortedPages } from "../../settings/useSortedPages";
 import { joinRadios } from "./telemetryRadios";
 import type { SiteGroup, TelemetryClient, TelemetryDevice } from "./unifiTypes";
 
-const DASH = "—";
-// null/undefined -> dash; a measured 0 is preserved.
-const num = (v: number | null | undefined, suffix = "") =>
-  v == null ? DASH : `${formatNumber(v, { maximumFractionDigits: 2 })}${suffix}`;
-const mbps = (bps: number | null | undefined) =>
-  bps == null ? DASH : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
+const NOT_REPORTED = <MissingValue reason="notReported" />;
+// null/undefined -> not reported; a measured 0 is preserved.
+const num = (v: number | null | undefined, suffix = ""): ReactNode =>
+  v == null ? NOT_REPORTED : `${formatNumber(v, { maximumFractionDigits: 2 })}${suffix}`;
+const NO_DEVICES: TelemetryDevice[] = [];
+const NO_CLIENTS: TelemetryClient[] = [];
+const mbps = (bps: number | null | undefined): ReactNode =>
+  bps == null ? NOT_REPORTED : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
+
+// Only the clients of a Wi-Fi device are counted.
+const noClientCount = (d: TelemetryDevice) =>
+  d.wifiCapable === false ? <MissingValue reason="notApplicable" /> : NOT_REPORTED;
 
 interface TelemetryViewerCardProps {
   telemetrySite: string;
@@ -36,6 +46,31 @@ export default function TelemetryViewerCard({
   onLoadTelemetry,
 }: TelemetryViewerCardProps) {
   const { t } = useTranslation("integrations");
+  const linkText = (cl: TelemetryClient) =>
+    cl.isWired ? t("unifiIntegration.wired") : cl.ssid ? `Wi-Fi · ${cl.ssid}` : "Wi-Fi";
+  // The address holds the tab of the Integrations page, so it holds neither list.
+  const deviceList = useSortedPages({
+    rows: telemetry?.devices ?? NO_DEVICES,
+    testId: "unifi-telemetry-devices",
+    inAddress: false,
+    valueOf: {
+      name: (d) => d.name ?? d.unifiDeviceId,
+      mac: (d) => d.mac,
+      clients: (d) => d.numClients,
+    },
+  });
+  const clientList = useSortedPages({
+    rows: telemetry?.clients ?? NO_CLIENTS,
+    testId: "unifi-telemetry-clients",
+    inAddress: false,
+    valueOf: {
+      host: (cl) => cl.hostname,
+      ip: (cl) => cl.ipAddress,
+      mac: (cl) => cl.mac,
+      link: linkText,
+      signal: (cl) => cl.signalDbm,
+    },
+  });
   return (
     <div
       className="rounded-xl border bg-card p-5 shadow-xs"
@@ -53,7 +88,11 @@ export default function TelemetryViewerCard({
         </span>
         <select
           value={telemetrySite}
-          onChange={(e) => void onLoadTelemetry(e.target.value)}
+          onChange={(e) => {
+            deviceList.resetPage();
+            clientList.resetPage();
+            void onLoadTelemetry(e.target.value);
+          }}
           className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
           data-testid="unifi-telemetry-site"
         >
@@ -107,20 +146,16 @@ export default function TelemetryViewerCard({
                 >
                   <thead>
                     <tr className="text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">
-                        {t("common:labels.device")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">MAC</th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.clients")}
-                      </th>
+                      <SortableTh {...deviceList.column("name", t("common:labels.device"))} className="px-3 py-2" />
+                      <SortableTh {...deviceList.column("mac", "MAC")} className="px-3 py-2" />
+                      <SortableTh {...deviceList.column("clients", t("unifiIntegration.clients"))} className="px-3 py-2" />
                       <th className="px-3 py-2 font-medium">
                         {t("unifiIntegration.poePorts")}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {telemetry.devices.map((d) => {
+                    {deviceList.pageRows.map((d) => {
                       const radios = joinRadios(d.radioOverview, d.radioStatistics);
                       const staleAt =
                         d.wifiStatisticsObservedAt ?? d.statisticsLastHeartbeatAt ?? null;
@@ -137,10 +172,10 @@ export default function TelemetryViewerCard({
                           {d.name ?? d.unifiDeviceId}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
-                          {d.mac ?? "—"}
+                          {d.mac ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
-                          {d.numClients ?? "—"}
+                          {d.numClients ?? noClientCount(d)}
                         </td>
                         <td className="px-3 py-2" data-testid="unifi-telemetry-poe">
                           {/* Ports delivering PoE / PoE-capable ports. The controller
@@ -148,7 +183,8 @@ export default function TelemetryViewerCard({
                           {Array.isArray(d.poePorts) &&
                           d.poePorts.length > 0
                             ? `${d.poePorts.filter((p) => p.poe_state === "UP").length}/${d.poePorts.length} up`
-                            : "—"}
+                            // An empty list: the controller answered, and the device has no PoE port.
+                            : <MissingValue reason={Array.isArray(d.poePorts) ? "none" : "notReported"} />}
                           {Array.isArray(d.poePorts) && d.poePorts.length > 0 && d.poeObservedAt && (
                             <span
                               className="block text-xs text-muted-foreground"
@@ -164,19 +200,21 @@ export default function TelemetryViewerCard({
                           <div className="flex flex-wrap gap-x-4 gap-y-1">
                             <span data-testid="unifi-telemetry-online">
                               {d.online == null
-                                ? DASH
+                                ? NOT_REPORTED
                                 : d.online
                                   ? t("unifiIntegration.online")
                                   : t("unifiIntegration.offline")}
                             </span>
                             <span data-testid="unifi-telemetry-controller-state">
-                              {t("unifiIntegration.controllerState")}: {d.controllerState ?? DASH}
+                              {t("unifiIntegration.controllerState")}: {d.controllerState ?? NOT_REPORTED}
                             </span>
                             <span data-testid="unifi-telemetry-uptime">
-                              {t("unifiIntegration.uptime")}: {formatUptime(d.uptimeSeconds)}
+                              {t("unifiIntegration.uptime")}: {d.uptimeSeconds == null || d.uptimeSeconds < 0
+                                ? NOT_REPORTED
+                                : formatUptime(d.uptimeSeconds)}
                             </span>
                             <span data-testid="unifi-telemetry-wireless-clients">
-                              {t("unifiIntegration.wirelessClients")}: {num(d.wirelessClientCount)}
+                              {t("unifiIntegration.wirelessClients")}: {d.wirelessClientCount == null ? noClientCount(d) : num(d.wirelessClientCount)}
                             </span>
                             <span data-testid="unifi-telemetry-cpu">
                               {t("unifiIntegration.cpu")}: {num(d.cpuPct, "%")}
@@ -205,9 +243,9 @@ export default function TelemetryViewerCard({
                               {radios.map((r, i) => (
                                 <li key={`${r.frequencyGHz}-${i}`} data-testid="unifi-telemetry-radio">
                                   {num(r.frequencyGHz, " GHz")} · {t("unifiIntegration.channel")}{" "}
-                                  {r.channel ?? DASH} · {t("unifiIntegration.width")}{" "}
+                                  {r.channel ?? NOT_REPORTED} · {t("unifiIntegration.width")}{" "}
                                   {num(r.channelWidthMHz, " MHz")} · {t("unifiIntegration.wlanStandard")}{" "}
-                                  {r.wlanStandard ?? DASH} · {t("unifiIntegration.txRetries")}{" "}
+                                  {r.wlanStandard ?? NOT_REPORTED} · {t("unifiIntegration.txRetries")}{" "}
                                   <span data-testid="unifi-telemetry-radio-retries">
                                     {num(r.txRetriesPct, "%")}
                                   </span>
@@ -224,6 +262,7 @@ export default function TelemetryViewerCard({
                 </table>
               </div>
             )}
+            {deviceList.pager && <ListPager {...deviceList.pager} />}
           </div>
           <div>
             <h3 className="mb-2 text-sm font-semibold">
@@ -245,21 +284,15 @@ export default function TelemetryViewerCard({
                 >
                   <thead>
                     <tr className="text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.host")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">IP</th>
-                      <th className="px-3 py-2 font-medium">MAC</th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.link")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.signal")}
-                      </th>
+                      <SortableTh {...clientList.column("host", t("unifiIntegration.host"))} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("ip", "IP")} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("mac", "MAC")} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("link", t("unifiIntegration.link"))} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("signal", t("unifiIntegration.signal"))} className="px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {telemetry.clients.map((cl) => (
+                    {clientList.pageRows.map((cl) => (
                       <tr
                         key={cl.id}
                         className={
@@ -268,25 +301,21 @@ export default function TelemetryViewerCard({
                         data-testid="unifi-telemetry-client-row"
                       >
                         <td className="px-3 py-2 font-medium">
-                          {cl.hostname ?? "—"}
+                          {cl.hostname ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
-                          {cl.ipAddress ?? "—"}
+                          {cl.ipAddress ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {cl.mac}
                         </td>
                         <td className="px-3 py-2">
-                          {cl.isWired
-                            ? t("unifiIntegration.wired")
-                            : cl.ssid
-                              ? `Wi-Fi · ${cl.ssid}`
-                              : "Wi-Fi"}
+                          {linkText(cl)}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
                           {cl.signalDbm != null
                             ? `${cl.signalDbm} dBm`
-                            : "—"}
+                            : <MissingValue reason={cl.isWired ? "notApplicable" : "notReported"} />}
                         </td>
                       </tr>
                     ))}
@@ -294,6 +323,7 @@ export default function TelemetryViewerCard({
                 </table>
               </div>
             )}
+            {clientList.pager && <ListPager {...clientList.pager} />}
           </div>
         </div>
       ) : null}

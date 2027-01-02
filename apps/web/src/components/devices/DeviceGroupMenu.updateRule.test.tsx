@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
-import { DeviceGroupMenu } from './DeviceGroupMenu';
+import { DeviceGroupMenu, type DeviceGroupMenuProps } from './DeviceGroupMenu';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { i18n } from '@/lib/i18n';
@@ -38,7 +38,7 @@ let rereadResponse: Response = response({ data: orgGroup });
 const onApply = vi.fn();
 const onSaveAsGroup = vi.fn();
 
-function Harness() {
+function Harness({ pageRule }: { pageRule?: DeviceGroupMenuProps['pageRule'] } = {}) {
   const [value, setValue] = useState<FilterConditionGroup | null>(null);
   return (
     <>
@@ -49,8 +49,10 @@ function Harness() {
           setValue(next);
         }}
         onSaveAsGroup={onSaveAsGroup}
+        pageRule={pageRule}
       />
       <button type="button" data-testid="harness-change-rule" onClick={() => setValue(changedRule)} />
+      <button type="button" data-testid="harness-other-rule" onClick={() => setValue(legacyRule)} />
     </>
   );
 }
@@ -117,6 +119,14 @@ describe('changing an opened group\'s rule', () => {
   it('asks before Update group, saying the rule applies everywhere the group is used', async () => {
     await editRuleThenChange('g-org');
     expect(await openUpdateConfirm()).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateConfirmMessage'));
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('drops the Update group confirmation when the list\'s filter changes under it', async () => {
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('harness-other-rule'));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
     expect(writes()).toHaveLength(0);
   });
 
@@ -240,6 +250,31 @@ describe('changing an opened group\'s rule', () => {
     expect(writes().filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
   });
 
+  it('can be closed while Reload reads the group, which changes nothing', async () => {
+    patchResponse = response({ error: 'changed', code: 'GROUP_CHANGED' }, 409);
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await screen.findByTestId('update-group-confirm-conflict');
+
+    rereadResponse = new Promise<Response>(() => {}) as unknown as Response;
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
+  });
+
+  it('stays open while the update is sent', async () => {
+    patchResponse = new Promise<Response>(() => {}) as unknown as Response;
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByTestId('update-group-confirm')).toBeInTheDocument();
+  });
+
   it('changes nothing when the confirmation is cancelled', async () => {
     await editRuleThenChange('g-org');
     await openUpdateConfirm();
@@ -291,5 +326,19 @@ describe('changing an opened group\'s rule', () => {
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     await screen.findByTestId('device-group-menu');
     expect(screen.queryByTestId('device-group-menu-editing')).not.toBeInTheDocument();
+  });
+});
+
+describe('on a page with a filter of its own (#15696)', () => {
+  it('offers a new group, whose dialog shows the whole rule, and no update with the person\'s part alone', async () => {
+    render(<Harness pageRule={{ label: 'Site: Main', filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: 's-1' }] } }} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-org'));
+    fireEvent.click(screen.getByTestId('harness-change-rule'));
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const editing = await screen.findByTestId('device-group-menu-editing');
+    expect(screen.getByTestId('device-group-menu-save-as-new-group')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
+    expect(editing).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateGroupPageFilter', { name: 'Site: Main' }));
   });
 });

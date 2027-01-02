@@ -1,8 +1,9 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, sql, or, gte, lte, SQL } from 'drizzle-orm';
+import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { redactPersistedToolInput } from './aiToolOutput';
+import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrection } from './auditCorrections';
 
 // Device audit-log timeline (GET /devices/:id/events). Extracted from the route
 // so the AI tool and the route produce the identical feed. Callers must have
@@ -14,6 +15,15 @@ import { redactPersistedToolInput } from './aiToolOutput';
 // the trailing `%` makes it a prefix match. Postgres' default LIKE escape is `\`.
 export function likePrefixPattern(prefix: string): string {
   return prefix.replace(/[%_\\]/g, '\\$&') + '%';
+}
+
+// A correcting entry (#14783) belongs to the views of the entry it corrects, so a
+// filter on the action also tests the action it corrects. Like every action
+// filter here this is evaluated on the rows an arm has read, never as an index
+// condition (see the feed predicate comment below).
+function matchesAction(test: (action: Column | SQL) => SQL): SQL {
+  const correctsAction = sql`${auditLogs.details}->>'correctsAction'`;
+  return sql`(${test(auditLogs.action)} OR (${auditLogs.action} = ${AUDIT_CORRECTION_ACTION} AND ${test(correctsAction)}))`;
 }
 
 // Build the OR-group of action conditions for the deliberate-action filter:
@@ -30,7 +40,7 @@ export function buildActionConditions(
     // `LIKE` with an escaped prefix keeps it index-friendly and avoids ILIKE's
     // case-fold cost — audit action keys are already lowercase dotted ids.
     for (const prefix of actions) {
-      actionClauses.push(sql`${auditLogs.action} LIKE ${likePrefixPattern(prefix)}`);
+      actionClauses.push(matchesAction((action) => sql`${action} LIKE ${likePrefixPattern(prefix)}`));
     }
   }
   if (includeAutomated) {
@@ -46,7 +56,7 @@ export function buildActionConditions(
     // at the top level so its partial index applies — see the feed predicate
     // comment in the route below.
     actionClauses.push(
-      sql`(${auditLogs.action} LIKE ${likePrefixPattern('agent.command.')} AND ${auditLogs.actorType} = 'system')`
+      sql`(${matchesAction((action) => sql`${action} LIKE ${likePrefixPattern('agent.command.')}`)} AND ${auditLogs.actorType} = 'system')`
     );
   }
   return actionClauses;
@@ -135,6 +145,10 @@ export interface DeviceEventRow {
   }) | null;
   errorMessage: string | null;
   ipAddress: string | null;
+  /** The later entry that says this one's change was not saved, or may not have been (#14783). */
+  correction: AuditCorrection | null;
+  /** On a correcting entry: the entry it corrects. */
+  corrects: ReturnType<typeof correctsOf>;
 }
 
 export interface DeviceEventFeedPage {
@@ -207,14 +221,14 @@ export async function queryDeviceEventFeed(
   const commonConditions: SQL[] = [eq(auditLogs.orgId, device.orgId)];
 
   // `search` matches only the fields the response returns as stored: the
-  // action and the resource name. The response returns `details` redacted
-  // (AI provenance ids and secrets removed), so the stored `details` JSON is
-  // not matched.
+  // action (also the one a correcting entry names) and the resource name. The
+  // response returns `details` redacted (AI provenance ids and secrets
+  // removed), so other keys of the stored `details` JSON are not matched.
   if (search) {
     const term = `%${search}%`;
     commonConditions.push(
       or(
-        ilike(auditLogs.action, term),
+        matchesAction((action) => ilike(action, term)),
         ilike(auditLogs.resourceName, term),
       )!
     );
@@ -222,7 +236,7 @@ export async function queryDeviceEventFeed(
 
   if (category) {
     // Filter by action prefix category
-    commonConditions.push(ilike(auditLogs.action, `${category}.%`));
+    commonConditions.push(matchesAction((action) => ilike(action, `${category}.%`)));
   }
 
   // The overview "deliberate action" filter: any supplied action prefix, plus
@@ -233,6 +247,8 @@ export async function queryDeviceEventFeed(
     commonConditions.push(or(...actionClauses)!);
   }
 
+  // By the row's own result: a correcting entry is a `failure`, the entry it
+  // corrects a `success`. Either row names the other, so none needs its pair here.
   if (result) {
     commonConditions.push(eq(auditLogs.result, result));
   }
@@ -341,33 +357,41 @@ export async function queryDeviceEventFeed(
     total = totalIsLowerBound ? FEED_TOTAL_CAP : rawTotal;
   }
 
-  const data = rows.map((row) => ({
-    id: row.id,
-    timestamp: row.timestamp.toISOString(),
-    action: row.action,
-    message: formatActionMessage(row.action, row.resourceName, row.result),
-    category: deriveCategory(row.action),
-    result: row.result,
-    actor: {
-      type: row.actorType,
-      name: row.actorName || row.actorEmail || resolveActorLabel(row.actorType, row.actorId),
-      email: row.actorEmail,
-    },
-    resource: {
-      type: row.resourceType,
-      id: row.resourceId,
-      name: row.resourceName,
-    },
-    initiatedBy: row.initiatedBy,
-    // Already selected as JSONB by both feed arms; provenance stays top-level.
-    // #5788 strips the raw AI session/run ids (OD-9 A); #5751's trigger
-    // fields are plain scalars and survive the redaction.
-    details: redactAiProvenance(row.details) as (Record<string, unknown> & {
-      proposalId?: string | null; triggerKind?: string | null; triggerKey?: string | null;
-    }) | null,
-    errorMessage: row.errorMessage,
-    ipAddress: row.ipAddress,
-  }));
+  const corrections = await loadCorrections(rows.map((row) => row.id));
+
+  const data = rows.map((row) => {
+    const correction = corrections.get(row.id) ?? null;
+    const corrects = correctsOf(row);
+    return {
+      id: row.id,
+      timestamp: row.timestamp.toISOString(),
+      action: row.action,
+      message: formatActionMessage(row.action, row.resourceName, row.result) + (correction ? CORRECTION_SUFFIX[correction.outcome] : ''),
+      category: deriveCategory(corrects?.action ?? row.action),
+      result: row.result,
+      actor: {
+        type: row.actorType,
+        name: row.actorName || row.actorEmail || resolveActorLabel(row.actorType, row.actorId),
+        email: row.actorEmail,
+      },
+      resource: {
+        type: row.resourceType,
+        id: row.resourceId,
+        name: row.resourceName,
+      },
+      initiatedBy: row.initiatedBy,
+      // Already selected as JSONB by both feed arms; provenance stays top-level.
+      // #5788 strips the raw AI session/run ids (OD-9 A); #5751's trigger
+      // fields are plain scalars and survive the redaction.
+      details: redactAiProvenance(row.details) as (Record<string, unknown> & {
+        proposalId?: string | null; triggerKind?: string | null; triggerKey?: string | null;
+      }) | null,
+      errorMessage: row.errorMessage,
+      ipAddress: row.ipAddress,
+      correction,
+      corrects,
+    };
+  });
 
   return {
     data,
@@ -435,7 +459,13 @@ function deriveCategory(action: string): string {
   return 'system';
 }
 
+const CORRECTION_SUFFIX: Record<AuditCorrection['outcome'], string> = {
+  not_saved: ' (request not saved)',
+  unknown: ' (request outcome unknown)',
+};
+
 const actionLabels: Record<string, string> = {
+  [AUDIT_CORRECTION_ACTION]: 'Correction of an earlier entry',
   'agent.enroll': 'Agent enrolled',
   'agent.command.result.submit': 'Command result submitted',
   'agent.eventlogs.submit': 'Event logs submitted',
@@ -559,7 +589,9 @@ const actionLabels: Record<string, string> = {
 export function formatActionMessage(action: string, resourceName: string | null, result: string): string {
   const label = actionLabels[action];
   if (label) {
-    const suffix = result === 'failure' ? ' (failed)' : result === 'denied' ? ' (denied)' : '';
+    // The `failure` of a correcting entry is about the entry it corrects; writing the correction did not fail.
+    const failed = result === 'failure' && action !== AUDIT_CORRECTION_ACTION;
+    const suffix = failed ? ' (failed)' : result === 'denied' ? ' (denied)' : '';
     return resourceName ? `${label} — ${resourceName}${suffix}` : `${label}${suffix}`;
   }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"runtime/debug"
 	"sync"
-	"sync/atomic"
 
 	"github.com/breeze-rmm/agent/internal/logging"
 )
@@ -19,12 +18,18 @@ type Pool struct {
 	maxWorkers int
 	queue      chan Task
 	wg         sync.WaitGroup
-	accepting  atomic.Bool
 	stopOnce   sync.Once
 	closeOnce  sync.Once
 	stopChan   chan struct{}
 	ctx        context.Context
 	cancel     context.CancelFunc
+
+	// mu makes "check accepting, count the task, queue it" one step against
+	// "stop accepting". Once accepting is false under mu, no Submit can touch wg
+	// or queue any more, so Drain may wait on wg and close queue. Never hold mu
+	// while a task runs or while waiting: tasks may call the pool themselves.
+	mu        sync.Mutex
+	accepting bool
 }
 
 // New creates a pool with maxWorkers goroutines and a task queue of queueSize.
@@ -44,8 +49,8 @@ func New(maxWorkers, queueSize int) *Pool {
 		stopChan:   make(chan struct{}),
 		ctx:        ctx,
 		cancel:     cancel,
+		accepting:  true,
 	}
-	p.accepting.Store(true)
 
 	for i := 0; i < maxWorkers; i++ {
 		go p.worker()
@@ -63,26 +68,50 @@ func (p *Pool) Context() context.Context {
 }
 
 // Submit enqueues a task. Returns false if the pool is stopped or the queue is full.
-// wg.Add is called here (before enqueue) to prevent a race with Drain.
+// A task it accepts is one that Drain waits for; a task it refuses never runs.
 func (p *Pool) Submit(task Task) bool {
-	if !p.accepting.Load() {
-		return false
+	accepted, queueFull := p.enqueue(task)
+	if queueFull {
+		log.Warn("worker pool queue full, task rejected")
+	}
+	return accepted
+}
+
+// enqueue does the work of Submit under mu. The send never blocks, so mu is
+// held only briefly.
+func (p *Pool) enqueue(task Task) (accepted, queueFull bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if !p.accepting {
+		return false, false
 	}
 
+	// Count the task before the send: a worker may finish it at once.
 	p.wg.Add(1)
 	select {
 	case p.queue <- task:
-		return true
+		return true, false
 	default:
 		p.wg.Done() // undo the Add since task was not enqueued
-		log.Warn("worker pool queue full, task rejected")
-		return false
+		return false, true
 	}
 }
 
-// StopAccepting prevents new tasks from being submitted.
+// StopAccepting prevents new tasks from being submitted. Once it returns, every
+// Submit returns false.
 func (p *Pool) StopAccepting() {
-	p.accepting.Store(false)
+	p.stopAccepting()
+}
+
+// stopAccepting reports whether this call is the one that stopped the pool.
+func (p *Pool) stopAccepting() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	wasAccepting := p.accepting
+	p.accepting = false
+	return wasAccepting
 }
 
 // Shutdown is the preferred shutdown method: calls StopAccepting then Drain.
@@ -97,9 +126,8 @@ func (p *Pool) Shutdown(ctx context.Context) {
 // After Drain returns, the queue channel is closed so worker goroutines exit.
 func (p *Pool) Drain(ctx context.Context) {
 	// Safety guard: auto-stop accepting if caller forgot
-	if p.accepting.Load() {
+	if p.stopAccepting() {
 		log.Warn("Drain called without StopAccepting, auto-stopping")
-		p.StopAccepting()
 	}
 
 	p.stopOnce.Do(func() {
@@ -122,7 +150,8 @@ func (p *Pool) Drain(ctx context.Context) {
 	// Cancel pool-wide context so in-flight tasks can observe cancellation
 	p.cancel()
 
-	// Close queue so worker goroutines exit and are not leaked
+	// Close queue so worker goroutines exit and are not leaked. Safe also after a
+	// timeout: Submit no longer sends, and workers still run what is queued.
 	p.closeOnce.Do(func() {
 		close(p.queue)
 	})

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -52,5 +52,19 @@ describe('ContractsList currency-mismatch banner link', () => {
     render(<ContractsList />);
     await screen.findByTestId('contracts-currency-mismatch-open');
     await expectHashLinkClick('contracts-currency-mismatch-open', '#tab=currency-mismatches');
+  });
+
+  it('the list menu opens the report also when there is no banner', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+    render(<ContractsList />);
+    await userEvent.click(await screen.findByTestId('contracts-menu'));
+    expect(screen.queryByTestId('contracts-currency-mismatch-banner')).toBeNull();
+    await expectHashLinkClick('contracts-menu-currency-mismatches', '#tab=currency-mismatches');
+  });
+
+  it('the list of one organization has no such menu: its host owns the address', async () => {
+    render(<ContractsList lockedOrgId="org-1" />);
+    await screen.findByTestId('contracts-page');
+    expect(screen.queryByTestId('contracts-menu')).toBeNull();
   });
 });

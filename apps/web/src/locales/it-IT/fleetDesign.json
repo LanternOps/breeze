@@ -13,6 +13,7 @@
     "empty": "Nessuna progettazione flotta ancora per questa organizzazione.",
     "loadError": "Impossibile caricare le progettazioni flotta.",
     "detailLoadError": "Impossibile caricare questa progettazione flotta.",
+    "detailStale": "Non è stato possibile rileggere questa progettazione, quindi ciò che vedi potrebbe non essere aggiornato.",
     "loadingDesign": "Caricamento progettazione…",
     "downloadPdf": "Scarica PDF",
     "downloadFailed": "Impossibile scaricare il PDF.",
@@ -61,7 +62,13 @@
         "actPrerequisitesNotMet": "L'agente designer ha bisogno di un destinatario prima di poter essere eseguito. Aggiungine uno in Impostazioni → Agenti IA.",
         "invalidRecipients": "Non è stato possibile impostare il tuo account come destinatario del designer. Aggiungine uno in Impostazioni → Agenti IA."
       }
-    }
+    },
+    "evidenceTruncated": "Le evidenze sono state troncate — questa progettazione non ha visto l'intera flotta.",
+    "sitesLoadError": "Impossibile caricare le sedi.",
+    "runFailed": "L’esecuzione è terminata senza una progettazione flotta.",
+    "openRun": "Apri l’esecuzione",
+    "openDesign": "Apri questa progettazione",
+    "newestOnly": "Sono mostrate solo le {{count}} progettazioni più recenti."
   },
   "sections": {
     "found": "Cosa è stato trovato",
@@ -76,9 +83,15 @@
   "items": {
     "none": "Niente qui.",
     "applied": "Applicato",
+    "unnamedDevice": "Un dispositivo",
+    "functionGroup": "Gruppo di dispositivi “{{name}}”",
+    "functionPolicy": "Criterio “{{name}}”",
     "findingCount": "{{title}} — {{count}} dispositivi",
     "functionMeta": "{{count}} dispositivi · {{pct}}% di confidenza",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Ruolo incerto: {{role}}",
+    "unreachableCount_one": "{{count}} dispositivo non raggiungibile",
+    "unreachableCount_other": "{{count}} dispositivi non raggiungibili"
   },
   "automation": {
     "showContent": "Mostra contenuto script"
@@ -125,11 +138,20 @@
   "result": {
     "applied": "{{count}} elemento/i applicato/i.",
     "skipped": "{{count}} elemento/i già applicato/i ignorato/i.",
-    "partial": "Applicato parzialmente — errore al passaggio {{step}}: {{reason}}",
+    "partial": "È stata applicata solo una parte della progettazione.",
+    "stoppedAt": {
+      "groups": "Si è fermata ai gruppi di dispositivi: nessuno è stato creato o modificato, né nulla di ciò che segue.",
+      "policies": "Si è fermata ai criteri di monitoraggio: nessuno è stato creato o modificato, né nulla di ciò che segue.",
+      "scripts": "Si è fermata agli script: nessuno è stato creato, né nulla di ciò che segue.",
+      "roles": "Si è fermata alle correzioni di ruolo: nessuna è stata eseguita.",
+      "other": "Il resto non è stato applicato."
+    },
     "rollback": "Ripristina quanto applicato",
     "rollbackDone": "{{count}} elemento/i ripristinato/i.",
     "rollbackRefused": "Alcuni elementi non è stato possibile ripristinarli:",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "rollbackConfirmTitle": "Ripristinare questa progettazione?",
+    "rollbackConfirmBody": "I gruppi di dispositivi, i criteri e i ruoli impostati da questa progettazione vengono annullati. Ciò che è cambiato da allora resta com’è e gli script creati restano nella libreria."
   },
   "errors": {
     "genericPreview": "Anteprima di questa progettazione flotta non riuscita.",
@@ -140,6 +162,24 @@
     "no_designer_agent": "Nessun agente progettista è configurato per questa organizzazione.",
     "not_found": "Questa progettazione flotta non è stata trovata.",
     "scripts_write_required": "Per creare script è necessaria l'autorizzazione di scrittura su Script. Deseleziona gli script proposti oppure contatta un amministratore."
+  },
+  "reasons": {
+    "notInDesign": "non fa parte di questa progettazione",
+    "olderFormat": "è scritto in un formato precedente; crea una nuova progettazione per applicarlo",
+    "functionNotSelected": "la funzione a cui appartiene non è selezionata",
+    "retiredGone": "non è più nel suo criterio",
+    "partnerWide": "si trova in un criterio per tutte le organizzazioni, che il tuo account non può modificare",
+    "sourceRetired": "usa un tipo di monitoraggio precedente che non può più essere modificato da qui",
+    "scriptNotAllowed": "il tuo account non può creare script per questa organizzazione",
+    "scriptInvalid": "lo script non è valido",
+    "scriptSecret": "lo script usa una variabile segreta, cosa non consentita in una progettazione",
+    "deviceGone": "il dispositivo non esiste più",
+    "unknownRole": "Breeze non conosce il ruolo proposto",
+    "roleByHand": "il suo ruolo è stato impostato a mano",
+    "changedSince": "è stato modificato dopo l'applicazione della progettazione, o non è possibile escluderlo",
+    "groupInUse": "il suo gruppo di dispositivi ora contiene anche altri dispositivi",
+    "policyGone": "il suo criterio non esiste più",
+    "needsScriptsWrite": "serve l'autorizzazione di scrittura su Script"
   },
   "drift": {
     "banner": "Deriva dal design applicato il {{date}}: {{missing}} mancanti, {{extra}} extra, {{changed}} modificati.",
@@ -156,6 +196,21 @@
       "item": "Elemento",
       "scope": "Funzione / criterio",
       "detail": "Dettaglio"
+    },
+    "kinds": {
+      "watch": "Monitoraggio",
+      "rule": "Regola",
+      "assignment": "Assegnazione",
+      "group_member": "Membro del gruppo"
+    },
+    "fields": {
+      "enabled": "Abilitato",
+      "severity": "Gravità",
+      "cooldownMinutes": "Cooldown (minuti)"
+    },
+    "values": {
+      "on": "Sì",
+      "off": "No"
     }
   },
   "evidence": {

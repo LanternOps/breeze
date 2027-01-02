@@ -86,6 +86,16 @@ export async function readCommandStatus(run: FleetRun, commandId: string): Promi
   return row ? String(row.status) : null;
 }
 
+/** The device in the run org, not locked: what the dispatch is prepared for before `lockRunOrgDevice`. */
+export async function readRunOrgDevice(run: FleetRun, deviceId: string): Promise<Pick<FleetLockedDevice, 'id' | 'orgId' | 'osType' | 'siteId'> | null> {
+  const [row] = await inRunOrgTransaction(run, () => db
+    .select({ id: devices.id, orgId: devices.orgId, osType: devices.osType, siteId: devices.siteId })
+    .from(devices)
+    .where(and(eq(devices.id, deviceId), eq(devices.orgId, run.orgId)))
+    .limit(1));
+  return row ?? null;
+}
+
 /** The device, locked, when it is in the run org; null otherwise (moved, deleted or foreign). */
 export async function lockRunOrgDevice(orgId: string, deviceId: string): Promise<FleetLockedDevice | null> {
   const [row] = await db

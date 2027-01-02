@@ -206,6 +206,20 @@ function moduleAliases(file: string, files: readonly string[]): Set<string> {
   return aliases;
 }
 
+const importCache = new Map<string, Array<{ clause: string; specifier: string }>>();
+
+/** The relative imports of a file, without the type-only ones. Read once per file: every wrapper asks again. */
+function relativeImports(rel: string): Array<{ clause: string; specifier: string }> {
+  let imports = importCache.get(rel);
+  if (!imports) {
+    imports = [...readSource(rel).matchAll(/import\s+(type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)]
+      .filter((m) => !m[1] && m[3]!.startsWith('.'))
+      .map((m) => ({ clause: m[2]!, specifier: m[3]! }));
+    importCache.set(rel, imports);
+  }
+  return imports;
+}
+
 /**
  * Files other than `file` that import `name` from it (or from a file that
  * re-exports it) and use it, with the exact number of uses (calls, or passing
@@ -215,15 +229,21 @@ function moduleAliases(file: string, files: readonly string[]): Set<string> {
 export function importingCallers(file: string, name: string, files: readonly string[] = sourceFiles()): Record<string, number> {
   const targets = moduleAliases(file, files);
   const callers: Record<string, number> = {};
+  // The last part of a path that can name a target. An index file goes by its folder, or by dots.
+  const stems = new Set([...targets].flatMap((target) => {
+    const [stem, folder] = target.replace(/\.tsx?$/, '').split('/').reverse();
+    return stem === 'index' ? [stem, folder!, '.', '..', ''] : [stem!];
+  }));
   for (const caller of files) {
     if (caller === file) continue;
+    // Imports first: searching every file for every name is what takes long.
+    const clauses = relativeImports(caller).filter(({ specifier }) => stems.has(specifier.split('/').pop()!.replace(/\.(js|ts|tsx|mjs)$/, ''))
+      && resolvesTo(caller, specifier, targets));
+    if (clauses.length === 0) continue;
     const text = readSource(caller);
-    if (!text.includes(name)) continue;
     const locals: string[] = [];
     const namespaces: string[] = [];
-    for (const m of text.matchAll(/import\s+(type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)) {
-      if (m[1] || !resolvesTo(caller, m[3]!, targets)) continue;
-      const clause = m[2]!;
+    for (const { clause } of clauses) {
       const ns = clause.match(/\*\s+as\s+(\w+)/);
       if (ns) namespaces.push(ns[1]!);
       const named = clause.match(/\{([\s\S]*)\}/);

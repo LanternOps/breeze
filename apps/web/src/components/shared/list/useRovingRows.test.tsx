@@ -170,6 +170,16 @@ describe('useRovingRows', () => {
     expect(screen.getByTestId('name-c')).toHaveFocus();
   });
 
+  it('a row removed behind an open dialog does not take focus out of the dialog', () => {
+    const dialog = <div role="dialog" aria-modal="true" />;
+    const { rerender } = render(<>{dialog}<Harness controlled={ITEMS} /></>);
+    screen.getByTestId('name-b').focus();
+    // The pressed button of the dialog went, and focus with it; the dialog itself gives it a new place.
+    screen.getByTestId('name-b').blur();
+    rerender(<>{dialog}<Harness controlled={ITEMS.filter(({ id }) => id !== 'b')} /></>);
+    expect(document.body).toHaveFocus();
+  });
+
   it('keeps the active row in range when the page shrinks', () => {
     const { rerender } = render(<Harness controlled={ITEMS} />);
     act(() => screen.getByTestId('name-d').focus());

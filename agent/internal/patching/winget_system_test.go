@@ -436,3 +436,93 @@ func TestSystemInstallNoRetryOutsideNotApplicable(t *testing.T) {
 		})
 	}
 }
+
+// #14480: winget list is a complete listing only when it ran cleanly and every
+// row of its table could be read. A run that exits non-zero with output, has
+// no readable table, or has a row it could not read is returned as incomplete
+// without an error.
+func TestSystemGetInstalledCompleteness(t *testing.T) {
+	table := "Name    Id               Version  Source\n" +
+		"------------------------------------------\n" +
+		"Firefox Mozilla.Firefox   2.0      winget\n"
+	tests := []struct {
+		name         string
+		stdout       string
+		code         int
+		wantItems    int
+		wantComplete bool
+	}{
+		{name: "clean listing", stdout: table, code: 0, wantItems: 1, wantComplete: true},
+		{name: "non-zero exit with output", stdout: table, code: 1, wantItems: 1},
+		{name: "no readable table header", stdout: "Nom     ID   Version\n-----\nFirefox Mozilla.Firefox 2.0\n", code: 0},
+		{name: "no packages message", stdout: "No installed package found matching input criteria.\n", code: 0},
+		// winget cuts long cells with "…" when its output is redirected; the
+		// row is dropped, so the listing is not complete.
+		{name: "a row it could not read", stdout: table + "Big App Vendor.Very.Lon…   3.0      winget\n", code: 0, wantItems: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSystemWingetProvider(`C:\wg\winget.exe`, func(string, []string, time.Duration) (string, string, int, error) {
+				return tt.stdout, "", tt.code, nil
+			})
+			var provider PatchProvider = p
+			lister, ok := provider.(CompleteInstalledLister)
+			if !ok {
+				t.Fatal("winget must implement CompleteInstalledLister")
+			}
+			installed, complete, err := lister.GetInstalledWithCompleteness()
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if len(installed) != tt.wantItems {
+				t.Fatalf("installed = %d items, want %d", len(installed), tt.wantItems)
+			}
+			if complete != tt.wantComplete {
+				t.Fatalf("complete = %v, want %v", complete, tt.wantComplete)
+			}
+		})
+	}
+}
+
+// For the plain list winget takes a source that failed as a warning: it leaves
+// its results out, says so, and ends with the sentence of a machine that has
+// nothing to upgrade.
+func TestWingetSourceFailureIsNotAnEmptyScan(t *testing.T) {
+	const nothing = "No installed package found matching input criteria.\r\n"
+	const failed = "Failed when searching source; results will not be included: winget\r\n" + nothing
+	provider := func(stdout string) *SystemWingetProvider {
+		return NewSystemWingetProvider(`C:\wg\winget.exe`, func(string, []string, time.Duration) (string, string, int, error) {
+			return stdout, "", -1978335212, nil // 0x8A150014, no package found
+		})
+	}
+
+	p := provider(failed)
+	patches, covered, err := NewPatchManager(p).ScanWithCoverage()
+	if len(patches) != 0 || len(covered) != 0 || err != nil {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want a skipped scan", patches, covered, err)
+	}
+	if _, err := p.Scan(); !errors.Is(err, ErrScanSkipped) {
+		t.Fatalf("error = %v, want %v", err, ErrScanSkipped)
+	}
+	if got := p.LastMachineScanFailure(); got != "winget could not search its source" {
+		t.Fatalf("reason = %q", got)
+	}
+
+	// The refresh of the source failed, and winget goes on with the index it has.
+	// A machine with a table is not affected either.
+	for name, stdout := range map[string]string{
+		"nothing to upgrade": nothing,
+		"older index":        "Failed in attempting to update the source: winget\r\n" + nothing,
+		"table":              "Name    Id               Version  Available Source\n" + strings.Repeat("-", 50) + "\nFirefox Mozilla.Firefox   1.0      2.0       winget\n1 upgrades available.\n",
+	} {
+		if _, covered, err := NewPatchManager(provider(stdout)).ScanWithCoverage(); err != nil || len(covered) != 1 {
+			t.Errorf("%s: covered = %v, error = %v, want a complete scan", name, covered, err)
+		}
+	}
+
+	if _, err := userWingetScan(func(string, []string, time.Duration) (string, string, int, error) {
+		return failed, "", -1978335212, nil
+	}); err == nil {
+		t.Error("the scan in the user's context took a failed source for an empty list")
+	}
+}

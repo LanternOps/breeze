@@ -1,0 +1,379 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import type { ScriptAdmissionResult } from '@breeze/shared';
+import ScriptEditPage from './ScriptEditPage';
+import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { navigateTo } from '@/lib/navigation';
+
+const { fetchWithAuthMock, showToastMock, formProps } = vi.hoisted(() => ({
+  fetchWithAuthMock: vi.fn(), showToastMock: vi.fn(), formProps: { current: null as unknown as Record<string, never> },
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchWithAuthMock,
+}));
+const claims = vi.hoisted(() => ({ current: { scope: 'partner' } }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: claims.current }),
+}));
+vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
+vi.mock('./ScriptForm', () => ({
+  default: (props: Record<string, never>) => { formProps.current = props; return <div data-testid="form" />; },
+}));
+vi.mock('./ScriptExecutionModal', () => ({
+  default: ({ script, onExecute }: { script: { name: string; content?: string }; onExecute: (id: string, d: string[], p: object, r: string) => Promise<ScriptAdmissionResult> }) => (
+    <div data-testid="run-dialog">
+      {script.name}: {script.content}
+      <button type="button" onClick={() => void onExecute('s1', ['d1'], {}, 'system')}>Start</button>
+    </div>
+  ),
+}));
+
+const stored = {
+  id: 's1', name: 'Cleanup', category: 'Maintenance', language: 'bash', osTypes: ['linux'], content: 'echo hi',
+  orgId: 'o1', partnerId: 'p1', isSystem: false,
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const grant = (action: string) => ({ resource: 'scripts', action });
+let answers: Record<string, () => Response>;
+const calls = (key: string) => fetchWithAuthMock.mock.calls.filter(([url, init]) => `${(init as RequestInit)?.method ?? 'GET'} ${url}` === key);
+const form = () => formProps.current as unknown as {
+  onSubmit: (v: object) => Promise<void>; saveError?: string; onDirtyChange: (dirty: boolean) => void; onCancel: () => void; discarded?: boolean;
+  onEdit: () => void; onSaved: () => void; onSavedWithMore: () => void; held?: boolean; loading?: boolean; isNew?: boolean; scriptId?: string;
+  categories?: string[]; categoriesUnread?: () => Promise<unknown>;
+};
+
+beforeEach(() => {
+  vi.mocked(navigateTo).mockReset();
+  claims.current = { scope: 'partner' };
+  showToastMock.mockClear();
+  answers = {
+    'GET /scripts/s1': () => json(stored),
+    'GET /scripts?limit=100&page=1&includeContent=false': () => json({ data: [stored, { ...stored, id: 's2', category: 'Printers' }], pagination: { total: 2 } }),
+  };
+  fetchWithAuthMock.mockReset();
+  fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) =>
+    answers[`${init?.method ?? 'GET'} ${url}`]?.() ?? json({ error: 'Not found' }, 404));
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }], canManagePartnerWide: true } } as never);
+});
+const show = async () => { render(<ScriptEditPage scriptId="s1" />); await screen.findByTestId('form'); };
+
+describe('Delete on the script page', () => {
+  it('asks by name, deletes, says so and goes to the list', async () => {
+    answers['DELETE /scripts/s1'] = () => json({ success: true });
+    await show();
+    fireEvent.click(screen.getByTestId('script-page-delete'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cleanup');
+    expect(calls('DELETE /scripts/s1')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Cleanup') }));
+    // The form is gone before the page is left, so its question about unsaved changes is not asked.
+    expect(screen.queryByTestId('form')).toBeNull();
+  });
+
+  it('asks and answers with the name that was saved on this page', async () => {
+    answers['PUT /scripts/s1'] = () => json({ ...stored, name: 'Cleanup 2' });
+    answers['DELETE /scripts/s1'] = () => json({ success: true });
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup 2' }));
+    fireEvent.click(screen.getByTestId('script-page-delete'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cleanup 2');
+    fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Cleanup 2') })));
+    expect(calls('DELETE /scripts/s1')).toHaveLength(1);
+  });
+
+  it('stays and gives the reason of the server when it is refused', async () => {
+    answers['DELETE /scripts/s1'] = () => json({ error: 'Cannot delete script with active executions' }, 409);
+    await show();
+    fireEvent.click(screen.getByTestId('script-page-delete'));
+    fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringContaining('active executions'),
+    })));
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('form')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['without scripts:delete', { permissions: [grant('read'), grant('write'), grant('execute')] }, {}],
+    ['for a built-in script', {}, { isSystem: true, orgId: null, partnerId: null }],
+    ['for a partner-wide script without the right to it', { canManagePartnerWide: false }, { orgId: null }],
+  ])('is not offered %s', async (_name, user, script) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }], canManagePartnerWide: true, ...user } } as never);
+    answers['GET /scripts/s1'] = () => json({ ...stored, ...script });
+    await show();
+    expect(screen.queryByTestId('script-page-delete')).toBeNull();
+  });
+});
+
+describe('Leaving with unsaved changes', () => {
+  const dirty = async () => { await show(); act(() => form().onDirtyChange(true)); };
+
+  it('Cancel asks in the window of the app, and Cancel in it keeps the page', async () => {
+    await dirty();
+    act(() => form().onCancel());
+    await screen.findByTestId('settings-discard-dialog');
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(form().discarded).toBe(false);
+  });
+
+  it('after the answer the form holds nothing more to ask about, and the page goes to the list', async () => {
+    await dirty();
+    let discardedAtLeave: unknown;
+    vi.mocked(navigateTo).mockImplementation(async () => { discardedAtLeave = form().discarded; return undefined as never; });
+    act(() => form().onCancel());
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(discardedAtLeave).toBe(true);
+  });
+
+  it('Cancel without changes leaves at once', async () => {
+    await show();
+    act(() => form().onCancel());
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('Duplicate asks before it makes the copy, and says that the copy takes the saved version', async () => {
+    answers['POST /scripts/s1/clone'] = () => json({ id: 's9' }, 201);
+    await dirty();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(await screen.findByTestId('settings-discard-dialog')).toHaveTextContent('The copy takes the saved version');
+    expect(calls('POST /scripts/s1/clone')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    expect(calls('POST /scripts/s1/clone')).toHaveLength(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Copy created. You are now editing the copy.' }));
+  });
+
+  it('what is typed while the copy is made is still asked about', async () => {
+    let answer: (r: Response) => void = () => {};
+    answers['POST /scripts/s1/clone'] = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
+    act(() => form().onDirtyChange(true));
+    await act(async () => answer(json({ id: 's9' }, 201)));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(form().discarded).toBe(false);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+  });
+
+  it('the answer to the question is only for the changes it was given for: a later one is asked about', async () => {
+    let answer: (r: Response) => void = () => {};
+    answers['POST /scripts/s1/clone'] = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    await dirty();
+    act(() => form().onEdit());
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
+    act(() => form().onEdit());
+    await act(async () => answer(json({ id: 's9' }, 201)));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(form().discarded).toBe(false);
+    // The person can still stay, so the message does not say that they are on the copy.
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Copy created. It is in the list of scripts.' });
+  });
+
+  it('a double click on the answer makes one copy', async () => {
+    answers['POST /scripts/s1/clone'] = () => json({ id: 's9' }, 201);
+    await dirty();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    fireEvent.doubleClick(await screen.findByTestId('settings-discard-confirm'));
+    const confirm = screen.queryByTestId('settings-discard-confirm');
+    if (confirm) { act(() => { confirm.click(); confirm.click(); }); }
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    expect(calls('POST /scripts/s1/clone')).toHaveLength(1);
+  });
+
+  it('a copy that fails leaves the changes in the form', async () => {
+    answers['POST /scripts/s1/clone'] = () => json({ error: 'No' }, 500);
+    await dirty();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(form().discarded).toBe(false);
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('Run on devices on the script page', () => {
+  it('opens the run dialog with the script as it is stored now, and follows the run', async () => {
+    await show();
+    answers['GET /scripts/s1'] = () => json({ ...stored, content: 'echo newer' });
+    answers['POST /scripts/s1/execute'] = () => json({
+      requestId: 'r', status: 'queued', targets: [{ requestedDeviceId: 'd1', admission: 'admitted', executionId: 'e1' }],
+    }, 201);
+    fireEvent.click(screen.getByTestId('script-page-run'));
+    expect(await screen.findByTestId('run-dialog')).toHaveTextContent('Cleanup: echo newer');
+    fireEvent.click(screen.getByText('Start'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/devices/d1#scripts/e1'));
+  });
+
+  it('opens nothing when the form was changed while the script was read', async () => {
+    await show();
+    let answer!: (r: Response) => void;
+    const usual = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (url === '/scripts/s1' ? new Promise<Response>((resolve) => { answer = resolve; }) : usual(url, init)));
+    fireEvent.click(screen.getByTestId('script-page-run'));
+    act(() => form().onDirtyChange(true));
+    await act(async () => { answer(json(stored)); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+    expect(screen.getByTestId('script-page-run-unsaved')).toBeInTheDocument();
+  });
+
+  it('waits for the changes to be saved, and says so', async () => {
+    await show();
+    expect(screen.queryByTestId('script-page-run-unsaved')).toBeNull();
+    act(() => form().onDirtyChange(true));
+    expect(screen.getByTestId('script-page-run')).toBeDisabled();
+    expect(screen.getByTestId('script-page-run-unsaved')).toHaveTextContent('Save your changes to run the script: a run takes the saved version.');
+    act(() => form().onDirtyChange(false));
+    expect(screen.getByTestId('script-page-run')).toBeEnabled();
+  });
+
+  it('is not offered without scripts:execute, nor for a new script', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [grant('read'), grant('write')] } } as never);
+    const { unmount } = render(<ScriptEditPage scriptId="s1" />);
+    await screen.findByTestId('form');
+    expect(screen.queryByTestId('script-page-run')).toBeNull();
+    unmount();
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } } as never);
+    render(<ScriptEditPage />);
+    expect(screen.queryByTestId('script-page-run')).toBeNull();
+    expect(screen.queryByTestId('script-page-delete')).toBeNull();
+  });
+});
+
+describe('Save on the script page', () => {
+  it('hands the reason of a refusal to the form, which shows it beside Save', async () => {
+    answers['PUT /scripts/s1'] = () => json({ error: 'A secret cannot be used here' }, 400);
+    await show();
+    await act(async () => { await expect(form().onSubmit({ name: 'x' })).rejects.toBeTruthy(); });
+    expect(form().saveError).toBe('A secret cannot be used here');
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'A secret cannot be used here' }));
+    answers['PUT /scripts/s1'] = () => json(stored);
+    await act(() => form().onSubmit({ name: 'x' }));
+    expect(form().saveError).toBeUndefined();
+    expect(showToastMock).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+});
+
+describe('while the script is saved', () => {
+  const saving = async () => {
+    let answer: (r: Response) => void = () => {};
+    answers['PUT /scripts/s1'] = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    await show();
+    let done: Promise<void>;
+    act(() => { done = form().onSubmit({ name: 'x' }); });
+    return async () => { await act(async () => { answer(json(stored)); await done; }); };
+  };
+
+  it('Delete, Duplicate and Run wait, and Cancel asks nothing and leaves nothing', async () => {
+    const finish = await saving();
+    act(() => form().onDirtyChange(true));
+    expect(screen.getByTestId('script-page-delete')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled();
+    act(() => form().onDirtyChange(false));
+    expect(screen.getByTestId('script-page-run')).toBeDisabled();
+    act(() => form().onCancel());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+    await finish();
+    expect(screen.getByTestId('script-page-delete')).toBeEnabled();
+    expect(screen.getByTestId('script-page-run')).toBeEnabled();
+  });
+
+  it('the form is held while the copy is made', async () => {
+    let answer: (r: Response) => void = () => {};
+    answers['POST /scripts/s1/clone'] = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    await show();
+    expect(form().held).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(form().held).toBe(true));
+    await act(async () => answer(json({ error: 'No' }, 500)));
+    await waitFor(() => expect(form().held).toBe(false));
+  });
+
+  it('a new script with later changes goes on as the script that was made: the next save makes no second one', async () => {
+    answers['POST /scripts'] = () => json({ ...stored, id: 's7' }, 201);
+    answers['PUT /scripts/s7'] = () => json({ ...stored, id: 's7' });
+    render(<ScriptEditPage />);
+    await act(() => form().onSubmit({ name: 'Cleanup' }));
+    act(() => form().onSavedWithMore());
+    expect(form().scriptId).toBe('s7');
+    expect(form().isNew).toBe(false);
+    expect(window.location.pathname).toBe('/scripts/s7');
+    expect(navigateTo).not.toHaveBeenCalled();
+    await act(() => form().onSubmit({ name: 'Cleanup 2' }));
+    expect(calls('POST /scripts')).toHaveLength(1);
+    expect(calls('PUT /scripts/s7')).toHaveLength(1);
+    // The stored script is not read over what was typed.
+    expect(calls('GET /scripts/s7')).toHaveLength(0);
+    window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('the categories the form offers', () => {
+  it('are those of the other scripts too', async () => {
+    await show();
+    await waitFor(() => expect(form().categories).toEqual(['Maintenance', 'Printers']));
+    expect(form().categoriesUnread).toBeUndefined();
+  });
+
+  it('can be asked for again when they could not be read', async () => {
+    const works = answers['GET /scripts?limit=100&page=1&includeContent=false']!;
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = () => json({}, 500);
+    await show();
+    await waitFor(() => expect(form().categoriesUnread).toBeTypeOf('function'));
+    answers['GET /scripts?limit=100&page=1&includeContent=false'] = works;
+    await act(async () => { await form().categoriesUnread!(); });
+    expect(form().categories).toEqual(['Maintenance', 'Printers']);
+    expect(form().categoriesUnread).toBeUndefined();
+  });
+});
+
+describe('whose script it is', () => {
+  it('names the organization in the heading and links to it', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }] } as never);
+    await show();
+    expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/o1');
+  });
+
+  it('gives a user of one organization the name without a link they could not open', async () => {
+    claims.current = { scope: 'organization' };
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }] } as never);
+    await show();
+    expect(screen.getByTestId('scope-badge')).toHaveTextContent('Acme');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+  });
+
+  it('gives a person without the right to read organizations the name without a link', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [grant('read')] } } as never);
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }] } as never);
+    await show();
+    expect(screen.getByTestId('scope-badge')).toHaveTextContent('Acme');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+  });
+
+  it('a script of all organizations links to none', async () => {
+    answers['GET /scripts/s1'] = () => json({ ...stored, orgId: null });
+    await show();
+    expect(screen.getByTestId('scope-badge').closest('a')).toBeNull();
+  });
+});

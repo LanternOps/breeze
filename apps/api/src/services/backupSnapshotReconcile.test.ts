@@ -166,6 +166,8 @@ vi.mock('./backupSnapshotStorage', () => ({
   isBackupObjectTooLarge: (err: Error) => err.name === 'BackupObjectTooLargeError',
 }));
 
+vi.mock('./backupAutoSlice', () => ({ canReconcileSnapshotSql: () => 'can_reconcile' }));
+
 const applyBackupCommandResultToJobMock = vi.fn();
 vi.mock('./backupResultPersistence', () => ({
   applyBackupCommandResultToJob: (...args: unknown[]) =>
@@ -246,6 +248,7 @@ function baseSelects(claimJobs: unknown[] = [], restorable: unknown[] = [], othe
 function claimingJob(overrides: Record<string, unknown> = {}) {
   return {
     id: 'job-1',
+    canReconcile: true,
     orgId: ORG_ID,
     deviceId: DEVICE_ID,
     configId: CONFIG_ID,
@@ -287,6 +290,21 @@ describe('reconcileOrphanedBackupSnapshots', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ['2026-08-01T06:59:59.999Z', false],
+    ['2026-08-01T07:00:00Z', true],
+    [null, true],
+  ] as const)('checks an exact claim created at 08:00 against manifest write time %s', async (time, allowed) => {
+    queueSelects(baseSelects([claimingJob()]));
+    listBackupObjectsUnderPrefixMock.mockResolvedValue([
+      { key: 'snapshots/snap-1/manifest.json', lastModified: time && new Date(time) },
+    ]);
+    fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-1'));
+    const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+    expect(result.candidates[0]).toMatchObject({ adopted: allowed, skipReason: allowed ? null : 'no-matching-job' });
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(allowed ? 1 : 0);
   });
 
   it('refuses a config the caller org does not own', async () => {
@@ -744,6 +762,24 @@ describe('reconcileOrphanedBackupSnapshots', () => {
     expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['first publisher', {}, '08:10', true],
+    ['older than both', {}, '06:59', false],
+    ['different device', {deviceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}, '08:10', false],
+    ['different config', {configId: 'ffffffff-ffff-4fff-8fff-ffffffffffff'}, '08:10', false],
+  ] as const)('checks resumed ids against their earliest matching job (%s)', async (_, changes, time, allowed) => {
+    oneManifest('snap-1', `2026-08-01T${time}:00Z`);
+    fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-1'));
+    queueSelects(baseSelects([
+      claimingJob({id: 'resume', createdAt: new Date('2026-08-01T11:00:00Z')}),
+      claimingJob(changes),
+    ]));
+    const result = await reconcileOrphanedBackupSnapshots({orgId: ORG_ID, configId: CONFIG_ID});
+    expect(result.candidates[0]).toMatchObject({adopted: allowed, skipReason: allowed ? null : 'no-matching-job'});
+    if (allowed) expect(applyBackupCommandResultToJobMock.mock.calls[0]![0].jobId).toBe('resume');
+    else expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+  });
+
   it('prefers the newest job when a journal resume left two rows on one snapshot id', async () => {
     // A resumed run reuses the SAME snapshot id under a NEW backup_jobs row,
     // and mid-run registration records it on both — so duplicates are now a
@@ -883,17 +919,49 @@ describe('reconcileOrphanedBackupSnapshots', () => {
   // --- time-window attribution ----------------------------------------------
 
   describe.each(['job-snapshot-id', 'time-window'])('seed refusals by %s', matchedBy => {
+    describe.each([true, false])('lost auto-slice result (preview=%s)', dryRun => {
+      it.each([
+        ['seed_checkpoint', 'seed-checkpoint'],
+        ['selection_complete', 'seed-series-job'],
+        [undefined, null],
+      ] as const)('only adopts an ordinary manifest (coverage %s)', async (coverageKind, skipReason) => {
+        oneManifest();
+        const job = claimingJob({
+          snapshotId: matchedBy === 'job-snapshot-id' ? 'snap-1' : null,
+          canReconcile: true, seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+          startedAt: new Date('2026-08-01T08:00:00Z'), completedAt: new Date('2026-08-01T11:00:00Z'),
+        });
+        const claims = matchedBy === 'job-snapshot-id' ? baseSelects([job]) : [...baseSelects(), [job], []];
+        queueSelects([...claims, [{ id: 'base', keyLayout: 'legacy_flat', keyPrefix: null }]]);
+        fetchBackupObjectTextMock.mockResolvedValue(JSON.stringify({
+          ...JSON.parse(manifest('snap-1')), baseSnapshotId: 'previous', coverageKind,
+        }));
+        const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID, dryRun });
+        const adopted = !dryRun && skipReason === null;
+        expect(result.candidates[0]).toMatchObject({ matchedBy, skipReason, adopted });
+        expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(Number(adopted));
+        if (adopted) {
+          expect(applyBackupCommandResultToJobMock.mock.calls[0]![0]).toMatchObject({
+            source: 'reconcile', result: { snapshot: { id: 'snap-1', baseSnapshotId: 'previous' } },
+          });
+        }
+        expect(selectMock).toHaveBeenNthCalledWith(matchedBy === 'job-snapshot-id' ? 3 : 6,
+          expect.objectContaining({ canReconcile: 'can_reconcile' }));
+      });
+    });
+
     it.each([
       [undefined, null, null],
+      [undefined, 'series', 'job-not-adoptable'],
       ['seed_checkpoint', null, 'seed-checkpoint'],
       ['seed_checkpoint', 'series', 'seed-checkpoint'],
       ['selection_complete', 'series', 'seed-series-job'],
-      ['selection_complete', null, null],
+      ['selection_complete', null, 'seed-series-job'],
     ] as const)('%s, series=%s, reason=%s', async (coverageKind, seedSeriesId, skipReason) => {
       for (const dryRun of [true, false]) {
         oneManifest();
         const job = claimingJob({
-          seedSeriesId, startedAt: new Date('2026-08-01T08:00:00Z'), completedAt: new Date('2026-08-01T11:00:00Z'),
+          canReconcile: !seedSeriesId, seedSeriesId, startedAt: new Date('2026-08-01T08:00:00Z'), completedAt: new Date('2026-08-01T11:00:00Z'),
         });
         queueSelects(matchedBy === 'job-snapshot-id' ? baseSelects([job]) : [...baseSelects(), [job], []]);
         fetchBackupObjectTextMock.mockResolvedValue(JSON.stringify({ ...JSON.parse(manifest('snap-1')), coverageKind }));
@@ -919,6 +987,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       [
         {
           id: 'job-legacy',
+          canReconcile: true,
           deviceId: DEVICE_ID,
           startedAt: new Date('2026-08-01T08:00:00Z'),
           completedAt: new Date('2026-08-01T11:00:00Z'),
@@ -1377,11 +1446,12 @@ describe('reconcileOrphanedBackupSnapshots', () => {
   // --- time-window boundaries ----------------------------------------------
 
   it.each([
+    ['before job creation despite an earlier start', '2026-08-01T08:30:00Z', false, '2026-08-01T10:00:00Z'],
     ['inside the leading skew', '2026-08-01T07:01:00Z', true],
     ['outside the leading skew', '2026-08-01T06:59:00Z', false],
     ['inside the trailing skew', '2026-08-01T11:59:00Z', true],
     ['outside the trailing skew', '2026-08-01T12:01:00Z', false],
-  ])('write time %s is %s', async (_label, writtenAt, shouldAdopt) => {
+  ])('write time %s is %s', async (_label, writtenAt, shouldAdopt, createdAt = '2026-08-01T08:00:00Z') => {
     oneManifest('snap-legacy', writtenAt);
     fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-legacy'));
     queueSelects([
@@ -1389,10 +1459,11 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       [
         {
           id: 'job-legacy',
+          canReconcile: true,
           deviceId: DEVICE_ID,
           startedAt: new Date('2026-08-01T08:00:00Z'),
           completedAt: new Date('2026-08-01T11:00:00Z'),
-          createdAt: new Date('2026-08-01T08:00:00Z'),
+          createdAt: new Date(createdAt),
         },
       ],
       [],
@@ -1439,6 +1510,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       [
         {
           id: 'job-only',
+          canReconcile: true,
           deviceId: DEVICE_ID,
           startedAt: new Date('2026-08-01T08:00:00Z'),
           completedAt: new Date('2026-08-01T11:00:00Z'),

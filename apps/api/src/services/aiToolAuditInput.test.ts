@@ -26,6 +26,15 @@ describe('summarizeToolInputForAudit (#6268)', () => {
     expect(summarizeToolInputForAudit('ioc_hunt', { action: 'sweep_status', sweepId: 's-1' })).toEqual({ action: 'sweep_status', sweepId: 's-1' });
   });
 
+  it('replaces the note of a fleet finding with whether one was given', () => {
+    const input = { action: 'dismiss', findingId: 'f-1', notes: 'on HIDDEN-HOST only' };
+    expect(summarizeToolInputForAudit('manage_fleet_findings', input))
+      .toEqual({ action: 'dismiss', findingId: 'f-1', noteProvided: true });
+    expect(summarizeToolInputForAudit('manage_fleet_findings', { action: 'reopen', findingId: 'f-1' }))
+      .toEqual({ action: 'reopen', findingId: 'f-1', noteProvided: false });
+    expect(input.notes).toBe('on HIDDEN-HOST only');
+  });
+
   it('is the identity for every other tool', () => {
     const input = { action: 'scan', deviceId: 'd-1', iocs: [{ kind: 'md5', value: MD5 }] };
     expect(summarizeToolInputForAudit('security_scan', input)).toBe(input);
@@ -68,5 +77,13 @@ describe('manage_policy_feature_link input in the generic tool audit row', () =>
     const fingerprint = out.inlineSettings.items[0].actions[0].command.fingerprint as string;
     expect(fingerprint).not.toContain(createHash('sha256').update(JSON.stringify('net user svc value /add')).digest('hex'));
     expect(fingerprint).not.toBe(hmacFingerprint(JSON.stringify('net user svc value /add')));
+  });
+
+  it('apply_script_code: the script text becomes its length and hash; the other fields stay', () => {
+    const input = { code: 'Get-Process; $adminPassword = "marker"', language: 'powershell' };
+    const out = summarizeToolInputForAudit('apply_script_code', input);
+    expect(out).toEqual({ language: 'powershell', code: { length: input.code.length, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) } });
+    expect(JSON.stringify(out)).not.toContain('marker');
+    expect(input.code).toContain('marker');
   });
 });

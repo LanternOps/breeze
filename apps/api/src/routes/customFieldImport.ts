@@ -53,7 +53,9 @@ const requireCustomFieldWrite = requirePermission(
 // Mirrors `routes/customFields.ts` — the same enum, the same key regex and the
 // same options contract, restated locally for the same reason that file states
 // them locally rather than importing them across a rootDir boundary. A row this
-// importer accepts must be one the single-create route would also accept.
+// importer accepts must be one the single-create route would also accept. What
+// one row's options say (a pattern that cannot be checked, contradictory limits)
+// is an answer about that row, so the service gives it (`invalid-options`).
 const customFieldTypeSchema = z.enum(['text', 'number', 'boolean', 'dropdown', 'date']);
 
 const customFieldChoiceSchema = z.union([
@@ -92,7 +94,7 @@ const definitionImportCommonFields = {
 
 const commitAcknowledgementFields = {
   expectedAnnotation: z
-    .enum(['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied'])
+    .enum(['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied', 'invalid-options'])
     .optional(),
   expectedDefinitionId: z.string().guid().optional(),
 };

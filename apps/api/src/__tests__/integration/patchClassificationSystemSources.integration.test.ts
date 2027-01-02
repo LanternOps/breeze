@@ -145,6 +145,8 @@ describe('classification of Windows Update, Apple, Linux and custom rows stays w
       categoryRules: [{ category: 'security', autoApprove: false }],
       autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, patchId, ring)).toBeUndefined();
     expect(await ineligibleReasonFor(b, patchId, ring)).toBe('awaiting_device_report');
@@ -177,6 +179,8 @@ describe('classification of Windows Update, Apple, Linux and custom rows stays w
       categoryRules: [{ category: 'application', autoApprove: true, autoApproveSeverities: ['critical'] }],
       autoApprove: { enabled: true, severities: ['critical'], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, patchId, ring)).toBeUndefined();
     expect(await ineligibleReasonFor(b, patchId, ring)).toBe('awaiting_manual_approval');
@@ -207,6 +211,7 @@ describe('classification of Windows Update, Apple, Linux and custom rows stays w
     const ring: RingConfig = {
       ringId: randomUUID(), sources: ['os'], categoryRules: [], autoApprove: {}, deferralDays: 0,
       featureUpdates: { mode: 'block' },
+      holdFailingVersions: true, restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, patchId, ring)).toBeUndefined();
     expect(await ineligibleReasonFor(b, patchId, ring)).toBe('blocked_by_feature_update_policy');
@@ -244,6 +249,7 @@ describe('classification of Windows Update, Apple, Linux and custom rows stays w
     const ring: RingConfig = {
       ringId: randomUUID(), sources: ['os'], categoryRules: [], autoApprove: {}, deferralDays: 0,
       featureUpdates: { mode: 'block' },
+      holdFailingVersions: true, restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, patchId, ring)).toBeUndefined();
     expect(await ineligibleReasonFor(b, patchId, ring)).toBe('awaiting_device_report');

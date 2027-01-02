@@ -16,7 +16,8 @@ import {
   type HuntressIncidentRecord,
   type HuntressOrganizationRecord,
 } from '../services/huntressClient';
-import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
+import { stageEvents } from '../services/eventOutbox';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { captureException } from '../services/sentry';
@@ -36,7 +37,6 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 const HUNTRESS_SYNC_QUEUE = 'huntress-sync';
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 const DEFAULT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
-const EVENT_PUBLISH_CONCURRENCY = 10;
 
 // #1736 — a per-integration sync persists agents/incidents in one transaction.
 // Transient US managed-Postgres connection drops (CONNECTION_CLOSED under the
@@ -84,26 +84,6 @@ function chunk<T>(items: T[], size: number): T[][] {
     output.push(items.slice(i, i + size));
   }
   return output;
-}
-
-async function runWithConcurrencyLimit<T>(
-  items: T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  if (items.length === 0) return;
-  const workerCount = Math.min(Math.max(concurrency, 1), items.length);
-  let cursor = 0;
-
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (true) {
-        const current = cursor++;
-        if (current >= items.length) return;
-        await worker(items[current]!);
-      }
-    })
-  );
 }
 
 function normalizeHostname(value: string | null): string | null {
@@ -367,27 +347,18 @@ function groupByMappedOrg<T extends { organizationId: string | null }>(
   return { byOrgId, skipped };
 }
 
-async function publishHuntressEvent(
-  type: 'huntress.incident_created' | 'huntress.incident_updated' | 'huntress.agent_offline',
-  orgId: string,
-  payload: Record<string, unknown>
-): Promise<void> {
-  try {
-    await publishEvent(type, orgId, payload, 'huntress-sync');
-  } catch (error) {
-    console.error(`[HuntressSync] Failed to publish ${type}:`, error);
-    captureException(error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
-async function publishHuntressEvents(events: Array<{
+type HuntressEvent = {
   type: 'huntress.incident_created' | 'huntress.incident_updated' | 'huntress.agent_offline';
   orgId: string;
   payload: Record<string, unknown>;
-}>): Promise<void> {
-  await runWithConcurrencyLimit(events, EVENT_PUBLISH_CONCURRENCY, async (event) => {
-    await publishHuntressEvent(event.type, event.orgId, event.payload);
-  });
+  eventId: string;
+};
+
+/** Stored with the rows they announce, in the sync's transaction; published after it commits. */
+async function stageHuntressEvents(events: HuntressEvent[]): Promise<void> {
+  await stageEvents(events.map(({ type, orgId, payload, eventId }) => ({
+    type, orgId, payload, source: 'huntress-sync', options: { eventId },
+  })));
 }
 
 async function upsertAgents(params: {
@@ -413,6 +384,7 @@ async function upsertAgents(params: {
         .select({
           huntressAgentId: huntressAgents.huntressAgentId,
           status: huntressAgents.status,
+          updatedAt: huntressAgents.updatedAt,
         })
         .from(huntressAgents)
         .where(
@@ -424,7 +396,7 @@ async function upsertAgents(params: {
     })
   );
 
-  const existingByAgentId = new Map<string, { status: string | null }>();
+  const existingByAgentId = new Map<string, { status: string | null; updatedAt: Date }>();
   for (const rows of existingRows) {
     for (const row of rows) {
       existingByAgentId.set(row.huntressAgentId, row);
@@ -474,11 +446,7 @@ async function upsertAgents(params: {
     }
   }
 
-  const offlineEvents: Array<{
-    type: 'huntress.incident_created' | 'huntress.incident_updated' | 'huntress.agent_offline';
-    orgId: string;
-    payload: Record<string, unknown>;
-  }> = [];
+  const offlineEvents: HuntressEvent[] = [];
   // Only emit offline events for agents that transitioned to offline (were previously online and are now offline)
   for (const row of values) {
     const previous = existingByAgentId.get(row.huntressAgentId);
@@ -488,6 +456,8 @@ async function upsertAgents(params: {
     offlineEvents.push({
       type: 'huntress.agent_offline',
       orgId: params.orgId,
+      // The row version that this sync replaces: an agent can go offline again later.
+      eventId: stableEventId('huntress.agent_offline', params.integrationId, params.orgId, row.huntressAgentId, previous.updatedAt),
       payload: {
         integrationId: params.integrationId,
         huntressAgentId: row.huntressAgentId,
@@ -498,7 +468,7 @@ async function upsertAgents(params: {
       },
     });
   }
-  await publishHuntressEvents(offlineEvents);
+  await stageHuntressEvents(offlineEvents);
 
   return { upserted: values.length };
 }
@@ -569,6 +539,7 @@ async function upsertIncidents(params: {
           reportedAt: huntressIncidents.reportedAt,
           resolvedAt: huntressIncidents.resolvedAt,
           deviceId: huntressIncidents.deviceId,
+          updatedAt: huntressIncidents.updatedAt,
         })
         .from(huntressIncidents)
         .where(
@@ -590,6 +561,7 @@ async function upsertIncidents(params: {
     reportedAt: Date | null;
     resolvedAt: Date | null;
     deviceId: string | null;
+    updatedAt: Date;
   }>();
   for (const rows of existingRows) {
     for (const row of rows) {
@@ -683,11 +655,7 @@ async function upsertIncidents(params: {
 
   let created = 0;
   let updated = 0;
-  const emittedEvents: Array<{
-    type: 'huntress.incident_created' | 'huntress.incident_updated' | 'huntress.agent_offline';
-    orgId: string;
-    payload: Record<string, unknown>;
-  }> = [];
+  const emittedEvents: HuntressEvent[] = [];
 
   for (const row of values) {
     const previous = existingByIncidentId.get(row.huntressIncidentId);
@@ -696,6 +664,7 @@ async function upsertIncidents(params: {
       emittedEvents.push({
         type: 'huntress.incident_created',
         orgId: params.orgId,
+        eventId: stableEventId('huntress.incident_created', params.integrationId, params.orgId, row.huntressIncidentId),
         payload: {
           integrationId: params.integrationId,
           huntressIncidentId: row.huntressIncidentId,
@@ -715,6 +684,14 @@ async function upsertIncidents(params: {
     emittedEvents.push({
       type: 'huntress.incident_updated',
       orgId: params.orgId,
+      // The row version that this sync replaces, and what it becomes. The content
+      // alone is not enough: an incident can close, open and close again with the
+      // same fields. Nor is the version: a webhook and the sync can both start
+      // from it with different content.
+      eventId: stableEventId(
+        'huntress.incident_updated', params.integrationId, params.orgId, row.huntressIncidentId, previous.updatedAt,
+        row.severity, row.category, row.title, row.description, row.recommendation, row.status, row.reportedAt, row.resolvedAt, row.deviceId,
+      ),
       payload: {
         integrationId: params.integrationId,
         huntressIncidentId: row.huntressIncidentId,
@@ -727,7 +704,7 @@ async function upsertIncidents(params: {
       },
     });
   }
-  await publishHuntressEvents(emittedEvents);
+  await stageHuntressEvents(emittedEvents);
 
   return { created, updated };
 }
@@ -1185,7 +1162,7 @@ function isHuntressAuthFailure(error: unknown): boolean {
 
 export async function initializeHuntressSyncJob(): Promise<void> {
   huntressSyncWorker = createHuntressSyncWorker();
-  attachWorkerObservability(huntressSyncWorker, 'huntressSyncWorker');
+  attachWorkerObservability(huntressSyncWorker, 'huntressSyncWorker', { isRecordedElsewhere: isHuntressAuthFailure });
   huntressSyncWorker.on('error', (error) => {
     console.error('[HuntressSync] Worker error:', error);
     captureException(error);

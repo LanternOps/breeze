@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
 import { act, render, screen, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OverflowTabs, overflowTabId, overflowPanelId, type OverflowTab } from './OverflowTabs';
 
@@ -38,6 +39,12 @@ function restoreLayout() {
   else delete (HTMLElement.prototype as any).offsetWidth;
   if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth);
   else delete (HTMLElement.prototype as any).clientWidth;
+}
+
+/** A host that accepts every change at once. */
+function Host({ start, onTabChange }: { start: string; onTabChange: (id: string) => void }) {
+  const [active, setActive] = useState(start);
+  return <OverflowTabs tabs={tabs} activeTab={active} onTabChange={(id) => { onTabChange(id); setActive(id); }} testIdPrefix="t-" />;
 }
 
 describe('OverflowTabs', () => {
@@ -177,9 +184,17 @@ describe('OverflowTabs', () => {
       expect(screen.getByTestId('t-d')).not.toHaveAttribute('aria-controls');
     });
 
+    it.each(['altKey', 'ctrlKey', 'metaKey'])('leaves an arrow with %s to the browser: Alt+Left is Back', (modifier) => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      // `fireEvent` answers false when the default was prevented.
+      expect(fireEvent.keyDown(screen.getByTestId('t-b'), { key: 'ArrowLeft', [modifier]: true })).toBe(true);
+      expect(onTabChange).not.toHaveBeenCalled();
+    });
+
     it('ArrowRight moves focus to the next tab and selects it, wrapping past the last', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="a" onTabChange={onTabChange} />);
 
       const first = screen.getByTestId('t-a');
       const second = screen.getByTestId('t-b');
@@ -199,7 +214,7 @@ describe('OverflowTabs', () => {
 
     it('ArrowLeft moves focus to the previous tab, wrapping past the first', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="b" onTabChange={onTabChange} />);
 
       const second = screen.getByTestId('t-b');
       const first = screen.getByTestId('t-a');
@@ -218,7 +233,7 @@ describe('OverflowTabs', () => {
 
     it('Home moves focus/selection to the first tab; End to the last', () => {
       const onTabChange = vi.fn();
-      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      render(<Host start="b" onTabChange={onTabChange} />);
 
       const second = screen.getByTestId('t-b');
       second.focus();
@@ -230,6 +245,39 @@ describe('OverflowTabs', () => {
       fireEvent.keyDown(screen.getByTestId('t-d'), { key: 'Home' });
       expect(onTabChange).toHaveBeenCalledWith('a');
       expect(document.activeElement).toBe(screen.getByTestId('t-a'));
+    });
+
+    it('a host that refuses the change keeps the focus on the open tab, by arrow and by click', () => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="b" onTabChange={onTabChange} testIdPrefix="t-" />);
+      const open = screen.getByTestId('t-b');
+      open.focus();
+      fireEvent.keyDown(open, { key: 'ArrowRight' });
+      expect(onTabChange).toHaveBeenLastCalledWith('c');
+      expect(open).toHaveFocus();
+
+      // A browser moves the focus to a pressed button before its click.
+      screen.getByTestId('t-d').focus();
+      fireEvent.click(screen.getByTestId('t-d'));
+      expect(onTabChange).toHaveBeenLastCalledWith('d');
+      expect(open).toHaveFocus();
+    });
+
+    it('a host that accepts the change later moves the focus then, unless the person left the strip', () => {
+      const strip = (activeTab: string) => (
+        <><OverflowTabs tabs={tabs} activeTab={activeTab} onTabChange={vi.fn()} testIdPrefix="t-" /><input data-testid="elsewhere" /></>
+      );
+      const { rerender } = render(strip('a'));
+      screen.getByTestId('t-a').focus();
+      fireEvent.keyDown(screen.getByTestId('t-a'), { key: 'ArrowRight' });
+      expect(screen.getByTestId('t-a')).toHaveFocus();
+      rerender(strip('b'));
+      expect(screen.getByTestId('t-b')).toHaveFocus();
+
+      fireEvent.keyDown(screen.getByTestId('t-b'), { key: 'ArrowRight' });
+      screen.getByTestId('elsewhere').focus();
+      rerender(strip('c'));
+      expect(screen.getByTestId('elsewhere')).toHaveFocus();
     });
 
     it('does not react to other keys (e.g. Enter is left to the button default)', () => {
@@ -384,6 +432,20 @@ describe('OverflowTabs', () => {
       expect(document.activeElement).toBe(more);
     });
 
+    it('Escape in the open menu does not reach what is around the strip; with the menu closed it does', () => {
+      const onKeyDown = vi.fn();
+      render(<div onKeyDown={onKeyDown}><OverflowTabs tabs={tabs} activeTab="a" onTabChange={() => {}} /></div>);
+      const more = screen.getByRole('button', { name: /more/i });
+      fireEvent.click(more);
+      fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
+      fireEvent.click(more);
+      fireEvent.keyDown(more, { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(onKeyDown).not.toHaveBeenCalled();
+      fireEvent.keyDown(more, { key: 'Escape' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+    });
+
     it('constrains the menu height to the space below the trigger, not the viewport', () => {
       render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={() => {}} />);
       fireEvent.click(screen.getByRole('button', { name: /more/i }));
@@ -455,6 +517,8 @@ describe('OverflowTabs', () => {
     };
     afterEach(() => {
       window.matchMedia = originalMatchMedia;
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     });
 
     const mixed: OverflowTab[] = [
@@ -476,6 +540,65 @@ describe('OverflowTabs', () => {
       expect(screen.getByTestId('t-b-count')).toHaveTextContent('3');
       fireEvent.click(screen.getByRole('button', { name: /more/i }));
       expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Delta']);
+    });
+
+    /** A strip whose four tabs stand at 0, 108, 198 and 360, and which snaps to the start of a tab. */
+    function strip(width: number) {
+      const starts: Record<string, [number, number]> = { a: [0, 96], b: [108, 186], c: [198, 328], d: [360, 479] };
+      const state = { width, scrollLeft: 0, resize: () => {} };
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(private run: () => void) {}
+        observe(el: Element) { if (el.getAttribute('role') === 'tablist') state.resize = this.run; }
+        disconnect() {}
+      });
+      const isStrip = (el: Element) => el.getAttribute('role') === 'tablist';
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return isStrip(this) ? state.width : 1000; });
+      vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
+      vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (this: Element, to: number) {
+        const snaps = Object.values(starts).map(([start]) => start);
+        if (isStrip(this)) state.scrollLeft = snaps.reduce((best, start) => (Math.abs(start - to) < Math.abs(best - to) ? start : best));
+      });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const [from, to] = starts[this.getAttribute('data-testid')?.replace('t-', '') ?? ''] ?? [state.scrollLeft, state.scrollLeft + state.width];
+        return { left: 16 + from - state.scrollLeft, right: 16 + to - state.scrollLeft } as DOMRect;
+      });
+      const whole = (id: string) => starts[id]![0] >= state.scrollLeft && starts[id]![1] <= state.scrollLeft + state.width;
+      return { state, whole };
+    }
+    const four: OverflowTab[] = ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id.toUpperCase(), icon: null }));
+
+    it('the open tab stands in the strip as a whole, also after the strip has snapped', () => {
+      stubViewport(true);
+      const { state, whole } = strip(281);
+      const { rerender } = render(<OverflowTabs tabs={four} activeTab="c" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
+      expect(whole('c')).toBe(true);
+      expect(state.scrollLeft).toBe(108);
+      rerender(<OverflowTabs tabs={four} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
+      expect(state.scrollLeft).toBe(0);
+    });
+
+    it('it is brought back when the strip gets narrower, or the counts of other tabs move it', () => {
+      stubViewport(true);
+      const { state, whole } = strip(358);
+      const props = { activeTab: 'c', onTabChange: () => {}, testIdPrefix: 't-', mobileMode: 'scroll' as const };
+      const { rerender } = render(<OverflowTabs tabs={four} {...props} />);
+      expect(state.scrollLeft).toBe(0);
+      state.width = 281; // the "More" button has come
+      act(() => state.resize());
+      expect(whole('c')).toBe(true);
+      state.scrollLeft = 0;
+      rerender(<OverflowTabs tabs={four.map((tab) => (tab.id === 'a' ? { ...tab, count: 3 } : tab))} {...props} />);
+      expect(whole('c')).toBe(true);
+    });
+
+    it('a strip that a person scrolled by hand stays where it is while nothing changes', () => {
+      stubViewport(true);
+      const { state } = strip(281);
+      const props = { activeTab: 'a', onTabChange: () => {}, testIdPrefix: 't-', mobileMode: 'scroll' as const };
+      const { rerender } = render(<OverflowTabs tabs={four} {...props} />);
+      state.scrollLeft = 198;
+      rerender(<OverflowTabs tabs={four.map((tab) => ({ ...tab }))} {...props} />);
+      expect(state.scrollLeft).toBe(198);
     });
 
     it('at md and up: behaves exactly like the width-collapsing default', () => {

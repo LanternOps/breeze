@@ -8,6 +8,7 @@ import { showToast } from '../shared/Toast';
 import { useOrgStore } from '@/stores/orgStore';
 
 vi.mock('@/stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -139,6 +140,8 @@ describe('PartnerModulesCard', () => {
     it('renders off (no sub-flags) until both materialization and ui are stored true', () => {
       render(<PartnerModulesCard serviceManagementMode="native" topologyFeatureFlags={{ ...allOff, materialization: true }} />);
       expect(screen.getByTestId('partner-modules-topology').getAttribute('aria-checked')).toBe('false');
+      // The label comes from the feature maturity registry, with its explanation.
+      expect(screen.getByTestId('maturity-badge-topology_map')).toHaveTextContent('Beta');
       expect(screen.queryByTestId('partner-modules-topology-physical')).toBeNull();
     });
 

@@ -17,7 +17,13 @@ const QUICK_PICK_LIMIT = 6;
  * `description` carries the page's own sentence ("Network monitoring is
  * per-organization…"); the title, quick-pick, and switcher hint are shared.
  */
-export function OrgRequiredState({ description }: { description?: string }) {
+export function OrgRequiredState({
+  description,
+  testId = 'org-required-state',
+}: {
+  description?: string;
+  testId?: string;
+}) {
   const { t } = useTranslation('common');
   const organizations = useOrgStore((s) => s.organizations);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -39,7 +45,7 @@ export function OrgRequiredState({ description }: { description?: string }) {
 
   return (
     <div
-      data-testid="org-required-state"
+      data-testid={testId}
       className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center"
     >
       <Building2 className="h-8 w-8 text-muted-foreground" aria-hidden="true" />

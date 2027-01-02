@@ -62,7 +62,7 @@ import {
   writeCommandToLocalSocket,
   type AgentCommand,
 } from '../routes/agentWs';
-import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline, sendIfConnected } from './agentRouting';
+import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isConnectedHere, isOnline, sendIfConnected } from './agentRouting';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
@@ -146,6 +146,24 @@ describe('one API process: isOnline answers as isAgentConnected did', () => {
   });
 });
 
+// #14332: Wake-on-LAN relay selection reads this in one tick. It is the local
+// map's answer in the caller's tick, with or without another API process known,
+// and never reads a lease.
+describe('isConnectedHere answers as isAgentConnected did, synchronously', () => {
+  afterEach(() => { peers.ids = []; });
+  it.each(SEND_CASES)('%s', (_label, setup, _sent, expectedConnected) => {
+    vi.mocked(readAgentPresence).mockClear();
+    for (const ids of [[], ['inst-b']]) {
+      peers.ids = ids;
+      const direct = agentWith(setup);
+      const routed = agentWith(setup);
+      expect(isAgentConnected(direct.agentId)).toBe(expectedConnected);
+      expect(isConnectedHere(routed.agentId)).toBe(expectedConnected);
+    }
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+});
+
 /**
  * #13656 W2b: what a local write did, on the real socket map. Only `written`
  * put a frame on the wire without a throw; `write_failed` attempted one.
@@ -178,7 +196,9 @@ describe('writeCommandToLocalSocket outcomes (#13656 W2b)', () => {
  * #13656 W2b: the monitor test, dev push and Wake-on-LAN sends go through
  * `sendIfConnected`. On main each asked `isAgentConnected` and then (or only)
  * `sendCommandToAgent`; what each then answered its caller is asserted in its
- * own suite (monitors_actions, devPush, wakeOnLan), from these three results.
+ * own suite (monitors_actions, devPush, wakeOnLan), from these results. One is
+ * no longer main's: a write that throws may have left, so it is `uncertain`,
+ * not a send that did not happen (#14831).
  * No Redis read either way: with one API process its socket map is the whole
  * answer.
  */
@@ -193,7 +213,7 @@ describe('one API process: sendIfConnected answers as isAgentConnected + sendCom
     const routed = agentWith(setup);
     const result = await sendIfConnected(routed.agentId, command());
 
-    expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : 'not_delivered');
+    expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : setup.sendThrows ? 'uncertain' : 'not_delivered');
     expect(routed.ws?.send.mock.calls ?? []).toEqual(direct.ws?.send.mock.calls ?? []);
     expect(readAgentPresence).not.toHaveBeenCalled();
   });
@@ -235,9 +255,9 @@ describe('one API process: check and write happen in the caller\'s tick, whateve
   });
 
   // Wake-on-LAN's `delivery: "unconfirmed"` answer comes only from `uncertain`.
-  it.each(SEND_CASES)('never answers uncertain: %s', async (_label, setup) => {
+  it.each(SEND_CASES)('answers uncertain only for a write that threw: %s', async (_label, setup) => {
     const { agentId } = agentWith(setup);
-    expect(['delivered', 'not_delivered', 'not_connected']).toContain(await sendIfConnected(agentId, command()));
+    expect(await sendIfConnected(agentId, command()) === 'uncertain').toBe(setup.sendThrows === true);
     expect(readAgentPresence).not.toHaveBeenCalled();
   });
 });

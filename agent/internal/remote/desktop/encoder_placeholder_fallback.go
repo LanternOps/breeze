@@ -78,6 +78,10 @@ func openH264Cause() string {
 func (v *VideoEncoder) ReplacePlaceholderBackend() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.closed {
+		// Nothing would ever close a backend installed now.
+		return ErrEncoderClosed
+	}
 	if v.backend != nil && !v.backend.IsPlaceholder() {
 		return nil
 	}
@@ -113,11 +117,14 @@ func (v *VideoEncoder) ReplacePlaceholderBackend() error {
 // FallbackActivationError reports a lazily-activated backend that failed to
 // activate (see optionalInitErrorReporter) as an ErrNoH264Encoder error naming
 // the OpenH264 cause. It returns nil for an activated backend or one that has
-// no lazy activation.
+// no lazy activation, and ErrEncoderClosed after Close.
 func (v *VideoEncoder) FallbackActivationError() error {
 	v.mu.Lock()
-	backend := v.backend
+	backend, closed := v.backend, v.closed
 	v.mu.Unlock()
+	if closed {
+		return ErrEncoderClosed
+	}
 	r, ok := backend.(optionalInitErrorReporter)
 	if !ok {
 		return nil

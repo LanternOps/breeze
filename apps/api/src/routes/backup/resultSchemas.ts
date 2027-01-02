@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { seedResultShape } from '../../services/backupSeedResultSchema';
+import { seedResultShape, seedSnapshotShape } from '../../services/backupSeedResultSchema';
 
 export { pickSeedResult, seedResultSchema, seedResultShape, type SeedResult } from '../../services/backupSeedResultSchema';
 
@@ -44,6 +44,7 @@ export const backupSnapshotFileResultSchema = z
   });
 
 export const backupSnapshotResultSchema = z.object({
+  ...seedSnapshotShape,
   id: z.string().min(1),
   timestamp: z.string().datetime({ offset: true }).optional(),
   size: z.number().int().nonnegative().optional(),
@@ -114,6 +115,7 @@ export const backupCommandResultSchema = z.object({
   status: z.string().optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().refine(Number.isInteger, 'expected integer').optional(),
+  uploadedBytes: z.number().nonnegative().refine(Number.isInteger, 'expected integer').optional(),
   warning: z.string().optional(),
   // Per-file upload failures in a PARTIALLY successful run (agent-side
   // BackupJob.ErrorCount): the job completes, but N files were skipped /
@@ -138,7 +140,9 @@ export const backupCommandResultSchema = z.object({
   // backup/vss/types.go):
   //   { shadowCopyId, creationTime, writers: [{name,id,state,lastError}],
   //     exposedPaths: {volume: shadowPath}, unprotectedVolumes: [volume],
-  //     warnings: [string], durationMs }
+  //     warnings: [string], durationMs,
+  //     shadowStorage: text holding [{volume,storageVolume,limitBytes?,
+  //     usedBytes,highestUsedBytes}] }
   //
   // DELIBERATELY `z.unknown()` rather than a modeled object. This field is pure
   // diagnostics riding the SAME payload as the snapshot id, and this schema's

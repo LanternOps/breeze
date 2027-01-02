@@ -10,7 +10,9 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 
-import RuleSetEditor from './RuleSetEditor';
+import { useAuthStore } from '@/stores/auth';
+import RuleSetEditor, { type EditorTab } from './RuleSetEditor';
+import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -78,9 +80,14 @@ async function settle() {
 
 const noop = () => {};
 
-function renderEditor() {
+const signIn = (permissions: string[], over: object = {}) => useAuthStore.setState({
+  user: { id: 'u', permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })), ...over },
+} as never);
+beforeEach(() => signIn(['devices:read', 'devices:write', 'devices:execute']));
+
+function renderEditor(tab: EditorTab = 'rules') {
   return render(
-    <RuleSetEditor setId={current.id} tab="rules" onTabChange={noop} onChanged={noop} onDeleted={noop} />,
+    <RuleSetEditor setId={current.id} tab={tab} onTabChange={noop} onImported={() => {}} onChanged={noop} onDeleted={noop} />,
   );
 }
 
@@ -93,6 +100,8 @@ async function editAndSave() {
 
 const successToasts = () => showToast.mock.calls.filter(([t]) => t.type === 'success');
 const warningToasts = () => showToast.mock.calls.filter(([t]) => t.type === 'warning');
+
+giveTabsRoom();
 
 describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
   beforeEach(() => {
@@ -207,6 +216,13 @@ describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
     expect(screen.getByTestId('rule-source-r1').textContent).toContain('condition: true');
   });
 
+  it('says beside the switch what auto-quarantine does', async () => {
+    renderEditor();
+    await settle();
+    expect(screen.getByText(/Move matching files to quarantine on every device/)).toBeInTheDocument();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toHaveAccessibleDescription(/Move matching files to quarantine/);
+  });
+
   it('a 403 AUTO_QUARANTINE_EXECUTE_REQUIRED toggle shows the friendly copy', async () => {
     mutationResponse = json(403, { error: 'raw server text', code: 'AUTO_QUARANTINE_EXECUTE_REQUIRED' });
     renderEditor();
@@ -278,9 +294,9 @@ describe('RuleSetEditor publish outcome (W04-3, Review Focus #1)', () => {
     mutationResponse = json(200, { data: { ...setDetail(), name: 'Renamed' } });
     renderEditor();
     await settle();
-    fireEvent.click(screen.getByTestId('rule-set-rename'));
+    fireEvent.click(screen.getByTestId('rule-set-edit-details'));
     fireEvent.change(screen.getByTestId('rule-set-name-input'), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByTestId('rule-set-name-save'));
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
     await settle();
 
     expect(successToasts().map(([t]) => t.message)).toEqual(['Saved']);
@@ -338,5 +354,190 @@ describe('RuleSetEditor Sweep now (#6263 W05 PR C)', () => {
     }
     const preview = fetchWithAuth.mock.calls.find(([u]) => u === '/security/sweeps/preview');
     expect(JSON.parse((preview![1] as RequestInit).body as string).ruleSetIds).toEqual([current.id]);
+  });
+});
+
+describe('The name and the description of a rule set', () => {
+  const patches = () => fetchWithAuth.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+    .map(([url, init]) => [url, JSON.parse((init as RequestInit).body as string)]);
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const openForm = async () => {
+    renderEditor();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit name and description' }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    current = setDetail({ description: 'Old text' });
+    mutationResponse = json(200, { data: { ...setDetail(), description: 'New text' } });
+    routeFetch();
+  });
+
+  it('a changed description is sent alone, said, and shown', async () => {
+    await openForm();
+    expect(screen.getByLabelText('Description (optional)')).toHaveValue('Old text');
+    type('rule-set-description-input', '  New text ');
+    current = setDetail({ description: 'New text' });
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { description: 'New text' }]]);
+    expect(successToasts()).toHaveLength(1);
+    expect(screen.queryByTestId('rule-set-description-input')).toBeNull();
+    expect(screen.getByText('New text')).toBeInTheDocument();
+  });
+
+  it('a description can be taken away', async () => {
+    await openForm();
+    type('rule-set-description-input', '');
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { description: '' }]]);
+  });
+
+  it('the typed text stays when the save fails', async () => {
+    mutationResponse = json(500, { error: 'boom' });
+    await openForm();
+    type('rule-set-description-input', 'New text');
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(screen.getByTestId('rule-set-description-input')).toHaveValue('New text');
+    expect(successToasts()).toHaveLength(0);
+  });
+
+  it('text that someone else saved meanwhile is not written over by a change of the name', async () => {
+    await openForm();
+    type('rule-set-name-input', 'New name');
+    // Another change reads the set again while the form is open.
+    current = setDetail({ description: 'Text of a colleague' });
+    fireEvent.click(screen.getByTestId('rule-set-toggle-enabled'));
+    await settle();
+    expect(screen.getByTestId('rule-set-name-input')).toHaveValue('New name');
+    fetchWithAuth.mockClear();
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    await settle();
+    expect(patches()).toEqual([['/security/yara/rule-sets/set-1', { name: 'New name' }]]);
+  });
+
+  it('a set without a name cannot be saved', async () => {
+    await openForm();
+    type('rule-set-name-input', '  ');
+    expect(screen.getByTestId('rule-set-details-save')).toBeDisabled();
+  });
+
+  it.each([
+    ['devices:write is missing', ['devices:read'], {}, {}, /do not have permission/],
+    ['it is for all organizations', ['devices:read', 'devices:write'], { canManagePartnerWide: false }, { orgId: null, partnerId: 'p' }, /all organizations/],
+  ])('offers no change when %s, and says why', async (_why, permissions, user, set, reason) => {
+    signIn(permissions, user);
+    current = setDetail(set);
+    renderEditor();
+    await settle();
+    for (const id of ['rule-set-edit-details', 'rule-set-toggle-enabled', 'rule-set-delete', 'rule-add', 'rule-set-tab-import']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.getByTestId('rule-set-readonly')).toHaveTextContent(reason);
+    expect(screen.queryByTestId('rule-set-tab-test') !== null).toBe(permissions.includes('devices:write'));
+    // Starting a sweep runs scans on devices.
+    expect(screen.queryByTestId('rule-set-sweep-now')).toBeNull();
+  });
+
+  it('the fields take no text while they are being saved', async () => {
+    await openForm();
+    type('rule-set-description-input', 'New text');
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    fireEvent.click(screen.getByTestId('rule-set-details-save'));
+    expect(screen.getByTestId('rule-set-name-input')).toHaveAttribute('readonly');
+    expect(screen.getByTestId('rule-set-description-input')).toHaveAttribute('readonly');
+    await act(async () => answer(json(500, { error: 'boom' })));
+    await settle();
+    expect(screen.getByTestId('rule-set-description-input')).not.toHaveAttribute('readonly');
+  });
+
+  it('an older read of the set does not replace a newer one', async () => {
+    renderEditor();
+    await settle();
+    const answers: ((r: Response) => void)[] = [];
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? Promise.resolve(mutationResponse) : new Promise<Response>((r) => { answers.push(r); }));
+    // Two changes, each followed by its own read.
+    fireEvent.click(screen.getByTestId('rule-set-toggle-enabled'));
+    fireEvent.click(screen.getByTestId('rule-edit-r1'));
+    fireEvent.change(screen.getByTestId('rule-editor-source'), { target: { value: 'rule bad_rule { condition: false }' } });
+    fireEvent.click(screen.getByTestId('rule-editor-save'));
+    await settle();
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[1]!(json(200, { data: setDetail({ description: 'Newer text' }) })));
+    await act(async () => answers[0]!(json(200, { data: setDetail({ description: 'Older text' }) })));
+    await settle();
+    expect(screen.getByText('Newer text')).toBeInTheDocument();
+  });
+
+  it.each([[true, 'Auto-quarantine is on.'], [false, 'Auto-quarantine is off.']])(
+    'someone who may not change the set still sees whether auto-quarantine is on (%s)', async (autoQuarantine, text) => {
+      signIn(['devices:read', 'devices:execute']);
+      current = setDetail({ autoQuarantine });
+      renderEditor();
+      await settle();
+      expect(screen.queryByTestId('rule-set-toggle-auto-quarantine')).toBeNull();
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.getByTestId('rule-set-sweep-now')).toBeEnabled();
+    });
+
+  it('without devices:execute, the rules of a set with auto-quarantine cannot be changed, and it says why', async () => {
+    signIn(['devices:read', 'devices:write']);
+    current = setDetail({ autoQuarantine: true });
+    renderEditor('import');
+    await settle();
+    for (const id of ['rule-add', 'rule-edit-r1', 'rule-delete-r1', 'rule-set-tab-import']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByTestId('rule-set-readonly')).toHaveTextContent(/auto-quarantine.*devices:execute/i);
+    // What stays possible: the name, and switching auto-quarantine off.
+    expect(screen.getByTestId('rule-set-edit-details')).toBeInTheDocument();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toBeEnabled();
+  });
+
+  it('without devices:execute, auto-quarantine cannot be switched on, and it says why', async () => {
+    signIn(['devices:read', 'devices:write']);
+    renderEditor();
+    await settle();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toBeDisabled();
+    expect(screen.getByTestId('rule-set-toggle-auto-quarantine')).toHaveAccessibleDescription(/needs the devices:execute permission/);
+    expect(screen.getByTestId('rule-add')).toBeInTheDocument();
+    expect(screen.queryByTestId('rule-set-readonly')).toBeNull();
+  });
+
+  it('a link to a tab that the person cannot use shows the rules', async () => {
+    signIn(['devices:read']);
+    renderEditor('import');
+    await settle();
+    expect(screen.getByTestId('rule-set-tab-rules')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('bad_rule')).toBeInTheDocument();
+  });
+});
+
+describe('The tab strip of a rule set', () => {
+  it('moves with the keyboard, and the panel carries the name of its tab', async () => {
+    vi.clearAllMocks();
+    current = setDetail();
+    routeFetch();
+    const onTabChange = vi.fn();
+    const editor = (tab: 'rules' | 'import') => (
+      <RuleSetEditor setId={current.id} tab={tab} onTabChange={onTabChange} onImported={() => {}} onChanged={noop} onDeleted={noop} />
+    );
+    const { rerender } = render(editor('rules'));
+    await settle();
+    expect(screen.getByRole('tablist', { name: current.name })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Rules' })).toContainElement(screen.getByTestId('rule-add'));
+    screen.getByTestId('rule-set-tab-rules').focus();
+    fireEvent.keyDown(screen.getByTestId('rule-set-tab-rules'), { key: 'ArrowRight' });
+    expect(onTabChange).toHaveBeenLastCalledWith('import');
+    // The page decides: the focus moves with the tab that it shows.
+    expect(screen.getByTestId('rule-set-tab-rules')).toHaveFocus();
+    rerender(editor('import'));
+    expect(screen.getByTestId('rule-set-tab-import')).toHaveFocus();
+    fireEvent.keyDown(screen.getByTestId('rule-set-tab-import'), { key: 'End' });
+    expect(onTabChange).toHaveBeenLastCalledWith('test');
   });
 });

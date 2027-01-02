@@ -18,24 +18,29 @@
  *   bravo   (org A, site 1): missing only                                       → NOT a target
  *   charlie (org A, site 2): unauthorized Zoom 6                                → target, 1 uninstall
  *   delta   (org B):         unauthorized Zoom 5 under P                        → never visible to org A
+ *   foxtrot (org A, site 1): unauthorized Breeze Agent + Breeze Helper only     → NOT a target (the job leaves them out)
  *   echo    (org A, site 3): unauthorized Zoom 5, but P covers sites 1 and 2 only → NOT a target (#13950)
  */
 import './setup';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
   configurationPolicies,
+  deviceCommands,
   devices,
   organizations,
   partners,
   sites,
   softwareComplianceStatus,
+  softwareInventory,
   softwarePolicies,
+  softwareRemediationRequests,
   type SoftwarePolicyViolation,
 } from '../../db/schema';
+import { getSoftwareRemediationQueue, processRemediateDevice, scheduleSoftwareRemediation, shutdownSoftwareRemediationWorker } from '../../jobs/softwareRemediationWorker';
 import { queryRemediationPreview } from '../../services/softwarePolicyRemediationPreview';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -109,6 +114,7 @@ async function seed() {
         { ...base, orgId: orgAId, siteId: site2!.id, agentId: `rc-${sfx}`, hostname: `charlie-${sfx}` },
         { ...base, orgId: orgBId, siteId: siteB!.id, agentId: `rd-${sfx}`, hostname: `delta-${sfx}` },
         { ...base, orgId: orgAId, siteId: site3!.id, agentId: `re-${sfx}`, hostname: `echo-${sfx}` },
+        { ...base, orgId: orgAId, siteId: site1!.id, agentId: `rf-${sfx}`, hostname: `foxtrot-${sfx}` },
       ])
       .returning({ id: devices.id, hostname: devices.hostname });
     const id = (prefix: string) => inserted.find((d) => d.hostname!.startsWith(prefix))!.id;
@@ -134,11 +140,12 @@ async function seed() {
     await db.insert(softwareComplianceStatus).values([
       {
         deviceId: id('alpha'), policyId, status: 'violation', lastChecked: now,
-        violations: [missing('Chrome'), unauthorized('Zoom', '5'), unauthorized('zoom', '5'), unauthorized('Steam')],
+        violations: [missing('Chrome'), unauthorized('Zoom', '5'), unauthorized('zoom', '5'), unauthorized('Steam'), unauthorized('Breeze Agent', '1.0.0')],
       },
       { deviceId: id('bravo'), policyId, status: 'violation', lastChecked: now, violations: [missing('Chrome')] },
       { deviceId: id('charlie'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '6')] },
       { deviceId: id('delta'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '5')] },
+      { deviceId: id('foxtrot'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized(' BREEZE Agent\t', '1.0.0'), unauthorized('Breeze Helper')] },
       { deviceId: id('echo'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '5')] },
     ]);
 
@@ -159,7 +166,7 @@ async function seed() {
 
     return {
       partnerId, orgAId, policyId,
-      alpha: id('alpha'), bravo: id('bravo'), charlie: id('charlie'), delta: id('delta'), echo: id('echo'),
+      alpha: id('alpha'), bravo: id('bravo'), charlie: id('charlie'), delta: id('delta'), echo: id('echo'), foxtrot: id('foxtrot'),
     };
   });
 }
@@ -211,6 +218,20 @@ describe('queryRemediationPreview — live Postgres (#3616)', () => {
     expect(preview.totalTargetDevices).toBe(2);
   });
 
+  it('does not count a device whose only titles are the Breeze agent and Breeze Assist', async () => {
+    const f = await seed();
+
+    const preview = await withDbAccessContext(orgContext(f.orgAId, f.partnerId), () =>
+      queryRemediationPreview({ policyId: f.policyId, orgCondition: eq(devices.orgId, f.orgAId), siteAllowedDeviceIds: null }),
+    );
+
+    expect(preview.deviceIds).not.toContain(f.foxtrot);
+    // The uncapped count agrees with the list, so the dialog does not call the run capped.
+    expect(preview.totalTargetDevices).toBe(preview.deviceCount);
+    expect(preview.capped).toBe(false);
+    expect(preview.software.map((s) => s.name.toLowerCase())).not.toContain('breeze agent');
+  });
+
   it('narrows to the site ceiling', async () => {
     const f = await seed();
 
@@ -236,5 +257,36 @@ describe('queryRemediationPreview — live Postgres (#3616)', () => {
 
     expect(preview.deviceIds).toEqual([]);
     expect(preview.totalTargetDevices).toBe(0);
+  });
+});
+
+describe('Remediate straight after an Approve (#15436)', () => {
+  afterAll(() => shutdownSoftwareRemediationWorker());
+
+  it('with stored findings from before the approval, the approved title stays', async () => {
+    const f = await seed();
+    // The command leaves an audit entry, which nobody may delete; `./setup` clears the tables before the next test.
+    cleanup.length = 0;
+    await withSystemDbAccessContext(() => db.insert(softwareInventory).values([
+      { deviceId: f.alpha, orgId: f.orgAId, name: 'Zoom', version: '5' },
+      { deviceId: f.alpha, orgId: f.orgAId, name: 'Steam' },
+    ]));
+    // The Approve; no compliance pass follows it, so the findings still name both titles.
+    await withSystemDbAccessContext(() => db.update(softwarePolicies)
+      .set({ rules: { software: [{ name: 'Chrome' }, { name: 'Zoom', permittedOnly: true }] } }).where(eq(softwarePolicies.id, f.policyId)));
+
+    const preview = await withDbAccessContext(orgContext(f.orgAId, f.partnerId), () =>
+      queryRemediationPreview({ policyId: f.policyId, orgCondition: eq(devices.orgId, f.orgAId), siteAllowedDeviceIds: null }));
+    const target = preview.targets.find((entry) => entry.deviceId === f.alpha)!;
+    expect(target.titles).toEqual([{ name: 'Zoom', vendor: null, version: '5' }, { name: 'Steam', vendor: null, version: null }]);
+
+    await scheduleSoftwareRemediation(f.policyId, [f.alpha], { trigger: 'manual', requestedByUserId: null, titles: new Map([[f.alpha, target.titles]]) });
+    await getSoftwareRemediationQueue().obliterate({ force: true });
+    const [order] = await withSystemDbAccessContext(() => db.select().from(softwareRemediationRequests).where(eq(softwareRemediationRequests.deviceId, f.alpha)));
+    await withSystemDbAccessContext(() => processRemediateDevice({
+      type: 'remediate-device', policyId: f.policyId, deviceId: f.alpha, trigger: 'manual', manualRequestId: order!.id,
+    }));
+    const commands = await withSystemDbAccessContext(() => db.select({ payload: deviceCommands.payload }).from(deviceCommands).where(eq(deviceCommands.deviceId, f.alpha)));
+    expect(commands.map(({ payload }) => (payload as { name: string }).name)).toEqual(['Steam']);
   });
 });

@@ -6,11 +6,12 @@
  * POST /auth/self-register  { email, name }
  *   One answer for every address (inv. 8): eligible, ineligible, existing and
  *   unknown addresses get the same status, body and headers, pass through the
- *   same three rate limits and do the same work — one enqueue. The handler
- *   reads no DB row and calls no domain lookup; the worker decides
- *   (services/portalSelfRegistration/worker.ts). Only syntax (400), the
+ *   same three rate limits and do the same work — one stored request, one
+ *   enqueue. The handler reads no DB row and calls no domain lookup; the worker
+ *   decides (services/portalSelfRegistration/worker.ts). Only syntax (400), the
  *   deployment capability (404), throttling (429, identical for every
- *   address) and a missing Redis client (503) change the response.
+ *   address), and a missing Redis client or a request that could not be stored
+ *   (503) change the response.
  *
  * POST /auth/self-register/verify  { token }
  *   The explicit confirm from the portal's verify page (never a GET: mail
@@ -24,7 +25,8 @@ import { zValidator } from '../../lib/validation';
 import { rateLimitIpKey } from '../../services/clientIp';
 import { ANONYMOUS_ACTOR_ID, writeAuditEventAsync } from '../../services/auditEvents';
 import { getPortalSignInCapabilities } from '../../services/portalAccessPolicy';
-import { emailDomainOf, enqueuePortalSelfRegistration } from '../../services/portalSelfRegistration';
+import { enqueueMailLink } from '../../services/mailLinks/queue';
+import { emailDomainOf, storePortalSelfRegistration } from '../../services/portalSelfRegistration';
 import { completePortalSelfRegistration, type CompleteSelfRegistrationOutcome } from '../../services/portalSelfRegistration/complete';
 import { reportSelfRegistrationFailure, safeErrorFields } from '../../services/portalSelfRegistration/errors';
 import { getRedis } from '../../services/redis';
@@ -89,8 +91,11 @@ selfRegistrationRoutes.post('/auth/self-register', zValidator('json', selfRegist
     }
   }
 
-  // A failed enqueue is logged without PII inside; the answer is the same 200.
-  await enqueuePortalSelfRegistration({ email: normalizedEmail, name, host: requestHost(c) });
+  // Not stored means not accepted: 503, identical for every address.
+  const requestId = await storePortalSelfRegistration({ email: normalizedEmail, name, host: requestHost(c) });
+  if (!requestId) return c.json({ error: UNAVAILABLE }, 503);
+  // Without the job the mail link pass finds the request; the answer is the same 200.
+  await enqueueMailLink(requestId, 'portal_self_register');
   return c.json({ success: true, message: SELF_REGISTER_ACCEPTED_MESSAGE });
 });
 

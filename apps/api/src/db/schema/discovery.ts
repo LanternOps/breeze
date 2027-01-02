@@ -234,7 +234,7 @@ export const discoveredAssets = pgTable('discovered_assets', {
   // command id the result handler compare-and-swaps against.
   lastProbeAt: timestamp('last_probe_at', { withTimezone: true }),
   lastProbeStatus: varchar('last_probe_status', { length: 12 }).$type<'pending' | 'ok' | 'failed'>(),
-  lastProbeResponseMs: integer('last_probe_response_ms'),
+  lastProbeResponseMs: real('last_probe_response_ms'),
   lastProbeRef: varchar('last_probe_ref', { length: 80 }),
   lastJobId: uuid('last_job_id').references(() => discoveryJobs.id, { onDelete: 'set null' }),
   discoveryMethods: discoveryMethodEnum('discovery_methods').array().default([]),
@@ -265,7 +265,11 @@ export const discoveredAssets = pgTable('discovered_assets', {
   lastNetworkIdx: index('discovered_assets_last_network_idx').on(table.lastNetworkId).where(sql`last_network_id IS NOT NULL`),
   // Device move and deletion: the assets that link a device, read under the
   // device lock (services/deviceAssetLockOrder.ts).
-  linkedDeviceIdx: index('discovered_assets_linked_device_idx').on(table.linkedDeviceId).where(sql`linked_device_id IS NOT NULL`)
+  linkedDeviceIdx: index('discovered_assets_linked_device_idx').on(table.linkedDeviceId).where(sql`linked_device_id IS NOT NULL`),
+  // Partner API: one site's approved network equipment in id order. The predicate
+  // must keep every type routes/partnerApi/{relationships,inventory}.ts ask for.
+  partnerExportIdx: index('discovered_assets_partner_export_idx').on(table.orgId, table.siteId, table.id)
+    .where(sql`approval_status = 'approved' AND asset_type IN ('printer', 'router', 'switch', 'firewall', 'access_point', 'nas', 'website', 'service')`)
 }));
 
 export interface KnownNetworkDevice {

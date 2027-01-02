@@ -144,8 +144,9 @@ func newCursorOverlay() *cursorOverlay {
 	return &cursorOverlay{}
 }
 
-// CompositeCursor draws the system cursor onto the captured frame.
-func (c *cursorOverlay) CompositeCursor(img *image.RGBA) {
+// CompositeCursor draws the system cursor onto the captured frame, whose
+// top-left pixel is at origin in the virtual screen.
+func (c *cursorOverlay) CompositeCursor(img *image.RGBA, origin image.Point) {
 	var ci cursorInfoW
 	ci.CbSize = uint32(unsafe.Sizeof(ci))
 
@@ -167,8 +168,8 @@ func (c *cursorOverlay) CompositeCursor(img *image.RGBA) {
 		}
 	}
 
-	curX := int(ci.PtScreenPos.X) - int(ii.XHotspot)
-	curY := int(ci.PtScreenPos.Y) - int(ii.YHotspot)
+	curX := int(ci.PtScreenPos.X) - int(ii.XHotspot) - origin.X
+	curY := int(ci.PtScreenPos.Y) - int(ii.YHotspot) - origin.Y
 
 	drawCursorSprite(img, curX, curY)
 }

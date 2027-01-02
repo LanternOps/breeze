@@ -22,6 +22,7 @@ import {
   checkGuardrails, isReadOnlyResolution, isNeverAgentTool,
 } from '../aiGuardrails';
 import { toolActionEnum } from '../aiToolActions';
+import { refusedToolAction } from '../aiToolRefusedActions';
 import { isFlowToolName } from '../flows/toolNames';
 import { isToolMaturityHidden, toolMaturityGateKey } from '../aiToolEnvGates';
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidable';
@@ -90,7 +91,7 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   manage_monitor_definitions: 'alerts_monitoring',
   manage_service_monitors: 'alerts_monitoring',
   manage_notification_channels: 'alerts_monitoring',
-  manage_maintenance_windows: 'alerts_monitoring', // scheduled alert suppression, not a config policy
+  manage_maintenance_windows: 'alerts_monitoring', // policy windows suppress alerts; read-only here
   query_monitors: 'alerts_monitoring',
   get_service_monitoring_status: 'alerts_monitoring',
   get_fleet_findings: 'alerts_monitoring',
@@ -368,8 +369,6 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   configuration_policy_compliance: 'config_policies',
   manage_dns_policy: 'config_policies',
   get_dns_security: 'config_policies',
-  manage_browser_policy: 'config_policies',
-  get_browser_security: 'config_policies',
   manage_peripheral_policy: 'config_policies',
   manage_peripheral_policies: 'config_policies',
   get_peripheral_activity: 'config_policies',
@@ -704,8 +703,9 @@ export function buildAgentToolCatalog(): AgentToolCatalogDto {
     const actions = toolActionEnum(name);
     // W02-D2 (#6756): a human-only ACTION is never offered as a picker
     // operation, so it can never be written to an agent's allowlist.
+    // Nor is an action that is refused for every caller.
     const operations = actions
-      ? actions.sort().filter((a) => !AGENT_HUMAN_ONLY_ACTIONS.has(`${name}:${a}`)).map((a) => resolveOperation(name, a))
+      ? actions.sort().filter((a) => !AGENT_HUMAN_ONLY_ACTIONS.has(`${name}:${a}`) && !refusedToolAction(name, a)).map((a) => resolveOperation(name, a))
       : [resolveOperation(name, null)];
     const baseTier = aiTools.get(name)!.tier;
     // Same reachability invariant as resolveOperation's tier check above —

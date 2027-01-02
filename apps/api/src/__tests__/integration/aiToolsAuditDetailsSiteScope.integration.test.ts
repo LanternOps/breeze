@@ -39,6 +39,7 @@ import { devices, sites } from '../../db/schema';
 import { createPartner, createOrganization, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { registerAuditTools } from '../../services/aiToolsAudit';
+import { correctionIdFor } from '../../services/auditCorrections';
 import type { AuthContext } from '../../middleware/auth';
 import type { AiTool } from '../../services/aiTools';
 
@@ -233,6 +234,57 @@ describe('query_audit_log — details.deviceId site narrowing (R3b residual)', (
     // The out-of-scope device UUID must never leak (not even via the mixed row).
     expect(JSON.stringify(parsed)).not.toContain(outScope.id);
     expect(parsed.showing).toBe(2);
+  });
+
+  it('gives the mark of a correction exactly to a caller who gets the corrected entry (#14783)', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const siteAllowed = await createSite({ orgId: org.id });
+    const siteForbidden = await createSite({ orgId: org.id });
+    const inScope = await seedDevice(org.id, siteAllowed.id);
+    const outScope = await seedDevice(org.id, siteForbidden.id);
+    const marker = `correction-scope-${randomUUID()}`;
+
+    // The rows auditCorrections.ts writes: same resource and scope keys, the id derived from the first id.
+    async function seedPair(resource: { resourceType: string; resourceId: string }, scopeKeys: Record<string, unknown>) {
+      const id = randomUUID();
+      const base = { orgId: org.id, actorType: 'user' as const, actorId: randomUUID(), ...resource };
+      await getTestDb().insert(auditLogs).values([
+        { ...base, id, action: marker, details: scopeKeys, result: 'success' },
+        {
+          ...base, id: correctionIdFor(id)!, action: 'audit.entry.corrected', result: 'failure',
+          details: { ...scopeKeys, correctsEntryId: id, correctsAction: marker, outcome: 'not_saved', part: 'request' },
+        },
+      ]);
+      return id;
+    }
+    const inIds = [
+      await seedPair({ resourceType: 'device', resourceId: inScope.id }, {}),
+      await seedPair({ resourceType: 'remote_session', resourceId: randomUUID() }, { deviceId: inScope.id }),
+    ];
+    const outIds = [
+      await seedPair({ resourceType: 'device', resourceId: outScope.id }, {}),
+      await seedPair({ resourceType: 'remote_session', resourceId: randomUUID() }, { deviceId: outScope.id }),
+      await seedPair({ resourceType: 'software_deploy_job', resourceId: randomUUID() }, { deviceIds: [inScope.id, outScope.id] }),
+    ];
+
+    const read = async (action: string, sites?: string[]) => {
+      const raw = await withDbAccessContext(
+        { scope: 'organization', orgId: org.id, accessibleOrgIds: [org.id] },
+        async () => auditHandler()({ action, hoursBack: 168, limit: 100 }, makeAuth(org.id, sites)),
+      );
+      return { raw, entries: JSON.parse(raw).entries as Array<Record<string, any>> };
+    };
+    for (const [sites, expected] of [[[siteAllowed.id], inIds], [undefined, [...inIds, ...outIds]]] as const) {
+      const first = await read(marker, sites && [...sites]);
+      expect(first.entries.map((e) => e.id).sort()).toEqual([...expected].sort());
+      for (const entry of first.entries) {
+        expect(entry.correction).toEqual({ id: correctionIdFor(entry.id), outcome: 'not_saved', part: 'request' });
+      }
+      const correcting = await read('audit.entry.corrected', sites && [...sites]);
+      expect(correcting.entries.map((e) => e.corrects.id).sort()).toEqual([...expected].sort());
+      if (sites) for (const id of outIds) expect(first.raw + correcting.raw).not.toContain(id);
+    }
   });
 
   it('does NOT over-exclude device-referencing rows when the caller has no forbidden devices (empty forbidden set)', async () => {

@@ -325,6 +325,48 @@ describe('runInvoiceReminderSweep', () => {
       expect(query.params).not.toContain('requires_action');
     }
   });
+  describe("a partner whose own day is behind the UTC day", () => {
+    const sweep = async (partnerTimezone: string, dueDate: string, at: string) => {
+      mock.results.push([{ ...org, partnerTimezone }], [{ id: invoice.id }], [{ ...invoice, dueDate }]);
+      mock.respond = undefined;
+      const [history, invoicePage, orgPage] = [[{ seq: 0, atStep: 0 }], [], []];
+      mock.results.push(history, invoicePage, orgPage);
+      return (await runInvoiceReminderSweep(new Date(at))).enqueued;
+    };
+    beforeEach(() => mock.settings.mockResolvedValue({ remindersEnabled: { value: true }, reminderBeforeDueDays: { value: 3 },
+      reminderRepeatDays: { value: null }, overdueReminderEveryDays: { value: 1 } }));
+
+    it('sends no overdue reminder while it is still the due day there', async () => {
+      expect(await sweep('America/Los_Angeles', '2026-10-05', '2026-10-06T06:18:00Z')).toBe(0);
+      mock.results.length = 0;
+      expect(await sweep('America/Los_Angeles', '2026-10-05', '2026-10-07T06:18:00Z')).toBe(1);
+      expect(mock.render).toHaveBeenCalledWith('payment_overdue', expect.objectContaining({
+        frozen: expect.objectContaining({ daysOverdue: 1 }) }));
+    });
+    it('keeps the UTC day for a partner ahead of UTC and for an invalid zone', async () => {
+      expect(await sweep('Australia/Sydney', '2026-10-05', '2026-10-06T06:18:00Z')).toBe(1);
+      mock.results.length = 0;
+      expect(await sweep('Mars/Olympus', '2026-10-05', '2026-10-06T06:18:00Z')).toBe(1);
+    });
+    it('acts for its scheduled time, so a late run neither runs ahead nor loses a step', async () => {
+      mock.settings.mockResolvedValue({ remindersEnabled: { value: true }, reminderBeforeDueDays: { value: 3 },
+        reminderRepeatDays: { value: null }, overdueReminderEveryDays: { value: 7 } });
+      // Los Angeles, due 1 December, step on 8 December: the sweep of 9 December (UTC) carries it, however late it runs.
+      expect(await sweep('America/Los_Angeles', '2026-12-01', '2026-12-08T09:00:00Z')).toBe(0);
+      mock.results.length = 0;
+      expect(await sweep('America/Los_Angeles', '2026-12-01', '2026-12-09T09:00:00Z')).toBe(1);
+    });
+    it('does not lose the step of the day that the change to summer time skips', async () => {
+      // Denver: this sweep runs at 23:18 on 13 March, the next one at 00:18 on 15 March.
+      mock.settings.mockResolvedValue({ remindersEnabled: { value: true }, reminderBeforeDueDays: { value: 3 },
+        reminderRepeatDays: { value: null }, overdueReminderEveryDays: { value: 7 } });
+      expect(await sweep('America/Denver', '2027-03-07', '2027-03-14T06:18:00Z')).toBe(0);
+      mock.results.length = 0;
+      expect(await sweep('America/Denver', '2027-03-07', '2027-03-15T06:18:00Z')).toBe(1);
+      mock.results.length = 0;
+      expect(await sweep('America/Denver', '2027-03-07', '2027-03-16T06:18:00Z')).toBe(0);
+    });
+  });
   describe('stale reminder replacement', () => {
     const overdue = { ...invoice, dueDate: '2026-09-28' }; // every 7 days: 10-05 is overdue step 1
     function respond(today: { prior?: Record<string, unknown> | null; history: Record<string, unknown> }) {

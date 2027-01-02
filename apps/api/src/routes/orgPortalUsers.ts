@@ -2,9 +2,9 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { db, withDbTransaction } from '../db';
+import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
-import { organizations, partners, portalUsers, tickets, ticketComments, assetCheckouts } from '../db/schema';
+import { organizations, portalUsers, tickets, ticketComments, assetCheckouts } from '../db/schema';
 import { linkLoginToContact, type LoginContactOutcome } from '../services/contacts/loginLink';
 import { requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
@@ -14,11 +14,12 @@ import {
 } from '../services/contacts/reportRecipientAddress';
 import { writeRouteAudit } from '../services/auditEvents';
 import { getEmailService } from '../services/email';
-import { partnerEmailCustomFromSettings, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
+import { describeError, settleFailedSend, settleMail } from '../services/mailLinks';
+import { composePortalInvite, type PortalInviteMailContext } from '../services/portalInviteMail';
 import { getRedis } from '../services/redis';
 import { purgeClientAiSessionsForUsers } from '../services/clientAiSessionStore';
-import { buildPortalUrl, purgePortalSessionsForUsers } from './portal/helpers';
-import { issuePortalCapabilityToken } from './portal/capabilityTokens';
+import { purgePortalSessionsForUsers } from './portal/helpers';
+import { issuePortalInvite } from './portal/capabilityTokens';
 import {
   PORTAL_ACCOUNT_TRANSITION_REFUSED,
   PortalAccountTransitionError,
@@ -45,7 +46,7 @@ import {
 } from '@breeze/shared';
 import { listPortalUsersForOrg } from '../services/portalUserDirectory';
 import { portalUserHasIdentitySql, portalUserHasUsableIdentitySql } from '../services/portalUserIdentities';
-import { isSsoOnlyStranded, resolveInviteSignInMethods, type InviteSignInMethods } from '../services/portalSsoOnly';
+import { isSsoOnlyStranded, resolveInviteSignInMethods } from '../services/portalSsoOnly';
 import { normalizeContactEmail } from '../services/contacts/crud';
 import {
   bindContactLoginForInvite,
@@ -202,6 +203,39 @@ async function hasPortalUserReferences(userId: string): Promise<boolean> {
   return Boolean(ck);
 }
 
+/** Whether the plan writes to the account at all. */
+const changesAccount = (row: AccountRow, plan: PortalAccountTarget): boolean =>
+  plan.bumpEpoch || plan.status !== row.status || plan.browserAccess !== row.browserAccess;
+
+/**
+ * `issuePortalInvite` for a login the request does not change: stored in a
+ * transaction of its own, committed before the mail leaves. The link then works,
+ * and the mail link pass finds it, also when the process dies during the send or
+ * the request does not commit.
+ *
+ * In system context, as the staff resend does (userMembers/invite.ts): the caller
+ * has checked its access, and the read is pinned to the organization. The login's
+ * row is locked before its links are written, the order of a deletion, and read
+ * again: a login that changed since the caller read it throws
+ * PortalLoginChangedError.
+ */
+const issueCommittedPortalInvite: typeof issuePortalInvite = (invite, mail) =>
+  runOutsideDbContext(() =>
+    withSystemDbAccessContext(async () => {
+      const row = await lockOrgScopedPortalUser(invite.orgId, invite.portalUserId);
+      if (!row || row.authEpoch !== invite.authEpoch || row.email !== invite.email || !isOpenInvitation(row)) throw new PortalLoginChangedError();
+      return issuePortalInvite(invite, mail);
+    }));
+
+function isOpenInvitation(row: AccountRow): boolean {
+  try {
+    return !changesAccount(row, planPortalAccountTransition(accountFacts(row), 'msp_resend_invite'));
+  } catch (error) {
+    if (error instanceof PortalAccountTransitionError) return false;
+    throw error;
+  }
+}
+
 /**
  * Issue a purpose-bound invite token (bound to the org, the address and the
  * row's CURRENT auth_epoch — pass the epoch the write returned) and email it.
@@ -210,72 +244,65 @@ async function hasPortalUserReferences(userId: string): Promise<boolean> {
  * §5.5, W7 D12): "Sign in with Microsoft" (the same invite link with
  * `&method=microsoft`) when Microsoft is effective, "Sign in with Google"
  * (`&method=google`) when Google is, and a password only while password
- * sign-in is allowed. A policy read that fails sends nothing (false),
- * like a missing token store: never an invite offering the wrong methods. The
- * read runs in its own savepoint, so catching it leaves the request usable.
+ * sign-in is allowed. A policy read that fails sends nothing (false): never an
+ * invite offering the wrong methods.
+ *
+ * False also when the mail failed. The invitation stands, the portal user list
+ * says that its mail did not go out, and unless the failure is final the mail
+ * link pass (services/mailLinks) tries again by itself.
+ *
+ * `issue`: by default the link is stored in the request's transaction, because the
+ * login it is for is new or changed there. If the request ends before its commit,
+ * neither the change nor the link exists, and a mail that already left holds a dead
+ * link. For an unchanged login pass {@link issueCommittedPortalInvite}, and expect
+ * its PortalLoginChangedError.
  */
-export async function issueAndSendInvite(c: any, orgId: string, user: { id: string; email: string; authEpoch: number }, orgName: string | null, inviterName: string | null | undefined, message?: string): Promise<boolean> {
-  let methods: InviteSignInMethods;
+export async function issueAndSendInvite(c: any, orgId: string, user: { id: string; email: string; authEpoch: number }, orgName: string | null, inviterName: string | null | undefined, message?: string, issue: typeof issuePortalInvite = issuePortalInvite): Promise<boolean> {
+  const invite = { portalUserId: user.id, orgId, email: user.email, authEpoch: user.authEpoch };
+  const context: PortalInviteMailContext = {
+    orgName,
+    inviterName: inviterName ?? null,
+    message,
+    // Partner from the VERIFIED auth context, never request input (spec §8.1).
+    // These routes are requireScope('partner', 'system'); a system-scope caller
+    // has partnerId === null, which resolves to the platform sender.
+    partnerId: (c.get('auth') as AuthContext | undefined)?.partnerId ?? null,
+  };
+  let issued: Awaited<ReturnType<typeof issuePortalInvite>>;
   try {
-    methods = await resolveInviteSignInMethods(orgId);
+    // A savepoint inside: a failed write leaves the request usable (#11203).
+    issued = await issue(invite, { ...context });
   } catch (err) {
-    console.warn(`[orgPortalUsers] invite not sent (sign-in policy unavailable) portalUserId=${user.id} orgId=${orgId}:`, err instanceof Error ? err.message : err);
+    if (err instanceof PortalLoginChangedError) throw err;
+    console.warn(`[orgPortalUsers] invite not sent (link not stored) portalUserId=${user.id} orgId=${orgId}: ${describeError(err)}`);
     return false;
   }
-  const rawToken = await issuePortalCapabilityToken({ purpose: 'invite', portalUserId: user.id, orgId, email: user.email, authEpoch: user.authEpoch });
-  if (!rawToken) {
-    // redis unavailable — do not email a dead invite link
-    console.warn(`[orgPortalUsers] invite not sent (no invite token store) portalUserId=${user.id} orgId=${orgId}`);
-    return false;
-  }
-  const inviteUrl = buildPortalUrl(`/accept-invite?token=${encodeURIComponent(rawToken)}`);
+  const { token, claim } = issued;
   const emailService = getEmailService();
   if (!emailService) {
     console.warn(`[orgPortalUsers] invite not sent (no email service configured) portalUserId=${user.id} orgId=${orgId}`);
+    await settleFailedSend(claim, null, { kind: 'permanent' });
     return false;
   }
-  // Partner from the VERIFIED auth context, never request input (spec §8.1).
-  // These routes are requireScope('partner', 'system'); a system-scope caller
-  // has partnerId === null, which resolves to the platform sender.
-  const partnerId = (c.get('auth') as AuthContext | undefined)?.partnerId ?? null;
-  let partnerName: string | undefined;
-  let custom: PartnerEmailCustom | null = null;
+  let made = false;
   try {
-    // Savepoint so a failed branding read rolls back and the request transaction survives (#11203).
+    // A savepoint, with the catch outside it: a lookup that fails, here or in the
+    // mail service, must not take the invitation with it (#11203).
     await withDbTransaction(async () => {
-      const orgRows = await db.select({ partnerId: organizations.partnerId }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
-      const orgRow = Array.isArray(orgRows) ? orgRows[0] : undefined;
-      if (orgRow?.partnerId) {
-        const partnerRows = await db.select({ name: partners.name, settings: partners.settings }).from(partners).where(eq(partners.id, orgRow.partnerId)).limit(1);
-        const partner = Array.isArray(partnerRows) ? partnerRows[0] : undefined;
-        partnerName = partner?.name ?? undefined;
-        custom = partnerEmailCustomFromSettings(partner?.settings, 'portal_invite');
-      }
+      const mail = await composePortalInvite(invite, context, await resolveInviteSignInMethods(orgId), token);
+      made = true;
+      await emailService.sendPortalInvite(mail);
     });
-  } catch {
-    custom = null;
-  }
-  try {
-    await emailService.sendPortalInvite({
-      to: user.email,
-      inviteUrl,
-      microsoftUrl: methods.microsoft ? `${inviteUrl}&method=microsoft` : undefined,
-      googleUrl: methods.google ? `${inviteUrl}&method=google` : undefined,
-      passwordAllowed: methods.password,
-      orgName: orgName ?? undefined,
-      inviterName: inviterName ?? undefined,
-      message,
-      partnerId,
-      partnerName,
-      // Internal (#12249): staff invite, or a staff-approved access request.
-      trigger: 'internal',
-      custom,
-    });
-    return true;
   } catch (err) {
-    console.error('[orgPortalUsers] invite email failed:', err);
+    // Unless the mail server refuses it for good, the mail link pass tries again.
+    console.error(`[orgPortalUsers] invite email failed portalUserId=${user.id} orgId=${orgId}: ${describeError(err)}`);
+    await settleFailedSend(claim, err, made ? undefined : { kind: 'refused' });
     return false;
   }
+  await settleMail(claim, { kind: 'sent' }).catch((err: unknown) => {
+    console.error(`[orgPortalUsers] could not record a sent invitation portalUserId=${user.id}: ${describeError(err)}`);
+  });
+  return true;
 }
 
 /**
@@ -732,7 +759,8 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
     let authEpoch = target.authEpoch;
     // A legacy credential-less ACTIVE row moves to invited first, so the
     // token is redeemable; an invited row is resent with no write.
-    if (plan.bumpEpoch || plan.status !== target.status || plan.browserAccess !== target.browserAccess) {
+    const moves = changesAccount(target, plan);
+    if (moves) {
       const now = new Date();
       const [moved] = await db.update(portalUsers)
         .set({ ...stateSet(plan), invitedBy: auth.user.id, invitedAt: now, updatedAt: now })
@@ -747,7 +775,16 @@ export function registerOrgPortalUsersRoutes(orgRoutes: Hono) {
       }
     }
     const [orgRow] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, org.id)).limit(1);
-    const emailSent = await issueAndSendInvite(c, org.id, { id: target.id, email: target.email, authEpoch }, orgRow?.name ?? null, auth.user.name);
+    let emailSent: boolean;
+    try {
+      emailSent = await issueAndSendInvite(
+        c, org.id, { id: target.id, email: target.email, authEpoch }, orgRow?.name ?? null, auth.user.name, undefined,
+        moves ? issuePortalInvite : issueCommittedPortalInvite,
+      );
+    } catch (err) {
+      if (err instanceof PortalLoginChangedError) return concurrentChange(c);
+      throw err;
+    }
     writeRouteAudit(c, { orgId: org.id, action: 'organization.portal_user.resend_invite', resourceType: 'portal_user', resourceId: target.id, details: { emailSent } });
     return c.json({ data: { id: target.id }, emailSent });
   });

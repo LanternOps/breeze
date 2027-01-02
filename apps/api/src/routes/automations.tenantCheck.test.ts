@@ -309,9 +309,11 @@ describe('the webhook trigger of a partner-wide automation, through the real run
       from: () => ({ innerJoin: () => ({ where: async () => [{ orgId: 'org-a', partnerId: PARTNER_ID }] }) }),
     })) as never);
     vi.mocked(db.insert).mockImplementation((() => ({
-      values: (values: { devicesTargeted: number }) => ({
-        returning: async () => [{ id: 'run-1', status: 'running', devicesTargeted: values.devicesTargeted, startedAt: new Date() }],
-      }),
+      values: (values: { devicesTargeted: number }) => {
+        const returning = async () => [{ id: 'run-1', status: 'running', devicesTargeted: values.devicesTargeted, startedAt: new Date() }];
+        // A webhook run is inserted against its delivery's unique key.
+        return { returning, onConflictDoNothing: () => ({ returning }) };
+      },
     })) as never);
     vi.mocked(db.update).mockImplementation((() => ({ set: () => ({ where: async () => undefined }) })) as never);
     vi.mocked(db.transaction).mockImplementation((async (fn: (tx: unknown) => unknown) => fn(db)) as never);

@@ -546,6 +546,7 @@ describe('scrubEvent', () => {
         release_sync_failure_reason: 'ssrf-blocked',
         release_sync_context: 'stale-volume-fallback',
         backup_dispatch_issue: 'redelivery-refused',
+        backup_job_id: '11111111-1111-4111-8111-111111111111',
         command_dispatch_refusal: 'trust_denied',
         worker: 'patchScheduler',
         worker_failure_reason: 'desktop_stop_pending',
@@ -635,6 +636,7 @@ describe('scrubEvent', () => {
       // contentless and an operator cannot tell a deliberate at-most-once drop
       // from an ordinary backup-worker crash.
       backup_dispatch_issue: 'redelivery-refused',
+      backup_job_id: '11111111-1111-4111-8111-111111111111',
       // #8022/BREEZE-45: the maintenance-reboot sweep's refused-dispatch
       // warning. Dropped here, every refusal arrives as the same contentless
       // event and the reason a device is never rebooted is unrecoverable.
@@ -799,6 +801,53 @@ describe('scrubTransactionEvent (#3077)', () => {
   });
 });
 
+describe('initSentry trace sampling', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    initMock.mockClear();
+    process.env = { ...ORIGINAL_ENV, SENTRY_DSN: 'https://abc@o1.ingest.us.sentry.io/2' };
+  });
+
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  /** The rate for a span, with the SDK's inheritOrSampleWith contract for `parentRate`. */
+  async function sampleRate(name: string, envRate: string | undefined, parentRate?: number) {
+    if (envRate === undefined) delete process.env.SENTRY_TRACES_SAMPLE_RATE;
+    else process.env.SENTRY_TRACES_SAMPLE_RATE = envRate;
+    const { initSentry } = await import('./sentry');
+    initSentry();
+    const { tracesSampler } = initMock.mock.calls[0]![0] as {
+      tracesSampler: (context: unknown) => number;
+    };
+    return tracesSampler({ name, inheritOrSampleWith: (rate: number) => parentRate ?? rate });
+  }
+
+  it('never samples an agent heartbeat, even at rate 1', async () => {
+    expect(await sampleRate('POST /api/v1/agents/dev-123/heartbeat', '1')).toBe(0);
+  });
+
+  it.each([
+    'GET /api/v1/devices',
+    'GET /api/v1/agents/dev-123/heartbeat',
+    'POST /api/v1/agents/dev-123/heartbeat/extra',
+    'POST /api/v1/agents/dev-123/nested/heartbeat',
+    'POST /api/v1/agents/heartbeat',
+    'POST /api/v1/ext/acme/api/v1/agents/dev-123/heartbeat',
+  ])('uses the configured rate for %s', async (name) => {
+    expect(await sampleRate(name, '0.25')).toBe(0.25);
+  });
+
+  it('inherits a sampled parent', async () => {
+    expect(await sampleRate('GET /api/v1/devices', '0.25', 1)).toBe(1);
+  });
+
+  it.each([undefined, '', '0'])('keeps tracing off for rate %s', async (envRate) => {
+    expect(await sampleRate('GET /api/v1/devices', envRate)).toBe(0);
+  });
+});
+
 describe('sentry bootstrap wiring (index.ts)', () => {
   const indexSource = readFileSync(
     fileURLToPath(new URL('../index.ts', import.meta.url)),
@@ -891,13 +940,15 @@ describe('accounting captureException tags stay allowlisted (#4828)', () => {
     ['accounting/accountingPaymentPush.ts', 14], // +2 noteRecordFailed (give-up alarm, own catch), +1 the org-scope outbox skip
     // #6082: the sync-mapping terminal-failure path (`AccountingMappingError`)
     // added a third tag-bearing capture (`accounting_entity_id`).
-    ['../jobs/accountingSyncWorker.ts', 3],
+    // #15344: +1, the owed-invoice sweep reports what it gave up (`accounting_mapping_id`).
+    ['../jobs/accountingSyncWorker.ts', 4],
     // Xero W02: sweep pass 3 (reap stale pending_tenant rows) added a sixth
     // tag-bearing capture (`accounting_reconcile_phase: 'sweep.reapPendingTenants'`).
     // Xero W05a: sweep pass 1's owed-delete check (webhook budget deferral
     // exemption) is isolated with its own tag-bearing capture
     // (`accounting_reconcile_phase: 'sweep.owedDelete'`) — seventh.
-    ['../jobs/accountingReconcileWorker.ts', 7],
+    // #15344: +1, sweep pass 2b (`accounting_reconcile_phase: 'sweep.owedInvoices'`).
+    ['../jobs/accountingReconcileWorker.ts', 8],
     // #5126: the same #4828/Phase D2 defect in the pull-back path — every
     // captureException in accountingPaymentPull.ts tagged camelCase keys
     // (action, resourceId, remotePaymentId, invoiceId) with no allowlisted
@@ -908,7 +959,8 @@ describe('accounting captureException tags stay allowlisted (#4828)', () => {
     // accountingConnectionService.ts and quickbooksProvider.ts tagged
     // camelCase keys (module, op, connectionId, entity, skippedDays) with no
     // allowlisted equivalent, silently dropped by buildSafeTags/pickAllowedTags.
-    ['accounting/accountingConnectionService.ts', 2],
+    // 2 -> 3: #15344 reports owed invoice voids next to owed payment deletes, with the same tags.
+    ['accounting/accountingConnectionService.ts', 3],
     ['accounting/quickbooksProvider.ts', 3],
   ] as const)('every captureException tag key in %s is in ALLOWED_TAG_NAMES', (relativePath, expectedTagBearingCalls) => {
     const source = readFileSync(

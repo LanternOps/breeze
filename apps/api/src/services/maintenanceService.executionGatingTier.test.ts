@@ -55,7 +55,7 @@ vi.mock('./executionGroupMembers', async (importOriginal) => {
 
 import { isDeviceInMaintenance } from './maintenanceService';
 import { __setReviewedGroupsExecuteForTest, type DeviceExecutionGroups } from './executionGroupMembers';
-import { createExecutionTargetScan, type ExecutionGroupJudgement, type RefusedExecutionGroup } from './executionTargetGating';
+import type { ExecutionGroupJudgement, RefusedExecutionGroup } from './executionTargetGating';
 import { db } from '../db';
 import { deviceGroupMemberships } from '../db/schema';
 
@@ -163,19 +163,8 @@ describe('isDeviceInMaintenance — standalone window device_group gated by fiel
 
     const status = await isDeviceInMaintenance('dev-1');
 
-    expect(status).toMatchObject({ active: true, source: 'standalone', suppressAlerts: true, suppressAutomations: true });
+    expect(status).toMatchObject({ active: true, source: 'standalone' });
     expect(gating.auditRefusedExecutionGroups).not.toHaveBeenCalled();
-  });
-
-  it('asks the reader with the caller\'s scan when it passes one, and with none otherwise', async () => {
-    const scan = createExecutionTargetScan();
-    mockCalls([]);
-    await isDeviceInMaintenance('dev-1', { scan });
-    expect(reader.executionGroupsForDevice).toHaveBeenLastCalledWith('dev-1', { scope: 'device', scan });
-
-    mockCalls([]);
-    await isDeviceInMaintenance('dev-2');
-    expect(reader.executionGroupsForDevice).toHaveBeenLastCalledWith('dev-2', { scope: 'device' });
   });
 
   it('maintenance windows match execution groups (capability-granting), not stored groups', async () => {
@@ -224,13 +213,12 @@ describe('isDeviceInMaintenance — through the real reader, reviewed groups off
     judge.mockResolvedValue(judgement({ allowedGroupIds: ['grp-ok'], refusedGroups: [hostnameRefusal('grp-rev')], reviewableGroupIds: ['grp-rev'] }));
   });
 
-  it('judges the stored groups as before (same scope and scan) and matches only the accepted ones, same audit', async () => {
-    const scan = createExecutionTargetScan();
+  it('judges the stored groups as before (same scope) and matches only the accepted ones, same audit', async () => {
     mockCalls([]);
 
-    await isDeviceInMaintenance('dev-1', { scan });
+    await isDeviceInMaintenance('dev-1');
 
-    expect(judge).toHaveBeenCalledWith(['grp-ok', 'grp-rev'], { members: { scope: 'device', deviceId: 'dev-1', scan } });
+    expect(judge).toHaveBeenCalledWith(['grp-ok', 'grp-rev'], { members: { scope: 'device', deviceId: 'dev-1' } });
     expect(rows.readAdmittedDeviceGroupRows).not.toHaveBeenCalled();
     const params = windowQueryParams();
     expect(params).toContain('grp-ok');

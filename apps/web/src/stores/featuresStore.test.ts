@@ -236,6 +236,68 @@ describe('load() de-duplication (#9949)', () => {
   });
 });
 
+describe('reload()', () => {
+  const pending = () => {
+    let settle!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { settle = r; }));
+    return (r: Response) => settle(r);
+  };
+  const { load, reload } = useFeaturesStore.getState();
+
+  beforeEach(async () => {
+    fetchMock.mockReset();
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await load();
+    fetchMock.mockClear();
+  });
+
+  it('reads again after a settled read, and never says meanwhile that nothing is known or on', async () => {
+    const answer = pending();
+    const seen: Array<[boolean, boolean, boolean]> = [];
+    const stop = useFeaturesStore.subscribe((s) => seen.push([s.loaded, s.configOk, s.features.flows]));
+    const done = reload();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, reloading: true });
+    answer(res({ features: { flows: true, billing: true } }));
+    await done;
+    stop();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen.every(([loaded, ok, flows]) => loaded && ok && flows)).toBe(true);
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: true, reloading: false });
+    expect(useFeaturesStore.getState().features.billing).toBe(true);
+  });
+
+  it('two calls at once lead to one request, and both wait for its answer', async () => {
+    const answer = pending();
+    const both = Promise.all([reload(), reload()]);
+    answer(res({ features: { flows: false } }));
+    await both;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.flows).toBe(false);
+  });
+
+  it('joins a first read that has not answered yet, so no older answer can come after it', async () => {
+    useFeaturesStore.setState({ loaded: false });
+    const answer = pending();
+    const first = load();
+    const again = reload();
+    answer(res({ features: { billing: true } }));
+    await Promise.all([first, again]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.billing).toBe(true);
+    expect(useFeaturesStore.getState().reloading).toBe(false);
+  });
+
+  it('a reload that fails keeps the features it had and says that the read failed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(res({}, false, 503));
+    await reload();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: false, reloading: false });
+    expect(useFeaturesStore.getState().features.flows).toBe(true);
+    errSpy.mockRestore();
+  });
+});
+
 describe('featuresStore browserDesktop (#9557)', () => {
   it('defaults browserDesktop to false and keeps it false when /config fails', async () => {
     expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);

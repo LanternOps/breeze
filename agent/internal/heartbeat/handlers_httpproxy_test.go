@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -360,4 +362,36 @@ func routeProxyTargetToLoopback(t *testing.T, port int) string {
 	}
 	t.Cleanup(func() { resolveTunnelDestination = previous })
 	return host
+}
+
+// The code is the whole error text: the API matches it so.
+func TestFetchAndEncodeHttp_TargetCodeIsTheWholeError(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	req := tunnel.FetchRequest{Scheme: "http", Host: "127.0.0.1", Port: port, Method: "GET", Path: "/"}
+	if res := fetchAndEncodeHttp(context.Background(), req, time.Now()); res.Status != "failed" || res.Error != "target_refused" {
+		t.Fatalf("%+v", res)
+	}
+
+	previous := fetchTunnelHTTP
+	t.Cleanup(func() { fetchTunnelHTTP = previous })
+	for _, code := range []string{"target_timeout", "target_refused", "target_unreachable", "target_tls_failed", "target_not_http",
+		"target_response_timeout", "target_connection_closed"} {
+		fetchTunnelHTTP = func(context.Context, tunnel.FetchRequest, time.Duration, int64) (*tunnel.FetchResponse, error) {
+			return nil, fmt.Errorf("wrapped: %w", &tunnel.TargetError{Code: code, Err: errors.New("detail")})
+		}
+		if res := fetchAndEncodeHttp(context.Background(), req, time.Now()); res.Status != "failed" || res.Error != code {
+			t.Errorf("%+v, want %s", res, code)
+		}
+	}
+	fetchTunnelHTTP = func(context.Context, tunnel.FetchRequest, time.Duration, int64) (*tunnel.FetchResponse, error) {
+		return nil, errors.New("path must start with /")
+	}
+	if res := fetchAndEncodeHttp(context.Background(), req, time.Now()); res.Error != "path must start with /" {
+		t.Errorf("a refusal of the agent changed: %+v", res)
+	}
 }

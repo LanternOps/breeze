@@ -1,3 +1,4 @@
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '@/lib/i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, X } from 'lucide-react';
@@ -22,6 +23,8 @@ import { hasPermission } from '@/lib/permissions';
 //   - canManagePartnerWide (org_access 'selected' members can't PATCH the setting)
 //   - organizations:write (the PATCH's permission; read-only roles can't save it)
 //   - GET /orgs/partners/me → settings.security.requireMfa !== true
+//   - and not ssoRequired: with enforced single sign-on there is no password-only
+//     session, and the identity provider decides about MFA (#13413)
 
 export const PARTNER_SETTINGS_SAVED_EVENT = 'breeze:partner-settings-saved';
 
@@ -51,7 +54,7 @@ function writeDismissedOn(value: string): void {
   }
 }
 
-type PartnerMe = { settings?: { security?: { requireMfa?: unknown } } };
+type PartnerMe = { settings?: { security?: { requireMfa?: unknown } }; ssoRequired?: boolean };
 
 const PARTNER_SETTINGS_PATH = '/settings/partner';
 
@@ -127,7 +130,7 @@ export default function MfaPolicyOffBanner({ placement = 'layout' }: MfaPolicyOf
       // An unreadable body is treated like the other failure paths (render
       // nothing) rather than as "MFA is off" — the banner only claims the
       // policy is off when the server said so.
-      setPolicyOff(data !== null && data.settings?.security?.requireMfa !== true);
+      setPolicyOff(data !== null && data.settings?.security?.requireMfa !== true && data.ssoRequired !== true);
     } catch {
       if (isCurrent()) setPolicyOff(false);
     }
@@ -179,6 +182,7 @@ export default function MfaPolicyOffBanner({ placement = 'layout' }: MfaPolicyOf
         <p className="max-w-prose text-sm text-foreground">{t('mfaPolicyOffBanner.message')}</p>
         <a
           href="/settings/partner#security"
+          onClick={(event) => claimSamePageHashClick(event)}
           className="shrink-0 rounded-md bg-primary px-3 py-1 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
           {t('mfaPolicyOffBanner.cta')}

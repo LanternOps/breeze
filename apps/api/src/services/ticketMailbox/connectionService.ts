@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, isNull, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   ticketMailboxConnections,
@@ -12,7 +12,11 @@ import { loadGoogleConnection, decryptConnectionKey } from '../googleHelpers';
 import { probeMailboxForConnect, MailboxProbeError } from './googleMailboxClient';
 
 export type MailboxConnectionStatus =
-  | 'pending_consent' | 'connected' | 'error' | 'reauth_required' | 'disabled';
+  | 'pending_consent' | 'connected' | 'error' | 'reauth_required' | 'disabled'
+  // IMAP only (#10952): the folder's UIDVALIDITY changed under the stored
+  // cursor, so the mailbox pauses until an operator re-baselines it from the
+  // settings card. Sweeps filter on 'connected', so a paused row is skipped.
+  | 'rebaseline_required';
 
 export interface MailboxConnection {
   id: string;
@@ -34,13 +38,10 @@ export interface MailboxConnection {
 
 export interface MailboxConnectionListItem {
   id: string;
-  /** Provider discriminator so a client can route management actions correctly:
-   * the Microsoft card renders only 'm365' rows, and a gmail row must never be
-   * reconnected/retested through the Microsoft consent path (which would convert
-   * it to m365 and drop its Gmail binding). */
-  provider: 'm365' | 'gmail';
-  /** Owning org for a gmail row (org-scoped, DWD-provisioned); null for an m365 row
-   * (partner-scoped). The Gmail management surface needs it to reconnect a row
+  /** Clients render and manage a connection only in the card for its provider. */
+  provider: 'm365' | 'gmail' | 'imap';
+  /** Owning org for a gmail row (org-scoped, DWD-provisioned); null for partner-scoped
+   * connections. The Gmail management surface needs it to reconnect a row
    * against the same org's Google Workspace credential. */
   orgId: string | null;
   /** Name of the credential org, resolved under the caller's own RLS context, so
@@ -52,6 +53,7 @@ export interface MailboxConnectionListItem {
   status: MailboxConnectionStatus;
   lastPolledAt: Date | null;
   lastMessageAt: Date | null;
+  imapSettings?: { host: string; username: string; folder: string };
   /** Sanitized probe failure reason ("Mailbox verification failed: Graph 403 (…)"), else null. */
   verificationError: string | null;
   /** Microsoft 365 poll sweeps in a row that failed transiently, and when the
@@ -108,7 +110,32 @@ type ConnectedMailbox = MailboxConnectionSnapshot & Pick<
   trustedArcSealers: string[];
 };
 
-type Row = typeof ticketMailboxConnections.$inferSelect;
+const imapColumnsCleared = {
+  imapHost: null,
+  imapUsername: null,
+  imapFolder: null,
+  imapPasswordEncrypted: null,
+  imapUidValidity: null,
+  imapLastUid: null,
+};
+
+const connectionFields = {
+  id: ticketMailboxConnections.id,
+  partnerId: ticketMailboxConnections.partnerId,
+  consentAttemptId: ticketMailboxConnections.consentAttemptId,
+  tenantId: ticketMailboxConnections.tenantId,
+  mailboxAddress: ticketMailboxConnections.mailboxAddress,
+  displayName: ticketMailboxConnections.displayName,
+  status: ticketMailboxConnections.status,
+  deltaLink: ticketMailboxConnections.deltaLink,
+  strictSenderAuth: ticketMailboxConnections.strictSenderAuth,
+  lastPolledAt: ticketMailboxConnections.lastPolledAt,
+  lastMessageAt: ticketMailboxConnections.lastMessageAt,
+  lastError: ticketMailboxConnections.lastError,
+  createdBy: ticketMailboxConnections.createdBy,
+  createdAt: ticketMailboxConnections.createdAt,
+  updatedAt: ticketMailboxConnections.updatedAt,
+};
 
 /**
  * The delta walk starts over whenever the cursor is cleared, so what an unfinished
@@ -119,7 +146,7 @@ const baselineCountAfterCursorCleared = sql`CASE
   WHEN ${ticketMailboxConnections.baselineCompletedAt} IS NULL THEN 0
   ELSE ${ticketMailboxConnections.baselineSkippedCount} END`;
 
-function toConnection(r: Row): MailboxConnection {
+function toConnection(r: Omit<MailboxConnection, 'status'> & { status: string }): MailboxConnection {
   return { ...r, status: r.status as MailboxConnectionStatus };
 }
 
@@ -132,6 +159,9 @@ export async function listMailboxConnections(partnerId: string): Promise<Mailbox
     mailboxAddress: ticketMailboxConnections.mailboxAddress,
     displayName: ticketMailboxConnections.displayName,
     status: ticketMailboxConnections.status,
+    imapHost: ticketMailboxConnections.imapHost,
+    imapUsername: ticketMailboxConnections.imapUsername,
+    imapFolder: ticketMailboxConnections.imapFolder,
     lastPolledAt: ticketMailboxConnections.lastPolledAt,
     lastMessageAt: ticketMailboxConnections.lastMessageAt,
     lastError: ticketMailboxConnections.lastError,
@@ -167,18 +197,21 @@ export async function listMailboxConnections(partnerId: string): Promise<Mailbox
     .where(eq(ticketMailboxConnections.partnerId, partnerId));
   return rows.map((row) => ({
     id: row.id,
-    provider: row.provider === 'gmail' ? 'gmail' : 'm365',
+    provider: row.provider === 'gmail' || row.provider === 'imap' ? row.provider : 'm365',
     orgId: row.orgId,
     orgName: row.orgName ?? null,
     mailboxAddress: row.mailboxAddress,
     displayName: row.displayName,
     status: row.status as MailboxConnectionStatus,
+    ...(row.provider === 'imap' && row.imapHost && row.imapUsername && row.imapFolder
+      ? { imapSettings: { host: row.imapHost, username: row.imapUsername, folder: row.imapFolder } }
+      : {}),
     lastPolledAt: row.lastPolledAt,
     lastMessageAt: row.lastMessageAt,
     // Only our own sanitized reason is exposed; the poll worker also writes
     // lastError with raw upstream error text that must not reach the client.
     verificationError: row.lastError?.startsWith(MAILBOX_VERIFICATION_FAILED) ? row.lastError : null,
-    transientPollFailures: row.provider !== 'gmail' && row.consecutiveTransientFailures > 0
+    transientPollFailures: row.provider === 'm365' && row.consecutiveTransientFailures > 0
       ? { count: row.consecutiveTransientFailures, lastAt: row.lastTransientFailureAt }
       : null,
     consentExpired: row.status === 'pending_consent' && row.consentSessionLive !== true,
@@ -274,6 +307,7 @@ export async function countConnectedMailboxes(partnerId: string): Promise<number
     .where(and(
       eq(ticketMailboxConnections.partnerId, partnerId),
       eq(ticketMailboxConnections.status, 'connected'),
+      inArray(ticketMailboxConnections.provider, ['m365', 'gmail', 'imap']),
     ));
   return rows.length;
 }
@@ -316,7 +350,7 @@ export async function listConnectedMailboxes(): Promise<ConnectedMailbox[]> {
 }
 
 export async function getMailboxConnection(id: string, partnerId: string): Promise<MailboxConnection | null> {
-  const rows = await db.select().from(ticketMailboxConnections)
+  const rows = await db.select(connectionFields).from(ticketMailboxConnections)
     .where(and(eq(ticketMailboxConnections.id, id), eq(ticketMailboxConnections.partnerId, partnerId)))
     .limit(1);
   return rows[0] ? toConnection(rows[0]) : null;
@@ -356,6 +390,7 @@ export async function createPendingConnection(input: {
       // leave a mixed row (provider='gmail' + a Microsoft tenant) that the M365
       // selector picks up but the consumer's provider-equality check rejects.
       provider: 'm365',
+      ...imapColumnsCleared,
       orgId: null,
       googleAccountSub: null,
       historyId: null,
@@ -391,7 +426,7 @@ export async function createPendingConnection(input: {
       displayName: input.displayName,
       updatedAt: new Date(),
     },
-  }).returning();
+  }).returning(connectionFields);
   const row = rows[0];
   if (!row) throw new Error('Failed to create pending mailbox connection');
   return toConnection(row);
@@ -552,6 +587,7 @@ export async function createGmailConnection(input: {
           // set the Gmail identity/cursor and clear every Microsoft-only field so
           // the provider-fields-consistent CHECK holds.
           provider: 'gmail',
+          ...imapColumnsCleared,
           orgId: input.orgId,
           googleAccountSub: accountSub,
           // Cursor/floor preservation is SOUND ONLY when the live sub matches the
@@ -858,6 +894,7 @@ export async function disableConnection(id: string, partnerId: string): Promise<
     .set({
       status: 'disabled',
       deltaLink: null,
+      imapPasswordEncrypted: null,
       consentAttemptId: randomUUID(),
       updatedAt: new Date(),
     })
@@ -1296,6 +1333,236 @@ export async function setGmailMailboxStatus(
     const rows = await db.update(ticketMailboxConnections)
       .set({ status, lastError, updatedAt: new Date() })
       .where(connectedGmailPredicate(snapshot))
+      .returning({ id: ticketMailboxConnections.id });
+    return rows.length === 1;
+  }));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IMAP connections — provider='imap'. Parallel to the Gmail block above: a
+// partner-scoped mailbox credential (the app password on the row itself, no
+// org), swept by the same poll worker. Its cursor is the folder's UIDVALIDITY
+// (as a decimal string) plus the highest imported UID; a UIDVALIDITY the server
+// reports that differs from the stored one means the folder's UIDs were
+// recycled, and the row pauses at 'rebaseline_required' until an operator
+// re-baselines it from the settings card.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Generation identity for a connected IMAP mailbox. IMAP rows are partner-
+ * scoped: no tenant, no org — the cursor lives on the connection itself. */
+export interface ImapMailboxSnapshot {
+  id: string;
+  partnerId: string;
+  consentAttemptId: string;
+}
+
+/** A connected IMAP mailbox the poll worker sweeps. */
+export interface ConnectedImapMailbox extends ImapMailboxSnapshot {
+  mailboxAddress: string;
+  imapHost: string;
+  imapUsername: string;
+  imapFolder: string;
+  /** The app password as stored (encrypted envelope), for the sweep to decrypt. */
+  imapPasswordEncrypted: string;
+  /** UIDVALIDITY the cursor was seeded with, or null on a never-seeded row. */
+  imapUidValidity: string | null;
+  /** Highest imported UID, or null on a never-seeded row. */
+  imapLastUid: number | null;
+  /** Eligibility floor; only mail with INTERNALDATE at/after this is imported. */
+  eligibleAfter: Date | null;
+}
+
+function connectedImapPredicate(snapshot: ImapMailboxSnapshot) {
+  return and(
+    eq(ticketMailboxConnections.id, snapshot.id),
+    eq(ticketMailboxConnections.partnerId, snapshot.partnerId),
+    eq(ticketMailboxConnections.consentAttemptId, snapshot.consentAttemptId),
+    eq(ticketMailboxConnections.provider, 'imap'),
+    eq(ticketMailboxConnections.status, 'connected'),
+  );
+}
+
+/** Connected IMAP mailboxes. No join: the credential and the cursor live on
+ * the row, and the DB CHECK guarantees a connected imap row carries
+ * imap_password_encrypted and eligible_after. Rows without IMAP settings are
+ * dropped defensively. */
+export async function listConnectedImapMailboxes(): Promise<ConnectedImapMailbox[]> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.select({
+      id: ticketMailboxConnections.id,
+      partnerId: ticketMailboxConnections.partnerId,
+      consentAttemptId: ticketMailboxConnections.consentAttemptId,
+      mailboxAddress: ticketMailboxConnections.mailboxAddress,
+      imapHost: ticketMailboxConnections.imapHost,
+      imapUsername: ticketMailboxConnections.imapUsername,
+      imapFolder: ticketMailboxConnections.imapFolder,
+      imapPasswordEncrypted: ticketMailboxConnections.imapPasswordEncrypted,
+      imapUidValidity: ticketMailboxConnections.imapUidValidity,
+      imapLastUid: ticketMailboxConnections.imapLastUid,
+      eligibleAfter: ticketMailboxConnections.eligibleAfter,
+    }).from(ticketMailboxConnections)
+      .where(and(
+        eq(ticketMailboxConnections.provider, 'imap'),
+        eq(ticketMailboxConnections.status, 'connected'),
+      ));
+    return rows.flatMap((r) =>
+      r.imapHost && r.imapUsername && r.imapFolder && r.imapPasswordEncrypted
+        ? [{
+            ...r,
+            imapHost: r.imapHost,
+            imapUsername: r.imapUsername,
+            imapFolder: r.imapFolder,
+            imapPasswordEncrypted: r.imapPasswordEncrypted,
+          }]
+        : [],
+    );
+  }));
+}
+
+/** Lifecycle recheck before any external side effect (mirrors
+ * isConnectedGmailMailboxCurrent for the IMAP identity). */
+export async function isConnectedImapMailboxCurrent(
+  snapshot: ImapMailboxSnapshot,
+): Promise<boolean> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.select({ id: ticketMailboxConnections.id })
+      .from(ticketMailboxConnections)
+      .where(connectedImapPredicate(snapshot))
+      .limit(1);
+    return rows.length === 1;
+  }));
+}
+
+/** First-sweep seed: record the folder's UIDVALIDITY and start the cursor below
+ * the folder's current highest UID, only while the generation is current and
+ * the cursor is still NULL. Two sweeps can race the same unseeded row; only the
+ * first seed wins and the loser goes incremental on its next read. */
+export async function seedImapCursor(
+  snapshot: ImapMailboxSnapshot,
+  uidValidity: string,
+  lastUid: number,
+): Promise<boolean> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.update(ticketMailboxConnections)
+      .set({
+        imapUidValidity: uidValidity,
+        imapLastUid: lastUid,
+        lastPolledAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(
+        connectedImapPredicate(snapshot),
+        isNull(ticketMailboxConnections.imapUidValidity),
+        isNull(ticketMailboxConnections.imapLastUid),
+      ))
+      .returning({ id: ticketMailboxConnections.id });
+    return rows.length === 1;
+  }));
+}
+
+/** Advance the IMAP cursor, but only if the generation is still current AND the
+ * cursor is still at the UIDVALIDITY/UID this sweep started from
+ * (compare-and-swap). A slow sweep that committed after a fast one had already
+ * advanced would move the cursor BACKWARD and re-import mail. Only the highest
+ * imported UID is written, so a capped sweep leaves the rest for the next tick. */
+export async function updateImapCursor(
+  snapshot: ImapMailboxSnapshot,
+  expectedUidValidity: string,
+  expectedLastUid: number,
+  newLastUid: number,
+  polledAt: Date,
+  lastMessageAt: Date | null,
+): Promise<boolean> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.update(ticketMailboxConnections)
+      .set({
+        imapUidValidity: expectedUidValidity,
+        imapLastUid: newLastUid,
+        lastPolledAt: polledAt,
+        // Never move last_message_at BACKWARD across sweeps. GREATEST keeps the
+        // newest ever seen (and ignores a NULL existing value).
+        ...(lastMessageAt
+          ? { lastMessageAt: sql`GREATEST(${ticketMailboxConnections.lastMessageAt}, ${lastMessageAt.toISOString()}::timestamptz)` }
+          : {}),
+        // A poll that completed, or advanced a long round (#8400), ends any run
+        // of transient failures (#8308) -- same posture as updateDeltaCursor.
+        consecutiveTransientFailures: 0,
+        lastTransientFailureAt: null,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        connectedImapPredicate(snapshot),
+        eq(ticketMailboxConnections.imapUidValidity, expectedUidValidity),
+        eq(ticketMailboxConnections.imapLastUid, expectedLastUid),
+      ))
+      .returning({ id: ticketMailboxConnections.id });
+    return rows.length === 1;
+  }));
+}
+
+/** Count a transient IMAP poll failure for the mailbox's health, only while the
+ * generation is current. The shared recordTransientPollFailure is the M365 twin
+ * and matches on tenant_id (an org column); a partner-scoped IMAP row has
+ * none, so this is its own count over connectedImapPredicate. */
+export async function recordImapTransientPollFailure(
+  snapshot: ImapMailboxSnapshot,
+  failedAt: Date,
+): Promise<number | null> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.update(ticketMailboxConnections)
+      .set({
+        consecutiveTransientFailures: sql`${ticketMailboxConnections.consecutiveTransientFailures} + 1`,
+        lastTransientFailureAt: failedAt,
+        updatedAt: new Date(),
+      })
+      .where(connectedImapPredicate(snapshot))
+      .returning({ count: ticketMailboxConnections.consecutiveTransientFailures });
+    return rows[0]?.count ?? null;
+  }));
+}
+
+/** Move an IMAP connection off 'connected' on a poll failure (reauth vs error
+ * vs UIDVALIDITY rebaseline), only while the generation is current. */
+export async function setImapMailboxStatus(
+  snapshot: ImapMailboxSnapshot,
+  status: Extract<MailboxConnectionStatus, 'reauth_required' | 'error'> | 'rebaseline_required',
+  lastError: string,
+): Promise<boolean> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.update(ticketMailboxConnections)
+      .set({ status, lastError, updatedAt: new Date() })
+      .where(connectedImapPredicate(snapshot))
+      .returning({ id: ticketMailboxConnections.id });
+    return rows.length === 1;
+  }));
+}
+
+/** Operator re-baseline (#10952): the sweep paused the mailbox at
+ * 'rebaseline_required' because the folder's UIDVALIDITY changed under the
+ * stored cursor, so every UID it knows about is meaningless. Clearing the
+ * cursor makes the next sweep seed fresh below the folder's current highest
+ * UID: mail already in the folder stays un-imported, and only mail arriving
+ * from now on is ticketed. It matches on the paused row itself rather than
+ * connectedImapPredicate, which requires 'connected' — a paused row is no
+ * longer connected. */
+export async function rebaselineImapCursor(snapshot: ImapMailboxSnapshot): Promise<boolean> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const rows = await db.update(ticketMailboxConnections)
+      .set({
+        imapUidValidity: null,
+        imapLastUid: null,
+        lastError: null,
+        consecutiveTransientFailures: 0,
+        status: 'connected',
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(ticketMailboxConnections.id, snapshot.id),
+        eq(ticketMailboxConnections.partnerId, snapshot.partnerId),
+        eq(ticketMailboxConnections.consentAttemptId, snapshot.consentAttemptId),
+        eq(ticketMailboxConnections.provider, 'imap'),
+        eq(ticketMailboxConnections.status, 'rebaseline_required'),
+      ))
       .returning({ id: ticketMailboxConnections.id });
     return rows.length === 1;
   }));

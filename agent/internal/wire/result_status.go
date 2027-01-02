@@ -15,4 +15,8 @@ package wire
 // failure after a real result is harmless: the server keeps the first terminal
 // result (commandAcceptsAgentResultCondition) and refuses one stamped for an
 // earlier install incarnation. A new delivery path must drop the marker too.
+//
+// The websocket path also returns it when the agent stops during a vendor
+// update run (#14818): the vendor's tool goes on without the agent, and the run
+// is reported once that tool has exited, by the next agent start.
 const ResultStatusHandedOff = "handed_off"

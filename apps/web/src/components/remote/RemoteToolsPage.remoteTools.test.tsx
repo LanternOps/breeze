@@ -10,7 +10,7 @@ import { fetchWithAuth } from '@/stores/auth';
  * the menu on this page while every other suite stays green.
  */
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ subscribe: vi.fn() }),
 }));

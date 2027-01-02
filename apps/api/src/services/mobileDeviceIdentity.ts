@@ -1,6 +1,7 @@
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { mobileDevices } from '../db/schema';
+import { mobileDevices, refreshTokenFamilies, users } from '../db/schema';
+import type { Tx } from './authLifecycle';
 
 /**
  * Which `mobile_devices.device_id` a push registration should land on.
@@ -200,6 +201,71 @@ export async function planMobileDeviceId(params: {
     displaceRowId: incumbent.id,
     fallbackReason: null
   };
+}
+
+/**
+ * Whether the session behind this request is still signed in, held until the
+ * request's transaction ends. For the requests that turn push notifications on:
+ * after the sign-out of the session they change nothing.
+ *
+ * The sign-out locks the user's row first (terminalLogout.ts). Whoever comes second
+ * therefore waits here: this request then finds the session ended, or the sign-out
+ * finds what this request wrote.
+ */
+export async function holdLiveSession(userId: string, familyId: string | undefined): Promise<boolean> {
+  if (!familyId) return false;
+  await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('key share');
+  const [live] = await db
+    .select({ familyId: refreshTokenFamilies.familyId })
+    .from(refreshTokenFamilies)
+    .where(and(
+      eq(refreshTokenFamilies.familyId, familyId),
+      eq(refreshTokenFamilies.userId, userId),
+      isNull(refreshTokenFamilies.revokedAt),
+    ))
+    .limit(1);
+  return live !== undefined;
+}
+
+/**
+ * Stop push notifications to a phone its user has signed out of: to every row of
+ * this user that the installation registered, also one that could not take the
+ * installation id as its own (`planMobileDeviceId`).
+ *
+ * Turns the row's notifications off, which every sender checks, and keeps the
+ * push token: it is the proof of a shared handset that lets a colleague who
+ * signs in next take over the installation id (`tokenProvesSameInstall`). The
+ * next registration on this phone turns notifications on again.
+ *
+ * Does nothing while another session of this user is live on the phone: a
+ * sign-out can arrive late or twice, after the person has signed in again.
+ */
+export async function stopPushesToSignedOutPhone(
+  tx: Pick<Tx, 'select' | 'update'>,
+  { userId, installationId, endedFamilyId }: Readonly<{
+    userId: string;
+    installationId: string;
+    endedFamilyId: string;
+  }>,
+): Promise<void> {
+  const otherLiveSession = tx
+    .select({ familyId: refreshTokenFamilies.familyId })
+    .from(refreshTokenFamilies)
+    .where(and(
+      eq(refreshTokenFamilies.userId, userId),
+      eq(refreshTokenFamilies.mobileDeviceId, installationId),
+      ne(refreshTokenFamilies.familyId, endedFamilyId),
+      isNull(refreshTokenFamilies.revokedAt),
+      gt(refreshTokenFamilies.absoluteExpiresAt, sql`now()`),
+    ));
+  await tx
+    .update(mobileDevices)
+    .set({ notificationsEnabled: false, updatedAt: new Date() })
+    .where(and(
+      eq(mobileDevices.userId, userId),
+      or(eq(mobileDevices.deviceId, installationId), eq(mobileDevices.installationId, installationId)),
+      notExists(otherLiveSession),
+    ));
 }
 
 export type UnregisteredMobileDevice = { id: string; deviceId: string };

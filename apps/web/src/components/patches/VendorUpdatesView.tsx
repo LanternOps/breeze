@@ -111,8 +111,9 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // In the capture phase: before the list reads a hash whose state is not its filter yet.
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
 
   // --- Refresh trigger
@@ -256,7 +257,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
       </div>
 
       {triggerFailed && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           <span>{t('vendorUpdates.refreshError')}</span>
           <button
             type="button"

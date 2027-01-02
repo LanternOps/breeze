@@ -8,7 +8,7 @@
  * a surprise tool name); and the auth fields submitted match the discriminated
  * union the API validates (`toolSourceAuthConfigSchema`).
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,8 +21,9 @@ const ownerScopeState = vi.hoisted(() => ({ isPartnerScope: true, defaultOwnerSc
 vi.mock('../../hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ownerScopeState,
 }));
+const orgStoreState = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null, organizations: [{ id: 'org-1', name: 'Acme' }] }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: typeof orgStoreState) => unknown) => selector(orgStoreState),
 }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -36,6 +37,7 @@ import { ActionError } from '../../lib/runAction';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  orgStoreState.currentOrgId = 'org-1';
   ownerScopeState.isPartnerScope = true;
   ownerScopeState.defaultOwnerScope = 'partner';
   createToolSource.mockResolvedValue({ id: 's-1' });
@@ -52,6 +54,13 @@ async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
   await user.clear(screen.getByTestId('tool-source-endpoint'));
   await user.type(screen.getByTestId('tool-source-endpoint'), 'https://hudu.example.test/mcp');
 }
+
+const openapiSource = {
+  id: 's-1', orgId: null, partnerId: 'p-1', slug: 'vendor', name: 'Vendor', kind: 'openapi',
+  endpointUrl: 'https://api.vendor.example.test/v1',
+  specUrl: 'https://api.vendor.example.test/openapi.json',
+  authKind: 'none', rateLimitPerMinute: 120,
+} as never;
 
 describe('ToolSourceForm', () => {
   it('keeps a saved source and shows only a warning when discovery was not queued', async () => {
@@ -177,7 +186,7 @@ describe('ToolSourceForm', () => {
     expect((screen.getByTestId('tool-source-auth-token') as HTMLInputElement).required).toBe(false);
     await user.click(screen.getByTestId('tool-source-submit'));
     await waitFor(() => expect(updateToolSource).toHaveBeenCalled());
-    expect(updateToolSource.mock.calls[0]![2]).not.toHaveProperty('authConfig');
+    expect(updateToolSource.mock.calls[0]![2]).toEqual({});
     unmount();
 
     // Switching the kind makes the new credential mandatory — otherwise the
@@ -187,6 +196,22 @@ describe('ToolSourceForm', () => {
     expect((screen.getByTestId('tool-source-auth-username') as HTMLInputElement).required).toBe(true);
     await user.click(screen.getByTestId('tool-source-submit'));
     expect(updateToolSource).toHaveBeenCalledTimes(1); // still just the first save
+  });
+
+  it.each([
+    ['tool-source-name', 'Vendor EU', { name: 'Vendor EU' }, false],
+    ['tool-source-endpoint', 'https://api.vendor.example.test/v2', { endpointUrl: 'https://api.vendor.example.test/v2' }, true],
+    ['tool-source-rate-limit', '60', { rateLimitPerMinute: 60 }, false],
+    ['tool-source-spec-url', 'https://api.vendor.example.test/v2.json', { specUrl: 'https://api.vendor.example.test/v2.json' }, true],
+  ])('edit: a changed %s sends only that field, and says whether a discovery starts', async (field, value, body, discovers) => {
+    const saved = { id: 's-1' };
+    updateToolSource.mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    render(<ToolSourceForm source={openapiSource} onSaved={onSaved} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    fireEvent.click(screen.getByTestId('tool-source-submit'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, discovers));
+    expect(updateToolSource.mock.calls[0]![2]).toEqual(body);
   });
 
   it('offers openapi as a selectable option', () => {
@@ -303,13 +328,6 @@ describe('ToolSourceForm — openapi kind (#5217)', () => {
     expect(body).not.toHaveProperty('specUrl');
   });
 
-  const openapiSource = {
-    id: 's-1', orgId: null, partnerId: 'p-1', slug: 'vendor', name: 'Vendor', kind: 'openapi',
-    endpointUrl: 'https://api.vendor.example.test/v1',
-    specUrl: 'https://api.vendor.example.test/openapi.json',
-    authKind: 'none', rateLimitPerMinute: 120,
-  } as never;
-
   it('edit: shows kind as static text and the spec URL pre-filled; sends specUrl only when changed', async () => {
     const user = userEvent.setup();
     render(<ToolSourceForm source={openapiSource} onSaved={vi.fn()} onCancel={vi.fn()} />);
@@ -344,5 +362,24 @@ describe('ToolSourceForm — openapi kind (#5217)', () => {
     await user.click(screen.getByTestId('tool-source-submit'));
     await waitFor(() => expect(updateToolSource).toHaveBeenCalled());
     expect(updateToolSource.mock.calls[0]![2]).not.toHaveProperty('specUrl');
+  });
+});
+
+describe('ToolSourceForm — whose source it is', () => {
+  it('names the organization that "this organization only" means', () => {
+    renderCreate();
+    expect(screen.getByTestId('tool-source-scope-organization').closest('label')).toHaveTextContent('This organization only (Acme)');
+  });
+
+  it('offers no single organization while all of them are in view', async () => {
+    orgStoreState.currentOrgId = null;
+    const user = userEvent.setup();
+    renderCreate();
+    expect(screen.queryByTestId('tool-source-scope-organization')).toBeNull();
+    expect(screen.getByTestId('tool-source-scope-partner')).toBeChecked();
+    await fillRequired(user);
+    await user.click(screen.getByTestId('tool-source-submit'));
+    await waitFor(() => expect(createToolSource).toHaveBeenCalled());
+    expect(createToolSource.mock.calls[0]![1]).toMatchObject({ ownerScope: 'partner' });
   });
 });

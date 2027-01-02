@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -33,6 +34,7 @@ import {
   type UserRiskPolicyThresholds,
   type UserRiskPolicyWeights
 } from '../db/schema';
+import { AUDIT_CORRECTION_ACTION } from './auditCorrections';
 import { publishEvent } from './eventBus';
 import { emitSystemMlFeedbackEvent } from './mlFeedback';
 import { captureException } from './sentry';
@@ -644,6 +646,22 @@ async function computeOrgUserRiskRows(
     }
   }
 
+  // Tie org_id to the device, not to the constant: with stale statistics the
+  // constant can make Postgres walk the org's whole history for each device.
+  const latestSnapshot = db
+    .select({ overallScore: securityPostureSnapshots.overallScore })
+    .from(securityPostureSnapshots)
+    .where(
+      and(
+        eq(securityPostureSnapshots.orgId, devices.orgId),
+        eq(securityPostureSnapshots.deviceId, devices.id),
+        gte(securityPostureSnapshots.capturedAt, since30d)
+      )
+    )
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
+
   const [orgDevices, recentSessions, authFailures, activeThreats, policyViolations, recentSnapshots, recentRiskEvents, previousScores] = await Promise.all([
     db
       .select({
@@ -681,7 +699,9 @@ async function computeOrgUserRiskRows(
           eq(auditLogs.orgId, orgId),
           inArray(auditLogs.actorId, userIds),
           gte(auditLogs.timestamp, since30d),
-          inArray(auditLogs.result, ['failure', 'denied'])
+          inArray(auditLogs.result, ['failure', 'denied']),
+          // A transaction that did not save its changes is not the person's failure (#14783).
+          ne(auditLogs.action, AUDIT_CORRECTION_ACTION)
         )
       ),
     db
@@ -714,18 +734,12 @@ async function computeOrgUserRiskRows(
       ),
     db
       .select({
-        deviceId: securityPostureSnapshots.deviceId,
-        capturedAt: securityPostureSnapshots.capturedAt,
-        overallScore: securityPostureSnapshots.overallScore
+        deviceId: devices.id,
+        overallScore: latestSnapshot.overallScore
       })
-      .from(securityPostureSnapshots)
-      .where(
-        and(
-          eq(securityPostureSnapshots.orgId, orgId),
-          gte(securityPostureSnapshots.capturedAt, since30d)
-        )
-      )
-      .orderBy(desc(securityPostureSnapshots.capturedAt)),
+      .from(devices)
+      .innerJoinLateral(latestSnapshot, sql`true`)
+      .where(eq(devices.orgId, orgId)),
     db
       .select({
         userId: userRiskEvents.userId,
@@ -788,12 +802,7 @@ async function computeOrgUserRiskRows(
       .map((row) => row.deviceId)
   );
 
-  const latestSnapshotByDevice = new Map<string, number>();
-  for (const row of recentSnapshots) {
-    if (!latestSnapshotByDevice.has(row.deviceId)) {
-      latestSnapshotByDevice.set(row.deviceId, row.overallScore);
-    }
-  }
+  const latestSnapshotByDevice = new Map(recentSnapshots.map((row) => [row.deviceId, row.overallScore]));
 
   const recentEventImpactByUser = new Map<string, number>();
   for (const row of recentRiskEvents) {

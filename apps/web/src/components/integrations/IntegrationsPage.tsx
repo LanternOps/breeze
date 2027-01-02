@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { BookOpen } from "lucide-react";
 import { DOCS_BASE_URL } from "@breeze/shared";
 import { PageHeader } from "../shared/PageHeader";
@@ -32,7 +33,7 @@ import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import ConnectionHealthSettingsCard from "./ConnectionHealthSettingsCard";
 import { useConnectionHealth } from "./useConnectionHealth";
 import { usePermissions } from "../../lib/permissions";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { useHelpStore, rebaseDocsUrl } from "../../stores/helpStore";
 import { useOrgStore } from "../../stores/orgStore";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
@@ -47,6 +48,7 @@ import {
   type AccountingProviderId,
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
+import { OrgName } from "../settings/OrgName";
 
 type TabId =
   | "overview"
@@ -161,6 +163,11 @@ function parseHash(fallbackTab: TabId): ParsedHash {
 function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
   // The webhook panel owns its filter state inside this tab's hash.
   if (hash.startsWith("webhooks?")) return { tab: "webhooks" };
+  // The two PSA lists keep their filters, order, page and columns behind this tab's key.
+  if (hash.startsWith("psa&")) return { tab: "psa" };
+  // So do the lists of customers, mappings, companies and subscriptions of accounting and Pax8.
+  const listsOf = /^((?:accounting|distributors|quickbooks|xero|pax8)(?:-[a-z]+)?)&/.exec(hash);
+  if (listsOf) return parseHashValue(listsOf[1]!, fallbackTab);
   const customerGraphReadPrefix = "m365/customer-graph-read/";
   if (hash.startsWith(customerGraphReadPrefix)) {
     const candidate = hash.slice(customerGraphReadPrefix.length);
@@ -297,11 +304,13 @@ interface IntegrationsPageProps {
 export default function IntegrationsPage({
   initialTab = "overview",
 }: IntegrationsPageProps) {
+  usePageHistory();
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
+  const jwt = useJwtClaims();
+  const tokenScope = jwt.status === "resolved" ? jwt.claims.scope : null;
   const callbackOrgId = currentOrgId
-    || (claims.scope === "organization" ? claims.orgId ?? null : null);
+    || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   // #9318: name the org every card below configures. Same id the cards and the
   // save calls use (callbackOrgId), so the label cannot disagree with the write
   // target.
@@ -365,11 +374,11 @@ export default function IntegrationsPage({
   // Pax8 and TD SYNNEX APIs both enforce requireScope('partner','system'). Gate
   // the Distributors tab on the JWT scope (never on useOrgStore().partners.length,
   // which is empty for real partner users — a known broken anti-pattern here) so
-  // org-scope users get a clear message instead of 403 errors. getJwtClaims returns
-  // null scope on a missing/undecodable token, so only a confirmed 'organization'
+  // org-scope users get a clear message instead of 403 errors. The scope is
+  // null until the token arrives (or when it is undecodable), so only a confirmed 'organization'
   // scope is blocked; everything else falls through to the server's own check.
   // The connection-health overview is partner/system only for the same reason.
-  const isOrgScoped = claims.scope === "organization";
+  const isOrgScoped = tokenScope === "organization";
   const visibleTabs = tabs.filter(
     (tab) =>
       (tab.id !== "webhooks" || canReadWebhooks)
@@ -555,6 +564,14 @@ export default function IntegrationsPage({
   // Open incidents per nav entry, from the same fix links the overview's Fix
   // buttons use. Incidents fixed outside this page only count on the overview.
   const health = useConnectionHealth(!isOrgScoped);
+  // Moving between entries is when somebody comes from a repair.
+  const refreshHealth = health.refresh;
+  const healthReadForRef = useRef(activeNavHash);
+  useEffect(() => {
+    if (healthReadForRef.current === activeNavHash) return;
+    healthReadForRef.current = activeNavHash;
+    refreshHealth();
+  }, [activeNavHash, refreshHealth]);
   const navStatus = new Map<string, NavStatus>();
   if (health.state.kind === "ready") {
     for (const incident of health.state.open.data) {
@@ -790,7 +807,7 @@ export default function IntegrationsPage({
             >
               <span className="text-muted-foreground">{t("integrationsPage.scopeBar.configuringFor")}</span>
               <strong data-testid="integrations-scope-org" className="font-semibold text-foreground">
-                {scopeOrgName ?? t("integrationsPage.scopeBar.thisOrganization")}
+                {scopeOrgName ? <OrgName id={callbackOrgId} name={scopeOrgName} /> : t("integrationsPage.scopeBar.thisOrganization")}
               </strong>
               {!isOrgScoped && (
                 <button
@@ -850,7 +867,7 @@ export default function IntegrationsPage({
               />
               {/* Partner-scoped view of connections still on an older permission
                   manifest. Gated on the JWT scope (never useOrgStore partners). */}
-              {claims.scope === "partner" && <M365ActionsStaleManifestTable />}
+              {tokenScope === "partner" && <M365ActionsStaleManifestTable />}
             </>
           )}
           {activeTab === "distributors" && isOrgScoped && (

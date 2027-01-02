@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { useListSelection } from '../shared/list/useListSelection';
 import CustomFieldImportPreviewTable, {
   bulkSelectableValueRows,
-  defaultValueImportSelection,
   isValueRowSelectable,
+  valueRowId,
   type AnnotatedValueRow,
 } from './CustomFieldImportPreviewTable';
 
@@ -129,64 +131,52 @@ const reservedKeyRow: AnnotatedValueRow = {
   ],
 };
 
-function renderTable(
-  rows: AnnotatedValueRow[],
-  overrides: Partial<React.ComponentProps<typeof CustomFieldImportPreviewTable>> = {},
-) {
-  const onSelectedChange = vi.fn();
-  const onPick = vi.fn();
-  render(
-    <CustomFieldImportPreviewTable
-      rows={rows}
-      selected={new Set<number>()}
-      onSelectedChange={onSelectedChange}
-      picks={new Map<number, string>()}
-      onPick={onPick}
-      {...overrides}
-    />,
-  );
-  return { onSelectedChange, onPick };
+type TableProps = Partial<Omit<React.ComponentProps<typeof CustomFieldImportPreviewTable>, 'rows' | 'selection'>>;
+
+/** The table over the same selection as the import step has. */
+function Table({ rows, picks = new Map(), onPick = vi.fn(), ...rest }: { rows: AnnotatedValueRow[] } & TableProps) {
+  const selection = useListSelection<AnnotatedValueRow>({
+    getRowId: valueRowId,
+    isSelectable: (row) => isValueRowSelectable(row, picks) || { reason: 'no device' },
+    resetKey: '',
+  });
+  const ticks = listRowSelection(selection, { rows: bulkSelectableValueRows(rows), getRowId: valueRowId, rowLabel: valueRowId });
+  return <CustomFieldImportPreviewTable rows={rows} selection={ticks} picks={picks} onPick={onPick} {...rest} />;
 }
 
-function nextSelection(onSelectedChange: ReturnType<typeof vi.fn>, prev: Iterable<number> = []): Set<number> {
-  const arg = onSelectedChange.mock.calls.at(-1)![0] as unknown;
-  expect(typeof arg, 'setState must be called with a functional updater').toBe('function');
-  return (arg as (p: Set<number>) => Set<number>)(new Set(prev));
+function renderTable(rows: AnnotatedValueRow[], overrides: TableProps = {}) {
+  const onPick = vi.fn();
+  render(<Table rows={rows} onPick={onPick} {...overrides} />);
+  return { onPick };
 }
+
+const isTicked = (row: AnnotatedValueRow) => (screen.getByTestId(`cf-import-select-${row.index}`) as HTMLInputElement).checked;
 
 describe('CustomFieldImportPreviewTable', () => {
   it('select-all spans only matched and link-match rows', async () => {
-    const { onSelectedChange } = renderTable([matched, linkMatch, ambiguous, notFound]);
+    const rows = [matched, linkMatch, ambiguous, notFound];
+    renderTable(rows);
     await userEvent.click(screen.getByTestId('cf-import-select-all'));
-    const next = nextSelection(onSelectedChange);
-    expect([...next].sort()).toEqual([matched.index, linkMatch.index].sort());
+    expect(rows.filter(isTicked)).toEqual([matched, linkMatch]);
   });
 
-  it('select-all deselects the bulk set on a second click, without touching non-bulk rows', async () => {
-    const { onSelectedChange } = renderTable([matched, linkMatch, ambiguous, notFound], {
-      selected: new Set([matched.index, linkMatch.index]),
-    });
+  it('select-all unticks those rows on a second click, without touching a row with a picked device', async () => {
+    const rows = [matched, linkMatch, ambiguous, notFound];
+    renderTable(rows, { picks: new Map([[ambiguous.index, CANDIDATE_0_ID]]) });
+    await userEvent.click(screen.getByTestId(`cf-import-select-${ambiguous.index}`));
     await userEvent.click(screen.getByTestId('cf-import-select-all'));
-    const next = nextSelection(onSelectedChange, [matched.index, linkMatch.index]);
-    expect(next.has(matched.index)).toBe(false);
-    expect(next.has(linkMatch.index)).toBe(false);
-    expect(next.size).toBe(0);
+    expect(rows.filter(isTicked)).toEqual([matched, linkMatch, ambiguous]);
+    await userEvent.click(screen.getByTestId('cf-import-select-all'));
+    expect(rows.filter(isTicked)).toEqual([ambiguous]);
   });
 
-  it('toggling an unselected row checkbox adds only that row', async () => {
-    const { onSelectedChange } = renderTable([matched, linkMatch]);
+  it('a row checkbox ticks and unticks only that row', async () => {
+    renderTable([matched, linkMatch]);
+    await userEvent.click(screen.getByTestId('cf-import-select-all'));
     await userEvent.click(screen.getByTestId(`cf-import-select-${matched.index}`));
-    const next = nextSelection(onSelectedChange);
-    expect(next).toEqual(new Set([matched.index]));
-  });
-
-  it('toggling an already-selected row checkbox removes only that row', async () => {
-    const { onSelectedChange } = renderTable([matched, linkMatch], {
-      selected: new Set([matched.index, linkMatch.index]),
-    });
+    expect([matched, linkMatch].filter(isTicked)).toEqual([linkMatch]);
     await userEvent.click(screen.getByTestId(`cf-import-select-${matched.index}`));
-    const next = nextSelection(onSelectedChange, [matched.index, linkMatch.index]);
-    expect(next).toEqual(new Set([linkMatch.index]));
+    expect([matched, linkMatch].filter(isTicked)).toEqual([matched, linkMatch]);
   });
 
   it('an ambiguous row expands to ranked candidates showing serial, OS, enrolled and last-seen', async () => {
@@ -268,22 +258,19 @@ describe('isValueRowSelectable', () => {
   });
 });
 
-describe('bulkSelectableValueRows / defaultValueImportSelection', () => {
+describe('bulkSelectableValueRows', () => {
   it('excludes ambiguous rows even when picked', () => {
     const rows = [matched, linkMatch, ambiguous, notFound];
     const bulk = bulkSelectableValueRows(rows);
     expect(bulk.map((r) => r.index).sort()).toEqual([matched.index, linkMatch.index].sort());
-    expect(defaultValueImportSelection(rows)).toEqual(new Set([matched.index, linkMatch.index]));
   });
 });
 
 describe('device labels (#9679)', () => {
   it('shows the hostname, not the raw uuid, for a picked candidate and in the Device column', () => {
     render(
-      <CustomFieldImportPreviewTable
+      <Table
         rows={[ambiguous]}
-        selected={new Set()}
-        onSelectedChange={vi.fn()}
         picks={new Map([[2, CANDIDATE_0_ID]])}
         onPick={vi.fn()}
       />,
@@ -296,10 +283,8 @@ describe('device labels (#9679)', () => {
   it('keeps "unresolved" for a row with no resolved device even when a file label exists', () => {
     const notFound: AnnotatedValueRow = { ...matched, index: 5, outcome: 'not-found', deviceId: null, method: null };
     render(
-      <CustomFieldImportPreviewTable
+      <Table
         rows={[notFound]}
-        selected={new Set()}
-        onSelectedChange={vi.fn()}
         picks={new Map()}
         onPick={vi.fn()}
         rowLabels={new Map([[5, 'WKS-77']])}
@@ -310,10 +295,8 @@ describe('device labels (#9679)', () => {
 
   it('shows a caller-supplied label for matched rows instead of the uuid', () => {
     render(
-      <CustomFieldImportPreviewTable
+      <Table
         rows={[matched]}
-        selected={new Set()}
-        onSelectedChange={vi.fn()}
         picks={new Map()}
         onPick={vi.fn()}
         rowLabels={new Map([[0, 'WKS-09']])}
@@ -323,4 +306,16 @@ describe('device labels (#9679)', () => {
     expect(row).toHaveTextContent('WKS-09');
     expect(row).not.toHaveTextContent('dev-1');
   });
+});
+
+it('writes the dates of a possible device the German way when the console is German', async () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    renderTable([{ ...ambiguous, candidates: ambiguous.candidates.map((c) => ({ ...c, enrolledAt: '2025-03-14T12:00:00Z', lastSeenAt: '2026-09-15T12:00:00Z' })) }]);
+    await userEvent.click(screen.getByTestId('cf-import-expand-2'));
+    expect(screen.getAllByText(/14\.3\.2025/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/15\.9\.2026/).length).toBeGreaterThan(0);
+  } finally {
+    localStorage.clear();
+  }
 });

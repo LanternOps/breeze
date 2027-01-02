@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceWorkspace from './InvoiceWorkspace';
@@ -23,6 +23,10 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { organizations: { id: string; name: string }[] }) => unknown) =>
     selector({ organizations: [] }),
+}));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
+  getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -58,7 +62,9 @@ function invoice(over: Record<string, unknown>) {
 
 // #3277 — this file ran on a raised Testing Library `asyncUtilTimeout` (5000ms,
 // added by #3284) inside a raised per-test ceiling (15000ms, added by #3956).
-// Both are gone, and deliberately so: the diagnosis they were built on was wrong.
+// Both were removed here, because the diagnosis they were built on was wrong. The
+// same limits are now the default of all web tests (src/__tests__/setup.ts), for
+// tests that are slow and not, as this one was, waiting for something that never comes.
 //
 // The theory was that the queued-Issue tests assert the end of a multi-hop
 // propagation chain (PATCH settles → editor reports → workspace clears
@@ -80,12 +86,12 @@ function invoice(over: Record<string, unknown>) {
 // before the commit. (That is also what a 200-iteration loaded-CPU harness
 // measured while the fix was being developed; the counts are recorded in PR
 // #4294 rather than asserted here, since the harness was not committed.)
-// The default budget is therefore not merely sufficient, it is unused, and
-// keeping the inflation would only buy a slower, less legible failure for every
-// genuine future breakage in this file.
+// The wait budget is therefore not merely sufficient, it is unused.
 describe('InvoiceWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
     // The margin preference persists to localStorage plus an in-memory mirror
     // that survives storage clears — reset both to isolate every test from its
     // neighbours' toggles.
@@ -95,6 +101,28 @@ describe('InvoiceWorkspace', () => {
     // one test's tab/devices state can't leak into the next's default-tab
     // assertions.
     window.location.hash = '';
+  });
+
+  it.each(['draft', 'sent'])('says which contract and quote a %s invoice came from, with links', async (status) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/invoices/inv-1') {
+        return json({ data: { ...invoice({ status, invoiceNumber: status === 'draft' ? null : 'INV-1' }), source: { contracts: [{ id: 'c-1', name: 'Managed IT' }], quote: { id: 'q-1', quoteNumber: 'Q-0007' } } } });
+      }
+      return json({ data: [] });
+    });
+    render(<InvoiceWorkspace id="inv-1" />);
+    const source = await screen.findByTestId('invoice-workspace-source');
+    expect(within(source).getByRole('link', { name: 'From contract Managed IT' })).toHaveAttribute('href', '/contracts/c-1');
+    expect(within(source).getByRole('link', { name: 'From quote Q-0007' })).toHaveAttribute('href', '/billing/quotes/q-1');
+    // A long contract name is cut on a phone instead of widening the page.
+    expect(source).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('says nothing of a source for an invoice that has none', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/invoices/inv-1' ? { ...invoice({}), source: { contracts: [], quote: null } } : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-workspace-title');
+    expect(screen.queryByTestId('invoice-workspace-source')).not.toBeInTheDocument();
   });
 
   it('renders a draft as the editor with a "Draft invoice" header', async () => {
@@ -139,7 +167,7 @@ describe('InvoiceWorkspace', () => {
       return json({ data: {} });
     });
     render(<InvoiceWorkspace id="inv-1" />);
-    expect(await screen.findByTestId('invoice-workspace-denied')).toBeInTheDocument();
+    expect(await screen.findByTestId('invoice-workspace-forbidden')).toBeInTheDocument();
     expect(screen.queryByTestId('invoice-workspace-error')).not.toBeInTheDocument();
   });
 
@@ -167,10 +195,30 @@ describe('InvoiceWorkspace', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('Draft invoice'));
 
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('INV-2026-0002'));
     // The draft editor is gone once issued — the read-only detail takes over.
     expect(screen.queryByTestId('invoice-editor')).not.toBeInTheDocument();
+  });
+
+  it('says whose an issued invoice is, in the name it was billed to, with a link to the organization', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/catalog') || input === '/invoices/inv-1/payments') return json({ data: [] });
+      if (input === '/invoices/inv-1') return json({ data: invoice({ status: 'sent', invoiceNumber: 'INV-1', orgId: 'org-1', billToName: 'Acme Corp' }) });
+      return json({ data: {} });
+    });
+    render(<InvoiceWorkspace id="inv-1" />);
+    const link = within(await screen.findByTestId('invoice-workspace-customer')).getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('a draft names its customer in the editor, not a second time above it', async () => {
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: input === '/invoices/inv-1' ? invoice({ status: 'draft', orgId: 'org-1', billToName: 'Acme Corp' }) : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-editor');
+    expect(screen.queryByTestId('invoice-workspace-customer')).toBeNull();
   });
 
   it('keeps the draft editor MOUNTED (hidden, not unmounted) while another tab is active', async () => {
@@ -250,8 +298,9 @@ describe('InvoiceWorkspace', () => {
     fireEvent.click(screen.getByTestId('invoice-issue'));
     expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue'))).toBe(false);
 
-    // …the save lands → quiescence → the queued Issue fires.
+    // …the save lands → quiescence → the queued Issue asks, and fires on yes.
     resolvePatch(json({ data: {} }));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue') && (c[1] as RequestInit)?.method === 'POST')).toBe(true),
     );

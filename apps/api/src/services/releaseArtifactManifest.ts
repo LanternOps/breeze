@@ -1,16 +1,22 @@
 import {
   createHash,
-  createPublicKey,
   timingSafeEqual,
-  verify as verifySignature,
   type KeyObject,
 } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import {
   EDITION_SELF_HOST,
   assertDistributableReleaseAsset,
   isUnsignedSelfHostAsset,
 } from './releaseAssetTrust';
 import { safeFetchFollowingRedirects } from './urlSafety';
+import {
+  parseEd25519PublicKeyList,
+  splitKeyList,
+  verifyEd25519Signature,
+} from './signedFeed/keys';
 
 // Warn once per asset name per process. This fires on the normal, intended path
 // for a stock public release (#3504) — every self-hoster on BINARY_SOURCE=github
@@ -208,7 +214,6 @@ export function releasePredates(release: string, threshold: string): boolean {
   return false;
 }
 
-const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 /**
  * Ceiling for the manifest and its signature. Exported because binarySync.ts
  * fetches the SAME two artifacts by a second path (#4262) and must not drift
@@ -397,6 +402,16 @@ function sha256Hex(buffer: Buffer): string {
 }
 
 /**
+ * SHA-256 of a file, hashed chunk by chunk as it is read (#13954): the file is
+ * never whole in memory, and other work runs between two chunks.
+ */
+export async function sha256HexOfFile(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(path), hash);
+  return hash.digest("hex");
+}
+
+/**
  * Release artifact bytes together with the SHA-256 of those bytes, computed
  * while they were read. Only objects returned by readHashedArtifactBytes are
  * registered, and verifyHashedReleaseArtifact refuses any other (checked at
@@ -488,48 +503,17 @@ async function* webStreamChunks(stream: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
+// Key parsing lives in signedFeed/keys.ts (shared with the patch advisory feed,
+// which has its own key list). Only these env names are release-signing keys.
 function getConfiguredPublicKeyStrings(): string[] {
-  return PUBLIC_KEY_ENV_NAMES.map((name) => process.env[name]?.trim())
-    .filter((value): value is string => Boolean(value))
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim())
-    .filter(Boolean);
-}
-
-function publicKeyFromRawEd25519(rawKey: Buffer): KeyObject {
-  return createPublicKey({
-    key: Buffer.concat([ED25519_SPKI_PREFIX, rawKey]),
-    format: "der",
-    type: "spki",
-  });
-}
-
-function parsePublicKey(value: string): KeyObject | null {
-  try {
-    if (value.includes("BEGIN PUBLIC KEY")) {
-      return createPublicKey(value);
-    }
-
-    const decoded = Buffer.from(value, "base64");
-    if (decoded.length === 32) {
-      return publicKeyFromRawEd25519(decoded);
-    }
-
-    return createPublicKey({ key: decoded, format: "der", type: "spki" });
-  } catch {
-    return null;
-  }
+  return splitKeyList(PUBLIC_KEY_ENV_NAMES.map((name) => process.env[name]));
 }
 
 function getConfiguredPublicKeys(): KeyObject[] {
-  const configured = getConfiguredPublicKeyStrings();
-  const parsed = configured.map(parsePublicKey);
-  if (configured.length > 0 && parsed.some((key) => key === null)) {
-    throw new Error(
-      "Release artifact manifest public key configuration is invalid",
-    );
-  }
-  return parsed.filter((key): key is KeyObject => key !== null);
+  return parseEd25519PublicKeyList(
+    getConfiguredPublicKeyStrings(),
+    "Release artifact manifest public key configuration is invalid",
+  );
 }
 
 export function isReleaseArtifactManifestVerificationConfigured(): boolean {
@@ -585,13 +569,7 @@ export function verifyManifestSignatureAgainstOfficialKeysOnly(
   if (signatureBytes.length !== 64) return false;
 
   const manifestBytes = Buffer.from(manifest, "utf8");
-  return publicKeys.some((publicKey) => {
-    try {
-      return verifySignature(null, manifestBytes, publicKey, signatureBytes);
-    } catch {
-      return false;
-    }
-  });
+  return verifyEd25519Signature(manifestBytes, signatureBytes, publicKeys);
 }
 
 function releaseArtifactManifestVerificationRequired(): boolean {
@@ -626,13 +604,7 @@ function verifyManifestSignature(
   }
 
   const signature = parseSignature(signatureBytes);
-  const trusted = publicKeys.some((publicKey) => {
-    try {
-      return verifySignature(null, manifestBytes, publicKey, signature);
-    } catch {
-      return false;
-    }
-  });
+  const trusted = verifyEd25519Signature(manifestBytes, signature, publicKeys);
 
   if (!trusted) {
     throw new ReleaseManifestSignatureError(
@@ -746,7 +718,7 @@ export async function verifyHashedReleaseArtifact(
 
 async function verifyAssetDigestAgainstManifest(
   args: ReleaseArtifactVerificationArgs,
-  actual: { size: number; sha256: () => string },
+  actual: { size: number; sha256: () => string | Promise<string> },
 ): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
@@ -765,7 +737,7 @@ async function verifyAssetDigestAgainstManifest(
     );
   }
 
-  const actualSha256 = actual.sha256();
+  const actualSha256 = await actual.sha256();
   assertSha256Equal(actualSha256, entry.sha256, args.assetName);
   const publisher = readMacosPublisher(
     entry,
@@ -1318,9 +1290,10 @@ export async function peekVerifiedGithubReleaseArtifact(args: {
   });
 }
 
-export async function verifyGithubReleaseArtifactBuffer(args: {
+/** Checks a downloaded file against the signed manifest of its GitHub release. */
+export async function verifyGithubReleaseArtifactFile(args: {
   assetName: string;
-  assetBuffer: Buffer;
+  assetPath: string;
   manifestUrl: string;
   signatureUrl: string;
   expectedRepository?: string;
@@ -1346,15 +1319,20 @@ export async function verifyGithubReleaseArtifactBuffer(args: {
     ),
   ]);
 
-  return verifyReleaseArtifactBuffer({
-    assetName: args.assetName,
-    assetBuffer: args.assetBuffer,
-    manifestBytes,
-    signatureBytes,
-    expectedRepository: args.expectedRepository,
-    expectedRelease: args.expectedRelease,
-    expectedPlatformTrust: args.expectedPlatformTrust,
-    expectedEdition: args.expectedEdition,
-    requireMacosPublisher: args.requireMacosPublisher,
-  });
+  // As in verifyReleaseArtifactBuffer: hashed only after the signature and the
+  // size have passed.
+  const { size } = await stat(args.assetPath);
+  return verifyAssetDigestAgainstManifest(
+    {
+      assetName: args.assetName,
+      manifestBytes,
+      signatureBytes,
+      expectedRepository: args.expectedRepository,
+      expectedRelease: args.expectedRelease,
+      expectedPlatformTrust: args.expectedPlatformTrust,
+      expectedEdition: args.expectedEdition,
+      requireMacosPublisher: args.requireMacosPublisher,
+    },
+    { size, sha256: () => sha256HexOfFile(args.assetPath) },
+  );
 }

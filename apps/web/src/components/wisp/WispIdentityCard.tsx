@@ -14,12 +14,15 @@ export default function WispIdentityCard({
   wisp,
   orgName,
   currentActivity,
+  currentUnread = false,
   actions,
   children,
 }: {
   wisp: NonNullable<WispState>;
   orgName: string | null;
   currentActivity: CurrentActivity;
+  /** The live activity could not be read: no `currentActivity` does not mean idle. */
+  currentUnread?: boolean;
   /** Buttons at the end of the title row (the rail's grant actions). */
   actions?: ReactNode;
   children?: ReactNode;
@@ -61,6 +64,7 @@ export default function WispIdentityCard({
                 <span>
                   {t(/* i18n-dynamic */ `wisp.header.status.${budgetReached ? 'budgetReached' : wisp.status}`)}
                   {scopeLabel ? ` · ${scopeLabel}` : ''}
+                  {currentUnread ? ` · ${t('wisp.live.unread')}` : ''}
                 </span>
               </>
             )}

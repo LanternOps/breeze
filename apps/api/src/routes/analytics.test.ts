@@ -37,9 +37,9 @@ vi.mock('drizzle-orm', () => {
   };
 });
 
-const isDeviceInMaintenanceMock = vi.hoisted(() => vi.fn());
-vi.mock('../services/maintenanceService', () => ({
-  isDeviceInMaintenance: isDeviceInMaintenanceMock
+const checkWindowsMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: checkWindowsMock
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -270,7 +270,7 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
-import { db } from '../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { analyticsDashboards, dashboardWidgets } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
 import { analyticsRoutes, metricColumnMap } from './analytics';
@@ -845,7 +845,7 @@ describe('analytics routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.periodType).toBe('monthly');
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.highlights).toEqual([]);
     });
 
@@ -883,9 +883,20 @@ describe('analytics routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual([
-        { name: 'Windows 11', value: 4 },
-        { name: 'Linux Ubuntu 24.04', value: 1 }
+        { name: 'Windows 11', value: 4, osType: 'Windows', osVersion: '11' },
+        { name: 'Linux Ubuntu 24.04', value: 1, osType: 'Linux', osVersion: 'Ubuntu 24.04' }
       ]);
+    });
+
+    it('gives the version as stored, blanks included, while the name is trimmed', async () => {
+      mockSelectOnce([{ osType: 'linux', osVersion: '', count: 2 }]);
+
+      const res = await app.request('/analytics/os-distribution', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(await res.json()).toEqual([{ name: 'linux', value: 2, osType: 'linux', osVersion: '' }]);
     });
 
     it('returns 500 (not an empty 200) when the query fails (issue #1608)', async () => {
@@ -1187,8 +1198,8 @@ describe('analytics routes', () => {
         });
 
       beforeEach(() => {
-        isDeviceInMaintenanceMock.mockReset();
-        isDeviceInMaintenanceMock.mockResolvedValue({ active: false });
+        checkWindowsMock.mockReset();
+        checkWindowsMock.mockResolvedValue(new Map());
       });
       afterEach(() => {
         vi.useRealTimers();
@@ -1252,7 +1263,7 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2' }));
+        checkWindowsMock.mockResolvedValue(new Map([['d1', { active: false }], ['d2', { active: true }]]));
 
         const body = await (await getCompliance()).json();
         expect(body.liveUptime).toBe(100);
@@ -1260,28 +1271,34 @@ describe('analytics routes', () => {
         expect(body.exclusions.excludedDevices).toBe(1);
       });
 
-      it('checks every device against one group-check scan for the request, and a fresh one per request', async () => {
-        const definition = {
+      it('counts a device the policy window check does not return, as one only in a standalone window (#15483)', async () => {
+        mockSelectOnce([
+          { id: 'sla-1', orgId: ORG_ID, name: 'Uptime', uptimeTarget: 40, measurementWindow: 'monthly', excludeMaintenanceWindows: true }
+        ]);
+        mockSelectOnce([online('d1'), offline('d2'), offline('d3')]);
+        checkWindowsMock.mockResolvedValue(new Map([['d1', { active: false }], ['d3', { active: true }]]));
+
+        const body = await (await getCompliance()).json();
+        expect(body.exclusions).toMatchObject({ maintenanceWindows: 'applied', excludedDevices: 1 });
+        expect(body.liveUptime).toBe(50); // d1 online of d1 + d2
+      });
+
+      it('checks every device in one call, in system scope outside the request context', async () => {
+        mockSelectOnce([{
           id: 'sla-1', orgId: ORG_ID, name: 'M', uptimeTarget: 90,
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
-        };
-        const devices = Array.from({ length: 23 }, (_, i) => online(`d${i}`));
-        mockSelectOnce([definition]);
-        mockSelectOnce(devices);
-        await getCompliance();
-        mockSelectOnce([definition]);
-        mockSelectOnce(devices.slice(0, 2));
+        }]);
+        const targets = Array.from({ length: 23 }, (_, i) => online(`d${i}`));
+        mockSelectOnce(targets);
+        const contexts: string[] = [];
+        vi.mocked(runOutsideDbContext).mockImplementationOnce(((fn: () => unknown) => { contexts.push('outside'); return fn(); }) as never);
+        vi.mocked(withSystemDbAccessContext).mockImplementationOnce((async (fn: () => Promise<unknown>) => { contexts.push('system'); return fn(); }) as never);
+        checkWindowsMock.mockImplementation(async () => { contexts.push('check'); return new Map(); });
+
         await getCompliance();
 
-        const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
-        expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
-        const first = calls[0]![1]?.scan;
-        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
-        expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
-        const second = calls[23]![1]?.scan;
-        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
-        expect(second).not.toBe(first);
-        expect(calls[24]![1]?.scan).toBe(second);
+        expect(checkWindowsMock.mock.calls).toEqual([[targets.map((d) => d.id), expect.any(Date)]]);
+        expect(contexts).toEqual(['outside', 'system', 'check']);
       });
 
       it('reports maintenance exclusion as unavailable when the lookup throws', async () => {
@@ -1290,7 +1307,7 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockRejectedValue(new Error('boom'));
+        checkWindowsMock.mockRejectedValue(new Error('boom'));
 
         const res = await getCompliance();
         expect(res.status).toBe(200);
@@ -1969,6 +1986,124 @@ describe('analytics routes', () => {
       });
     });
 
+    describe('POST /analytics/sla: new targets follow the caller site access', () => {
+      const createSla = (target: { targetType?: string; targetIds?: string[]; orgId?: string }) =>
+        app.request('/analytics/sla', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Availability', uptimeTarget: 99, ...target })
+        });
+
+      describe('caller limited to one site', () => {
+        beforeEach(() => {
+          currentPermissions = { allowedSiteIds: [SITE_ALLOWED] };
+        });
+
+        it.each([
+          { label: 'own site', target: { targetType: 'site', targetIds: [SITE_ALLOWED] }, selects: 0 },
+          { label: 'own device', target: { targetType: 'device', targetIds: [DEVICE_IN_SCOPE] }, selects: 1 },
+          { label: 'organization-wide', target: { targetType: 'organization' }, selects: 0 },
+          { label: 'no target type (organization-wide default)', target: {}, selects: 0 }
+        ])('creates the definition: $label', async ({ target, selects }) => {
+          if (selects > 0) mockSelectOnce(ORG_DEVICE_ROWS); // device resolution
+          const insert = mockInsertOnce([{ id: 'sla-new', orgId: ORG_ID, name: 'Availability' }]);
+
+          const res = await createSla(target);
+
+          expect(res.status).toBe(201);
+          expect(insert.values).toHaveBeenCalledWith(
+            expect.objectContaining({ orgId: ORG_ID, targetType: 'organization', ...target })
+          );
+          expect(vi.mocked(db.select)).toHaveBeenCalledTimes(selects);
+        });
+
+        it.each([
+          { label: 'other site', target: { targetType: 'site', targetIds: [SITE_DENIED] }, selects: 0 },
+          { label: 'own and other site', target: { targetType: 'site', targetIds: [SITE_ALLOWED, SITE_DENIED] }, selects: 0 },
+          { label: 'site type without ids', target: { targetType: 'site' }, selects: 0 },
+          { label: 'site type with an empty id list', target: { targetType: 'site', targetIds: [] }, selects: 0 },
+          { label: 'other device', target: { targetType: 'device', targetIds: [DEVICE_OUT_OF_SCOPE] }, selects: 1 },
+          { label: 'device type without ids', target: { targetType: 'device' }, selects: 1 },
+          { label: 'own and other device', target: { targetType: 'device', targetIds: [DEVICE_IN_SCOPE, DEVICE_OUT_OF_SCOPE] }, selects: 1 }
+        ])('answers 403 and inserts nothing: $label', async ({ target, selects }) => {
+          if (selects > 0) mockSelectOnce(ORG_DEVICE_ROWS); // device resolution
+
+          const res = await createSla(target);
+
+          expect(res.status).toBe(403);
+          expect(await res.json()).toEqual({ error: 'Access denied' });
+          expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+          expect(vi.mocked(db.select)).toHaveBeenCalledTimes(selects);
+        });
+
+        it('resolves devices in the requested organization for a partner caller', async () => {
+          vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+            c.set('auth', {
+              scope: 'partner',
+              orgId: null,
+              partnerId: 'partner-1',
+              user: { id: USER_ID, email: 'test@example.com' },
+              accessibleOrgIds: [ORG_ID],
+              canAccessOrg: (id: string) => id === ORG_ID,
+              orgCondition: vi.fn()
+            });
+            c.set('permissions', currentPermissions);
+            return next();
+          });
+          mockSelectOnce(ORG_DEVICE_ROWS); // device resolution
+          mockInsertOnce([{ id: 'sla-new', orgId: ORG_ID, name: 'Availability' }]);
+
+          const res = await createSla({ orgId: ORG_ID, targetType: 'device', targetIds: [DEVICE_IN_SCOPE] });
+
+          expect(res.status).toBe(201);
+          const where = (vi.mocked(db.select).mock.results[0]!.value as any).where.mock.calls[0]?.[0];
+          expect(where.conditions).toContainEqual({ type: 'eq', left: 'devices.orgId', right: ORG_ID });
+        });
+      });
+
+      it('keeps a caller with an empty site list to organization-wide targets', async () => {
+        currentPermissions = { allowedSiteIds: [] };
+
+        const siteRes = await createSla({ targetType: 'site', targetIds: [SITE_ALLOWED] });
+        expect(siteRes.status).toBe(403);
+        expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+
+        mockInsertOnce([{ id: 'sla-new', orgId: ORG_ID, name: 'Availability' }]);
+        const orgRes = await createSla({ targetType: 'organization' });
+        expect(orgRes.status).toBe(201);
+      });
+
+      it.each([
+        { label: 'limited to one site', permissions: { allowedSiteIds: [SITE_ALLOWED] } },
+        { label: 'without a site limit', permissions: undefined }
+      ])('does not accept a group target from a caller $label', async ({ permissions }) => {
+        // `group` is not a target type this route creates, so the body schema
+        // answers before the handler runs.
+        currentPermissions = permissions;
+
+        const res = await createSla({ targetType: 'group', targetIds: [SITE_ALLOWED] });
+
+        expect(res.status).toBe(400);
+        expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { label: 'any site', target: { targetType: 'site', targetIds: [SITE_ALLOWED, SITE_DENIED] } },
+        { label: 'site type without ids', target: { targetType: 'site' } },
+        { label: 'any device', target: { targetType: 'device', targetIds: [DEVICE_OUT_OF_SCOPE] } },
+        { label: 'organization-wide', target: { targetType: 'organization' } }
+      ])('creates the definition without a lookup for a caller without a site limit: $label', async ({ target }) => {
+        currentPermissions = {};
+        const insert = mockInsertOnce([{ id: 'sla-new', orgId: ORG_ID, name: 'Availability' }]);
+
+        const res = await createSla(target);
+
+        expect(res.status).toBe(201);
+        expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, ...target }));
+        expect(vi.mocked(db.select)).not.toHaveBeenCalled();
+      });
+    });
+
     describe('device aggregates (executive summary, OS distribution)', () => {
       const SITE_PREDICATE = JSON.stringify({
         type: 'inArray',
@@ -1991,7 +2126,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
         expect(db.select).toHaveBeenCalledTimes(2);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
         expect(whereOf(1)).toContain(SITE_PREDICATE);
@@ -2010,7 +2145,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1 }]);
+        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1, osType: 'windows', osVersion: '11' }]);
         expect(db.select).toHaveBeenCalledTimes(1);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
       });
@@ -2028,7 +2163,7 @@ describe('analytics routes', () => {
         expect(summary.status).toBe(200);
         expect((await summary.json()).data).toEqual({
           periodType: 'weekly',
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           totalDevices: 0,
           onlineDevices: 0,
           offlineDevices: 0,
@@ -2067,7 +2202,7 @@ describe('analytics routes', () => {
           headers: { Authorization: 'Bearer token' }
         });
         expect(os.status).toBe(200);
-        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2 }]);
+        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2, osType: 'linux', osVersion: 'Ubuntu' }]);
 
         expect(db.select).toHaveBeenCalledTimes(3);
         for (const index of [0, 1, 2]) {

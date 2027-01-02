@@ -187,15 +187,15 @@ export default function ConnectionHealthSettingsCard({ orgId }: { orgId: string 
         </label>
 
         {orgId ? (
-          <div className="flex items-start justify-between gap-4 rounded-md border bg-muted/30 p-3">
-            <span>
+          <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <span className="min-w-0">
               <span className="block text-sm font-medium">{t('connectionHealthSettings.orgLabel')}</span>
               <span className="block text-xs text-muted-foreground">{t('connectionHealthSettings.orgDescription')}</span>
             </span>
             <select
               data-testid="connection-health-org-select"
               aria-label={t('connectionHealthSettings.orgLabel')}
-              className="rounded-md border bg-background px-2 py-1 text-sm"
+              className="w-full min-w-0 rounded-md border bg-background px-2 py-1 text-sm sm:w-auto sm:max-w-[50%]"
               value={data?.org ? choiceOf(data.org.customerAdminsNotified) : 'inherit'}
               disabled={!data?.org || saving || !data.canManageOrg}
               onChange={(e) => onOrgChoice(e.target.value as Choice)}

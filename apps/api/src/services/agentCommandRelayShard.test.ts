@@ -202,10 +202,10 @@ describe('drainRelayQueue', () => {
     // Bounded, and active jobs are NOT read: one may be mid-send.
     expect(queue.getJobs).toHaveBeenCalledWith(['waiting', 'prioritized', 'paused', 'delayed'], 0, RELAY_DRAIN_MAX_ACKS - 1);
     const ack = { status: 'owner_mismatch' };
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-1', sealRelayAck('relay-1', ack), 'PX', 30_000);
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-2', sealRelayAck('relay-2', ack), 'PX', 30_000);
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-1', sealRelayAck('relay-1', ack), 'PX', 30_000, 'NX');
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:relay-2', sealRelayAck('relay-2', ack), 'PX', 30_000, 'NX');
     // Each ack is written sealed plus a plain copy for a previous-release producer.
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:relay-1', JSON.stringify(ack), 'PX', 30_000);
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:relay-1', JSON.stringify(ack), 'PX', 30_000, 'NX');
     expect(redisMock.set).toHaveBeenCalledTimes(4);
     expect(queue.obliterate).toHaveBeenCalledWith({ force: true });
     expect(queue.obliterate.mock.invocationCallOrder[0])
@@ -245,11 +245,11 @@ describe('drainRelayQueue', () => {
       'agent-relay-ack:v1:r-e',
       sealRelayAck('r-e', { kind: 'evict', outcomes: { 'a-1': { status: 'owner_mismatch' }, 'a-2': { status: 'owner_mismatch' } } }),
       'PX',
-      30_000,
+      30_000, 'NX',
     );
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:r-s', sealRelayAck('r-s', { status: 'owner_mismatch' }), 'PX', 30_000);
-    expect(redisMock.set).not.toHaveBeenCalledWith('agent-relay-ack:v1:r-q', expect.anything(), 'PX', 30_000);
-    expect(redisMock.set).not.toHaveBeenCalledWith('agent-relay-ack:r-q', expect.anything(), 'PX', 30_000);
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:r-s', sealRelayAck('r-s', { status: 'owner_mismatch' }), 'PX', 30_000, 'NX');
+    expect(redisMock.set).not.toHaveBeenCalledWith('agent-relay-ack:v1:r-q', expect.anything(), 'PX', 30_000, 'NX');
+    expect(redisMock.set).not.toHaveBeenCalledWith('agent-relay-ack:r-q', expect.anything(), 'PX', 30_000, 'NX');
     // Two acks, each sealed plus its plain copy for a previous-release producer.
     expect(redisMock.set).toHaveBeenCalledTimes(4);
     // Nobody waits on the queued one, so the drain is the only record that it never ran.
@@ -262,7 +262,7 @@ describe('drainRelayQueue', () => {
 
     await expect(drainRelayQueue('agent-command-relay-inst-1')).resolves.toEqual({ removed: true, acked: 1 });
 
-    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:r-bad', sealRelayAck('r-bad', { status: 'owner_mismatch' }), 'PX', 30_000);
+    expect(redisMock.set).toHaveBeenCalledWith('agent-relay-ack:v1:r-bad', sealRelayAck('r-bad', { status: 'owner_mismatch' }), 'PX', 30_000, 'NX');
   });
 
   it('a failed ack write is counted out and logged, and the queue is still removed', async () => {

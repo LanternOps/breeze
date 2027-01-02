@@ -674,9 +674,33 @@ export function artifactSiteScopeCondition(
 }
 
 /**
+ * A capture from a chat, with no run behind it, is open to the person whose chat it is, like
+ * the transcript it was cut from: the chat's organization is where the chat was opened, not
+ * whose data the result holds. A file added to a Wisp conversation has no chat behind it and
+ * is open to the person who added it. A capture whose chat is gone has no owner left. A run's
+ * artifacts stay with the organization the run belongs to. System scope is unrestricted.
+ */
+function artifactOwnerCondition(auth: Pick<AuthContext, 'scope' | 'user'>): SQL | undefined {
+  if (auth.scope === 'system') return undefined;
+  const session = sql.identifier('artifact_owner_session');
+  const attachment = sql.identifier('artifact_owner_attachment');
+  return sql`(${aiRunArtifacts.runId} IS NOT NULL OR EXISTS (
+    SELECT 1 FROM "ai_sessions" AS ${session}
+    WHERE ${session}."id" = ${aiRunArtifacts.sessionId}
+      AND ${session}."org_id" = ${aiRunArtifacts.orgId}
+      AND ${session}."user_id" = ${auth.user.id}
+  ) OR EXISTS (
+    SELECT 1 FROM "wisp_thread_attachments" AS ${attachment}
+    WHERE ${attachment}."artifact_id" = ${aiRunArtifacts.id}
+      AND ${attachment}."org_id" = ${aiRunArtifacts.orgId}
+      AND ${attachment}."added_by_user_id" = ${auth.user.id}
+  ))`;
+}
+
+/**
  * Route-side resolve: scoped by `auth.orgCondition`, which is `undefined` (no
- * filter) for system scope, and by `artifactSiteScopeCondition` for a
- * site- or device-restricted caller.
+ * filter) for system scope, by `artifactOwnerCondition`, and by
+ * `artifactSiteScopeCondition` for a site- or device-restricted caller.
  * An expired row is not downloadable (#8855): the AI tool output retention job
  * expires a scrubbed capture immediately, and the hourly sweeper removes the
  * blob only later.
@@ -690,6 +714,7 @@ export async function findArtifactForAuth(handle: string, auth: AuthContext): Pr
       eq(aiRunArtifacts.id, handle),
       auth.orgCondition(aiRunArtifacts.orgId),
       gt(aiRunArtifacts.expiresAt, new Date()),
+      artifactOwnerCondition(auth),
       artifactSiteScopeCondition(auth),
     ))
     .limit(1);

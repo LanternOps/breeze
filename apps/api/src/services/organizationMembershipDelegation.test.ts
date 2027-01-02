@@ -90,4 +90,55 @@ describe('resolveDelegatedSiteIds', () => {
     })).rejects.toMatchObject({ status: 403 });
     expect(select).toHaveBeenCalledTimes(1);
   });
+
+  describe('partner inviter (#12683 D4)', () => {
+    const inviter = { kind: 'partner' as const, userId: 'partner-user', partnerId: 'partner-a' };
+
+    it('writes an unrestricted member when siteIds is omitted, with no membership lock', async () => {
+      const { tx, select } = transactionWithRows([]);
+      await expect(resolveDelegatedSiteIds(tx, {
+        inviterUserId: 'partner-user',
+        orgId: 'org-a',
+        inviter,
+      })).resolves.toBeNull();
+      expect(select).not.toHaveBeenCalled();
+    });
+
+    it('validates given sites against the org under FOR KEY SHARE', async () => {
+      let terminal: { for: ReturnType<typeof vi.fn> } | undefined;
+      const select = vi.fn(() => {
+        terminal = { for: vi.fn().mockResolvedValue([{ id: 'site-a' }, { id: 'site-b' }]) };
+        return { from: () => ({ where: () => terminal }) };
+      });
+      await expect(resolveDelegatedSiteIds({ select } as unknown as Transaction, {
+        inviterUserId: 'partner-user',
+        orgId: 'org-a',
+        requestedSiteIds: ['site-a', 'site-b', 'site-a'],
+        inviter,
+      })).resolves.toEqual(['site-a', 'site-b']);
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(terminal!.for).toHaveBeenCalledWith('key share');
+    });
+
+    it('refuses a site outside the org', async () => {
+      const select = vi.fn(() => ({ from: () => ({ where: () => ({ for: vi.fn().mockResolvedValue([]) }) }) }));
+      await expect(resolveDelegatedSiteIds({ select } as unknown as Transaction, {
+        inviterUserId: 'partner-user',
+        orgId: 'org-a',
+        requestedSiteIds: ['not-in-org-a'],
+        inviter,
+      })).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('refuses an empty list', async () => {
+      const { tx, select } = transactionWithRows([]);
+      await expect(resolveDelegatedSiteIds(tx, {
+        inviterUserId: 'partner-user',
+        orgId: 'org-a',
+        requestedSiteIds: [],
+        inviter,
+      })).rejects.toMatchObject({ status: 400 });
+      expect(select).not.toHaveBeenCalled();
+    });
+  });
 });

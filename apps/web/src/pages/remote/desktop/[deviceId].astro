@@ -1,0 +1,20 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import AuthOverlay from '../../../components/auth/AuthOverlay';
+import ToastContainer from '../../../components/shared/Toast';
+import BrowserDesktopPage from '../../../components/remote/desktop/BrowserDesktopPage';
+import { tServer } from '../../../lib/i18n/server';
+
+const { deviceId } = Astro.params;
+const locale = Astro.locals.locale;
+---
+
+<Layout titleKey="titles.remoteDesktopDevice">
+  <!-- Nothing else belongs on this page: whatever runs here could control the
+       device. Guarded by desktopPageScripts.test.ts. -->
+  <AuthOverlay client:load />
+  <ToastContainer client:load />
+  <BrowserDesktopPage deviceId={deviceId!} client:only="react">
+    <p slot="fallback" class="p-6 text-sm text-muted-foreground">{tServer(locale, 'remoteDesktopPage.loading')}</p>
+  </BrowserDesktopPage>
+</Layout>

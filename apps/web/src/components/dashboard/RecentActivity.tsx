@@ -4,6 +4,15 @@ import { formatTimeAgo } from '@/lib/formatTime';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { useTranslation } from 'react-i18next';
+import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from '../audit/AuditCorrectionMark';
+import { AuditOrganization } from '../audit/AuditOrganization';
+import { auditResourceLink } from '../audit/auditResourceLink';
+import { UserLink } from '../remote/UserLink';
+import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
+import { usePermissions } from '../../lib/permissions';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AuditLogEntry } from './types';
 
@@ -33,23 +42,35 @@ export default function RecentActivity({
   const { t } = useTranslation('common');
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
+  const correctionText = useAuditCorrectionText();
+  const { can } = usePermissions();
+  const opens = useOpensRecords();
+  const allOrgs = useOrgScope().scope === 'all';
+  const organizations = useOrgStore((s) => s.organizations);
 
   // Hidden without audit-read access — the genuine-empty copy ("activity
   // will appear here") would be misleading on a 403.
   if (activity.unavailable) return null;
 
   const header = (
-    <div className="mb-4 flex items-center justify-between">
-      <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
-        {t('dashboard.activity.title')}
-      </h3>
-      <a href="/audit" className="text-xs font-medium text-primary transition-colors hover:text-primary/80">
+    <div className="mb-4 flex items-start justify-between gap-3">
+      <div>
+        <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
+          {t('dashboard.activity.title')}
+        </h3>
+        {/* DEFAULT_DASHBOARD_EXCLUDE_ACTIONS */}
+        <p className="mt-0.5 text-xs text-muted-foreground">{t('dashboard.activity.leftOut')}</p>
+      </div>
+      <a href="/audit" className="shrink-0 text-xs font-medium text-primary transition-colors hover:text-primary/80">
         {t('dashboard.activity.viewAuditLog')}
       </a>
     </div>
   );
 
-  if (activity.isLoading) {
+  // The rows of a former choice of organization are not shown under this one.
+  const shown = activity.staleScope ? null : activity.data;
+
+  if (activity.isLoading || (activity.staleScope && (activity.isFetching || !activity.error))) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -67,7 +88,7 @@ export default function RecentActivity({
     );
   }
 
-  if (activity.error && !activity.data) {
+  if (activity.error && !shown) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -85,7 +106,7 @@ export default function RecentActivity({
     );
   }
 
-  const activities = activity.data ?? [];
+  const activities = shown ?? [];
 
   return (
     <div className="mt-2 border-t pt-6">
@@ -118,6 +139,15 @@ export default function RecentActivity({
                 const targetName = entry.resource?.name || entry.target || entry.targetName;
                 // A nameless row is labelled by its type, never the raw token (#9856).
                 const target = targetName && targetName.trim() ? targetName : formatResourceType(resourceType);
+                const link = auditResourceLink({
+                  action: entry.action,
+                  resourceType: resourceType ?? '',
+                  resourceId: entry.resource?.id,
+                  details: JSON.stringify(entry.details ?? {}),
+                }, can);
+                const opensTarget = link !== null && (link.kind !== 'org' || opens.org);
+                // As in the alerts card: an organization without a known name gets no line.
+                const saysWhose = allOrgs && (entry.orgId === null || organizations.some((org) => org.id === entry.orgId && org.name));
                 const timestamp = entry.timestamp || entry.createdAt || '';
 
                 return (
@@ -125,13 +155,34 @@ export default function RecentActivity({
                     key={entry.id}
                     className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
                   >
-                    <td className="py-3 text-sm">{userName}</td>
-                    <td className="py-3 text-sm text-muted-foreground">{formatAuditAction(entry.action)}</td>
-                    <td className="py-3">
-                      <div className="flex items-center gap-2 text-sm">
-                        <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                        <span>{target}</span>
+                    <td className="max-w-36 truncate py-3 pr-3 text-sm sm:max-w-56" title={userName}>
+                      {/* Only a person has a row in Users; an agent or an API key acts under an id of its own. */}
+                      <UserLink id={entry.user?.role === 'user' ? entry.user.id : null} name={userName} />
+                    </td>
+                    <td className="py-3 text-sm text-muted-foreground">
+                      {formatAuditAction(entry.action)}
+                      {entry.correction && (
+                        <div className="mt-1 pr-3">
+                          <AuditCorrectionMark
+                            outcome={entry.correction.outcome}
+                            sentence={correctionText.sentence(entry.correction)}
+                            className="max-w-full whitespace-normal px-2 py-0.5"
+                          />
+                        </div>
+                      )}
+                      {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5 pr-3" />}
+                    </td>
+                    <td className="max-w-44 py-3 pr-3 sm:max-w-80" title={target}>
+                      <div className="flex min-w-0 items-center gap-2 text-sm">
+                        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate">{target}</span>}
                       </div>
+                      {saysWhose && (
+                        // In line with the name of the target, past its icon.
+                        <div className="max-w-44 truncate pl-6 text-xs xl:max-w-72">
+                          <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 text-sm tabular-nums text-muted-foreground">
                       {timestamp ? formatTimeAgo(timestamp) : '-'}

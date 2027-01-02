@@ -44,14 +44,15 @@ describe('managementPosture projection registration', () => {
 describe('managementPosture projection args', () => {
   const parse = (value: unknown) => managementPostureProjection.argsSchema.safeParse(value);
 
-  it('takes every ingest category, a product and an optional status', () => {
+  it('takes every ingest category, an optional product and an optional status', () => {
+    expect(parse({ category: 'rmm' }).success).toBe(true);
     for (const category of MANAGEMENT_POSTURE_CATEGORIES) expect(parse({ category, product: 'A' }).success, category).toBe(true);
     for (const status of ['active', 'installed', 'unknown']) expect(parse({ ...args, status }).success, status).toBe(true);
   });
 
-  it('refuses an unknown category or status, a missing, empty or over-long product, and unknown keys', () => {
+  it('refuses an unknown category or status, an empty or over-long product, and unknown keys', () => {
     for (const value of [
-      undefined, {}, { product: 'A' }, { category: 'rmm' }, { category: 'nope', product: 'A' }, { category: 'rmm', product: '' },
+      undefined, {}, { product: 'A' }, { category: 'nope', product: 'A' }, { category: 'rmm', product: '' },
       { category: 'rmm', product: 'x'.repeat(256) }, { ...args, status: 'gone' }, { ...args, version: '1' }, { ...args, product: 3 },
     ]) {
       expect(parse(value).success, JSON.stringify(value)).toBe(false);
@@ -105,6 +106,15 @@ describe('managementPosture projection SQL', () => {
       expect(path.startsWith('strict ')).toBe(true);
     }
     expect(out.sql.match(/::jsonpath, jsonb_build_object\([^)]*\), true\)/g)).toHaveLength(3);
+  });
+
+  it('without a product it matches any product of the category, in the same status order', () => {
+    const any = render(postureEntrySql({ category: 'backup' }));
+    expect(any.params.filter((p) => typeof p === 'string' && p.includes('$[*]'))).toEqual([
+      'strict $[*] ? (@.status == "active")', 'strict $[*] ? (@.status == "installed")', 'strict $[*]',
+    ]);
+    const one = render(postureEntrySql({ category: 'backup', status: 'installed' }));
+    expect(one.params).toEqual(expect.arrayContaining(['strict $[*] ? (@.status == $s)', 'installed']));
   });
 
   it('the status sort is the rank (active, installed, unknown, then any other), not the status text', () => {

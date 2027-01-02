@@ -178,6 +178,110 @@ describe('recents caps', () => {
   });
 });
 
+describe('the organization of a page', () => {
+  const ticket = '/tickets/t1';
+  const list = () => selectRecentEntries(useRecentsStore.getState(), '/');
+
+  it('is kept with the page, over a reload and a revisit, and given to the list', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.recordPage({ path: ticket, title: 'Ticket' });
+    s.namePage(ticket, 'T-0042 Printer', 'org-1');
+    expect(list()).toEqual([expect.objectContaining({ href: ticket, label: 'T-0042 Printer', orgId: 'org-1' })]);
+    s.hydrate(null);
+    s.hydrate('u1');
+    s.recordPage({ path: ticket, title: 'Ticket' });
+    expect(list()).toEqual([expect.objectContaining({ href: ticket, label: 'T-0042 Printer', orgId: 'org-1' })]);
+  });
+
+  it('follows a record that moved to another organization', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.recordPage({ path: ticket, title: 'Ticket' });
+    s.namePage(ticket, 'T-0042', 'org-1');
+    s.namePage(ticket, 'T-0042', 'org-2');
+    expect(list()[0]!.orgId).toBe('org-2');
+  });
+
+  it('waits with the name when both are known before the visit is recorded', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.namePage(ticket, 'T-0042', 'org-1');
+    s.recordPage({ path: ticket, title: 'Ticket' });
+    expect(list()).toEqual([expect.objectContaining({ label: 'T-0042', orgId: 'org-1' })]);
+  });
+
+  it('never goes to another page that is opened next', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.namePage(ticket, 'T-0042', 'org-1');
+    s.namePage('/alerts/a1', 'CPU high');
+    s.recordPage({ path: '/alerts/a1', title: 'Alert' });
+    expect(list()).toEqual([expect.objectContaining({ label: 'CPU high' })]);
+    expect(list()[0]).not.toHaveProperty('orgId');
+  });
+
+  it('is absent from a page remembered before, which stays valid, and a broken value is dropped', () => {
+    localStorage.setItem(recentsStorageKey('u1'), JSON.stringify({
+      devices: [],
+      pages: [
+        { path: ticket, title: 'Ticket', name: 'T-0042', visitedAt: 5 },
+        { path: '/alerts/a1', title: 'Alert', name: 'CPU high', orgId: 7, visitedAt: 4 },
+      ],
+    }));
+    useRecentsStore.getState().hydrate('u1');
+    expect(list()).toEqual([
+      { kind: 'ticket', href: ticket, label: 'T-0042', at: 5 },
+      { kind: 'alert', href: '/alerts/a1', label: 'CPU high', at: 4 },
+    ]);
+  });
+});
+
+it('the board of tickets loses the name of a ticket that was saved with it, and stays remembered', () => {
+  localStorage.setItem(recentsStorageKey('u1'), JSON.stringify({
+    devices: [], pages: [{ path: '/tickets', title: 'Tickets', name: 'T-0042 Printer', orgId: 'org-1', visitedAt: 5 }],
+  }));
+  useRecentsStore.getState().hydrate('u1');
+  expect(useRecentsStore.getState().pages).toEqual([{ path: '/tickets', title: 'Tickets', visitedAt: 5 }]);
+  expect(selectRecentEntries(useRecentsStore.getState(), '/')).toEqual([]);
+});
+
+describe('a site kept under its former address', () => {
+  const stored = (pages: unknown[]) => localStorage.setItem(recentsStorageKey('u1'), JSON.stringify({ devices: [], pages }));
+
+  it('is still known as a site and opens the record directly', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(selectRecentEntries(useRecentsStore.getState(), '/')).toEqual([{ kind: 'site', href: '/sites/s1', label: 'Main office', at: 5 }]);
+  });
+
+  it('is left out while its record is the open page', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(selectRecentEntries(useRecentsStore.getState(), '/sites/s1')).toEqual([]);
+  });
+
+  it('stands in the list once when both addresses were saved, at its last visit and with its name', () => {
+    stored([
+      { path: '/sites/s1', title: 'Site Settings', visitedAt: 9 },
+      { path: '/alerts', title: 'Alerts', visitedAt: 7 },
+      { path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 },
+    ]);
+    useRecentsStore.getState().hydrate('u1');
+    expect(useRecentsStore.getState().pages).toEqual([
+      { path: '/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 9 },
+      { path: '/alerts', title: 'Alerts', visitedAt: 7 },
+    ]);
+  });
+
+  it('stands in the list once after the record is opened again', () => {
+    stored([{ path: '/settings/sites/s1', title: 'Site Settings', name: 'Main office', visitedAt: 5 }]);
+    useRecentsStore.getState().hydrate('u1');
+    useRecentsStore.getState().recordPage({ path: '/sites/s1', title: 'Site Settings' });
+    expect(useRecentsStore.getState().pages.map((p) => [p.path, p.name])).toEqual([['/sites/s1', 'Main office']]);
+  });
+});
+
 describe('selectRecentEntries', () => {
   it('merges devices and named pages newest first with a kind per path', () => {
     const r = selectRecentEntries(
@@ -187,7 +291,7 @@ describe('selectRecentEntries', () => {
           page('/organizations/o1', 'Acme Dental', 4000),
           page('/tickets/t1', 'T-0042 Printer', 2000),
           page('/alerts/a1', 'CPU high', 1000),
-          page('/settings/sites/s1', 'Main office', 500),
+          page('/sites/s1', 'Main office', 500),
           page('/scripts/x1', 'Reboot', 400),
         ],
       },
@@ -198,7 +302,7 @@ describe('selectRecentEntries', () => {
       '/devices/d1',
       '/tickets/t1',
       '/alerts/a1',
-      '/settings/sites/s1',
+      '/sites/s1',
       '/scripts/x1',
     ]);
     expect(r.map((e) => e.kind)).toEqual(['org', 'device', 'ticket', 'alert', 'site', 'page']);

@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import {
   TOPOLOGY_NEIGHBOR_MAPPING_STATES, topologyCidrSchema, topologyInterfaceKindEvidence, topologyNetworkClass,
   type GraphQuery, type TopologyNeighborMappingState, type TopologyNetworkClass, type TopologyScope,
@@ -26,6 +26,10 @@ export { topologyOsContextKey } from './collectionFactKeys';
 export const NEIGHBOR_SOURCE_CAP = 256;
 /** Address-filtered rows read per neighbour source. Beyond it coverage is limited. */
 export const NEIGHBOR_ROWS_PER_SOURCE_CAP = 256;
+/** Rows with no inventory match read per neighbour source (#7842). Beyond it only the cache-only list is limited. */
+export const NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP = 256;
+/** The same rows over all sources of a site: many sources share it, so a large site cannot make the locked read long. */
+export const NEIGHBOR_CACHE_ONLY_ROW_BUDGET = 16_384;
 /** Qualifying tuples indexed per read. Beyond it coverage is limited. */
 export const NEIGHBOR_TUPLE_BUDGET = 16_384;
 /** Distinct addresses a read may ask about. Beyond it coverage is limited. */
@@ -50,6 +54,8 @@ export type NeighborObserverBaseline = {
   /** Collection confirmation time / expiry of the published neighbours content (null = unknown). */
   confirmedAt: string | null; expiresAt: string | null;
   rows: NeighborRowInput[];
+  /** Rows whose address and MAC are both unknown to the site's inventory (#7842). Absent = not asked for. */
+  cacheOnly?: { rows: NeighborRowInput[]; truncated: boolean };
   /** null when no qualifying published interfaces baseline exists for this context. */
   interfaces: { rows: InterfaceRowInput[]; expiresAt: string | null } | null;
   /** interfaceKey -> canonical topology_interfaces.id of the observer under the current epoch. */
@@ -206,8 +212,19 @@ export function buildNeighborEvidenceIndex(
   return index;
 }
 
-type BaselineRow = Omit<NeighborObserverBaseline, 'interfaces' | 'rows' | 'confirmedAt' | 'expiresAt' | 'omittedRowCount' | 'rowsTruncated'> & {
-  protocol: 'neighbors' | 'interfaces'; omittedRowCount: string | number | null; rows: unknown;
+/**
+ * The same index over the rows that match no inventory (#7842), or null when they were not read.
+ * It is separate on purpose: a cut in this list must never turn the corroborating evidence
+ * `limited`, and none of these rows may corroborate anything.
+ */
+export function buildCacheOnlyIndex(read: NeighborEvidenceRead, now: Date): NeighborEvidenceIndex | null {
+  if (!read.baselines.some((baseline) => baseline.cacheOnly)) return null;
+  return buildNeighborEvidenceIndex({ limited: read.limited, baselines: read.baselines.map((baseline) =>
+    ({ ...baseline, rows: baseline.cacheOnly?.rows ?? [], rowsTruncated: baseline.cacheOnly?.truncated ?? true })) }, now);
+}
+
+type BaselineRow = Omit<NeighborObserverBaseline, 'interfaces' | 'rows' | 'cacheOnly' | 'confirmedAt' | 'expiresAt' | 'omittedRowCount' | 'rowsTruncated'> & {
+  protocol: 'neighbors' | 'interfaces'; omittedRowCount: string | number | null; rows: unknown; cacheOnlyRows?: unknown;
   confirmedAt: string | Date | null; expiresAt: string | Date | null;
 };
 const timestampText = (value: string | Date | null) => (value === null ? null : new Date(value).toISOString());
@@ -225,18 +242,36 @@ const timestampText = (value: string | Date | null) => (value === null ? null : 
  * Cost: sources are selected, ordered and capped on plain columns FIRST (the graph read
  * holds the publication lock); only the <= NEIGHBOR_SOURCE_CAP chosen neighbour sources and
  * their interfaces sources ever have a baseline document read or a JSON predicate evaluated.
+ * `cacheOnly` (#7842) also returns, from the same documents, the rows whose address and MAC are
+ * both absent from the site's inventory (assets and devices, whatever this view shows of them).
  * A capped slot whose document then fails the epoch/digest checks is simply unused.
  */
 export async function readNeighborEvidence(
   tx: Pick<typeof db, 'execute'>, scope: TopologyScope, view: Exclude<GraphQuery['view'], 'physical'>, exposure: ReadExposure, requested: Iterable<string>,
+  options: { cacheOnly?: boolean } = {},
 ): Promise<NeighborEvidenceRead> {
   const distinct = [...new Set(requested)].sort();
   const addresses = distinct.slice(0, NEIGHBOR_ADDRESS_CAP);
   let limited = distinct.length > addresses.length;
-  if (!addresses.length) return { baselines: [], limited };
+  if (!addresses.length && !options.cacheOnly) return { baselines: [], limited };
   const siteNodes = nodeFilter(scope, { view, hops: 1, includeHealth: false, limit: 1 }, 'n', exposure);
   const addressArray = `{${addresses.map((address) => `"${address.replace(/["\\]/g, '')}"`).join(',')}}`;
   const cheap = sql`cs.producer_kind = 'agent' AND cs.revoked_at IS NULL AND cs.published_digest IS NOT NULL`;
+  const macDigits = (column: SQL) => sql`translate(lower(${column}), ':-. ', '')`;
+  const inventory = options.cacheOnly ? sql`, known AS MATERIALIZED (
+      SELECT host(a.ip_address) AS address, ${macDigits(sql`a.mac_address`)} AS mac FROM discovered_assets a WHERE ${scoped(scope, 'a')}
+      UNION ALL SELECT lower(split_part(split_part(btrim(dn.ip_address), '/', 1), '%', 1)), ${macDigits(sql`dn.mac_address`)}
+        FROM devices d JOIN device_network dn ON dn.device_id = d.id AND dn.org_id = d.org_id WHERE ${scoped(scope, 'd')}
+    )` : sql``;
+  // Rows that could never be shown (no mapping, group MAC, link-local or multicast address) must not use up the cap.
+  const cacheOnlyRows = options.cacheOnly ? sql`, 'cacheOnlyRows', CASE WHEN c.protocol = 'neighbors' THEN (SELECT coalesce(jsonb_agg(f.r ORDER BY f.o), '[]'::jsonb) FROM (
+            SELECT x.r, x.o FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.published_baseline->'section'->'rows') = 'array'
+              THEN c.published_baseline->'section'->'rows' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(r, o)
+            WHERE x.r->>'state' = ANY(${`{${TOPOLOGY_NEIGHBOR_MAPPING_STATES.join(',')}}`}::text[])
+              AND strpos('02468ace', lower(substr(x.r->>'mac', 2, 1))) > 0 AND lower(left(x.r->>'address', 3)) NOT IN ('fe8', 'fe9', 'fea', 'feb') AND lower(left(x.r->>'address', 2)) <> 'ff'
+              AND lower(x.r->>'address') NOT IN (SELECT k.address FROM known k WHERE k.address IS NOT NULL)
+              AND ${macDigits(sql`x.r->>'mac'`)} NOT IN (SELECT k.mac FROM known k WHERE k.mac IS NOT NULL)
+            ORDER BY x.o LIMIT (SELECT least(${NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP}::int, ${NEIGHBOR_CACHE_ONLY_ROW_BUDGET}::int / greatest(count(*), 1)) + 1 FROM kept)) f) END` : sql``;
   const [result] = await tx.execute<{ capped: string | number; sources: BaselineRow[] | null }>(sql`WITH site_endpoints AS MATERIALIZED (
       SELECT n.id FROM topology_nodes n WHERE ${siteNodes} AND n.kind = 'endpoint'
     ), capped_sources AS MATERIALIZED (
@@ -263,7 +298,7 @@ export async function readNeighborEvidence(
       WHERE cs.published_baseline->>'producerEpoch' = cs.producer_epoch
         AND cs.published_baseline->>'contentDigest' = cs.published_digest
         AND cs.published_baseline->'section'->>'kind' = cs.protocol
-    ), assembled AS (
+    )${inventory}, assembled AS (
       SELECT c.protocol, c.producer_id, c.context_key, c.address_family, c.id, jsonb_build_object(
         'sourceId', c.id, 'producerId', c.producer_id, 'protocol', c.protocol, 'contextKey', c.context_key, 'addressFamily', c.address_family,
         'observerNodeId', c.node_id, 'observerLabel', (SELECT ${nodeLabelSql} FROM topology_nodes n WHERE n.id = c.node_id),
@@ -279,7 +314,7 @@ export async function readNeighborEvidence(
         END,
         'interfaceIds', CASE WHEN c.protocol = 'interfaces' THEN (SELECT coalesce(jsonb_object_agg(ti.interface_key, ti.id ORDER BY ti.id), '{}'::jsonb)
           FROM topology_interfaces ti WHERE ${scoped(scope, 'ti')} AND ti.owner_node_id = c.node_id AND ti.epoch = c.producer_epoch AND ti.retired_at IS NULL)
-          ELSE '{}'::jsonb END) AS source
+          ELSE '{}'::jsonb END${cacheOnlyRows}) AS source
       FROM chosen c
       LEFT JOIN LATERAL (
         SELECT r.effective_at, r.effective_at + make_interval(secs => greatest(3 * r.expected_interval_seconds, 900)) AS fresh_until
@@ -293,6 +328,8 @@ export async function readNeighborEvidence(
       (SELECT jsonb_agg(a.source ORDER BY a.protocol, a.producer_id, a.context_key, a.address_family, a.id) FROM assembled a) AS sources`);
 
   if (Number(result?.capped ?? 0) > NEIGHBOR_SOURCE_CAP) limited = true;
+  const cacheOnlyCap = Math.min(NEIGHBOR_CACHE_ONLY_ROWS_PER_SOURCE_CAP,
+    Math.floor(NEIGHBOR_CACHE_ONLY_ROW_BUDGET / Math.max(1, Math.min(NEIGHBOR_SOURCE_CAP, Number(result?.capped ?? 0)))));
   const rows = Array.isArray(result?.sources) ? result.sources : [];
   const neighbors = rows.filter((row) => row.protocol === 'neighbors');
   const interfaces = new Map<string, BaselineRow>();
@@ -304,6 +341,7 @@ export async function readNeighborEvidence(
   }
   const baselines = neighbors.map((row): NeighborObserverBaseline => {
     const list = Array.isArray(row.rows) ? row.rows as NeighborRowInput[] : [];
+    const unmatched = Array.isArray(row.cacheOnlyRows) ? row.cacheOnlyRows as NeighborRowInput[] : [];
     const iface = interfaces.get(JSON.stringify([row.observerNodeId, row.producerId, row.contextKey]));
     const ifaceRows = iface && Array.isArray(iface.rows) ? iface.rows as InterfaceRowInput[] : null;
     return {
@@ -311,6 +349,7 @@ export async function readNeighborEvidence(
       contextKey: row.contextKey, addressFamily: row.addressFamily, outcome: String(row.outcome ?? ''),
       omittedRowCount: Number(row.omittedRowCount ?? 0), rowsTruncated: list.length > NEIGHBOR_ROWS_PER_SOURCE_CAP,
       confirmedAt: timestampText(row.confirmedAt), expiresAt: timestampText(row.expiresAt), rows: list.slice(0, NEIGHBOR_ROWS_PER_SOURCE_CAP),
+      ...(options.cacheOnly ? { cacheOnly: { rows: unmatched.slice(0, cacheOnlyCap), truncated: unmatched.length > cacheOnlyCap } } : {}),
       interfaces: iface && ifaceRows && POSITIVE_OUTCOMES.has(String(iface.outcome)) ? { rows: ifaceRows, expiresAt: timestampText(iface.expiresAt) } : null,
       interfaceIds: iface && iface.interfaceIds && typeof iface.interfaceIds === 'object' ? iface.interfaceIds as Record<string, string> : {},
     };

@@ -107,6 +107,7 @@ vi.mock('./agentWs', () => ({
 
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  resolveDesktopSessionPolicy: vi.fn().mockResolvedValue({ blankWallpaper: true }),
   resolveRemoteAccessForDevice: vi.fn().mockResolvedValue({
     settings: { webrtcDesktop: true, vncRelay: true, remoteTools: true, enableProxy: true, defaultAllowedPorts: [], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 5, maxSessionDurationHours: 8 },
     policyName: null,
@@ -753,6 +754,20 @@ describe('desktopWs', () => {
           payload: expect.objectContaining({ prompt }),
         }),
       );
+    });
+
+    it('ships the wallpaper choice in the desktop_stream_start payload', async () => {
+      setupSuccessfulValidation();
+      const { resolveDesktopSessionPolicy } = await import('../services/remoteAccessPolicy');
+      vi.mocked(resolveDesktopSessionPolicy).mockResolvedValueOnce({ blankWallpaper: false } as never);
+
+      const handlers = captureWsHandlers(SESSION_ID, 'wallpaper-ticket');
+      await handlers.onOpen({}, wsMock());
+
+      const call = vi.mocked(sendCommandToAgent).mock.calls.find(
+        ([, cmd]: any[]) => cmd.type === 'desktop_stream_start',
+      );
+      expect(call![1].payload).toHaveProperty('blankWallpaper', false);
     });
 
     it('omits the prompt field entirely when the resolved policy is off (undefined)', async () => {

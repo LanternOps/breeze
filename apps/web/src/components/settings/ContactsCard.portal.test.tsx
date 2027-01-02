@@ -3,7 +3,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -139,6 +141,13 @@ describe('ContactsCard portal access', () => {
     expect(screen.getByTestId('org-contacts-portal-status-c-inv')).toHaveTextContent('Invited');
     expect(screen.getByTestId('org-contacts-portal-status-c-act')).toHaveTextContent('Active');
     expect(screen.getByTestId('org-contacts-portal-status-c-dis')).toHaveTextContent('Disabled');
+  });
+
+  it('says beside Invited when the invitation mail did not go out', async () => {
+    mockApi({ logins: [{ ...LOGINS[0], inviteMail: 'not_sent' }, LOGINS[1]] });
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-invite-mail-c-inv')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('org-contacts-invite-mail-c-act')).toBeNull();
   });
 
   it('shows Requested (and no give/resend) for a contact with a pending access request', async () => {
@@ -285,6 +294,16 @@ describe('ContactsCard portal access', () => {
     fireEvent.click(screen.getByTestId('org-contacts-portal-bulk-give'));
     await waitFor(() => expect(postsTo('/invite-contacts')).toHaveLength(1));
     expect(postsTo('/invite-contacts')[0].body).toEqual({ contactIds: ['c-none'] });
+  });
+
+  it('a new order takes the ticks away, as a change of page does', async () => {
+    mockApi();
+    await renderCard();
+    fireEvent.click(await screen.findByTestId('org-contacts-select-c-none'));
+    expect(screen.getByTestId('org-contacts-portal-bulk-give')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('org-contacts-sort-name'));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-portal-bulk-give')).toBeNull());
+    expect(await screen.findByTestId('org-contacts-select-c-none')).not.toBeChecked();
   });
 
   it('select-all selects every row on the page', async () => {

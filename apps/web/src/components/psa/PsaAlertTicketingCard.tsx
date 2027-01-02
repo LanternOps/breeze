@@ -2,6 +2,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import PsaAlertTicketingActivity from './PsaAlertTicketingActivity';
@@ -79,6 +80,7 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
   const { t } = useTranslation('common');
   const tRef = useRef(t);
   tRef.current = t;
+  const mayChange = useMayChange('organizations', 'write');
   const base = `/psa/connections/${connectionId}/alert-ticketing`;
 
   const [view, setView] = useState<AlertTicketingView | null>(null);
@@ -154,7 +156,8 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
     void loadView();
   }, [loadView]);
 
-  const canManage = view?.capable === true && view.canManage === true;
+  // The server says whether the connection can be managed; the route also asks for the role's right.
+  const canManage = view?.capable === true && view.canManage === true && mayChange;
 
   // Live PSA lookups. Re-run when the chosen board changes so the status
   // lists belong to that board.
@@ -298,6 +301,8 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
         return t('longTail.psa.PsaAlertTicketingCard.status.notExternal');
       case 'disabled':
         return t('longTail.psa.PsaAlertTicketingCard.status.disabled');
+      case 'connection_paused':
+        return t('longTail.psa.PsaAlertTicketingCard.status.connectionPaused');
       case 'paused':
         return t('longTail.psa.PsaAlertTicketingCard.status.paused');
       case 'company_links_unverified':

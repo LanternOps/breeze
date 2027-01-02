@@ -1,20 +1,24 @@
 import { QueryBuilder } from 'drizzle-orm/pg-core';
-import { and, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, not, or, sql } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { pgErrorCode } from '../utils/pgErrors';
 import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from './backupRestoreIntegrity';
 import { restoreGateRefusesSnapshot } from './backupRestoreGate';
-import { backupJobs, backupSeedSeries, backupSnapshots, restoreJobs, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupJobs, backupSeedSeries, backupSnapshots, restoreJobs, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupChains } from '../db/schema/applicationBackup';
 import { resolveBackupPublishMarginMs, resolveBackupRestorePinLingerMs } from './backupGcKnobs';
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
+import { laterSeriesSql } from './backupSeedBlock';
+import { completeBackupSql } from './backupSeedProtection';
+import { keptAsNewestCompleteSql } from './backupSelection';
+import { chainHoldsSnapshot } from './mssqlBackupChain';
 
 type Checkpoint = Pick<typeof backupSnapshots.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'configId' | 'jobId' | 'seedSeriesId' | 'seedOrdinal' |
-  'seedPromotedAt' | 'seedDroppedAt' | 'fileIndexStatus' | 'captureEndedAt'
+  'seedPromotedAt' | 'seedDroppedAt' | 'fileIndexStatus' | 'captureEndedAt' | 'coverageKind'
 > & Pick<typeof backupJobs.$inferSelect, 'featureLinkId' | 'backupMode'>;
 
 export type SeedRetentionReason = 'notDue' | 'olderCheckpoint' | 'droppedPointer'
@@ -42,7 +46,10 @@ export async function checkpointRetentionReason(
   readableRoot: (row: { keyLayout: unknown; keyPrefix: unknown }) => boolean,
 ): Promise<SeedRetentionReason | null> {
   if (row.seedSeriesId) {
+    const unconfirmedPart = (row.coverageKind === 'seed_checkpoint' || row.coverageKind === 'selection_complete')
+      && !row.seedPromotedAt && !row.seedDroppedAt;
     const [series] = await db.select({
+      laterSeries: unconfirmedPart ? laterSeriesSql() : sql<boolean>`false`,
       base: backupSeedSeries.baseSnapshotDbId,
       pending: backupSeedSeries.pendingSnapshotDbId,
       closedAt: backupSeedSeries.closedAt,
@@ -55,7 +62,13 @@ export async function checkpointRetentionReason(
     if (row.seedDroppedAt) {
       return series.base === row.id || series.pending === row.id ? warnRetained(row, 'droppedPointer') : null;
     }
-    if (series.pending === row.id || !row.seedPromotedAt) return 'notDue';
+    if (series.pending === row.id) return 'notDue';
+    // Ordinary completion can displace any part, including the final one.
+    // A backup that fit in one run has no coverage kind and keeps its late
+    // verdict. The caller still checks every pin before retirement.
+    if (!row.seedPromotedAt) {
+      return unconfirmedPart && series.closedAt && series.laterSeries && series.base !== row.id ? null : 'notDue';
+    }
     // A closed series may already have lost its base to ordinary retention.
     // Every promoted checkpoint has its own independent release date.
     if (series.closedAt && await closedCheckpointDue(row, now, resolveConfig, readableRoot)) return null;
@@ -100,12 +113,9 @@ async function closedCheckpointDue(
       sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${row.backupMode}`,
       gt(backupSnapshots.timestamp, captureEnd),
       afterId ? gt(backupSnapshots.id, afterId) : undefined,
-      isNull(backupSnapshots.seedDroppedAt),
-      or(
-        and(isNull(backupSnapshots.coverageKind), inArray(backupJobs.status, ['completed', 'completed_with_errors'])),
-        and(eq(backupSnapshots.coverageKind, 'selection_complete'), isNotNull(backupSnapshots.seedPromotedAt),
-          inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)),
-      ),
+      completeBackupSql(),
+      // One that is there only as the newest complete backup releases nothing.
+      not(keptAsNewestCompleteSql()),
     )).orderBy(backupSnapshots.id).limit(1).for('share', { of: backupSnapshots, skipLocked: true });
   let [candidate] = await readLater();
   while (candidate) {
@@ -142,9 +152,7 @@ function heldOrPinned(now: Date) {
       or(inArray(recoveryTokens.status, ['active', 'authenticated']),
         and(isNull(recoveryTokens.completedAt), gt(recoveryTokens.expiresAt, linger))),
     ))),
-    exists(query.select({ id: backupChains.id }).from(backupChains).where(and(
-      eq(backupChains.fullSnapshotId, backupSnapshots.id), eq(backupChains.isActive, true),
-    ))),
+    exists(query.select({ id: backupChains.id }).from(backupChains).where(chainHoldsSnapshot(backupSnapshots.id, backupSnapshots.deviceId))),
   );
 }
 

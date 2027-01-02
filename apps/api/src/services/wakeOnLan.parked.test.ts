@@ -31,6 +31,7 @@ vi.mock('./commandDispatch', () => ({
 }));
 vi.mock('./agentRouting', () => ({
   isOnline: vi.fn(async () => true),
+  isConnectedHere: vi.fn(() => true),
   otherSocketOwnersKnown: vi.fn(() => false),
   sendIfConnected: vi.fn(async () => 'delivered'),
 }));

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@/lib/i18n';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] as Perm[] }));
@@ -28,6 +28,7 @@ import { SoftwareGroupDrawer } from './SoftwareGroupDrawer';
 import type { GroupDevice, GroupFinding, SoftwareGroupDetail } from '../../lib/api/vulnerabilities';
 
 const KEY = 'sw:google chrome|google llc';
+const OTHER_KEY = 'sw:firefox|mozilla';
 
 function device(over: Partial<GroupDevice>): GroupDevice {
   return {
@@ -207,7 +208,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(screen.getByTestId('vuln-bulk-consequence')).toHaveTextContent('on 2 devices (3 findings)');
     expect(screen.getByTestId('vuln-bulk-selection')).toHaveTextContent('WS-01, WS-03');
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1', 'dv-3', 'dv-4']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1', 'dv-3', 'dv-4'], undefined, ['dev-1', 'dev-3']));
   });
 
   it('deselecting a device removes its findings from the action', async () => {
@@ -216,7 +217,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     fireEvent.click(await screen.findByTestId('vuln-device-check-dev-1'));
     fireEvent.click(screen.getByTestId('vuln-action-remediate'));
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-4']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-4'], undefined, ['dev-3']));
   });
 
   it('remediate confirmation can be cancelled without firing the mutation', async () => {
@@ -323,7 +324,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     vi.mocked(api.fetchSoftwareGroupDeviceFindings).mockRejectedValueOnce(new Error('nope'));
     renderDrawer();
     fireEvent.click(await screen.findByTestId('vuln-device-expand-dev-2'));
-    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent('nope');
+    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent(/could not|failed|Couldn/i);
     fireEvent.click(screen.getByTestId('vuln-device-findings-retry-dev-2'));
     expect(await screen.findByTestId('vuln-device-findings-dev-2')).toHaveTextContent('CVE-2026-0001');
   });
@@ -374,11 +375,63 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(document.activeElement).toBe(screen.getByTestId('vuln-tab-cves'));
   });
 
+  it.each([['a fault', 500, true], ['a refusal', 403, false], ['a record that is gone', 404, false]])(
+    'after an action, a reload that ends in %s never leaves an old choice to act on', async (_name, status, keeps) => {
+      vi.mocked(api.bulkAcceptVulnRisk).mockResolvedValue({ success: true, succeeded: 1, skipped: [] });
+      renderDrawer();
+      fireEvent.click(await screen.findByTestId('vuln-action-accept'));
+      fireEvent.change(screen.getByTestId('vuln-bulk-text'), { target: { value: 'ok' } });
+      fireEvent.change(screen.getByTestId('vuln-bulk-until'), { target: { value: '2030-01-01' } });
+      vi.mocked(api.fetchSoftwareGroupDetail).mockRejectedValueOnce(Object.assign(new Error('x'), { status }));
+      fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
+      if (!keeps) {
+        expect(await screen.findByTestId('vuln-drawer-error')).toBeInTheDocument();
+        expect(screen.queryByTestId('vuln-device-check-dev-1')).toBeNull();
+        expect(screen.queryByTestId('vuln-drawer-error-retry')).toBeNull();
+        return;
+      }
+      expect(await screen.findByTestId('vuln-drawer-stale')).toBeInTheDocument();
+      expect(screen.getByTestId('vuln-device-check-dev-1')).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('vuln-drawer-stale-retry'));
+      await waitFor(() => expect(screen.getByTestId('vuln-device-check-dev-1')).toBeChecked());
+      expect(screen.queryByTestId('vuln-drawer-stale')).toBeNull();
+    });
+
   it('shows an inline retry on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroupDetail).mockRejectedValueOnce(new Error('boom'));
     renderDrawer();
-    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('boom');
-    fireEvent.click(screen.getByTestId('vuln-drawer-retry'));
+    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('Failed to load software group');
+    fireEvent.click(screen.getByTestId('vuln-drawer-error-retry'));
     expect(await screen.findByTestId('vuln-device-check-dev-1')).toBeInTheDocument();
+  });
+});
+
+describe('SoftwareGroupDrawer device links (F1)', () => {
+  it('links each affected device to its record', async () => {
+    vi.mocked(api.fetchSoftwareGroupDetail).mockResolvedValue(DETAIL);
+    render(<SoftwareGroupDrawer groupKey={KEY} onClose={() => {}} onActionComplete={() => {}} onSelectCve={() => {}} />);
+    expect(await screen.findByRole('link', { name: 'WS-01' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'WS-03' })).toHaveAttribute('href', '/devices/dev-3');
+  });
+});
+
+describe('SoftwareGroupDrawer and a late answer', () => {
+  it('never shows or ticks the devices of an earlier group under a later one', async () => {
+    vi.clearAllMocks();
+    const answers: Record<string, () => void> = {};
+    vi.mocked(api.fetchSoftwareGroupDetail).mockImplementation((groupKey) => new Promise((resolve) => {
+      answers[groupKey] = () => resolve({
+        ...DETAIL,
+        group: { ...DETAIL.group, groupKey },
+        devices: [{ ...DETAIL.devices[0]!, deviceId: `d-${groupKey}`, deviceName: `Device of ${groupKey}`, openFindingIds: [`of-${groupKey}`] }],
+      });
+    }));
+    const drawer = (groupKey: string) => <SoftwareGroupDrawer groupKey={groupKey} onClose={() => {}} onActionComplete={() => {}} onSelectCve={() => {}} />;
+    const { rerender } = render(drawer(KEY));
+    rerender(drawer(OTHER_KEY));
+    await act(async () => answers[OTHER_KEY]!());
+    await act(async () => answers[KEY]!());
+    expect(screen.getByText(`Device of ${OTHER_KEY}`)).toBeInTheDocument();
+    expect(screen.queryByText(`Device of ${KEY}`)).toBeNull();
   });
 });

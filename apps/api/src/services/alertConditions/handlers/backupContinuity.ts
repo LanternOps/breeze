@@ -1,3 +1,4 @@
+import { laterCheckpointSql, unpromotedPartSql } from '../../backupSeedProtection';
 /**
  * Backup continuity condition handler (#5291 W04).
  *
@@ -55,6 +56,9 @@ export const backupContinuityHandler: ConditionHandler = {
 
   async evaluate(condition: unknown, deviceId: string): Promise<ConditionResult> {
     const cond = condition as BackupContinuityCondition;
+    const byTime = sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`;
+    // Give the age check a stable first row even when two jobs finish together.
+    const order = cond.check === 'no_successful_backup' ? sql`${byTime}, ${backupJobs.id} DESC` : byTime;
 
     const jobs = await db
       .select({
@@ -63,8 +67,9 @@ export const backupContinuityHandler: ConditionHandler = {
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`))
-      .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`,
+        cond.check === 'no_successful_backup' ? sql`NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}` : undefined))
+      .orderBy(order)
       .limit(jobLimit(cond));
 
     // A device that has never had a backup job at all is a "no backup
@@ -108,7 +113,7 @@ export const backupContinuityHandler: ConditionHandler = {
         return { passed: false, description: 'Last successful backup has no timestamp' };
       }
 
-      const ageHours = Math.floor((Date.now() - successAt.getTime()) / MS_PER_HOUR);
+      const ageHours = Math.floor((Date.now() - new Date(successAt).getTime()) / MS_PER_HOUR);
       const passed = ageHours > maxAgeHours;
       return {
         passed,

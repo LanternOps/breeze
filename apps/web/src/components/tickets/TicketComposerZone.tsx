@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Sparkles, X } from 'lucide-react';
+import { useStore, type StoreApi } from 'zustand';
 import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
@@ -17,11 +18,12 @@ import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
 import type { AssistLive } from './useAssistLive';
 import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
+import { usePermissions } from '../../lib/permissions';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ResolveFormState {
   open: boolean;
-  note: string;
-  setNote: (note: string) => void;
+  note: StoreApi<string>;
   noteRef: RefObject<HTMLTextAreaElement | null>;
   onCancel: () => void;
   onSubmit: () => void;
@@ -29,8 +31,7 @@ export interface ResolveFormState {
 
 export interface PendingFormState {
   open: 'pending' | 'on_hold' | null;
-  reason: string;
-  setReason: (reason: string) => void;
+  reason: StoreApi<string>;
   onCancel: () => void;
   onSubmit: () => void;
 }
@@ -38,6 +39,8 @@ export interface PendingFormState {
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  /** Without tickets:write nothing is written or decided here: only `toolbarExtra` stays. */
+  canWrite: boolean;
   config: TicketConfig | null;
   categories: Array<{ id: string; name: string }>;
   ai: TicketAiAssist;
@@ -63,6 +66,67 @@ interface Props {
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
 
+function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
+  const { t } = useTranslation('tickets');
+  const value = useStore(note);
+  return (
+    <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
+      <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
+      <textarea
+        ref={noteRef}
+        id="resolve-note"
+        value={value}
+        onChange={(e) => note.setState(e.target.value)}
+        rows={3}
+        className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+        data-testid="ticket-workbench-resolve-note"
+      />
+      <div className="mt-1.5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={!value.trim()}
+          className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          data-testid="ticket-workbench-resolve-submit"
+        >
+          {t('ticketWorkbench.resolve.submit')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
+  const { t } = useTranslation('tickets');
+  const value = useStore(reason);
+  return (
+    <div className="rounded-md border p-3" data-testid="ticket-workbench-pending-form">
+      <label className="text-xs font-medium" htmlFor="pending-reason">{t('ticketWorkbench.pending.reasonLabel')}</label>
+      <textarea
+        id="pending-reason"
+        value={value}
+        onChange={(e) => reason.setState(e.target.value)}
+        rows={2}
+        maxLength={500}
+        className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+        data-testid="ticket-workbench-pending-reason"
+      />
+      <div className="mt-1.5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{t('common:actions.cancel')}</button>
+        <button
+          type="button"
+          onClick={onSubmit}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          data-testid="ticket-workbench-pending-submit"
+        >
+          {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Everything that is about to be said or decided sits with the composer,
  * pinned under the thread: AI suggestions and drafts, the checklist nudge,
@@ -70,10 +134,11 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
  * (the composer stays mounted, so a half-written reply survives).
  */
 export default function TicketComposerZone({
-  ticket, merged, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
+  ticket, merged, canWrite, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
   onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
 }: Props) {
   const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
   const suggestedCategoryName = triageSuggestion?.categoryId
     ? (categories.find((category) => category.id === triageSuggestion.categoryId)?.name ?? triageSuggestion.categoryName ?? t('ticketWorkbench.triage.suggestedCategory'))
@@ -87,6 +152,7 @@ export default function TicketComposerZone({
   // The composer's mode, for the Join live line: only public replies reach Assist.
   const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
   const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
+  const canLogTime = can('time_entries', 'write');
   const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
 
   const carried = useTicketSessionStore(state => state.carried?.ticketId === ticket.id);
@@ -113,7 +179,7 @@ export default function TicketComposerZone({
   // Whether the status line below has a sentence (its branches, in order).
   const liveSentence = !!live && (live.joined || !!live.error || !!elsewhere || !!holder);
 
-  const panels = !merged && (
+  const panels = !merged && canWrite && (
     <>
       {(triageSuggestion || triageLoading) && (
         <div className={PANEL} data-testid="ticket-triage-suggestion">
@@ -299,7 +365,7 @@ export default function TicketComposerZone({
           </div>
         </div>
       )}
-      {logTimeOpen && (
+      {logTimeOpen && canLogTime && (
         <section className="rounded-md border p-3" data-testid="ticket-log-time-panel" aria-labelledby="ticket-log-time-heading">
           <div className="mb-2 flex items-center justify-between">
             <h3 id="ticket-log-time-heading" className="text-xs font-medium">{t('ticketTimeBilling.logTime')}</h3>
@@ -313,60 +379,11 @@ export default function TicketComposerZone({
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={() => setLogTimeOpen(false)} />
+          <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={(_logged, stillOpen) => { if (stillOpen) setLogTimeOpen(false); }} />
         </section>
       )}
-      {resolve.open && (
-        <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
-          <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
-          <textarea
-            ref={resolve.noteRef}
-            id="resolve-note"
-            value={resolve.note}
-            onChange={(e) => resolve.setNote(e.target.value)}
-            rows={3}
-            className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-            data-testid="ticket-workbench-resolve-note"
-          />
-          <div className="mt-1.5 flex justify-end gap-2">
-            <button type="button" onClick={resolve.onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
-            <button
-              type="button"
-              onClick={resolve.onSubmit}
-              disabled={!resolve.note.trim()}
-              className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-              data-testid="ticket-workbench-resolve-submit"
-            >
-              {t('ticketWorkbench.resolve.submit')}
-            </button>
-          </div>
-        </div>
-      )}
-      {pending.open && (
-        <div className="rounded-md border p-3" data-testid="ticket-workbench-pending-form">
-          <label className="text-xs font-medium" htmlFor="pending-reason">{t('ticketWorkbench.pending.reasonLabel')}</label>
-          <textarea
-            id="pending-reason"
-            value={pending.reason}
-            onChange={(e) => pending.setReason(e.target.value)}
-            rows={2}
-            maxLength={500}
-            className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-            data-testid="ticket-workbench-pending-reason"
-          />
-          <div className="mt-1.5 flex justify-end gap-2">
-            <button type="button" onClick={pending.onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{t('common:actions.cancel')}</button>
-            <button
-              type="button"
-              onClick={pending.onSubmit}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
-              data-testid="ticket-workbench-pending-submit"
-            >
-              {pending.open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
-            </button>
-          </div>
-        </div>
-      )}
+      {resolve.open && <ResolveForm {...resolve} />}
+      {pending.open && <PendingForm {...pending} />}
     </>
   );
 
@@ -408,6 +425,7 @@ export default function TicketComposerZone({
                       {t('ticketWorkbench.assistLive.elsewhereLink')}{' '}
                       <a
                         href={'/tickets' + hashFor({ selection: live.elsewhere.number })}
+                        onClick={(event) => claimSamePageHashClick(event)}
                         className="font-medium text-primary-ink hover:underline"
                         data-testid="ticket-assist-live-elsewhere-link"
                       >{live.elsewhere.number}</a>.
@@ -469,6 +487,8 @@ export default function TicketComposerZone({
         <p className="border-t bg-muted/30 px-4 py-3 text-sm text-muted-foreground" data-testid="ticket-merged-readonly">
           {t('ticketWorkbench.mergedBanner.readOnly')}
         </p>
+      ) : !canWrite ? (
+        <div className="border-t px-4 py-2 empty:hidden">{toolbarExtra}</div>
       ) : (
         <TicketComposer
             key={ticket.id}
@@ -483,7 +503,7 @@ export default function TicketComposerZone({
             templates={templates}
             templateVars={templateVars}
             toolbarExtra={toolbarExtra}
-            onLogTime={() => setLogTimeOpen((open) => !open)}
+            onLogTime={canLogTime ? () => setLogTimeOpen((open) => !open) : undefined}
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"
             focusRequest={composerFocus}

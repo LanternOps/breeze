@@ -48,17 +48,37 @@ function fold(code: number): number {
   return folded;
 }
 
+/**
+ * One text for all names that the matcher takes as equal, for a caller that
+ * needs a key: two names have the same one exactly when a literal match of one
+ * against the other is true. `toLowerCase` would also join names that the
+ * matcher tells apart, such as those with the Kelvin sign and the letter K.
+ */
+export function foldRuleName(name: string): string {
+  let folded = '';
+  for (let i = 0; i < name.length; i += 1) folded += String.fromCharCode(fold(name.charCodeAt(i)));
+  return folded;
+}
+
 // Two reusable rows of the table. The match is synchronous, so one pair per
 // process is enough; they only grow.
 let rowA = new Uint8Array(512);
 let rowB = new Uint8Array(512);
 
-export function matchesRuleName(ruleName: string, installedName: string): boolean {
+/**
+ * `options.literal`: the rule name was taken from inventory and is matched as
+ * written, so `*` in it is an ordinary character (case-insensitive equality).
+ */
+export function matchesRuleName(
+  ruleName: string,
+  installedName: string,
+  options?: { literal?: boolean },
+): boolean {
   const m = ruleName.length;
   const n = installedName.length;
 
-  // A rule without `*` is a plain case-insensitive equality check.
-  if (ruleName.indexOf('*') === -1) {
+  // A rule without `*`, or a literal rule, is a plain case-insensitive equality check.
+  if (options?.literal === true || ruleName.indexOf('*') === -1) {
     if (m !== n) return false;
     for (let i = 0; i < m; i += 1) {
       const r = ruleName.charCodeAt(i);

@@ -7,8 +7,11 @@ const t = ((key: string) => key) as unknown as TFunction<'common'>;
 
 // What the API's `onedrive` projection takes (apps/api/src/services/deviceListQuery/projections/onedrive.ts,
 // `filterFields`): every other key, type or operator is answered 400.
-const COUNT = ['greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals'];
+// "Is unknown" on a count is newer than some servers: it waits for their word (`newOperators`).
+const COUNT = ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals'];
 const SERVER_FIELDS: Record<string, { type: string; operators: string[] }> = {
+  // The locked preset: the list hides it from its own filter bar.
+  'onedrive.reported': { type: 'boolean', operators: ['equals', 'notEquals'] },
   'onedrive.signedIn': { type: 'boolean', operators: ['equals', 'notEquals'] },
   'onedrive.filesOnDemandOn': { type: 'boolean', operators: ['equals', 'notEquals'] },
   'onedrive.kfmProtected': { type: 'boolean', operators: ['equals', 'notEquals'] },
@@ -17,8 +20,7 @@ const SERVER_FIELDS: Record<string, { type: string; operators: string[] }> = {
   'onedrive.mountedCount': { type: 'number', operators: COUNT },
   'onedrive.entitledCount': { type: 'number', operators: COUNT },
   'onedrive.driftCount': { type: 'number', operators: COUNT },
-  // isNull and isNotNull are taken too, but under the locked preset they match none or every row.
-  'onedrive.lastReportedAt': { type: 'datetime', operators: ['withinLast', 'notWithinLast', 'before', 'after'] },
+  'onedrive.lastReportedAt': { type: 'datetime', operators: ['withinLast', 'notWithinLast', 'before', 'after', 'isNull', 'isNotNull'] },
 };
 
 describe('the OneDrive list asks only what the onedrive projection takes', () => {

@@ -118,7 +118,8 @@ export default function HelperBrandingFields({ values, inherited, errors, disabl
           {i18n.t("policies:configurationPolicies.featureTabs.helperTab.brandingTitle")}
         </h3>
         <p className="text-xs text-muted-foreground">
-          {i18n.t("policies:configurationPolicies.featureTabs.helperTab.brandingHelp")}
+          {i18n.t("policies:configurationPolicies.featureTabs.helperTab.brandingHelp")}{" "}
+          {i18n.t("policies:configurationPolicies.featureTabs.helperTab.brandingOnlyInherits")}
         </p>
       </div>
       {FIELD_ORDER.map((f) => {

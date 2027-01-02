@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectQueue, inserted, updated } = vi.hoisted(() => ({
+const { selectQueue, inserted, updated, openedTransaction } = vi.hoisted(() => ({
+  openedTransaction: vi.fn(),
   selectQueue: [] as unknown[][],
   inserted: { current: undefined as Record<string, unknown> | undefined },
   updated: { current: undefined as Record<string, unknown> | undefined },
@@ -14,7 +15,11 @@ vi.mock('../../db', () => {
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(selectQueue.shift() ?? []).then(resolve, reject),
   };
-  return { db: { select: () => chain, insert: () => chain, update: () => chain } };
+  return {
+    db: { select: () => chain, insert: () => chain, update: () => chain, transaction: openedTransaction },
+    runOutsideDbContext: (fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+  };
 });
 vi.mock('../partnerWideAccess', () => ({
   canManagePartnerWidePolicies: (auth: { scope?: string }) => auth.scope === 'partner',
@@ -25,7 +30,7 @@ vi.mock('../partnerWideAccess', () => ({
 
 import {
   DEFAULT_ROW_NAME, DEFAULT_ROW_PRIORITY, DeliveryWriteError,
-  assertChannelsWritable, assertDefaultRowPatch, escalationPolicyCompatible, upsertDefaultRow,
+  assertChannelsWritable, assertDefaultRowPatch, deleteNotificationChannel, escalationPolicyCompatible, upsertDefaultRow,
 } from './routingRuleWrites';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -95,6 +100,16 @@ describe('upsertDefaultRow', () => {
     await expect(upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: ['partner-channel'], escalationPolicyId: null }, orgAuth))
       .rejects.toMatchObject({ status: 400 });
     expect(inserted.current).toBeUndefined(); expect(updated.current).toBeUndefined();
+  });
+});
+
+describe('deleteNotificationChannel', () => {
+  it('refuses a partner\'s channel to everyone but that partner\'s own scope, and changes nothing', async () => {
+    const channel = { id: 'c', orgId: null, partnerId: PARTNER };
+    for (const auth of [{ scope: 'organization', partnerId: PARTNER }, { scope: 'partner', partnerId: OTHER_PARTNER }, { scope: 'partner', partnerId: null }]) {
+      await expect(deleteNotificationChannel(channel, auth as never), JSON.stringify(auth)).rejects.toMatchObject({ status: 403 });
+    }
+    expect(openedTransaction).not.toHaveBeenCalled();
   });
 });
 

@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination, asRecord, asString, asOptionalNumber } from './helpers';
 import {
   deviceIdParamSchema,
@@ -156,7 +156,8 @@ scheduledTasksRoutes.get(
   async (c) => {
     const { deviceId } = c.req.valid('param');
     const query = c.req.valid('query');
-    const { page, limit } = getPagination(query);
+    // The agent lists at most 500 tasks and takes them in one page.
+    const { page, limit } = getPagination(query, 500);
     const folder = query.folder || '\\';
     const search = query.search || '';
     const auth = c.get('auth');
@@ -194,7 +195,9 @@ scheduledTasksRoutes.get(
           total: typeof payload.total === 'number' ? payload.total : tasks.length,
           page: typeof payload.page === 'number' ? payload.page : page,
           limit: typeof payload.limit === 'number' ? payload.limit : limit,
-          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1
+          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1,
+          // The device has more than it listed, or cut a long text in a task.
+          truncated: payload.truncated === true
         }
       });
     } catch (error) {
@@ -325,11 +328,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_RUN, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_RUN, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -373,11 +376,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_ENABLE, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_ENABLE, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -421,11 +424,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_DISABLE, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_DISABLE, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,

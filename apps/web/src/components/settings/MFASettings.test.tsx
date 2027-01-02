@@ -98,3 +98,50 @@ describe('MFASettings — passwordless enrollment with no re-auth grant', () => 
     expect(screen.getByRole('button', { name: /Verify and enable/i })).toBeTruthy();
   });
 });
+
+describe('MFASettings — text messages as the second factor', () => {
+  it('draws the phone row as enabled, with the digits of the phone, also without a policy answer', () => {
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" />);
+    expect(screen.getByText('SMS codes')).toBeTruthy();
+    expect(screen.getByText(/4567/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeTruthy();
+  });
+
+  it('can ask for the code that turning it off needs', () => {
+    const send = vi.fn();
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" onSendRecoveryStepUpCode={send} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('mfa-disable-send-sms'));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why it cannot be turned off here when the policy refuses SMS codes', () => {
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" smsDisallowed />);
+    expect(screen.getByTestId('mfa-sms-not-allowed')).toHaveTextContent(/administrator/);
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+
+  it('names no digits while they are not known', () => {
+    const { unmount } = render(<MFASettings enabled mfaMethod="sms" />);
+    expect(screen.getByText('SMS codes are sent to your verified phone.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\*{2,}|ending in/);
+    unmount();
+
+    render(<MFASettings enabled={false} smsAllowed phoneVerified />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enable' }).at(-1)!);
+    expect(screen.getByText('SMS codes will be sent to your verified phone.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\*{2,}|ending in/);
+  });
+
+  it('says what to remove first when there are passkeys too, in place of the button', () => {
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" passkeyCount={2} />);
+    expect(screen.getByTestId('mfa-sms-passkeys-first')).toHaveTextContent(/Remove your passkeys/);
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+
+  it('shows no phone row to somebody who does not use it and is not offered it', () => {
+    render(<MFASettings enabled mfaMethod="totp" />);
+    expect(screen.queryByText('SMS codes')).toBeNull();
+  });
+});

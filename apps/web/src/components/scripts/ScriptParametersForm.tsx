@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Lock } from 'lucide-react';
@@ -53,12 +54,36 @@ export function validateParameters(
   return null;
 }
 
+/**
+ * A choice, with every value that will be sent in sight: one that the script no
+ * longer offers ("Run again", a stale default) stands as an option of its own,
+ * marked, until another is chosen.
+ */
+function ParameterSelect({ id, options, value, onChange }: { id: string; options: string; value: unknown; onChange: (value: string) => void }) {
+  const { t } = useTranslation('scripts');
+  const offered = options.split(',').map((option) => option.trim());
+  const text = String(value ?? '');
+  return (
+    <select
+      id={id}
+      value={text}
+      onChange={e => onChange(e.target.value)}
+      className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+    >
+      <option value="">{t('scriptParametersForm.selectPlaceholder')}</option>
+      {text !== '' && !offered.includes(text) && <option value={text}>{t('automationForm.notInList', { name: text })}</option>}
+      {offered.map(option => <option key={option} value={option}>{option}</option>)}
+    </select>
+  );
+}
+
 export default function ScriptParametersForm({
   parameters,
   values,
   onChange
 }: ScriptParametersFormProps) {
   const { t } = useTranslation('scripts');
+  const formId = useId();
   const runtimeParams = runtimeParameters(parameters);
   const boundParams = parameters.filter(isBoundParameter);
   // VISIBILITY is gated on the whole parameter list; PROMPTING is gated on the
@@ -79,13 +104,14 @@ export default function ScriptParametersForm({
       <div className="grid gap-4 sm:grid-cols-2">
         {runtimeParams.map(param => (
           <div key={param.name} className="space-y-1">
-            <label className="text-sm font-medium">
+            <label htmlFor={`${formId}-${param.name}`} className="text-sm font-medium">
               {param.name}
               {param.required && <span className="text-destructive ml-1">*</span>}
             </label>
             {param.type === 'boolean' ? (
               <div className="flex items-center h-10">
                 <input
+                  id={`${formId}-${param.name}`}
                   type="checkbox"
                   checked={Boolean(values[param.name])}
                   onChange={e => onChange(param.name, e.target.checked)}
@@ -94,20 +120,15 @@ export default function ScriptParametersForm({
                 <span className="ml-2 text-sm">{t('common:states.enabled')}</span>
               </div>
             ) : param.type === 'select' && param.options ? (
-              <select
-                value={String(values[param.name] || '')}
-                onChange={e => onChange(param.name, e.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{t('scriptParametersForm.selectPlaceholder')}</option>
-                {param.options.split(',').map(opt => (
-                  <option key={opt.trim()} value={opt.trim()}>
-                    {opt.trim()}
-                  </option>
-                ))}
-              </select>
+              <ParameterSelect
+                id={`${formId}-${param.name}`}
+                options={param.options}
+                value={values[param.name]}
+                onChange={value => onChange(param.name, value)}
+              />
             ) : (
               <input
+                id={`${formId}-${param.name}`}
                 type={param.type === 'number' ? 'number' : 'text'}
                 value={String(values[param.name] ?? '')}
                 onChange={e => {

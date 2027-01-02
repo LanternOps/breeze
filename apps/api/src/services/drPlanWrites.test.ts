@@ -7,7 +7,7 @@ vi.mock('../db', () => ({
 
 import { db } from '../db';
 import { drPlanGroups, drPlans } from '../db/schema';
-import { addDrPlanGroup, deleteDrPlanGroup, updateDrPlanGroup } from './drPlanWrites';
+import { addDrPlanGroup, createDrPlan, deleteDrPlanGroup, updateDrPlanGroup } from './drPlanWrites';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const PLAN_ID = '22222222-2222-2222-2222-222222222222';
@@ -111,6 +111,94 @@ describe('drPlanWrites — group dependencies are checked under the plan lock', 
     const result = await deleteDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID });
     expect(result.status).toBe('written');
     expect(db.delete).toHaveBeenCalled();
+  });
+});
+
+// A group starts only after every group with a lower order number and after its
+// predecessor, so a predecessor that runs later leaves both waiting.
+describe('drPlanWrites — a group depends only on a group that runs before it', () => {
+  const THIRD = '55555555-5555-5555-5555-555555555555';
+  const stored = (id: string, sequence: number, dependsOnGroupId: string | null = null) => ({ id, sequence, dependsOnGroupId });
+  const LATER = { status: 'dependency_runs_later' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.insert).mockImplementation((() => chain([{ id: GROUP_ID }])) as any);
+    vi.mocked(db.update).mockImplementation((() => chain([{ id: GROUP_ID }])) as any);
+  });
+  const add = (values: Record<string, unknown>) =>
+    addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', ...values } });
+  const update = (changes: Record<string, unknown>, groupId = GROUP_ID) =>
+    updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId, changes });
+
+  it.each([[0, LATER], [undefined, LATER], [1, { status: 'written' }], [2, { status: 'written' }]])(
+    'adding a group with order %s after one with order 1', async (sequence, expected) => {
+      queueReads(LOCKED, NO_EXECUTION, [stored(OTHER_GROUP_ID, 1)]);
+      expect(await add({ sequence, dependsOnGroupId: OTHER_GROUP_ID })).toMatchObject(expected);
+      expect(vi.mocked(db.insert).mock.calls).toHaveLength(expected === LATER ? 0 : 1);
+    });
+
+  it('creating a plan refuses it and takes back what was written', async () => {
+    const create = (first: number, second: number) => createDrPlan({
+      orgId: ORG_ID, createdBy: null, plan: { name: 'p' },
+      groups: [{ name: 'a', sequence: first }, { name: 'b', sequence: second, dependsOnIndex: 0 }],
+    });
+    vi.mocked(db.insert).mockImplementation((() => chain([{ id: GROUP_ID, sequence: 1 }])) as any);
+    expect(await create(1, 0)).toEqual(LATER);
+    expect((await create(1, 1)).status).toBe('written');
+  });
+
+  it.each<[string, Record<string, unknown>, ReturnType<typeof stored>[]]>([
+    ['its new predecessor runs later', { dependsOnGroupId: OTHER_GROUP_ID }, [stored(GROUP_ID, 0), stored(OTHER_GROUP_ID, 1)]],
+    ['it moves before its predecessor', { sequence: 0 }, [stored(OTHER_GROUP_ID, 1), stored(GROUP_ID, 2, OTHER_GROUP_ID)]],
+    ['it moves behind a group that depends on it', { sequence: 5 }, [stored(GROUP_ID, 0), stored(OTHER_GROUP_ID, 1, GROUP_ID)]],
+    ['groups of one order number would wait in a circle', { dependsOnGroupId: OTHER_GROUP_ID },
+      [stored(GROUP_ID, 0), stored(OTHER_GROUP_ID, 0, THIRD), stored(THIRD, 0, GROUP_ID)]],
+  ])('refuses a change of a group when %s, writing nothing', async (_case, changes, groups) => {
+    queueReads(LOCKED, NO_EXECUTION, groups);
+    expect(await update(changes)).toEqual(LATER);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('accepts the change that puts such a plan right, and changes that do not touch the order', async () => {
+    const wrong = [stored(GROUP_ID, 0, OTHER_GROUP_ID), stored(OTHER_GROUP_ID, 1)];
+    for (const changes of [{ dependsOnGroupId: null }, { sequence: 2 }, { name: 'renamed' }]) {
+      queueReads(LOCKED, NO_EXECUTION, wrong);
+      expect((await update(changes)).status).toBe('written');
+    }
+    // Another group of that plan stays editable.
+    queueReads(LOCKED, NO_EXECUTION, [...wrong, stored(THIRD, 2)]);
+    expect((await update({ sequence: 3 }, THIRD)).status).toBe('written');
+  });
+});
+
+describe('drPlanWrites — the devices of a group', () => {
+  const DEVICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const submitted = [DEVICE.toUpperCase(), OTHER, DEVICE];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queueReads(LOCKED, NO_EXECUTION);
+  });
+
+  it('are added once each, in lower case', async () => {
+    const insert = chain([{ id: GROUP_ID }]);
+    vi.mocked(db.insert).mockReturnValue(insert);
+    vi.mocked(db.update).mockImplementation((() => chain([{ id: PLAN_ID }])) as any);
+    await addDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, values: { name: 'g', devices: submitted } });
+    expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({ devices: [DEVICE, OTHER] }));
+  });
+
+  it('are replaced once each, in lower case, and stay as they are when the change names none', async () => {
+    const update = chain([{ id: GROUP_ID }]);
+    vi.mocked(db.update).mockReturnValue(update);
+    await updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID, changes: { devices: submitted } });
+    expect(update.set).toHaveBeenNthCalledWith(1, { devices: [DEVICE, OTHER] });
+
+    update.set.mockClear();
+    queueReads(LOCKED, NO_EXECUTION);
+    await updateDrPlanGroup({ planId: PLAN_ID, orgId: ORG_ID, groupId: GROUP_ID, changes: { name: 'g2' } });
+    expect(update.set).toHaveBeenNthCalledWith(1, { name: 'g2' });
   });
 });
 

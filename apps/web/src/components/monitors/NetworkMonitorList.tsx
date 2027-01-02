@@ -1,176 +1,264 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Activity,
-  Globe,
-  Network,
-  Wifi,
-  Server,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  HelpCircle,
-  RefreshCw,
-  Plus,
-  Settings,
-  Play,
-  Loader2
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useLive } from '../../hooks/useLive';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import NetworkCheckConversionBanner from './NetworkCheckConversionBanner';
 import { navigateTo } from '@/lib/navigation';
-import { ActionError, runAction } from '../../lib/runAction';
+import { usePermissions } from '@/lib/permissions';
+import { runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
-import { showToast } from '../shared/Toast';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { LoadErrorState, LoadingState, NoMatchState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { EmptyState } from '../shared/EmptyState';
+import { FilterBar, useListFilterHash } from '../shared/filter';
+import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { CHECK_COLUMNS, checkedAssetName, networkCheckColumns, type CheckedAsset, type NetworkMonitor } from './networkCheckColumns';
+import { CHECKS_HASH_PREFIX, CHECK_FILTER_VALUES, CHECK_LEGACY_KEYS, networkCheckFilterFields } from './networkCheckFilter';
 import { useTranslation } from 'react-i18next';
-import { useStableT } from '@/lib/i18n/useStableT';
-
-type NetworkMonitor = {
-  id: string;
-  orgId: string;
-  assetId: string | null;
-  name: string;
-  monitorType: string;
-  target: string;
-  config: Record<string, unknown>;
-  pollingInterval: number;
-  timeout: number;
-  isActive: boolean;
-  lastChecked: string | null;
-  lastStatus: string;
-  lastResponseMs: number | null;
-  lastError: string | null;
-  consecutiveFailures: number;
-  createdAt: string;
-  updatedAt: string;
-  managedByMonitorId: string | null;
-  retiredAt: string | null;
-};
-
-const typeIcons: Record<string, typeof Activity> = {
-  icmp_ping: Wifi,
-  tcp_port: Server,
-  http_check: Globe,
-  dns_check: Network
-};
-
-const typeLabelKeys: Record<string, string> = {
-  icmp_ping: 'longTail.monitors.NetworkMonitorList.types.icmpPing',
-  tcp_port: 'longTail.monitors.NetworkMonitorList.types.tcpPort',
-  http_check: 'longTail.monitors.NetworkMonitorList.types.httpCheck',
-  dns_check: 'longTail.monitors.NetworkMonitorList.types.dnsCheck'
-};
-
-const statusConfig: Record<string, { icon: typeof CheckCircle; color: string; labelKey: string }> = {
-  online: { icon: CheckCircle, color: 'text-green-600 bg-green-500/20 border-green-500/40', labelKey: 'common:states.online' },
-  offline: { icon: XCircle, color: 'text-red-600 bg-red-500/20 border-red-500/40', labelKey: 'common:states.offline' },
-  degraded: { icon: AlertTriangle, color: 'text-yellow-600 bg-yellow-500/20 border-yellow-500/40', labelKey: 'longTail.monitors.NetworkMonitorList.status.degraded' },
-  unknown: { icon: HelpCircle, color: 'text-muted-foreground bg-muted border-muted', labelKey: 'common:states.unknown' }
-};
-
-function formatRelativeTime(dateString: string | null, t: (key: string, options?: Record<string, unknown>) => string) {
-  if (!dateString) return t('longTail.monitors.NetworkMonitorList.time.never');
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  if (diffMins < 1) return t('longTail.monitors.NetworkMonitorList.time.justNow');
-  if (diffMins < 60) return t('longTail.monitors.NetworkMonitorList.time.minutesAgo', { count: diffMins });
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return t('longTail.monitors.NetworkMonitorList.time.hoursAgo', { count: diffHours });
-  const diffDays = Math.floor(diffHours / 24);
-  return t('longTail.monitors.NetworkMonitorList.time.daysAgo', { count: diffDays });
-}
-
-function formatInterval(seconds: number) {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  return `${Math.floor(seconds / 3600)}h`;
-}
 
 type NetworkMonitorListProps = {
   assetId?: string | null;
+  /** The asset was cleared here. */
+  onClearAsset?: () => void;
+  /** Only the checks at this site (#14512). */
+  siteId?: string;
+  /** Drops the site filter; offered when the site has nothing to show. */
+  onClearSite?: () => void;
 };
 
-export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps) {
-  const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { currentOrgId } = useOrgStore();
-  const [monitors, setMonitors] = useState<NetworkMonitor[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [detailMonitorId, setDetailMonitorId] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [filterType, setFilterType] = useState<string>('');
-  const [filterStatus, setFilterStatus] = useState<string>('');
+const NO_MONITORS: NetworkMonitor[] = [];
+
+/** A check that runs for all organizations is its monitor's: the API runs none of those on request. */
+const mayRunNow = (check: NetworkMonitor): boolean => check.orgId !== null;
+
+export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onClearSite }: NetworkMonitorListProps) {
+  const { t } = useTranslation(['common', 'networkAssets']);
+  const { currentOrgId, sites } = useOrgStore();
+  const orgScope = useOrgScope();
+  const { can } = usePermissions();
+  const mayCheck = can('devices', 'execute');
+  const mayCreate = can('alerts', 'write');
+  // The last answer and the last failure, each with the question it is about.
+  const [loaded, setLoaded] = useState<{ question: string; rows: NetworkMonitor[] } | null>(null);
+  const [failed, setFailed] = useState<{ question: string; error: LoadError } | null>(null);
+  const [detail, setDetail] = useState<{ check: NetworkMonitor; orgId: string | null } | null>(null);
+  const [queueing, setQueueing] = useState<string | null>(null);
+  const [checkedAssets, setCheckedAssets] = useState<ReadonlyMap<string, CheckedAsset>>(new Map());
   const [filterAssetId, setFilterAssetId] = useState<string | null>(assetId ?? null);
+
+  const supports = useMemo(() => oneValuePerField(CHECK_FILTER_VALUES, t('longTail.monitors.NetworkMonitorList.filterNotHere')), [t]);
+  const fields = useMemo(() => networkCheckFilterFields(t), [t]);
+  const filterState = useListFilterHash({ hashPrefix: CHECKS_HASH_PREFIX, legacyKeys: CHECK_LEGACY_KEYS, supports });
+  const filterType = valueOfField(filterState.filter, 'type');
+  const filterStatus = valueOfField(filterState.filter, 'status');
 
   useEffect(() => {
     setFilterAssetId(assetId ?? null);
   }, [assetId]);
+  // An open check belongs to the organization it was opened in.
+  useEffect(() => setDetail(null), [currentOrgId]);
 
+  // The checks are those of one organization, or of one asset, whose organization the API finds itself.
+  const mayRead = orgScope.status !== 'empty' && (currentOrgId !== null || filterAssetId !== null);
+
+  const params = new URLSearchParams();
+  if (filterAssetId) params.set('assetId', filterAssetId);
+  else if (currentOrgId) params.set('orgId', currentOrgId);
+  if (siteId) params.set('siteId', siteId);
+  if (filterType) params.set('monitorType', filterType);
+  if (filterStatus) params.set('status', filterStatus);
+  const query = params.toString();
+  const question = `${currentOrgId}|${query}`;
+  const reads = mayRead && filterState.ready && !filterState.held;
+
+  // Only the newest read may answer, and rows read for another organization,
+  // site or filter never stand in for these.
+  const readSeq = useRef(0);
+  const loadedQuestion = useRef<string | null>(null);
+  loadedQuestion.current = loaded?.question ?? null;
   const fetchMonitors = useCallback(async () => {
+    const seq = ++readSeq.current;
+    if (!reads) return;
+    // Rows that could not be read again say so until they could.
+    if (loadedQuestion.current !== question) setFailed(null);
     try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
-      if (filterAssetId) params.set('assetId', filterAssetId);
-      else if (currentOrgId) params.set('orgId', currentOrgId);
-      if (filterType) params.set('monitorType', filterType);
-      if (filterStatus) params.set('status', filterStatus);
-      const qs = params.toString();
-      const response = await fetchWithAuth(`/monitors${qs ? `?${qs}` : ''}`);
-      if (!response.ok) throw new Error(stableT('longTail.monitors.NetworkMonitorList.errors.fetchMonitors'));
-      const data = await response.json();
-      setMonitors(data.data ?? []);
+      // No page and no limit: the API sends every check that matches.
+      const response = await fetchWithAuth(`/monitors?${query}`);
+      const data = await response.json().catch(() => null);
+      if (seq !== readSeq.current) return;
+      if (!response.ok) throw loadErrorFromStatus(response.status, data);
+      if (!Array.isArray(data?.data)) throw new Error('No list in the answer of /monitors');
+      setLoaded({ question, rows: data.data });
+      setFailed(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.monitors.NetworkMonitorList.errors.generic'));
-    } finally {
-      setLoading(false);
+      if (seq !== readSeq.current) return;
+      const error = loadErrorFromThrown(err);
+      if (error) setFailed({ question, error });
+      // After a refusal nothing that was read before stays.
+      if (error && !error.retryable) setLoaded(null);
     }
-  }, [filterAssetId, currentOrgId, filterType, filterStatus, stableT]);
+  }, [reads, query, question]);
+  // A refresh after an action reads the list as it is by then, not as it was when the action started.
+  const refetchMonitors = useRef(fetchMonitors);
+  refetchMonitors.current = fetchMonitors;
+  const live = useLive();
+  const refreshAfterAction = useCallback(() => {
+    if (live.current) void refetchMonitors.current();
+  }, [live]);
 
   useEffect(() => {
-    fetchMonitors();
+    void fetchMonitors();
   }, [fetchMonitors]);
 
-  const handleCheck = async (monitorId: string) => {
-    setActionLoading(monitorId);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/monitors/${monitorId}/check`, { method: 'POST' }),
-        successMessage: t('longTail.monitors.NetworkMonitorList.messages.checkQueued'),
-        errorFallback: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck')
-      });
-      setTimeout(() => fetchMonitors(), 3000);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck') });
-    } finally {
-      setActionLoading(null);
-    }
-  };
+  const answered = loaded?.question === question;
+  const monitors = answered ? loaded.rows : NO_MONITORS;
+  const loadError = failed?.question === question ? failed.error : null;
+
+  // The checks carry the id of their asset only. Its name and site come from the
+  // assets of the organization; without them the row still opens the asset.
+  const checksAssets = monitors.some((monitor) => monitor.assetId !== null);
+  useEffect(() => {
+    if (!checksAssets || !currentOrgId) return;
+    let live = true;
+    void (async () => {
+      const params = new URLSearchParams({ orgId: currentOrgId, includeUnconfigured: 'true' });
+      const response = await fetchWithAuth(`/monitoring/assets?${params.toString()}`);
+      const body = response.ok ? await response.json() : null;
+      if (live && Array.isArray(body?.data)) setCheckedAssets(new Map((body.data as CheckedAsset[]).map((asset) => [asset.id, asset])));
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [checksAssets, currentOrgId]);
+
+  const openDetail = useCallback((check: NetworkMonitor) => setDetail({ check, orgId: currentOrgId }), [currentOrgId]);
+  const columns = useMemo(
+    () => networkCheckColumns({ t, assets: checkedAssets, sites: sites ?? [], onOpen: openDetail }),
+    [t, checkedAssets, sites, openDetail],
+  );
+
+  // The server has applied the type and the status; the search is over all rows it sent.
+  const matches = useCallback((check: NetworkMonitor, { search }: ListQueryState) => {
+    const needle = search.trim().toLowerCase();
+    return needle === '' || [check.name, check.target, check.assetId && checkedAssetName(checkedAssets.get(check.assetId))]
+      .some((text) => text?.toLowerCase().includes(needle));
+  }, [checkedAssets]);
+
+  const targetOf = (ids: string[]) => monitors.find(({ id }) => id === ids[0]);
+  const actions: ObjectAction<NetworkMonitor, never>[] = [
+    {
+      id: 'check',
+      label: t('longTail.monitors.NetworkMonitorList.actions.runCheckNow'),
+      accessibleName: (check) => t('longTail.monitors.NetworkMonitorList.actions.runCheckNowNamed', { name: check.name }),
+      permission: 'devices:execute',
+      primary: true,
+      surfaces: ['row'],
+      visibleFor: mayRunNow,
+      appliesTo: (check) => (queueing === check.id ? { reason: t('states.processing') } : true),
+      run: async (targets) => {
+        const check = targets.mode === 'ids' ? targetOf(targets.ids) : undefined;
+        if (!check) return;
+        setQueueing(check.id);
+        try {
+          await runAction({
+            request: () => fetchWithAuth(`/monitors/${check.id}/check`, { method: 'POST' }),
+            successMessage: t('longTail.monitors.NetworkMonitorList.messages.checkQueued'),
+            errorFallback: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck'),
+          });
+          setTimeout(refreshAfterAction, 3000);
+        } finally {
+          setQueueing(null);
+        }
+      },
+    },
+    {
+      id: 'details',
+      label: t('longTail.monitors.NetworkMonitorList.actions.viewDetails'),
+      surfaces: ['row'],
+      appliesTo: () => true,
+      run: async (targets) => {
+        const check = targets.mode === 'ids' ? targetOf(targets.ids) : undefined;
+        if (check) openDetail(check);
+      },
+    },
+  ];
 
   const newCheck = () => void navigateTo(`/alerts/monitors/new#kind=network_check${filterAssetId ? `&assetId=${encodeURIComponent(filterAssetId)}` : ''}`);
 
+  if (!mayRead) {
+    if (orgScope.status === 'error') return <OrgLoadFailedState error={orgScope.error} />;
+    if (orgScope.status === 'loading') {
+      return <LoadingState layout="block" label={t('longTail.monitors.NetworkMonitorList.loading')} testId="network-monitors-loading" />;
+    }
+    return <OrgRequiredState description={t('networkAssets:pages.chooseOrgForTab')} />;
+  }
+
+  // The server leaves out what does not match, so no row at all can be the filter's doing. With
+  // another filter set, the site alone is not why the list is empty.
+  const narrowed = filterType !== null || filterStatus !== null || filterState.search !== '';
+  const otherFilters = narrowed || filterAssetId !== null;
+  const empty = siteId ? (
+    <EmptyState
+      size="sm"
+      testId="network-monitors-site-empty"
+      title={otherFilters
+        ? t('longTail.monitors.NetworkMonitorList.emptySite.filteredTitle')
+        : t('longTail.monitors.NetworkMonitorList.emptySite.title')}
+      description={otherFilters ? undefined : t('longTail.monitors.NetworkMonitorList.emptySite.hint')}
+      action={onClearSite && (
+        <button type="button" onClick={onClearSite} className="rounded-md border px-3 text-sm font-medium hover:bg-muted">
+          {t('shared.siteScope.remove')}
+        </button>
+      )}
+    />
+  ) : narrowed ? (
+    <NoMatchState object={t('stateParts.objects.networkChecks')} testId="network-monitors-no-match" onClearFilters={filterState.clearFilters} />
+  ) : (
+    <EmptyState
+      size="sm"
+      testId="network-monitors-empty"
+      title={t('longTail.monitors.NetworkMonitorList.empty.prefix')}
+      action={mayCreate && (
+        <button type="button" onClick={newCheck} className="text-sm text-primary underline-offset-2 hover:underline">
+          {t('longTail.monitors.NetworkMonitorList.empty.action')}
+        </button>
+      )}
+    />
+  );
+
+  const failure = loadError && (
+    <LoadErrorState
+      error={loadError}
+      onRetry={() => void fetchMonitors()}
+      title={t('longTail.monitors.NetworkMonitorList.errors.fetchMonitors')}
+      testId="network-monitors-load-error"
+    />
+  );
+  const source: ListSource<NetworkMonitor, never> = {
+    kind: 'static', whole: true, rows: monitors, supports, matches,
+    loading: !answered,
+    error: answered ? null : loadError,
+    staleError: answered ? loadError : null,
+    onRetry: fetchMonitors,
+  };
+
   return (
     <div className="space-y-4">
-      {currentOrgId && !filterAssetId && (
-        <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={fetchMonitors} />
+      {/* Counts and converts the whole organization, so not beside a list narrowed to one asset or site. */}
+      {currentOrgId && !filterAssetId && !siteId && (
+        <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={refreshAfterAction} />
       )}
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {filterAssetId && (
         <div className="flex items-center justify-between rounded-md border bg-muted/20 px-4 py-2 text-sm">
           <span className="text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.assetFilter')}</span>
           <button
             type="button"
-            onClick={() => setFilterAssetId(null)}
+            onClick={() => {
+              setFilterAssetId(null);
+              onClearAsset?.();
+            }}
             className="text-primary underline-offset-2 hover:underline"
           >
             {t('common:actions.clear')}
@@ -178,168 +266,61 @@ export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps)
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            <option value="">{t('longTail.monitors.NetworkMonitorList.filters.allTypes')}</option>
-            <option value="icmp_ping">{t('longTail.monitors.NetworkMonitorList.types.icmpPing')}</option>
-            <option value="tcp_port">{t('longTail.monitors.NetworkMonitorList.types.tcpPort')}</option>
-            <option value="http_check">{t('longTail.monitors.NetworkMonitorList.types.httpCheck')}</option>
-            <option value="dns_check">{t('longTail.monitors.NetworkMonitorList.types.dnsCheck')}</option>
-          </select>
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            <option value="">{t('longTail.monitors.NetworkMonitorList.filters.allStatus')}</option>
-            <option value="online">{t('common:states.online')}</option>
-            <option value="offline">{t('common:states.offline')}</option>
-            <option value="degraded">{t('longTail.monitors.NetworkMonitorList.status.degraded')}</option>
-            <option value="unknown">{t('common:states.unknown')}</option>
-          </select>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchMonitors}
-            className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            {t('common:actions.refresh')}
-          </button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void fetchMonitors()}
+          className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('common:actions.refresh')}
+        </button>
+        {mayCreate && (
           <button
             type="button"
             onClick={newCheck}
             className="flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             {t('longTail.monitors.NetworkMonitorList.actions.newCheck')}
           </button>
-        </div>
+        )}
       </div>
 
-      <div className="overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('common:labels.name')}</th>
-              <th className="px-4 py-3">{t('common:labels.type')}</th>
-              <th className="px-4 py-3">{t('longTail.monitors.NetworkMonitorList.headers.target')}</th>
-              <th className="px-4 py-3">{t('longTail.monitors.NetworkMonitorList.headers.monitor')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('longTail.monitors.NetworkMonitorList.headers.response')}</th>
-              <th className="px-4 py-3">{t('longTail.monitors.NetworkMonitorList.headers.interval')}</th>
-              <th className="px-4 py-3">{t('longTail.monitors.NetworkMonitorList.headers.lastChecked')}</th>
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {loading && monitors.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.loading')}</td>
-              </tr>
-            ) : monitors.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  {t('longTail.monitors.NetworkMonitorList.empty.prefix')}{' '}
-                  <button
-                    type="button"
-                    onClick={newCheck}
-                    className="text-primary underline-offset-2 hover:underline"
-                  >
-                    {t('longTail.monitors.NetworkMonitorList.empty.action')}
-                  </button>
-                </td>
-              </tr>
-            ) : (
-              monitors.map((monitor) => {
-                const TypeIcon = typeIcons[monitor.monitorType] ?? Activity;
-                const sc = statusConfig[monitor.lastStatus] ?? statusConfig.unknown;
-                const StatusIcon = sc.icon;
-                const isLoadingAction = actionLoading === monitor.id;
+      <ObjectList<NetworkMonitor, never>
+        listId="network-checks"
+        hashPrefix={CHECKS_HASH_PREFIX}
+        label={t('longTail.monitors.NetworkMonitorList.regionLabel')}
+        object={t('stateParts.objects.networkChecks')}
+        columns={columns}
+        defaultColumns={CHECK_COLUMNS}
+        source={source}
+        sourceKey={JSON.stringify([currentOrgId, filterAssetId, siteId ?? null])}
+        filterState={filterState}
+        getRowId={(check) => check.id}
+        getRowLabel={(check) => check.name}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(list) => (
+          <FilterBar
+            state={list}
+            fields={fields}
+            supports={supports}
+            advanced={false}
+            search={{ scope: t('longTail.monitors.NetworkMonitorList.searchPlaceholder'), wait: false }}
+            testId="network-checks-filter"
+          />
+        )}
+        states={{ empty, error: failure, timeout: failure, forbidden: failure }}
+        testId="network-checks"
+      />
 
-                return (
-                  <tr
-                    key={monitor.id}
-                    className={`transition hover:bg-muted/40 ${!monitor.isActive ? 'opacity-60' : ''}`}
-                  >
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setDetailMonitorId(monitor.id)}
-                        className="text-sm font-medium text-primary hover:underline text-left"
-                      >
-                        {monitor.name}
-                      </button>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <TypeIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span className="text-sm">{typeLabelKeys[monitor.monitorType] ? t(/* i18n-dynamic */ typeLabelKeys[monitor.monitorType]) : monitor.monitorType}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm font-mono text-muted-foreground max-w-[200px] truncate" title={monitor.target}>
-                      {monitor.target}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {monitor.managedByMonitorId
-                        ? <a data-testid="network-check-open-monitor" href={`/alerts/monitors/${monitor.managedByMonitorId}`} className="text-primary hover:underline">{t('longTail.monitors.NetworkMonitorList.headers.openMonitor')}</a>
-                        : <span data-testid="network-check-not-converted" className="rounded-full bg-warning/15 px-2 py-0.5 text-xs">{t('longTail.monitors.NetworkMonitorList.notConverted')}</span>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${sc.color}`}>
-                        <StatusIcon className="h-3 w-3" />
-                        {t(/* i18n-dynamic */ sc.labelKey)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {monitor.lastResponseMs != null ? `${Math.round(monitor.lastResponseMs)}ms` : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatInterval(monitor.pollingInterval)}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatRelativeTime(monitor.lastChecked, t)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCheck(monitor.id)}
-                          disabled={isLoadingAction}
-                          className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
-                          title={t('longTail.monitors.NetworkMonitorList.actions.runCheckNow')}
-                        >
-                          {isLoadingAction ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDetailMonitorId(monitor.id)}
-                          className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-                          title={t('longTail.monitors.NetworkMonitorList.actions.viewDetails')}
-                        >
-                          <Settings className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {detailMonitorId && (
+      {detail && detail.orgId === currentOrgId && (
         <MonitorDetailModal
-          monitorId={detailMonitorId}
-          onClose={() => setDetailMonitorId(null)}
-          onUpdated={fetchMonitors}
+          monitorId={detail.check.id}
+          mayCheck={mayCheck && mayRunNow(detail.check)}
+          onClose={() => setDetail(null)}
+          onUpdated={refreshAfterAction}
         />
       )}
     </div>

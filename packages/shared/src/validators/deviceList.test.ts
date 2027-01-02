@@ -63,10 +63,10 @@ describe('deviceListQuerySchema', () => {
     expect(s('nope')).toBe(false);
     expect(s('attention')).toBe(false);
   });
-  it('rejects 4 includes and accepts 3', () => {
+  it('takes 8 projections, not 9', () => {
     const inc = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `p${i}` }));
-    expect(deviceListQuerySchema.safeParse({ ...base, include: inc(3) }).success).toBe(true);
-    expect(deviceListQuerySchema.safeParse({ ...base, include: inc(4) }).success).toBe(false);
+    expect(deviceListQuerySchema.safeParse({ ...base, include: inc(8) }).success).toBe(true);
+    expect(deviceListQuerySchema.safeParse({ ...base, include: inc(9) }).success).toBe(false);
   });
   it('fails on a 10,000-deep filter without throwing', () => {
     const payload = { ...base, filter: deep(10000) };

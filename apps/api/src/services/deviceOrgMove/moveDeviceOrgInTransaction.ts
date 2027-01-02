@@ -160,6 +160,8 @@ export interface MoveDeviceOrgResult {
   alertChildRewrite: AlertChildOrgRewriteCounts | null;
   /** #3257 W05 — custom-field values re-pointed / dropped. */
   customFieldRehome: { rehomed: number; dropped: number };
+  /** Memberships in static groups that ended: nothing brings them back, unlike a dynamic group's rule. */
+  staticGroupMembershipsRemoved: number;
   /**
    * #7900 W02 — ticket links the move deleted. The caller passes them to
    * scheduleTicketLinkRemovalNotes once the move is final (never from inside
@@ -338,8 +340,15 @@ export async function moveDeviceOrgInTransaction(
   // Values under PARTNER-WIDE definitions need no re-home while the move
   // stays inside one partner; a cross-partner move (system scope only)
   // loses that visibility too and drops them by the same rule.
-  const [customFieldMove] = await tx.execute<{ rehomed: number; dropped: number }>(
-    sql`SELECT rehomed, dropped
+  //
+  // The same read counts the static group memberships, which end with the move
+  // and which no rule brings back: the trigger on the devices UPDATE deletes them.
+  const [customFieldMove] = await tx.execute<{ rehomed: number; dropped: number; static_groups: number }>(
+    sql`SELECT rehomed, dropped,
+               (SELECT count(*)::int
+                  FROM device_group_memberships m
+                  JOIN device_groups g ON g.id = m.group_id
+                 WHERE m.device_id = ${deviceId}::uuid AND g.type = 'static') AS static_groups
           FROM public.breeze_rehome_device_custom_field_values(
             ${deviceId}::uuid, ${targetOrgId}::uuid)`,
   );
@@ -347,6 +356,7 @@ export async function moveDeviceOrgInTransaction(
     rehomed: Number(customFieldMove?.rehomed ?? 0),
     dropped: Number(customFieldMove?.dropped ?? 0),
   };
+  const staticGroupMembershipsRemoved = Number(customFieldMove?.static_groups ?? 0);
 
   // #4622 — a manual asset is org-scoped hand-entered inventory bound to
   // this device by the composite FK (linked_device_id, org_id) ->
@@ -1574,6 +1584,7 @@ export async function moveDeviceOrgInTransaction(
     currencyGuard,
     alertChildRewrite,
     customFieldRehome,
+    staticGroupMembershipsRemoved,
     removedTicketLinks,
     expiredElevationRequests,
     removedConfigPolicyAssignments,

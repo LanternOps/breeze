@@ -82,8 +82,9 @@ type Session = {
   putAway(): Promise<void>;
   join(ticketId: string, opts?: { takeover?: boolean; switchTicket?: boolean }): Promise<void>;
   leave(): Promise<void>;
-  send(ticketId: string, content: string, isPublic: boolean): Promise<void>;
-  upload(ticketId: string, file: File): Promise<void>;
+  /** `toastText`: see `runAction`; the open ticket names itself once it is no longer on screen. */
+  send(ticketId: string, content: string, isPublic: boolean, toastText?: (message: string) => string): Promise<void>;
+  upload(ticketId: string, file: File, toastText?: (message: string) => string): Promise<void>;
   attachmentFile(ticketId: string, key: string): File | undefined;
   removeAttachment(ticketId: string, key: string): void;
   dismissSend(ticketId: string, key: string): void;
@@ -384,7 +385,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     set({ pendingSends: { ...get().pendingSends, [ticketId]: sends.filter(s => s.key !== key || s.status !== 'error') } });
   },
 
-  async send(ticketId, content, isPublic) {
+  async send(ticketId, content, isPublic, toastText) {
     const owner = generation;
     const key = localKey();
     const items = get().attachments[ticketId] ?? [];
@@ -400,6 +401,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify(payload) }),
         errorFallback: i18n.t('tickets:ticketWorkbench.toast.replyFailed'),
+        toastText,
         onUnauthorized,
       });
     } catch (err) {
@@ -429,7 +431,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     else reconcile();
   },
 
-  async upload(ticketId, file) {
+  async upload(ticketId, file, toastText) {
     const items = () => get().attachments[ticketId] ?? [];
     const retry = items().find(a => a.status === 'error' && files.get(a.key) === file);
     const key = retry?.key ?? localKey();
@@ -449,6 +451,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       const result = await runAction<{ data?: { id?: string } }>({
         request: () => fetchWithAuth(`/tickets/${ticketId}/attachments`, { method: 'POST', body: form }),
         errorFallback: i18n.t('tickets:ticketWorkbench.toast.attachmentFailed'),
+        toastText,
         suppressErrorToast: (status, code) => permanentAttachmentRejection(status, code) !== null,
         onUnauthorized,
       });

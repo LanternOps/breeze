@@ -129,6 +129,48 @@ describe('combineExclusionReason — spec §5 W04 exclusion list', () => {
     expect(combineExclusionReason(row({ config: { ...CONFIG, ...extra } }))).toBe('config_org_specific');
   });
 
+  it('a report whose selection cannot be read is excluded as config_invalid', () => {
+    const selection = { version: 1, columns: ['severity', 'title'] };
+    expect(combineExclusionReason(row({ config: { ...CONFIG, selection } }))).toBeNull();
+    expect(combineExclusionReason(row({ config: { ...CONFIG, selection: { ...selection, columns: ['nope'] } } }))).toBe('config_invalid');
+    expect(combineExclusionReason(row({ config: { ...CONFIG, selection: null } }))).toBe('config_invalid');
+    // A type that takes no selection fails every run that holds one.
+    expect(combineExclusionReason(row({ type: 'executive_summary', config: { ...CONFIG, selection } }))).toBe('config_invalid');
+  });
+
+  describe('a report with an unapplied rule', () => {
+    const critical = [{ id: 'f1', logic: 'and', field: 'severity', operator: 'is', value: 'critical' }];
+    const filter = { operator: 'AND', conditions: [{ field: 'severity', operator: 'equals', value: 'critical' }] };
+
+    it.each([
+      ['a builder rule', { filterConditions: critical }],
+      ['a severity only in legacyFilters', { legacyFilters: { severity: ['critical'] } }],
+      ['a data source severity', { dataSource: { type: 'alerts', severity: 'critical' } }],
+      ['a rule beside a choice of columns', { filterConditions: critical, selection: { version: 1, columns: ['title'] } }],
+    ])('is not offered: %s', (_label, extra) => {
+      expect(combineExclusionReason(row({ config: { ...CONFIG, ...extra } }))).toBe('filter_not_applied');
+    });
+
+    it('is not taken into the group that it would now match', () => {
+      const plain = [row({ orgId: 'org-a' }), row({ orgId: 'org-b' })];
+      const ruled = row({ orgId: 'org-c', config: { ...CONFIG, legacyFilters: { severity: ['critical'] } } });
+      const groups = groupCombineRows([...plain, ruled]);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]!.rows.map((k) => k.row.id)).toEqual(plain.map((r) => r.id));
+    });
+
+    it('is offered once the rules are applied or removed', () => {
+      expect(combineExclusionReason(row({ config: { ...CONFIG, filterConditions: critical, selection: { version: 1, filter } } }))).toBeNull();
+      expect(combineExclusionReason(row({ config: { ...CONFIG, selection: { version: 1, filter } } }))).toBeNull();
+      expect(combineExclusionReason(row({ config: { ...CONFIG, filters: { severity: ['critical'] }, legacyFilters: { severity: ['critical'] } } }))).toBeNull();
+      expect(combineExclusionReason(row({ config: { ...CONFIG, filterConditions: [], legacyFilters: {} } }))).toBeNull();
+    });
+
+    it('is not asked about on a type without a filter of its own', () => {
+      expect(combineExclusionReason(row({ type: 'executive_summary', config: { ...CONFIG, filterConditions: critical } }))).toBeNull();
+    });
+  });
+
   it('accepts an ordinary org-owned weekly report', () => {
     expect(combineExclusionReason(row())).toBeNull();
   });
@@ -146,6 +188,28 @@ describe('groupCombineRows', () => {
 
   it('never groups two duplicates inside ONE org', () => {
     expect(groupCombineRows([row({ orgId: 'org-a' }), row({ orgId: 'org-a' })])).toEqual([]);
+  });
+});
+
+describe('partner-wide groups in Combine (#13138 ruling R1)', () => {
+  const PARTNER_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const ORG_GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const partnerGroupIds = new Set([PARTNER_GROUP]);
+  const scoped = (groupId: string) => ({ ...CONFIG, filters: { groupIds: [groupId] } });
+
+  it('rows sharing a partner group combine; an org group stays config_org_specific', () => {
+    const a = row({ orgId: 'org-a', type: 'device_inventory', config: scoped(PARTNER_GROUP) });
+    const b = row({ orgId: 'org-b', type: 'device_inventory', config: scoped(PARTNER_GROUP) });
+    const groups = groupCombineRows([a, b], { partnerGroupIds });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.rows.map((k) => k.row.id).sort()).toEqual([a.id, b.id].sort());
+
+    expect(combineExclusionReason(row({ type: 'device_inventory', config: scoped(ORG_GROUP) }), { partnerGroupIds }))
+      .toBe('config_org_specific');
+    // Without the set, a partner group is refused like any group.
+    expect(combineExclusionReason(row({ type: 'device_inventory', config: scoped(PARTNER_GROUP) })))
+      .toBe('config_org_specific');
+    expect(groupCombineRows([a, b])).toEqual([]);
   });
 });
 
@@ -169,8 +233,9 @@ describe('planGroupAdoption', () => {
 
   it('sorts orgs by name, takes the series config from the newest-updated adopted row, suggests the most common name', () => {
     // filterConditions ids are not part of the key but ARE kept in the stored
-    // config, so they identify which row the series config was taken from.
-    const fc = (id: string) => [{ id, logic: 'and', field: 'severity', operator: 'is', value: 'critical' }];
+    // config, so they identify which row the series config was taken from. A rule
+    // without a value was never a filter.
+    const fc = (id: string) => [{ id, logic: 'and', field: 'severity', operator: 'is', value: '' }];
     const a = row({ orgId: 'org-a', orgName: 'Zulu', name: 'Weekly alerts', config: { ...CONFIG, filterConditions: fc('f-zulu') }, updatedAt: new Date('2026-09-10T00:00:00Z') });
     const b = row({ orgId: 'org-b', orgName: 'Alpha', name: 'Alerts', config: { ...CONFIG, filterConditions: fc('f-alpha') }, updatedAt: new Date('2026-09-11T00:00:00Z') });
     const c = row({ orgId: 'org-c', orgName: 'Mike', name: 'Weekly alerts', config: { ...CONFIG, filterConditions: fc('f-mike') } });

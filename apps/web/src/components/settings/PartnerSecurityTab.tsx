@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { InheritableSecuritySettings, IpAllowlistStatus, SecurityLimitKey } from '@breeze/shared';
 import { SECURITY_LIMIT_BOUNDS, SECURITY_LIMIT_KEYS, isValidSecurityLimit } from '@breeze/shared';
 import { Trans, useTranslation } from 'react-i18next';
@@ -5,6 +6,8 @@ import '@/lib/i18n';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: InheritableSecuritySettings;
@@ -75,6 +78,7 @@ export function displayIp(ip: string): string {
 
 export default function PartnerSecurityTab({ data, onChange, status, statusUnavailable, serverErrors }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableSecuritySettings>) =>
     onChange({ ...data, ...patch });
 
@@ -105,6 +109,11 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
   };
 
   const list = data.ipAllowlist ?? [];
+  // The box as typed (a new line, a space), shown for as long as it still says
+  // what the draft holds; any other change to the list shows the list.
+  const [allowlistText, setAllowlistText] = useState<string | null>(null);
+  const shownAllowlist =
+    allowlistText !== null && parseAllowlistInput(allowlistText).join('\n') === list.join('\n') ? allowlistText : list.join('\n');
   const currentIp = status?.currentIp ?? null;
   const alreadyListed = currentIp ? list.includes(currentIp) : true;
 
@@ -115,6 +124,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <div className="space-y-2">
           <label htmlFor={SECURITY_LIMIT_FIELD_IDS.minLength} className="text-sm font-medium">{t('partnerSecurity.minimumLength')}</label>
           <input
+            disabled={locked}
             id={SECURITY_LIMIT_FIELD_IDS.minLength}
             type="number"
             value={data.minLength ?? ''}
@@ -130,6 +140,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <div className="space-y-2">
           <label htmlFor="partner-security-complexity" className="text-sm font-medium">{t('partnerSecurity.complexity')}</label>
           <select
+            disabled={locked}
             id="partner-security-complexity"
             value={data.complexity ?? ''}
             onChange={e => set({ complexity: (e.target.value || undefined) as InheritableSecuritySettings['complexity'] })}
@@ -145,6 +156,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <div className="space-y-2">
           <label htmlFor={SECURITY_LIMIT_FIELD_IDS.expirationDays} className="text-sm font-medium">{t('partnerSecurity.expiration')}</label>
           <input
+            disabled={locked}
             id={SECURITY_LIMIT_FIELD_IDS.expirationDays}
             type="number"
             value={data.expirationDays ?? ''}
@@ -159,6 +171,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <div className="space-y-2">
           <FieldLabel htmlFor={SECURITY_LIMIT_FIELD_IDS.sessionTimeout} fieldId="security.sessionTimeout">{t('partnerSecurity.sessionTimeout')}</FieldLabel>
           <input
+            disabled={locked}
             id={SECURITY_LIMIT_FIELD_IDS.sessionTimeout}
             type="number"
             value={data.sessionTimeout ?? ''}
@@ -175,6 +188,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <div className="space-y-2">
           <label htmlFor={SECURITY_LIMIT_FIELD_IDS.maxSessions} className="text-sm font-medium">{t('partnerSecurity.maxSessions')}</label>
           <input
+            disabled={locked}
             id={SECURITY_LIMIT_FIELD_IDS.maxSessions}
             type="number"
             value={data.maxSessions ?? ''}
@@ -186,19 +200,9 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           {limitErrorText('maxSessions')}
         </div>
 
-        <div className="space-y-1 self-end pb-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                checked={data.requireMfa ?? false}
-                onChange={e => set({ requireMfa: e.target.checked })}
-                className="h-4 w-4 rounded border"
-              />
-              <span className="text-sm font-medium">{t('partnerSecurity.requireMfa')}</span>
-            </label>
-            <SettingBadge fieldId="security.requireMfa" />
-          </div>
+        <div className="space-y-2">
+          <FieldLabel htmlFor="partner-security-require-mfa" fieldId="security.requireMfa">{t('partnerSecurity.requireMfa')}</FieldLabel>
+          <OrgChoiceSelect disabled={locked} id="partner-security-require-mfa" value={data.requireMfa} onChange={requireMfa => set({ requireMfa })} />
           <InheritanceLine fieldId="security.requireMfa" />
         </div>
 
@@ -206,6 +210,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <label htmlFor="partner-security-idp-step-up" className="flex items-center gap-3">
               <input
+                disabled={locked}
                 id="partner-security-idp-step-up"
                 data-testid="partner-security-idp-step-up"
                 type="checkbox"
@@ -240,13 +245,13 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         )}
 
         <textarea
+          disabled={locked}
           id="partner-security-ip-allowlist"
           aria-describedby="partner-security-ip-allowlist-help"
-          value={list.join('\n')}
+          value={shownAllowlist}
           onChange={e => {
+            setAllowlistText(e.target.value);
             const lines = parseAllowlistInput(e.target.value);
-            // Explicit [] (not undefined): the API keeps the stored list when
-            // the key is omitted, so clearing must send the empty array.
             set({ ipAllowlist: lines });
           }}
           rows={4}
@@ -261,7 +266,7 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           {currentIp && (
             <button
               type="button"
-              disabled={alreadyListed}
+              disabled={locked || alreadyListed}
               className="text-xs font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
               onClick={() => {
                 if (!list.includes(currentIp)) {

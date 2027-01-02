@@ -41,7 +41,7 @@ The steps for moving the agent API and MinIO to HTTPS are the same as for restor
 
 Storage keys that devices received before backups used storage sessions keep working until you disable them with your storage provider. Breeze lists every such key until there is evidence it no longer works.
 
-Open **Configuration Policies**, choose a policy with a **Backup** feature, and look at the **Destination** section. While any key needs attention, a card titled **Replace and disable the storage keys used before &lt;date&gt;** lists each one with the destination it belongs to.
+Open **Fleet → Config Policies**, choose a policy with a **Backup** feature, and look at the **Destination** section. While any key needs attention, a card titled **Replace and disable the storage keys used before &lt;date&gt;** lists each one with the destination it belongs to.
 
 <Steps>
 1. **Create a new key** with your storage provider for the same bucket. Give it only the permissions Breeze needs on that bucket: read, write, delete and list objects, and multipart uploads.

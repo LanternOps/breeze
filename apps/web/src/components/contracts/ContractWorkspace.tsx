@@ -3,10 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { setHashParams } from '@/lib/useHashParam';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
+import { isSignedAgreementsAnchor } from '../agreements/signedAgreementsAnchor';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -15,11 +20,13 @@ import {
   type ContractDetail as ContractDetailData,
 } from '../../lib/api/contracts';
 import { listContractDocuments, type ContractDocument } from '../../lib/api/contractDocuments';
-import { StatusPill } from '../billing/shared/StatusPill';
+import { RecordPage, type RecordAction, type RecordStatus } from '../shared/record';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { PageHeader } from '../shared/PageHeader';
 import HashLink from '@/components/shared/HashLink';
+import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
-import { usePageItemName } from '../layout/usePageItemName';
 import { showToast } from '../shared/Toast';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -30,72 +37,103 @@ interface Props {
 }
 
 export default function ContractWorkspace({ contractId }: Props) {
-  const { t } = useTranslation('billing');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const isNew = contractId === 'new';
-  const { can } = usePermissions();
-  const canWrite = can('contracts', 'write');
-  const canSendAgreement = can('agreements', 'send') && can('agreements', 'write');
+  // Another id is another page: nothing typed, open or still under way passes to it.
+  return contractId === 'new' ? <NewContract /> : <ContractRecord key={contractId} contractId={contractId} />;
+}
 
-  // Deep-linked org for the create form (e.g. `/contracts/new#orgId=…`), adopted
-  // post-mount to avoid SSR hydration mismatches (#2421). Only meaningful when
-  // `isNew`; harmless otherwise.
+/** The create form: there is no record yet, so none of the record's page either. */
+function NewContract() {
+  const { t } = useTranslation('billing');
+  // Deep-linked org (e.g. `/contracts/new#orgId=…`), adopted post-mount to avoid
+  // SSR hydration mismatches (#2421).
   const [presetOrgId] = useHashState<string | undefined>(
     undefined,
     (h) => new URLSearchParams(h).get('orgId') ?? undefined,
   );
+  // A new contract starts with the organization chosen at the top of the page.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  return (
+    <div className="space-y-4" data-testid="contract-workspace">
+      <div>
+        <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
+        <PageHeader title={t('contracts.contractWorkspace.newContract')} headingTestId="contract-workspace-title" />
+      </div>
+      <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
+    </div>
+  );
+}
+
+function ContractRecord({ contractId }: Props) {
+  const { t } = useTranslation('billing');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const { can } = usePermissions();
+  const canWrite = can('contracts', 'write');
+  const canSendAgreement = can('agreements', 'send') && can('agreements', 'write');
 
   const [detail, setDetail] = useState<ContractDetailData | null>(null);
-  usePageItemName(detail?.contract.name);
   useRecordPageContext(detail ? { kind: 'contract', id: detail.contract.id, orgId: detail.contract.orgId, label: detail.contract.name } : null);
-  const [loading, setLoading] = useState(!isNew);
-  const [error, setError] = useState<string>();
+  const [status, setStatus] = useState<RecordStatus>('loading');
+  const [refreshFailed, setRefreshFailed] = useState(false);
   // Active contracts are read-mostly; an explicit toggle reveals the editor.
-  const [editing, setEditing] = useState(false);
+  // `#edit=1`, so a reload and a link keep it. An anchor of this page
+  // (`#signed-agreements`, with or without the keys of a list) is no change of state: the editor stays as it is.
+  const editingRef = useRef(false);
+  const [editing, setEditing] = useHashState(false, (hash) => (
+    isSignedAgreementsAnchor(hash) ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+  ));
+  editingRef.current = editing;
+  const toggleEditing = () => {
+    setEditing(!editing);
+    writeHashFlag('edit', !editing);
+  };
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
   // retrigger the mount effect.
-  // Holds the id of the contract currently on screen, so a `contractId` prop
-  // change is treated as a fresh first load rather than a background refresh.
-  const shownIdRef = useRef<string | null>(null);
-  shownIdRef.current = detail?.contract.id ?? null;
+  const shownRef = useRef(false);
+  shownRef.current = detail !== null;
   // Sequence guard: overlapping refreshes (two quick autosaves) must not let a
   // slower, older response overwrite a newer one.
   const loadSeqRef = useRef(0);
 
-  // First load shows the full-page spinner / error state. Once a detail is on
-  // screen, a refetch is a background refresh (#9305): keep the tree mounted
-  // (focus, the editor's per-field "Saved" cue), swap in the new detail on
-  // arrival, and report a failure as a toast rather than replacing the page.
+  // First load shows the loading / failed state. Once a detail is on screen, a
+  // refetch is a background refresh (#9305): keep the tree mounted (focus, the
+  // editor's per-field "Saved" cue), swap in the new detail on arrival, and let the
+  // page say that a refresh failed rather than replacing it.
   const load = useCallback(async () => {
-    if (isNew) { setLoading(false); return; }
-    if (!contractId) { setError(stableT('contracts.contractWorkspace.errors.missingContractId')); setLoading(false); return; }
-    const background = shownIdRef.current === contractId;
+    if (!contractId) {
+      setStatus({ kind: 'error', message: stableT('contracts.contractWorkspace.errors.missingContractId'), retryable: false });
+      return;
+    }
+    const background = shownRef.current;
     const seq = ++loadSeqRef.current;
-    const fail = (message: string) => {
-      if (background) showToast({ type: 'error', message });
-      else setError(message);
+    const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')) => {
+      if (seq !== loadSeqRef.current || !failure) return;
+      if (!background) { setStatus(failure); return; }
+      // The notice stands above the record; someone at work further down sees the toast.
+      setRefreshFailed(true);
+      showToast({ type: 'error', message });
     };
     try {
-      if (!background) { setLoading(true); setError(undefined); }
+      if (!background) setStatus('loading');
       const res = await getContract(contractId);
       if (seq !== loadSeqRef.current) return;
       if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 404) { fail(stableT('contracts.contractWorkspace.errors.notFound')); return; }
-      if (!res.ok) throw new Error(stableT('contracts.contractWorkspace.errors.loadContract'));
-      const body = (await res.json().catch(() => null)) as { data: ContractDetailData } | null;
-      if (!body) throw new Error(stableT('contracts.contractWorkspace.errors.loadContract'));
+      if (!res.ok) {
+        const gone = res.status === 404 ? stableT('contracts.contractWorkspace.errors.notFound') : undefined;
+        failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)), gone);
+        return;
+      }
+      const body = (await res.json().catch(() => null)) as { data?: ContractDetailData } | null;
+      if (!body?.data?.contract) { failed({ kind: 'error', retryable: true }); return; }
       if (seq !== loadSeqRef.current) return;
       setDetail(body.data);
-      setError(undefined);
+      setStatus('ready');
+      setRefreshFailed(false);
     } catch (err) {
-      if (seq !== loadSeqRef.current) return;
-      fail(err instanceof Error ? err.message : stableT('contracts.contractWorkspace.errors.loadContract'));
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
     }
-  }, [isNew, contractId, stableT]);
+  }, [contractId, stableT]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -118,10 +156,12 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [sourceQuote, setSourceQuote] = useState<{ id: string; number: string } | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  // Bumped after a recording so the pill below re-reads the agreement list.
+  // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
+  // A request that was just sent stands under "Awaiting signature", a recorded one under "Signed".
+  const [agreementsView, setAgreementsView] = useState<StatusView>('signed');
   useEffect(() => {
-    if (isNew || !contractId) return;
+    if (!contractId) return;
     let cancelled = false;
     // try/catch around the WHOLE body, not `.catch()` on the call: the client
     // can throw synchronously (or, under a stubbed transport, return nothing at
@@ -143,151 +183,128 @@ export default function ContractWorkspace({ contractId }: Props) {
       }
     })();
     return () => { cancelled = true; };
-  }, [isNew, contractId, recordedTick]);
+  }, [contractId, recordedTick]);
 
-  if (isNew) {
-    return (
-      <div className="space-y-4" data-testid="contract-workspace">
-        <div>
-          <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
-          <h1 className="text-xl font-semibold" data-testid="contract-workspace-title">{t('contracts.contractWorkspace.newContract')}</h1>
-        </div>
-        {/* ContractEditor seeds its org select from presetOrgId in a useState
-            initializer, so it must remount when the hash-derived value arrives
-            post-mount (#2421) — otherwise the deep-linked org (the "New
-            contract" CTA on the org Contracts tab) is silently dropped and the
-            picker comes up empty. */}
-        <ContractEditor key={presetOrgId ?? 'new'} presetOrgId={presetOrgId} />
-      </div>
-    );
-  }
+  // The mark's link opens the signed view (SignedAgreementsPage follows the hash), but
+  // a browser reports no change when the page's address already ends in it.
+  const showSignedAgain = () => {
+    if (window.location.hash === '#signed-agreements') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  // An agreement was recorded or sent, or no answer came: both dialogs close, and the
+  // contract and its agreements are read again, so the page shows what is true.
+  const readAgreementsAgain = (view: StatusView) => {
+    setAgreementsView(view);
+    setRecordOpen(false);
+    setSendOpen(false);
+    // The list opens anew; what the one before was narrowed to would hide the new row.
+    setHashParams({ 'agreements.q': '', 'agreements.page': '', 'agreements.sort': '' });
+    setRecordedTick((n) => n + 1);
+    void load();
+  };
+  const pill = 'inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70';
+  const facts = (d: ContractDetailData) => {
+    // #10361: a quote with no agreement block files no executed document, so the
+    // agreement-derived link above is absent; fall back to the contract's own
+    // source_quote_id link (named by GET /contracts/:id). Same pill, same rule:
+    // a quote that was never numbered has nothing to name.
+    const fromQuote = sourceQuote ?? (d.sourceQuote?.quoteNumber ? { id: d.sourceQuote.id, number: d.sourceQuote.quoteNumber } : null);
+    return [
+      firstAgreement && (
+        <HashLink hash="signed-agreements" onClick={showSignedAgain} data-testid="contract-under-agreement-pill" className={pill}>
+          {t('agreements.contractPill.under', { template: firstAgreement.templateName, n: firstAgreement.templateVersionNumber })}
+        </HashLink>
+      ),
+      fromQuote && (
+        <a href={`/billing/quotes/${fromQuote.id}`} data-testid="contract-from-quote-pill" className={`${pill} shrink-0`}>
+          {t('agreements.contractPill.fromQuote', { number: fromQuote.number })}
+        </a>
+      ),
+    ].filter(Boolean);
+  };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16" data-testid="contract-workspace-loading">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
-  if (!detail) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive" data-testid="contract-workspace-error">
-        {error ?? t('contracts.contractWorkspace.errors.unavailable')}
-        <div>
-          <a href="/contracts" className="mt-3 inline-block rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted">
-            {t('contracts.contractWorkspace.backToContractsText')}
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  const { contract } = detail;
-  // #10361: a quote with no agreement block files no executed document, so the
-  // agreement-derived link above is absent; fall back to the contract's own
-  // source_quote_id link (named by GET /contracts/:id). Same pill, same rule:
-  // a quote that was never numbered has nothing to name.
-  const fromQuote = sourceQuote
-    ?? (detail.sourceQuote?.quoteNumber ? { id: detail.sourceQuote.id, number: detail.sourceQuote.quoteNumber } : null);
-  // Drafts always edit; active contracts read-mostly with an Edit toggle.
-  // A read-only viewer (no contracts:write) never sees the editor, even for a
-  // draft — the server enforces it too, this just hides the write affordance.
-  const showEditor = canWrite && (contract.status === 'draft' || editing);
+  const actions = ({ contract }: ContractDetailData): RecordAction<ContractDetailData>[] => {
+    const shared = { appliesTo: () => true as const, primary: true, surfaces: ['record' as const] };
+    const send = canSendAgreement && {
+      ...shared,
+      id: 'send-agreement',
+      label: t('agreements.signedPage.sendForSignature'),
+      testId: 'contract-send-agreement-open',
+      run: async () => setSendOpen(true),
+    };
+    const record = can('agreements', 'send') && {
+      ...shared,
+      id: 'record-signed',
+      label: t('agreements.signedPage.recordSigned'),
+      testId: 'contract-record-signed-open',
+      run: async () => setRecordOpen(true),
+    };
+    const edit = contract.status === 'active' && canWrite && {
+      ...shared,
+      id: 'edit',
+      label: editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit'),
+      testId: 'contract-edit-toggle',
+      run: async () => toggleEditing(),
+    };
+    // The first one is the button in front, the others stand under More: the way
+    // out of an open editor always is in front.
+    return (editing ? [edit, send, record] : [send, edit, record]).filter((a) => a !== false);
+  };
 
   return (
-    <div className="space-y-4" data-testid="contract-workspace">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="truncate text-xl font-semibold" data-testid="contract-workspace-title">{contract.name}</h1>
-            <StatusPill
-              role={CONTRACT_STATUS_ROLES[contract.status].role}
-              label={t(/* i18n-dynamic */ `contracts.shared.status.${contract.status}`)}
-              className={CONTRACT_STATUS_ROLES[contract.status].className}
-            />
-            {firstAgreement && (
-              <HashLink hash="signed-agreements" data-testid="contract-under-agreement-pill"
-                 className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
-                {t('agreements.contractPill.under', {
-                  template: firstAgreement.templateName,
-                  n: firstAgreement.templateVersionNumber,
-                })}
-              </HashLink>
-            )}
-            {fromQuote && (
-              <a href={`/billing/quotes/${fromQuote.id}`} data-testid="contract-from-quote-pill"
-                 className="inline-flex shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
-                {t('agreements.contractPill.fromQuote', { number: fromQuote.number })}
-              </a>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-        <WispTalkButton kind="contract" id={contract.id} orgId={contract.orgId} label={contract.name} size="sm" />
-        {canSendAgreement && (
-          <button
-            type="button"
-            onClick={() => setSendOpen(true)}
-            data-testid="contract-send-agreement-open"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('agreements.signedPage.sendForSignature')}
-          </button>
-        )}
-        {can('agreements', 'send') && (
-          <button
-            type="button"
-            onClick={() => setRecordOpen(true)}
-            data-testid="contract-record-signed-open"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-          >
-            {t('agreements.signedPage.recordSigned')}
-          </button>
-        )}
-        {contract.status === 'active' && canWrite && (
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            data-testid="contract-edit-toggle"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-          >
-            {editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit')}
-          </button>
-        )}
-        </div>
-      </div>
-      {can('agreements', 'send') && (
-        <RecordSignedAgreementDialog
-          open={recordOpen}
-          onClose={() => setRecordOpen(false)}
-          lockedOrgId={contract.orgId}
-          lockedContractId={contract.id}
-          onRecorded={() => {
-            setRecordOpen(false);
-            setRecordedTick((n) => n + 1);
-            void load();
-          }}
-        />
-      )}
-      {canSendAgreement && (
-        <SendAgreementDialog
-          open={sendOpen}
-          onClose={() => setSendOpen(false)}
-          lockedOrgId={contract.orgId}
-          lockedContractId={contract.id}
-          onSent={() => {
-            setSendOpen(false);
-            void load();
-          }}
-        />
-      )}
-      {showEditor ? (
-        <ContractEditor detail={detail} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
-      ) : (
-        <ContractDetail detail={detail} onChanged={() => void load()} />
-      )}
+    <div data-testid={status === 'ready' ? 'contract-workspace' : undefined}>
+      <RecordPage<ContractDetailData>
+        kind="contract"
+        id={contractId ?? ''}
+        object={t('contracts.contractWorkspace.object')}
+        home={{ href: '/contracts', label: t('contracts.contractWorkspace.backToContractsText') }}
+        copy={{ errorTitle: t('contracts.contractWorkspace.errors.loadContract') }}
+        testId="contract-workspace"
+        record={detail}
+        status={status}
+        refreshFailed={refreshFailed}
+        reload={load}
+        breadcrumbs={({ contract }) => [{ label: t('contracts.contractsList.title'), href: '/contracts' }, { label: contract.name }]}
+        header={(d) => ({
+          title: d.contract.name,
+          status: { ...CONTRACT_STATUS_ROLES[d.contract.status], label: t(/* i18n-dynamic */ `contracts.shared.status.${d.contract.status}`) },
+          scope: { orgId: d.contract.orgId, orgName: d.organization?.name },
+          facts: facts(d),
+          testIds: { scope: 'contract-workspace-org' },
+          actions: actions(d),
+          aside: <WispTalkButton kind="contract" id={d.contract.id} orgId={d.contract.orgId} label={d.contract.name} />,
+        })}
+        body={(d) => {
+          // Drafts always edit; active contracts read-mostly with an Edit toggle.
+          // A read-only viewer (no contracts:write) never sees the editor, even for a
+          // draft — the server enforces it too, this just hides the write affordance.
+          const showEditor = canWrite && (d.contract.status === 'draft' || (d.contract.status === 'active' && editing));
+          const shared = { detail: d, agreementsVersion: recordedTick, agreementsView, onChanged: () => void load() };
+          return (
+            <>
+              {can('agreements', 'send') && (
+                <RecordSignedAgreementDialog
+                  open={recordOpen}
+                  onClose={() => setRecordOpen(false)}
+                  lockedOrgId={d.contract.orgId}
+                  lockedContractId={d.contract.id}
+                  onRecorded={() => readAgreementsAgain('signed')}
+                  onResultUnknown={() => readAgreementsAgain('signed')}
+                />
+              )}
+              {canSendAgreement && (
+                <SendAgreementDialog
+                  open={sendOpen}
+                  onClose={() => setSendOpen(false)}
+                  lockedOrgId={d.contract.orgId}
+                  lockedContractId={d.contract.id}
+                  onSent={(view = 'pending') => readAgreementsAgain(view)}
+                />
+              )}
+              {showEditor ? <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} /> : <ContractDetail {...shared} />}
+            </>
+          );
+        }}
+      />
     </div>
   );
 }

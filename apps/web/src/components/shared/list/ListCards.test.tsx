@@ -108,6 +108,43 @@ describe('ListCards selection', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
+  it('ticks the whole page from one box above the cards, in its three states', () => {
+    const states = (pageState: 'none' | 'some' | 'all') => {
+      const selection = selectionOf({ pageState });
+      const view = render(<ListCards<Row> columns={columns} rows={rows} getRowId={(r) => r.id} sort={null} onSortChange={vi.fn()} selection={selection} testId="lc" />);
+      const box = screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement;
+      const shown = { checked: box.checked, some: box.indeterminate };
+      fireEvent.click(box);
+      expect(selection.onTogglePage).toHaveBeenCalledTimes(1);
+      // Above the first card, and as easy to hit as a card's own box.
+      expect(box.compareDocumentPosition(screen.getByTestId('lc-card-a')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(box.closest('label')!.className).toContain('min-h-11');
+      view.unmount();
+      return shown;
+    };
+    expect(states('none')).toEqual({ checked: false, some: false });
+    expect(states('some')).toEqual({ checked: false, some: true });
+    expect(states('all')).toEqual({ checked: true, some: false });
+  });
+
+  it('the box for the page waits while the list is busy', () => {
+    setup({ selection: selectionOf(), busy: true });
+    expect(screen.getByTestId('lc-select-page')).toBeDisabled();
+  });
+
+  it('a tap beside the box of a card ticks that card: 40 px each way, the text where it was', () => {
+    const selection = selectionOf();
+    setup({ selection });
+    const box = screen.getByTestId('lc-card-select-a');
+    const area = box.closest('label')!;
+    // A 20 px box and 10 px around it, laid over the padding of the card.
+    expect(area).toHaveClass('relative', 'h-5', 'w-5', 'before:absolute', 'before:-inset-2.5');
+    expect(box).toHaveAccessibleName('Select Alpha');
+    fireEvent.click(area);
+    expect(selection.onToggleRow).toHaveBeenCalledTimes(1);
+    expect(selection.onToggleRow).toHaveBeenCalledWith(rows[0], false);
+  });
+
   it('draws the checkbox first in the card, labelled, checked and passing shiftKey', () => {
     const selection = selectionOf({ isSelected: (id) => id === 'a' });
     setup({ selection });
@@ -185,5 +222,30 @@ describe('ListCards sort', () => {
   it('has no select when nothing is sortable', () => {
     setup({ columns: [col('name', 'Name'), col('size', 'Size')] });
     expect(screen.queryByTestId('lc-sort')).toBeNull();
+  });
+});
+
+describe('ListCards row layout (#14460)', () => {
+  it('a layout that returns nothing for every row changes nothing', () => {
+    setup();
+    const before = screen.getByTestId('lc').outerHTML;
+    document.body.innerHTML = '';
+    setup({ rowLayout: () => undefined });
+    expect(screen.getByTestId('lc').outerHTML).toBe(before);
+  });
+
+  it('draws the lead before the title, the group edge, and a line after the card', () => {
+    setup({
+      rowLayout: (r: Row) =>
+        r.id === 'a'
+          ? { grouped: true, lead: <button type="button">toggle</button>, after: <button type="button">2 hidden</button> }
+          : undefined,
+    });
+    const items = within(screen.getByTestId('lc')).getAllByRole('listitem');
+    expect(items.map((li) => li.getAttribute('data-testid'))).toEqual(['lc-card-a', 'lc-after-a', 'lc-card-b']);
+    expect(within(items[0]!).getByRole('button', { name: 'toggle' })).toBeInTheDocument();
+    expect(items[0]!.innerHTML).toContain('border-l-primary/40');
+    expect(items[2]!.innerHTML).not.toContain('border-l-primary/40');
+    expect(within(items[1]!).getByRole('button', { name: '2 hidden' })).toBeInTheDocument();
   });
 });

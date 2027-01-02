@@ -96,3 +96,17 @@ describe('CommandPalette — feature maturity', () => {
     expect(keys([])).toEqual(expect.arrayContaining(QUICK_ACTIONS.map((a) => a.key)));
   });
 });
+
+describe('CommandPalette — AI tasks', () => {
+  it('finds the AI tasks page once the server says the feature is on', async () => {
+    const before = useAuthStore.getState();
+    useAuthStore.setState({ user: { ...(before.user ?? {}), permissions: [{ resource: '*', action: '*' }] } as never });
+    useFeaturesStore.setState((s) => ({ features: { ...s.features, aiOperatorTasks: true } }));
+    render(<CommandPalette />);
+    act(() => { useUiStore.getState().openCommandPalette(); });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ai tasks' } });
+    expect([...document.querySelectorAll('[data-testid="palette-item-title"]')].map((el) => el.textContent)).toContain('AI Tasks');
+    useFeaturesStore.setState((s) => ({ features: { ...s.features, aiOperatorTasks: false } }));
+    useAuthStore.setState(before);
+  });
+});

@@ -5,7 +5,17 @@
  */
 import { z } from 'zod';
 
-export const WINGET_PACKAGE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+// A winget package identifier such as "Mozilla.Firefox" or
+// "Notepad++.Notepad++": a letter or digit, then letters, digits, ".", "_", "+"
+// or "-". winget itself allows more (its manifest rule is a deny-list that
+// admits "&", ";", "'" and others); only "+" was added (#14566) so the id stays
+// inert anywhere it is used. The single API rule for winget ids: the device
+// software-action body and the `manage_device_software` tool import it.
+// Mirrors kept in step (wingetPackageId.contract.test.ts checks them): the
+// agent's validWingetPkgID (agent/internal/patching/winget_parse.go) and the
+// web's WINGET_PACKAGE_ID_RE (apps/web/src/lib/packageIdValidation.ts).
+// services/aiPatchTestRunner.ts is narrower on purpose.
+export const WINGET_PACKAGE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/;
 export const BREW_PACKAGE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9+._/@-]{0,255}$/;
 
 export function validatePackageIdForKind(kind: string, packageId: string): string | null {

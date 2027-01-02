@@ -8,10 +8,13 @@ import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
 import { captureException } from '../services/sentry';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { isCronDue } from '../services/cronDue';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { attachWorkerObservability } from './workerObservability';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
+import { PG_UUID_REGEX } from '../utils/uuid';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
+import { closeScheduleScan, isLateSlot, openScheduleScan, type ScanMinutes } from '../services/scheduleLookback';
 import { sensitiveDataQueueJobDataSchema, type SensitiveDataQueueJobData } from './queueSchemas';
 import {
   authorityAdmitsDevice,
@@ -180,15 +183,10 @@ function parsePolicySchedule(raw: unknown): {
   };
 }
 
-function sameMinute(left: Date, right: Date): boolean {
-  return left.getUTCFullYear() === right.getUTCFullYear()
-    && left.getUTCMonth() === right.getUTCMonth()
-    && left.getUTCDate() === right.getUTCDate()
-    && left.getUTCHours() === right.getUTCHours()
-    && left.getUTCMinutes() === right.getUTCMinutes();
-}
+/** The minutes a run answers for (services/scheduleLookback.ts), and when the policy last changed. */
+type PolicyLookback = { minutes: readonly Date[]; changedAt: Date };
 
-export function shouldSchedulePolicy(rawSchedule: unknown, now: Date): boolean {
+export function shouldSchedulePolicy(rawSchedule: unknown, now: Date, lookback?: PolicyLookback): boolean {
   const schedule = parsePolicySchedule(rawSchedule);
   if (!schedule.enabled) return false;
   if (schedule.type === 'manual') return false;
@@ -202,9 +200,30 @@ export function shouldSchedulePolicy(rawSchedule: unknown, now: Date): boolean {
     return elapsed >= schedule.intervalMinutes * 60 * 1000;
   }
 
-  if (!schedule.cron) return false;
-  if (hasLastRun && sameMinute(lastRun as Date, now)) return false;
-  return isCronDue(schedule.cron, schedule.timezone, now);
+  const { cron, timezone } = schedule;
+  if (!cron) return false;
+  // A run in this minute, or a later one that answered it while this scan was held up.
+  if (hasLastRun && !isLateSlot(lastRun as Date, now)) return false;
+  if (isCronDue(cron, timezone, now)) return true;
+  // An occurrence no run saw is caught up, unless a run since then served it
+  // or the policy changed after it. (A run counts as a change.)
+  return lookback?.minutes.some((minute) => isLateSlot(minute, now)
+    && !(hasLastRun && (lastRun as Date) >= minute)
+    && lookback.changedAt <= minute
+    && isCronDue(cron, timezone, minute)) ?? false;
+}
+
+/** False for an enabled schedule that cannot be evaluated; its policy is then reported. */
+function policyScheduleIsEvaluable(policyId: string, rawSchedule: unknown): boolean {
+  const schedule = parsePolicySchedule(rawSchedule);
+  if (!schedule.enabled || schedule.type === 'manual') return true;
+  const row = { kind: 'sensitive_data_policy', id: policyId } as const;
+  // The device query casts each id to uuid.
+  if (!schedule.deviceIds.every((id) => PG_UUID_REGEX.test(id))) {
+    reportUnevaluableSchedule(row, 'malformed_schedule');
+    return false;
+  }
+  return schedule.type !== 'cron' || scheduleIsEvaluable(row, schedule.cron ?? '', schedule.timezone);
 }
 
 async function getOrgRunningScans(orgId: string): Promise<number> {
@@ -562,7 +581,9 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
     deviceId: scan.deviceId,
     type: CommandTypes.SENSITIVE_DATA_SCAN,
     payload: commandPayload,
-    ...(scan.requestedBy ? { userId: scan.requestedBy } : {}),
+    // #5137: a scheduled scan names the policy's authority, checked above; it
+    // is not a request that person made.
+    ...(scan.requestedBy ? { userId: scan.requestedBy, requesterSession: !isScheduledScan } : {}),
     expectedOrgId: scan.orgId,
     preferHeartbeat: false,
     deferDelivery: true,
@@ -635,6 +656,7 @@ type SchedulablePolicy = {
 async function claimPolicyOccurrence(
   policyId: string,
   now: Date,
+  minutes: readonly Date[],
 ): Promise<{ policy: SchedulablePolicy; authority: Awaited<ReturnType<typeof resolveSensitiveDataAuthority>> } | null> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(
@@ -645,7 +667,8 @@ async function claimPolicyOccurrence(
       .from(sensitiveDataPolicies)
       .where(eq(sensitiveDataPolicies.id, policyId))
       .limit(1);
-    if (!current || !current.isActive || !shouldSchedulePolicy(current.schedule, now)) return null;
+    if (!current || !current.isActive) return null;
+    if (!shouldSchedulePolicy(current.schedule, now, { minutes, changedAt: current.updatedAt })) return null;
     const authority = await resolveSensitiveDataAuthority(current);
     if (!authority) return null;
     const claimed = await tx
@@ -672,8 +695,8 @@ async function claimPolicyOccurrence(
  * can prove the partner-wide device fan-out against real Postgres without
  * sweeping every active policy in the shared test DB.
  */
-export async function schedulePolicyScans(policy: SchedulablePolicy, now: Date): Promise<number> {
-  const claim = await claimPolicyOccurrence(policy.id, now);
+export async function schedulePolicyScans(policy: SchedulablePolicy, now: Date, minutes: readonly Date[] = []): Promise<number> {
+  const claim = await claimPolicyOccurrence(policy.id, now, minutes);
   if (!claim?.authority) return 0;
   policy = claim.policy;
   const authority = claim.authority;
@@ -870,7 +893,7 @@ export async function expireStaleQueuedSensitiveDataScans(now: Date): Promise<nu
   return count;
 }
 
-async function processSchedulePolicies(now: Date): Promise<{
+async function processSchedulePolicies(now: Date, minutes: ScanMinutes, failedPolicyIds: string[]): Promise<{
   scheduledPolicies: number;
   scansQueued: number;
 }> {
@@ -883,6 +906,7 @@ async function processSchedulePolicies(now: Date): Promise<{
       detectionClasses: sensitiveDataPolicies.detectionClasses,
       schedule: sensitiveDataPolicies.schedule,
       isActive: sensitiveDataPolicies.isActive,
+      updatedAt: sensitiveDataPolicies.updatedAt,
       executionAuthorityVersion: sensitiveDataPolicies.executionAuthorityVersion,
       executionAuthorityKind: sensitiveDataPolicies.executionAuthorityKind,
       executionAuthoritySiteIds: sensitiveDataPolicies.executionAuthoritySiteIds,
@@ -901,12 +925,21 @@ async function processSchedulePolicies(now: Date): Promise<{
   let scansQueued = 0;
 
   for (const policy of policies) {
-    if (!shouldSchedulePolicy(policy.schedule, now)) continue;
+    if (!policyScheduleIsEvaluable(policy.id, policy.schedule)) continue;
+    const lookback = { minutes: minutes(policy.id), changedAt: policy.updatedAt };
+    if (!shouldSchedulePolicy(policy.schedule, now, lookback)) continue;
 
-    const queued = await schedulePolicyScans(policy, now);
-    if (queued > 0) {
-      scansQueued += queued;
-      scheduledPolicies++;
+    try {
+      // Its own savepoint: a policy that fails takes back its own claim and scans only.
+      const queued = await dbModule.withDbTransaction(() => schedulePolicyScans(policy, now, lookback.minutes));
+      if (queued > 0) {
+        scansQueued += queued;
+        scheduledPolicies++;
+      }
+    } catch (error) {
+      failedPolicyIds.push(policy.id);
+      console.error(`[SensitiveDataJobs] policy ${policy.id} could not be scheduled; the next runs ask again:`, error);
+      captureException(error, undefined, policy.orgId ? { org_id: policy.orgId } : undefined, { fingerprint: ['sensitive-data', 'schedule-policy-failed'] });
     }
   }
 
@@ -921,8 +954,7 @@ export function createSensitiveDataWorker(): Worker<SensitiveDataJobData> {
       // repeatable job reuses the data it was registered with, so `scanAt` is
       // boot time on every tick. Evaluating against it froze cron due-ness and
       // stamped that same time as `lastRunAt`, so a policy ran at most once per
-      // boot (#10031). One reading serves the expiry pass and the scheduling,
-      // so a long expiry pass cannot move scheduling past the minute it is due.
+      // boot (#10031). One reading serves the expiry pass and the scheduling.
       const now = new Date();
       // The job is validated before anything is written.
       const data = parseQueueJobData(SENSITIVE_DATA_QUEUE, job, sensitiveDataQueueJobDataSchema);
@@ -934,7 +966,11 @@ export function createSensitiveDataWorker(): Worker<SensitiveDataJobData> {
       // Before the scheduling transaction and apart from it: each batch
       // ends on its own (see expireStaleQueuedSensitiveDataScans).
       await expireStaleQueuedSensitiveDataScans(now);
-      return runWithSystemDbAccess(() => processSchedulePolicies(now));
+      const minutes = await openScheduleScan(SENSITIVE_DATA_QUEUE, now);
+      const failedPolicyIds: string[] = [];
+      const scheduled = await runWithSystemDbAccess(() => processSchedulePolicies(now, minutes, failedPolicyIds));
+      await closeScheduleScan(SENSITIVE_DATA_QUEUE, now, minutes, failedPolicyIds);
+      return scheduled;
     },
     {
       connection: getBullMQConnection(),

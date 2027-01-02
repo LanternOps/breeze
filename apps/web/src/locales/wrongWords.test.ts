@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TIME_SYNC_AUTO_UPDATE,
+  TIME_SYNC_DOMAIN_ROLES,
+  TIME_SYNC_JOIN_TYPES,
+  TIME_SYNC_SERVICE_STATES,
+  TIME_SYNC_SERVICE_START_TYPES,
+  TIME_SYNC_SOURCE_KINDS,
+  TIME_SYNC_STATUS_METHODS,
+  TIME_SYNC_TYPES,
+} from '@breeze/shared';
+
+/**
+ * Words that a translation took in the wrong sense: the job history became a
+ * career, an outstanding amount an excellent one, a balance an equilibrium,
+ * resolving something determination or a screen resolution.
+ */
+type Messages = { [key: string]: string | Messages };
+const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
+const LOCALES = [...new Set(Object.keys(files).map((path) => path.split('/')[1]!))];
+
+const read = (locale: string, ns: string, key: string): string =>
+  key.split('.').reduce<unknown>((node, part) => (node as Messages)?.[part], files[`./${locale}/${ns}.json`]) as string;
+
+function texts(node: Messages, prefix = ''): Array<[string, string]> {
+  return Object.entries(node).flatMap(([key, value]) =>
+    typeof value === 'string' ? [[prefix + key, value] as [string, string]] : texts(value, `${prefix}${key}.`));
+}
+
+const WRONG: Record<string, RegExp> = {
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
+  'es-419': /Historial de Trabajo\b/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel/,
+  'fr-FR': /Historique professionnel|\}\} exceptionnel/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
+};
+
+describe('words taken in the wrong sense', () => {
+  it.each(Object.entries(WRONG))('%s has none of them', (locale, wrong) => {
+    const found = Object.entries(files)
+      .filter(([path]) => path.startsWith(`./${locale}/`))
+      .flatMap(([path, messages]) => texts(messages).filter(([, text]) => wrong.test(text)).map(([key, text]) => `${path} ${key}: ${text}`));
+    expect(found).toEqual([]);
+  });
+
+  it('the amounts of the invoice list and the title of the resolve window', () => {
+    expect(read('de-DE', 'billing', 'invoicesPage.stats.outstanding')).toBe('Offen');
+    expect(read('de-DE', 'billing', 'invoicesPage.table.balance')).toBe('Restbetrag');
+    expect(read('de-DE', 'alerts', 'alertList.resolveAlert')).toBe('Lösen: {{title}}');
+    expect(read('de-DE', 'backup', 'deviceBackupTab.jobHistory')).toBe('Auftragsverlauf');
+  });
+});
+
+describe('the reported values of the time section', () => {
+  const values = [
+    ...TIME_SYNC_AUTO_UPDATE, ...TIME_SYNC_DOMAIN_ROLES, ...TIME_SYNC_JOIN_TYPES,
+    ...TIME_SYNC_SERVICE_STATES, ...TIME_SYNC_SERVICE_START_TYPES,
+    ...TIME_SYNC_SOURCE_KINDS, ...TIME_SYNC_STATUS_METHODS, ...TIME_SYNC_TYPES,
+  ];
+  it.each(LOCALES)('%s has a word for each', (locale) => {
+    expect(values.filter((value) => !read(locale, 'devices', `timeSync.values.${value}`))).toEqual([]);
+  });
+});

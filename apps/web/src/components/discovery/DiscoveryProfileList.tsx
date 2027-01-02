@@ -1,6 +1,16 @@
-import { Loader2, Play, Pencil, Trash2, List } from 'lucide-react';
+import '@/lib/i18n';
+import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
+import { valueOfField } from '../patches/oneValueFilter';
+import AccessDenied from '../shared/AccessDenied';
+import { CHIP_TONE } from '../shared/chipTones';
+import { FilterBar } from '../shared/filter';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
+import { EmptyState } from '../shared/states';
+import { PROFILE_STATUSES, discoveryProfileFilterFields, profileStatusLabels } from './discoveryFilterFields';
+import { anyOne, flatFilterSupports, oldKeyOf, oneOf } from './discoveryListFilter';
 
 export type DiscoveryProfileStatus = 'active' | 'paused' | 'draft' | 'error';
 
@@ -17,9 +27,16 @@ export type DiscoveryProfile = {
 
 type DiscoveryProfileListProps = {
   profiles: DiscoveryProfile[];
+  /** Profiles of other sites are left out: an empty list does not mean there are none. */
+  otherSites?: boolean;
   loading?: boolean;
+  /** The profiles could not be read. */
+  readError?: string;
+  /** What became of an action on one of them. */
   error?: string;
-  onRetry?: () => void;
+  /** The role may not read the profiles: said in place of the list, without a retry. */
+  denied?: boolean;
+  onRetry?: () => unknown;
   onEdit?: (profile: DiscoveryProfile) => void;
   onDelete?: (profile: DiscoveryProfile) => void;
   onRun?: (profile: DiscoveryProfile) => void | Promise<void>;
@@ -27,17 +44,93 @@ type DiscoveryProfileListProps = {
   onViewJobs?: (profileId: string) => void;
 };
 
-const statusConfig: Record<DiscoveryProfileStatus, { color: string }> = {
-  active: { color: 'bg-success/15 text-success border-success/30' },
-  paused: { color: 'bg-warning/15 text-warning border-warning/30' },
-  draft: { color: 'bg-blue-500/20 text-blue-700 border-blue-500/40' },
-  error: { color: 'bg-destructive/15 text-destructive border-destructive/30' }
+const STATUS_TONE: Record<DiscoveryProfileStatus, string> = {
+  active: CHIP_TONE.success,
+  paused: CHIP_TONE.warning,
+  draft: CHIP_TONE.info,
+  error: CHIP_TONE.danger,
 };
+
+const HASH_PREFIX = 'profiles';
+const RULES = { profile: anyOne, status: oneOf(PROFILE_STATUSES) };
+/** A job or a network device opens this list on its own profile (`#profiles&profiles.profile=<id>`). */
+const LEGACY_KEYS = { 'profiles.profile': oldKeyOf('profile', RULES.profile) };
+const DEFAULT_COLUMNS = ['profile', 'subnets', 'methods', 'schedule', 'status'];
+/** Which one profile is asked for comes from a link; in the bar itself the search finds it. */
+const HIDDEN_FIELDS = ['profile'];
+
+function matchesProfile(profile: DiscoveryProfile, { filter, search }: ListQueryState): boolean {
+  const id = valueOfField(filter, 'profile');
+  const status = valueOfField(filter, 'status');
+  if ((id !== null && profile.id !== id) || (status !== null && profile.status !== status)) return false;
+  const needle = search.trim().toLowerCase();
+  return needle === '' || [profile.name, ...profile.subnets].some((text) => text.toLowerCase().includes(needle));
+}
+
+const CHIP = 'whitespace-nowrap rounded-full border border-muted px-2 py-0.5 text-xs';
+
+function columnsOf(t: TFunction): ListColumn<DiscoveryProfile>[] {
+  const labels = profileStatusLabels(t);
+  return [
+    {
+      id: 'profile', sortKey: 'profile', label: t('discovery:discoveryProfileList.columns.profile'), locked: true, card: 'title',
+      exportValue: (profile) => profile.name,
+      cell: (profile) => (
+        <>
+          <div className="break-words font-medium">{profile.name}</div>
+          <div className="text-xs font-normal text-muted-foreground">
+            {profile.lastRun ? t('discovery:discoveryProfileList.lastRun', { time: profile.lastRun }) : t('discovery:discoveryProfileList.notRunYet')}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'subnets', label: t('discovery:discoveryProfileList.columns.subnets'),
+      exportValue: (profile) => profile.subnets.join(', '),
+      cell: (profile) => (
+        <div className="flex flex-wrap gap-1">
+          {profile.subnets.map((subnet) => <span key={subnet} className={`${CHIP} bg-muted/60 font-mono`}>{subnet}</span>)}
+        </div>
+      ),
+    },
+    {
+      id: 'methods', label: t('discovery:discoveryProfileList.columns.methods'),
+      exportValue: (profile) => profile.methods.join(', '),
+      cell: (profile) => (
+        <div className="flex flex-wrap gap-1">
+          {profile.methods.map((method) => <span key={method} className={`${CHIP} bg-background text-muted-foreground`}>{method.toUpperCase()}</span>)}
+        </div>
+      ),
+    },
+    {
+      id: 'schedule', sortKey: 'schedule', label: t('discovery:discoveryProfileList.columns.schedule'),
+      exportValue: (profile) => profile.schedule,
+      cell: (profile) => (
+        <>
+          <div>{profile.schedule}</div>
+          {profile.nextRun && <div className="text-xs text-muted-foreground">{t('discovery:discoveryProfileList.nextRun', { time: profile.nextRun })}</div>}
+        </>
+      ),
+    },
+    {
+      id: 'status', sortKey: 'status', label: t('common:labels.status'),
+      exportValue: (profile) => labels[profile.status],
+      cell: (profile) => (
+        <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_TONE[profile.status]}`}>
+          {labels[profile.status]}
+        </span>
+      ),
+    },
+  ];
+}
 
 export default function DiscoveryProfileList({
   profiles,
+  otherSites = false,
   loading = false,
+  readError,
   error,
+  denied = false,
   onRetry,
   onEdit,
   onDelete,
@@ -45,224 +138,118 @@ export default function DiscoveryProfileList({
   runningProfileId,
   onViewJobs
 }: DiscoveryProfileListProps) {
-  const { t } = useTranslation('discovery');
+  const { t } = useTranslation(['discovery', 'common']);
+  const supports = useMemo(() => flatFilterSupports(RULES, t('discovery:discoveryProfileList.filterNotHere')), [t]);
+  const filterState = useListFilterHash({ hashPrefix: HASH_PREFIX, legacyKeys: LEGACY_KEYS, supports });
+  const askedProfile = filterState.held ? null : valueOfField(filterState.filter, 'profile');
+  const askedName = profiles.find(({ id }) => id === askedProfile)?.name;
+  const columns = useMemo(() => columnsOf(t), [t]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('discoveryProfileList.loading')}</p>
-        </div>
-      </div>
-    );
-  }
+  const fields = useMemo(() => discoveryProfileFilterFields(t, {
+    profileNames: Object.fromEntries(profiles.map(({ id, name }) => [id, name])), profileNamesState: loading ? 'loading' : 'known', askedProfile,
+  }), [t, profiles, askedProfile, loading]);
 
-  if (error && profiles.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        {onRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('discoveryProfileList.tryAgain')}
-          </button>
-        )}
-      </div>
-    );
-  }
-
-  // Row pieces shared by the desktop table and the mobile cards.
-  const renderSubnets = (profile: DiscoveryProfile) => (
-    <div className="flex flex-wrap gap-1">
-      {profile.subnets.map(subnet => (
-        <span
-          key={subnet}
-          className="rounded-full border border-muted bg-muted/60 px-2 py-0.5 text-xs"
-        >
-          {subnet}
-        </span>
-      ))}
-    </div>
-  );
-
-  const renderMethods = (profile: DiscoveryProfile) => (
-    <div className="flex flex-wrap gap-1">
-      {profile.methods.map(method => (
-        <span
-          key={method}
-          className="rounded-full border border-muted bg-background px-2 py-0.5 text-xs text-muted-foreground"
-        >
-          {method.toUpperCase()}
-        </span>
-      ))}
-    </div>
-  );
-
-  const renderSchedule = (profile: DiscoveryProfile) => (
-    <>
-      <div className="text-sm">{profile.schedule}</div>
-      {profile.nextRun && (
-        <div className="text-xs text-muted-foreground">{t('discoveryProfileList.nextRun', { time: profile.nextRun })}</div>
-      )}
-    </>
-  );
-
-  const renderStatus = (profile: DiscoveryProfile) => (
-    <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
-        statusConfig[profile.status].color
-      }`}
-    >
-      {t(/* i18n-dynamic */ `discoveryProfileList.status.${profile.status}`)}
-    </span>
-  );
-
-  const renderActions = (profile: DiscoveryProfile) => {
-    const runLabel = runningProfileId === profile.id
-      ? t('discoveryProfileList.actions.runningProfile', { name: profile.name })
-      : t('discoveryProfileList.actions.runProfile', { name: profile.name });
-    return (
-    <div className="flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={() => onViewJobs?.(profile.id)}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-        title={t('discoveryProfileList.actions.viewJobs')}
-      >
-        <List className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onRun?.(profile)}
-        disabled={runningProfileId === profile.id}
-        aria-label={runLabel}
-        aria-busy={runningProfileId === profile.id}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-        title={runningProfileId === profile.id ? t('discoveryProfileList.actions.running') : t('discoveryProfileList.actions.runNow')}
-      >
-        {runningProfileId === profile.id ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Play className="h-4 w-4" />
-        )}
-      </button>
-      <button
-        type="button"
-        onClick={() => onEdit?.(profile)}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-        title={t('discoveryProfileList.actions.editProfile')}
-      >
-        <Pencil className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onDelete?.(profile)}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
-        title={t('discoveryProfileList.actions.deleteProfile')}
-      >
-        <Trash2 className="h-4 w-4" />
-      </button>
-    </div>
-    );
+  // An action is offered when the page hands it down: the page knows who may do what.
+  const actions: ObjectAction<DiscoveryProfile, never>[] = [];
+  const offer = (
+    action: Omit<ObjectAction<DiscoveryProfile, never>, 'surfaces' | 'run' | 'appliesTo'> & Partial<Pick<ObjectAction<DiscoveryProfile, never>, 'appliesTo'>>,
+    act: ((profile: DiscoveryProfile) => unknown) | undefined,
+  ) => {
+    if (!act) return;
+    actions.push({
+      appliesTo: () => true,
+      ...action,
+      surfaces: ['row'],
+      run: async (targets) => {
+        const profile = targets.mode === 'ids' ? profiles.find(({ id }) => id === targets.ids[0]) : undefined;
+        if (profile) await act(profile);
+      },
+    });
   };
+  const isRunning = (profile: DiscoveryProfile) => profile.id === runningProfileId;
+  offer({
+    id: 'run',
+    label: t('discovery:discoveryProfileList.actions.runNow'),
+    rowLabel: (profile) => (isRunning(profile) ? t('discovery:discoveryProfileList.actions.running') : t('discovery:discoveryProfileList.actions.runNow')),
+    accessibleName: (profile) => (isRunning(profile)
+      ? t('discovery:discoveryProfileList.actions.runningProfile', { name: profile.name })
+      : t('discovery:discoveryProfileList.actions.runProfile', { name: profile.name })),
+    primary: true,
+    appliesTo: (profile) => (isRunning(profile) ? { reason: t('discovery:discoveryProfileList.actions.runningProfile', { name: profile.name }) } : true),
+  }, onRun);
+  offer({ id: 'jobs', label: t('discovery:discoveryProfileList.actions.viewJobs') }, onViewJobs && (({ id }) => onViewJobs(id)));
+  offer({ id: 'edit', label: t('discovery:discoveryProfileList.actions.editProfile') }, onEdit);
+  offer({ id: 'delete', label: t('discovery:discoveryProfileList.actions.deleteProfile'), confirm: 'destructive' }, onDelete);
 
+  if (denied) return <AccessDenied testId="discovery-profiles-denied" />;
+
+  const nothingRead = Boolean(readError) && profiles.length === 0;
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div>
-          <h2 className="text-lg font-semibold">{t('discoveryProfileList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('discoveryProfileList.configuredCount', { count: profiles.length })}
-          </p>
+          <h2 className="text-lg font-semibold">{t('discovery:discoveryProfileList.title')}</h2>
+          {!nothingRead && !(loading && profiles.length === 0) && (
+            <p className="text-sm text-muted-foreground">
+              {t('discovery:discoveryProfileList.configuredCount', { count: profiles.length })}
+            </p>
+          )}
         </div>
         <div className="text-xs text-muted-foreground">
-          {t('discoveryProfileList.scheduleHint')}
+          {t('discovery:discoveryProfileList.scheduleHint')}
         </div>
       </div>
 
-      {error && profiles.length > 0 && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      {error && (
+        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
 
-      <ResponsiveTable
-        className="mt-6"
-        table={
-          <table className="min-w-full divide-y">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('discoveryProfileList.columns.profile')}</th>
-                <th className="px-4 py-3">{t('discoveryProfileList.columns.subnets')}</th>
-                <th className="px-4 py-3">{t('discoveryProfileList.columns.methods')}</th>
-                <th className="px-4 py-3">{t('discoveryProfileList.columns.schedule')}</th>
-                <th className="px-4 py-3">{t('common:labels.status')}</th>
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {profiles.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {t('discoveryProfileList.empty')}
-                  </td>
-                </tr>
-              ) : (
-                profiles.map(profile => (
-                  <tr key={profile.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3">
-                      <div className="text-sm font-medium">{profile.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {profile.lastRun ? t('discoveryProfileList.lastRun', { time: profile.lastRun }) : t('discoveryProfileList.notRunYet')}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">{renderSubnets(profile)}</td>
-                    <td className="px-4 py-3">{renderMethods(profile)}</td>
-                    <td className="px-4 py-3">{renderSchedule(profile)}</td>
-                    <td className="px-4 py-3">{renderStatus(profile)}</td>
-                    <td className="px-4 py-3">{renderActions(profile)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        }
-        cards={
-          profiles.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t('discoveryProfileList.empty')}
-              </p>
-            </DataCard>
-          ) : (
-            profiles.map(profile => (
-              <DataCard key={profile.id}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium">{profile.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {profile.lastRun ? t('discoveryProfileList.lastRun', { time: profile.lastRun }) : t('discoveryProfileList.notRunYet')}
-                    </div>
-                  </div>
-                  {renderStatus(profile)}
-                </div>
-                <div className="mt-3 space-y-2 border-t pt-3">
-                  <CardField label={t('discoveryProfileList.columns.subnets')}>{renderSubnets(profile)}</CardField>
-                  <CardField label={t('discoveryProfileList.columns.methods')}>{renderMethods(profile)}</CardField>
-                  <CardField label={t('discoveryProfileList.columns.schedule')}>
-                    <div>{renderSchedule(profile)}</div>
-                  </CardField>
-                </div>
-                <CardActions>{renderActions(profile)}</CardActions>
-              </DataCard>
-            ))
-          )
-        }
-      />
+      <div className="mt-4">
+        <ObjectList<DiscoveryProfile, never>
+          listId="discovery-profiles"
+          hashPrefix={HASH_PREFIX}
+          label={t('discovery:discoveryProfileList.title')}
+          object={t('discovery:discoveryProfileList.object')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={{
+            kind: 'static', rows: profiles, whole: true, supports, matches: matchesProfile, loading,
+            error: nothingRead && !loading ? { kind: 'network', message: readError ?? '' } : null,
+            staleError: readError && !nothingRead ? { kind: 'network', message: readError } : null, onRetry,
+          }}
+          filterState={filterState}
+          getRowId={(profile) => profile.id}
+          getRowLabel={(profile) => profile.name}
+          rowSelection={false}
+          actions={actions}
+          toolbar={(api) => (
+            <FilterBar
+              state={api}
+              fields={fields}
+              hiddenFields={HIDDEN_FIELDS}
+              supports={supports}
+              advanced={false}
+              search={{ scope: t('discovery:discoveryProfileList.search'), wait: false }}
+              testId="discovery-profiles-filter"
+            />
+          )}
+          states={{
+            empty: (
+              <EmptyState
+                title={otherSites ? t('discovery:discoveryProfileList.emptySite') : t('discovery:discoveryProfileList.empty')}
+                testId="discovery-profiles-empty"
+              />
+            ),
+            // The one that a link asked for is gone, or of another site: not "nothing matches".
+            noMatch: askedProfile !== null && askedName === undefined
+              ? <EmptyState title={t('discovery:discoveryProfileList.profileNotListed')} testId="discovery-profiles-not-listed" />
+              : undefined,
+          }}
+          testId="discovery-profiles"
+        />
+      </div>
     </div>
   );
 }

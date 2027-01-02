@@ -46,16 +46,27 @@ describe('DEVICE_BULK_ACTIONS', () => {
   });
   it('wake skips online devices and disable maintenance takes only devices in maintenance (#14307)', () => {
     expect(DEVICE_BULK_ACTIONS.wake.excludeStatuses).toContain('online');
-    const kept = DEVICE_STATUSES.filter((s) => !DEVICE_BULK_ACTIONS['maintenance-off'].excludeStatuses.includes(s));
-    expect(kept).toEqual(['maintenance']);
+    // By the maintenance rule, not a status list: a device whose lease runs may read online.
+    expect(DEVICE_BULK_ACTIONS['maintenance-off']).toMatchObject({ inMaintenance: true, excludeStatuses: ['decommissioned'] });
+    expect(Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.inMaintenance).map(([id]) => id)).toEqual(['maintenance-off']);
+  });
+  it('wake, start maintenance and deploy software skip removed devices, which the API refuses', () => {
+    expect([...DEVICE_BULK_ACTIONS.wake.excludeStatuses].sort()).toEqual(['decommissioned', 'online']);
+    expect(DEVICE_BULK_ACTIONS['maintenance-on'].excludeStatuses).toEqual(['decommissioned']);
+    expect(DEVICE_BULK_ACTIONS['deploy-software'].excludeStatuses).toEqual(['decommissioned']);
+  });
+  it('restore and permanent delete skip every status but removed', () => {
+    for (const id of ['restore', 'permanent-delete'] as const) {
+      expect([...DEVICE_BULK_ACTIONS[id].excludeStatuses].sort(), id).toEqual(DEVICE_STATUSES.filter((status) => status !== 'decommissioned').sort());
+    }
   });
   it('patch install takes at most 100 devices; patch scan keeps 500', () => {
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
     expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);
   });
 
-  it('page-only ids are exactly the patch and group review actions and stay out of the standard set', () => {
-    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan']);
+  it('page-only ids are exactly the patch, group review and software removal actions and stay out of the standard set', () => {
+    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan', 'software-remove']);
     for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
       expect(isDevicePageBulkActionId(id), id).toBe(true);
       expect(DEVICE_STANDARD_BULK_ACTION_IDS, id).not.toContain(id);

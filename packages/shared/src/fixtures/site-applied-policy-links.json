@@ -1,0 +1,37 @@
+{
+  "comment": "The device list query behind each count on a site's 'Also applies here' list (#14513). The web test builds the link of each row, parses it with the device list's own hash reader and must get exactly this query; the API integration test sends the same query and must get a total equal to the row's matchingDevices. The ids are placeholders the API test replaces.",
+  "orgId": "11111111-2222-4333-8444-555566667777",
+  "siteId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  "groupId": "99999999-8888-4777-8666-555555555555",
+  "cases": [
+    {
+      "name": "no filter",
+      "row": { "level": "partner", "inGroup": false, "roleFilter": null, "osFilter": null },
+      "conditions": []
+    },
+    {
+      "name": "operating system",
+      "row": { "level": "organization", "inGroup": false, "roleFilter": null, "osFilter": ["windows"] },
+      "conditions": [{ "field": "osType", "operator": "in", "value": ["windows"] }]
+    },
+    {
+      "name": "roles",
+      "row": { "level": "partner", "inGroup": false, "roleFilter": ["server", "nas"], "osFilter": null },
+      "conditions": [{ "field": "deviceRole", "operator": "in", "value": ["server", "nas"] }]
+    },
+    {
+      "name": "device group",
+      "row": { "level": "device_group", "inGroup": true, "roleFilter": null, "osFilter": null },
+      "conditions": [{ "field": "groupId", "operator": "equals", "value": "99999999-8888-4777-8666-555555555555" }]
+    },
+    {
+      "name": "device group, role and operating systems",
+      "row": { "level": "device_group", "inGroup": true, "roleFilter": ["server"], "osFilter": ["windows", "linux"] },
+      "conditions": [
+        { "field": "groupId", "operator": "equals", "value": "99999999-8888-4777-8666-555555555555" },
+        { "field": "osType", "operator": "in", "value": ["windows", "linux"] },
+        { "field": "deviceRole", "operator": "in", "value": ["server"] }
+      ]
+    }
+  ]
+}

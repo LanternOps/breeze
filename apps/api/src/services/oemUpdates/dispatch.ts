@@ -18,6 +18,7 @@ import {
   agentSupportsOemUpdateRelease,
   agentSupportsOemUpdates,
   OEM_LANES,
+  oemCategoryNeedsRestartControl,
   oemLaneHonoursBlockedUpdateIds,
   oemUpdateReleasePayloadSchema,
   oemUpdateRunPayloadSchema,
@@ -57,7 +58,10 @@ export type OemDispatchInput = {
   trigger: 'scheduled' | 'on_demand';
   requestedCategories: OemCategory[];
   blockedUpdateIds: string[];
-  /** False skips bios and firmware: they need a reboot Breeze controls (spec 4.5). */
+  /**
+   * False skips the lane's categories that need a reboot Breeze controls (spec 4.5,
+   * `OEM_RESTART_CONTROLLED_CATEGORIES`): bios and firmware, and on Dell every category.
+   */
   rebootControlled: boolean;
   /** The agent refuses to start after this, and the row stops being deliverable. */
   notAfter: Date;
@@ -205,7 +209,7 @@ async function prepareRun(input: OemDispatchInput): Promise<Prepared> {
 
   const open = new Set(openCategoriesForLane(lane, gateScope));
   const requestedOpen = [...new Set(input.requestedCategories)].filter((category) => open.has(category));
-  const categories = requestedOpen.filter((category) => input.rebootControlled || !OEM_FLASH_CATEGORIES.has(category));
+  const categories = requestedOpen.filter((category) => input.rebootControlled || !oemCategoryNeedsRestartControl(lane, category));
   const skippedCategories = requestedOpen.filter((category) => !categories.includes(category));
   if (categories.length === 0) return { ok: false, refusal: 'no_open_categories' };
 

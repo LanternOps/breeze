@@ -23,14 +23,17 @@ import type { AiPageContext } from '@breeze/shared/types/ai';
  */
 export const SESSION_ORG_ANCHOR_KEY = 'orgAnchor';
 export const PAGE_CONTEXT_ORG_ANCHOR = 'page_context';
+/** Nobody chose the org: it is the first the caller reaches. Its AI use is not charged to that org. */
+export const FALLBACK_ORG_ANCHOR = 'fallback';
+export type SessionOrgAnchor = typeof PAGE_CONTEXT_ORG_ANCHOR | typeof FALLBACK_ORG_ANCHOR;
 
 export function buildSessionContextSnapshot(
   pageContext: AiPageContext | undefined,
-  orgAnchoredToPage: boolean,
+  anchor: SessionOrgAnchor | undefined,
 ): Record<string, unknown> | null {
-  if (!pageContext) return null;
+  if (!pageContext) return anchor === FALLBACK_ORG_ANCHOR ? { [SESSION_ORG_ANCHOR_KEY]: anchor } : null;
   const { [SESSION_ORG_ANCHOR_KEY]: _clientSupplied, ...rest } = pageContext as unknown as Record<string, unknown>;
-  return orgAnchoredToPage ? { ...rest, [SESSION_ORG_ANCHOR_KEY]: PAGE_CONTEXT_ORG_ANCHOR } : rest;
+  return anchor ? { ...rest, [SESSION_ORG_ANCHOR_KEY]: anchor } : rest;
 }
 
 /**

@@ -13,9 +13,9 @@ import (
 // Machine-wide Uninstall keys: the 64-bit view and the 32-bit (WOW6432Node)
 // view. winget is listed with --scope machine and Chocolatey installs
 // machine-wide, so per-user keys are not read.
-var uninstallRegistryPaths = []string{
-	`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
-	`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,
+var uninstallRegistryPaths = []struct{ path, view string }{
+	{`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, "64"},
+	{`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`, "32"},
 }
 
 // platformUninstallEntries reads DisplayName, DisplayVersion and InstallDate
@@ -28,7 +28,8 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 	var entries []uninstallEntry
 	unreadable, total := 0, 0
 	var firstErr error
-	for _, path := range uninstallRegistryPaths {
+	for _, view := range uninstallRegistryPaths {
+		path := view.path
 		key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.READ)
 		if err != nil {
 			if errors.Is(err, registry.ErrNotExist) {
@@ -53,15 +54,27 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 				}
 				continue
 			}
+			displayName, nameErr := registryDisplayName(sub)
+			if nameErr != nil {
+				_ = sub.Close()
+				unreadable++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("HKLM\\%s\\%s DisplayName: %w", path, name, nameErr)
+				}
+				continue
+			}
 			entry := uninstallEntry{
-				DisplayName:    registryString(sub, "DisplayName"),
+				DisplayName:    displayName,
 				DisplayVersion: registryString(sub, "DisplayVersion"),
 				InstallDate:    registryString(sub, "InstallDate"),
+				KeyName:        name,
+				View:           view.view,
 			}
 			_ = sub.Close()
-			if entry.DisplayName != "" {
-				entries = append(entries, entry)
-			}
+			// Kept even without a DisplayName (#14130): a key recorded before
+			// an install must still count as present when its DisplayName is
+			// gone or empty. Name matching never matches an empty name.
+			entries = append(entries, entry)
 		}
 		_ = key.Close()
 	}
@@ -69,6 +82,21 @@ func platformUninstallEntries() ([]uninstallEntry, error) {
 		return nil, fmt.Errorf("%d of %d Uninstall keys could not be opened (first: %w)", unreadable, total, firstErr)
 	}
 	return entries, nil
+}
+
+// registryDisplayName reads DisplayName. A missing value or one of another
+// type reads as "" (the key is not an app to match by name); any other error
+// is returned, so an unreadable value never makes a recorded key look gone.
+func registryDisplayName(key registry.Key) (string, error) {
+	val, _, err := key.GetStringValue("DisplayName")
+	switch {
+	case err == nil:
+		return strings.TrimSpace(val), nil
+	case errors.Is(err, registry.ErrNotExist), errors.Is(err, registry.ErrUnexpectedType):
+		return "", nil
+	default:
+		return "", err
+	}
 }
 
 func registryString(key registry.Key, name string) string {

@@ -30,7 +30,7 @@
  *     `not_enabled` (disabled / re-published mid-fan-out) ends the flow's
  *     fan-out unstamped and is logged at error with a capture.
  * A schedule that cannot be evaluated (malformed trigger, unknown timezone) is
- * skipped and logged at error every tick; it is captured once per process.
+ * skipped; its flow is named once a day (unevaluableScheduleReport.ts).
  * Inserts first, CAS second (the sweeper's jobId-then-claim order): a crash
  * between them re-fires the same occurrence next tick, which dedupe absorbs.
  *
@@ -86,6 +86,7 @@ import { flows } from '../db/schema/flows';
 import { organizations } from '../db/schema/orgs';
 import { CronOccurrenceCache, SWEEP_OCCURRENCE_LOOKBACK_MINUTES } from '../services/aiAgents/sweepOccurrence';
 import { isFlowAdmissionRefusal, occurrenceKey, type FlowConversionState } from '@breeze/shared';
+import { cronScheduleFault } from '../services/cronDue';
 import { claimOccurrence, legacyPrefers, newestParentScheduleClaim } from '../services/flows/conversion/claims';
 import { hasScheduleTrigger } from '../services/flows/definitionSql';
 import { recordFlowScheduleAdmissionRefused } from '../services/flows/flowTriggerMetrics';
@@ -95,6 +96,7 @@ import { advanceScheduleCursor, readScheduleCursor, scheduleCursorHolds } from '
 import { liveOrgCondition } from '../services/partnerFanoutOrgs';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import { loadPartnerOrgIds } from './aiAgentSweepScheduler';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -184,9 +186,6 @@ function report(err: unknown, site: string, flow: { id: string; orgId: string | 
   if (org) tags.org_id = org;
   captureException(err instanceof Error ? err : new Error(String(err)), undefined, tags, { fingerprint: ['flow', site] });
 }
-
-/** Unevaluable schedules already captured by this process (flow + cron + tz): logged every tick, captured once. */
-const reportedUnevaluable = new Set<string>();
 
 /** One page of enabled schedule flows, by id, after `afterId`. */
 function loadScheduleFlows(afterId: string | null): Promise<ScheduleFlowRow[]> {
@@ -474,27 +473,10 @@ async function evaluateSchedule(
   now: Date,
   result: FlowScheduleTickResult,
 ): Promise<void> {
-  let occurrence: { at: Date; key: string } | null = null;
-  let unevaluable: unknown = schedule ? null : new Error('malformed schedule trigger');
-  if (schedule) {
-    try {
-      occurrence = occurrences.latest(schedule.cron, schedule.timezone, now);
-    } catch (err) {
-      unevaluable = err;
-    }
-  }
-  if (unevaluable) {
-    // Never fires until the flow is fixed: loud every tick, captured once.
-    console.error(
-      `${LOG} flow ${flow.id} (org=${flow.orgId ?? 'partner-wide'}, partner=${flow.partnerId ?? '-'}): schedule could not be evaluated; it does not fire`,
-      unevaluable,
-    );
-    const memo = `${flow.id}|${schedule?.cron ?? ''}|${schedule?.timezone ?? ''}`;
-    if (!reportedUnevaluable.has(memo)) {
-      reportedUnevaluable.add(memo);
-      report(unevaluable, 'schedule_tick.cron_unevaluable', flow);
-    }
-  }
+  const fault = schedule ? cronScheduleFault(schedule.cron, schedule.timezone) : 'malformed_trigger';
+  // Never fires until the flow is fixed: named once a day.
+  if (fault) reportUnevaluableSchedule({ kind: 'flow', id: flow.id }, fault);
+  let occurrence = schedule && !fault ? occurrences.latest(schedule.cron, schedule.timezone, now) : null;
   // #5221 B5: a converted flow keys the UTC minute.
   if (occurrence && conversion) occurrence = { at: occurrence.at, key: utcOccurrenceKey(occurrence.at) };
   if (

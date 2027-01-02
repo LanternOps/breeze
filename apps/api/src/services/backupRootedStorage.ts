@@ -142,7 +142,7 @@ export async function deleteRootedObjectKeys(
   const failedKeys: BackupObjectDeleteResult['failedKeys'] = [];
   for (const failure of result.failedKeys) {
     const logical = logicalOf.get(failure.key);
-    if (logical !== undefined) failedKeys.push({ key: logical, error: failure.error });
+    if (logical !== undefined) failedKeys.push({ ...failure, key: logical });
     else unrequested.push(failure.key);
   }
   if (unrequested.length > 0) {

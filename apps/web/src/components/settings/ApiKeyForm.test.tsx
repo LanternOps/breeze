@@ -24,6 +24,11 @@ describe('ApiKeyForm — fleet-view org picker', () => {
     expect(screen.getByTestId('api-key-org-select')).toBeTruthy();
   });
 
+  it('says what an empty rate limit means', () => {
+    render(<ApiKeyForm isOpen onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByLabelText('Rate Limit (requests per hour)')).toHaveAccessibleDescription('Optional. Left empty, the key may make 1,000 requests an hour.');
+  });
+
   it('blocks submit with an error when no org is picked, instead of posting an org-less key', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(
@@ -265,5 +270,14 @@ describe('ApiKeyForm — MCP tool list mode (#12429)', () => {
     fireEvent.click(screen.getByText('Create Key'));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ mcpToolListMode: null });
+  });
+});
+
+describe('ApiKeyForm scopes', () => {
+  it('offers only the scopes that open something', () => {
+    render(<ApiKeyForm isOpen isAdmin onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByText('AI: Read')).toBeInTheDocument();
+    expect(screen.getByText('Change the custom field values of devices')).toBeInTheDocument();
+    for (const gone of [/^Scripts:/, /^Alerts:/, /^Reports:/, /^Users:/]) expect(screen.queryByText(gone)).toBeNull();
   });
 });

@@ -62,7 +62,7 @@ beforeEach(() => {
 async function createWith(rule: FilterConditionGroup) {
   const onSaved = vi.fn();
   const onClose = vi.fn();
-  render(<DeviceGroupFormDialog open mode="create" devices={[]} organizationOnly ownerOrgId="org-1"
+  render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
     initialFilter={rule} onClose={onClose} onSaved={onSaved} />);
   await settle();
   await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
@@ -126,6 +126,50 @@ describe('DeviceGroupFormDialog refuses a rule with an incomplete condition (#14
   });
 });
 
+describe('a number condition built in the dialog (#13119)', () => {
+  const pick = async (key: string) => {
+    await userEvent.click(screen.getByTestId('condition-field-button'));
+    await userEvent.click(screen.getByTestId(`condition-field-${key}`));
+  };
+
+  it('is never saved with a number nobody typed; a typed 0 is saved', async () => {
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
+      initialFilter={and(web)} onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Idle');
+    await pick('uptimeSeconds');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByTestId('group-form-error')).toHaveTextContent(incomplete('uptimeSeconds'));
+    expect(savedCall('POST')).toBeUndefined();
+
+    // Typed and erased again: still none.
+    await userEvent.type(screen.getByTestId('value-number-input'), '5');
+    await userEvent.clear(screen.getByTestId('value-number-input'));
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(savedCall('POST')).toBeUndefined();
+
+    await userEvent.type(screen.getByTestId('value-number-input'), '0');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sentBody('POST').filterConditions).toEqual(and({ field: 'uptimeSeconds', operator: 'equals', value: 0 }));
+  });
+
+  it.each([['hostname', 'value-text-input', 'web'], ['uptimeSeconds', 'value-number-input', '5'], ['lastSeenAt', 'value-date-input', '']])(
+    'Enter in the value of %s does not save the group',
+    async (key, box, typed) => {
+      render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
+        initialFilter={and(web)} onClose={vi.fn()} onSaved={vi.fn()} />);
+      await settle();
+      await userEvent.type(screen.getByTestId('group-name-input'), 'Idle');
+      await pick(key);
+      await userEvent.type(screen.getByTestId(box), `${typed}{Enter}`);
+      expect(savedCall('POST')).toBeUndefined();
+      expect(screen.queryByTestId('group-form-error')).toBeNull();
+    },
+  );
+});
+
 describe('DeviceGroupFormDialog saves a rule whose every condition is complete (#14356)', () => {
   it.each<[string, FilterConditionGroup]>([
     ['a rule made only of conditions that take no value', and(
@@ -152,7 +196,7 @@ describe('DeviceGroupFormDialog with a stored rule that holds a blank condition 
 
   it('opens it as it is and saves a name change with the rule untouched', async () => {
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={group} onClose={vi.fn()} onSaved={onSaved} />);
+    render(<DeviceGroupFormDialog open mode="edit" group={group} onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     const values = screen.getAllByTestId('value-text-input');
     expect(values.map((input) => (input as HTMLInputElement).value)).toEqual(['web', '']);
@@ -167,7 +211,7 @@ describe('DeviceGroupFormDialog with a stored rule that holds a blank condition 
   it('saves a name change on a group whose rule is still in the old rules form', async () => {
     const onSaved = vi.fn();
     const legacy = { ...group, filterConditions: null, rules: [{ field: 'hostname', operator: 'contains', value: '' }] };
-    render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={legacy as never} onClose={vi.fn()} onSaved={onSaved} />);
+    render(<DeviceGroupFormDialog open mode="edit" group={legacy as never} onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     await userEvent.clear(screen.getByTestId('group-name-input'));
     await userEvent.type(screen.getByTestId('group-name-input'), 'Web servers');
@@ -178,7 +222,7 @@ describe('DeviceGroupFormDialog with a stored rule that holds a blank condition 
   });
 
   it('refuses it once the rule is edited and the blank condition is still there', async () => {
-    render(<DeviceGroupFormDialog open mode="edit" devices={[]} group={group} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<DeviceGroupFormDialog open mode="edit" group={group} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     const [first] = screen.getAllByTestId('value-text-input');
     await userEvent.type(first!, '-01');
@@ -192,7 +236,7 @@ describe('DeviceGroupFormDialog with a stored rule that holds a blank condition 
 describe('DeviceGroupFormDialog static groups (#14356)', () => {
   it('saves a static group whatever the hidden rule holds', async () => {
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="create" devices={[]} organizationOnly ownerOrgId="org-1"
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
       initialFilter={and({ field: 'displayName', operator: 'contains', value: '' })} onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Web');

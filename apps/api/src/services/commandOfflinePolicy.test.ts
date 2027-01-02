@@ -48,6 +48,11 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
       'desktop_stream_stop',
       'network_discovery',
       'network_discovery_guarded',
+      'snmp_poll_guarded',
+      'network_ping_guarded',
+      'network_tcp_check_guarded',
+      'network_http_check_guarded',
+      'network_dns_check_guarded',
       'reboot',
       'restart_agent',
       'schedule_reboot',
@@ -71,6 +76,9 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(defaultOfflinePolicy('restart_agent')).toEqual({ kind: 'reject' });
     expect(defaultOfflinePolicy('network_discovery')).toEqual({ kind: 'reject' });
     expect(defaultOfflinePolicy('network_discovery_guarded')).toEqual({ kind: 'reject' });
+    for (const base of ['snmp_poll', 'network_ping', 'network_tcp_check', 'network_http_check', 'network_dns_check']) {
+      expect(defaultOfflinePolicy(`${base}_guarded`), base).toEqual({ kind: 'reject' });
+    }
     expect(defaultOfflinePolicy('actuate_elevation')).toEqual({ kind: 'reject' });
     expect(defaultOfflinePolicy('desktop_stream_stop')).toEqual({ kind: 'reject' });
     expect(defaultOfflinePolicy('wake')).toEqual({ kind: 'reject' });
@@ -224,6 +232,21 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(deliveryTtlMs('live_only')).toBe(5 * 60 * 1000);
     vi.stubEnv('DEVICE_COMMAND_QUEUE_LIVE_ONLY_TTL_MINUTES', '0');
     expect(deliveryTtlMs('live_only')).toBe(15 * 60 * 1000);
+  });
+
+  // #14130: verify_packages queues like patch_scan (a re-check can wait for the
+  // device), repair_package like install_patches; both stay partner-trust gated.
+  it('registers verify_packages and repair_package with the patch commands (#14130)', () => {
+    expect(CommandTypes.VERIFY_PACKAGES).toBe('verify_packages');
+    expect(CommandTypes.REPAIR_PACKAGE).toBe('repair_package');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('verify_packages');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('repair_package');
+    expect(defaultOfflinePolicy('verify_packages')).toEqual(defaultOfflinePolicy(CommandTypes.PATCH_SCAN));
+    expect(defaultOfflinePolicy('repair_package')).toEqual(defaultOfflinePolicy(CommandTypes.INSTALL_PATCHES));
+    for (const type of ['verify_packages', 'repair_package']) {
+      expect(GATED_COMMAND_TYPES).toContain(type);
+      expect(LIFECYCLE_COMMAND_TYPES).not.toContain(type);
+    }
   });
 
   it('registers notify_user as a standard queueable type and keeps it partner-trust gated (#8293)', () => {

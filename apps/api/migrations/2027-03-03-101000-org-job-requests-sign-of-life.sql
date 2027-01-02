@@ -1,0 +1,12 @@
+-- alive_at: the last sign of life of the job that carries out a request. The
+--   erasure writes it itself, before each step and every minute while one runs.
+--   A claimed erasure is given up only when it is old and this is silent, so
+--   one that takes long is not closed while it deletes. NULL on every row from
+--   before this column; the claim time counts then.
+--
+-- Nullable with no default: an API process of the version before this one
+-- neither reads nor writes it.
+--
+-- Tenancy: org_job_requests keeps its system-only policy; no row is written
+-- here. Idempotent; no inner BEGIN/COMMIT.
+ALTER TABLE org_job_requests ADD COLUMN IF NOT EXISTS alive_at timestamptz;

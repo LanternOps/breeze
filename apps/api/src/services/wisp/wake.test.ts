@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   jobs: new Map<string, FakeJobRecord>(),
   adds: [] as Array<{ name: string; data: unknown; opts: Record<string, unknown>; inSystem: boolean }>,
   resolveGrantCeiling: vi.fn(),
+  keys: new Set<string>(),
   /** Make Job.remove() reject (BullMQ refuses to remove an active / locked job). */
   removeFails: false,
   /** Job.updateData / Job.promote calls, in order (#10406 on_demand upgrade). */
@@ -48,7 +49,13 @@ vi.mock('../../db', async () => {
   };
 });
 vi.mock('../../config/env', () => ({ wispEnabled: () => h.enabled }));
-vi.mock('../redis', () => ({ getBullMQConnection: () => ({}) }));
+vi.mock('../redis', () => ({
+  getBullMQConnection: () => ({}),
+  getRedisConnection: () => ({
+    exists: async (key: string) => (h.keys.has(key) ? 1 : 0),
+    set: async (key: string) => { h.keys.add(key); return 'OK'; },
+  }),
+}));
 vi.mock('./grantAuthority', () => {
   class GrantInactiveError extends Error {}
   return { GrantInactiveError, resolveGrantCeiling: h.resolveGrantCeiling };
@@ -175,6 +182,7 @@ beforeEach(() => {
   h.inSystem = false;
   h.executes = [];
   h.jobs = new Map();
+  h.keys = new Set();
   h.adds = [];
   h.removeFails = false;
   h.updates = [];
@@ -582,6 +590,17 @@ describe('handleWispWakeEvent', () => {
     expect(h.adds).toHaveLength(0);
   });
 
+  it('an event that is repeated later asks for no second assessment, also when the first one is long done', async () => {
+    useFixtures({ eventGrants: [{ grant_id: G1 }, { grant_id: G2 }] });
+    await handleWispWakeEvent(event('ticket.sla_breached', O1, { ticketId: TASK }));
+    expect(assessAdds()).toHaveLength(2);
+    h.jobs.clear();
+    await handleWispWakeEvent(event('ticket.sla_breached', O1, { ticketId: TASK }));
+    expect(assessAdds()).toHaveLength(2);
+    await handleWispWakeEvent({ ...event('ticket.sla_breached', O1, { ticketId: TASK }), id: 'evt-another' });
+    expect(assessAdds()).toHaveLength(4);
+  });
+
   it('fans one request per active grant covering the event org; a paused grant gets none', async () => {
     useFixtures({ eventGrants: [{ grant_id: G1 }, { grant_id: G2 }] });
     await handleWispWakeEvent(event('ticket.sla_breached', O1, { ticketId: TASK }));
@@ -676,9 +695,9 @@ describe('handleWispWakeEvent', () => {
     expect(data).not.toHaveProperty('subject');
     h.jobs.clear();
     h.adds = [];
-    await handleWispWakeEvent(event('alert.resolved', O1, { alertId: 'nope', deviceId: 'dev-1' }));
+    await handleWispWakeEvent({ ...event('alert.resolved', O1, { alertId: 'nope', deviceId: 'dev-1' }), id: 'evt-2' });
     expect((assessAdds()[0]!.data as { reason: Record<string, unknown> }).reason).toEqual({
-      kind: 'event', eventType: 'alert.resolved', eventId: 'evt-alert.resolved',
+      kind: 'event', eventType: 'alert.resolved', eventId: 'evt-2',
     });
   });
 
@@ -698,7 +717,7 @@ describe('handleWispWakeEvent', () => {
     expect(data).not.toHaveProperty('subject');
     h.jobs.clear();
     h.adds = [];
-    await handleWispWakeEvent(event('anomaly.incident_opened', O1, { incidentId: 'nope', deviceId: TASK }));
+    await handleWispWakeEvent({ ...event('anomaly.incident_opened', O1, { incidentId: 'nope', deviceId: TASK }), id: 'evt-2' });
     expect((assessAdds()[0]!.data as { reason: Record<string, unknown> }).reason).not.toHaveProperty('anomalyIncidentId');
   });
 

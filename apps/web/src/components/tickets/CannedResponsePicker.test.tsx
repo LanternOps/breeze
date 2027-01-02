@@ -32,8 +32,35 @@ describe('CannedResponsePicker', () => {
   it('closes the menu after selecting', () => {
     render(<CannedResponsePicker templates={[tpl()]} vars={{}} onInsert={() => {}} />);
     fireEvent.click(screen.getByTestId('canned-picker-button'));
-    expect(screen.getByTestId('canned-picker-menu')).toBeTruthy();
+    expect(screen.getByRole('menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('canned-picker-option-1'));
-    expect(screen.queryByTestId('canned-picker-menu')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('CannedResponsePicker — by keyboard', () => {
+  const two = [tpl({ id: '1', name: 'Greeting' }), tpl({ id: '2', name: 'Closing', category: 'End' })];
+
+  it('is a menu: named, one item for each response, arrows move, Escape closes and goes back to the button', () => {
+    render(<CannedResponsePicker templates={two} vars={{}} onInsert={() => {}} />);
+    const button = screen.getByRole('button', { name: 'Canned response' });
+    fireEvent.click(button);
+    const menu = screen.getByRole('menu', { name: 'Canned response' });
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Greeting', 'End · Closing']);
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('opens nothing while the composer cannot take text', () => {
+    render(<CannedResponsePicker templates={two} vars={{}} onInsert={() => {}} disabled />);
+    const button = screen.getByRole('button', { name: 'Canned response' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

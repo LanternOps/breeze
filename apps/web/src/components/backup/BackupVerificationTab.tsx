@@ -1,46 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
   FileCheck,
   Loader2,
   Play,
   RefreshCw,
   ShieldCheck,
-  XCircle,
 } from 'lucide-react';
-import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
-import { formatBytes } from './backupDashboardHelpers';
+import { readinessRiskText, type ReadinessRiskFactor } from './readinessRiskText';
 import { useTranslation } from 'react-i18next';
+import { ErrorState } from '../shared/states/ErrorState';
+import { showToast } from '../shared/Toast';
 import MaturityBadge from '../shared/MaturityBadge';
+import VerificationHistoryList, { type Verification, type VerificationType } from './VerificationHistoryList';
 import { deviceStartBlock } from './deviceAgentConnection';
+import { saidOnlyWhile, startedInOrg } from './orgOfAction';
+import { readWhileVisible, type ReadPace } from './readWhileVisible';
 import '../../lib/i18n';
 
-type VerificationType = 'integrity' | 'test_restore';
-type VerificationStatus = 'pending' | 'running' | 'passed' | 'failed' | 'partial';
-
-type Verification = {
-  id: string;
-  deviceId: string;
-  verificationType: VerificationType;
-  status: VerificationStatus;
-  startedAt: string;
-  completedAt?: string | null;
-  restoreTimeSeconds?: number | null;
-  filesVerified: number;
-  filesFailed: number;
-  sizeBytes?: number | null;
-  details?: Record<string, unknown> | null;
-};
-
-type RiskFactor = {
-  code: string;
-  severity: 'low' | 'medium' | 'high';
-  message: string;
-};
+type RiskFactor = ReadinessRiskFactor & { severity: 'low' | 'medium' | 'high' };
 
 type Readiness = {
   deviceId: string;
@@ -50,30 +32,28 @@ type Readiness = {
   riskFactors: RiskFactor[];
 };
 
-const statusConfig: Record<VerificationStatus, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  pending: { icon: Clock, color: 'text-warning', label: 'Pending' },
-  running: { icon: Loader2, color: 'text-primary', label: 'Running' },
-  passed: { icon: CheckCircle2, color: 'text-success', label: 'Passed' },
-  failed: { icon: XCircle, color: 'text-destructive', label: 'Failed' },
-  partial: { icon: AlertTriangle, color: 'text-warning', label: 'Partial' },
-};
+/** No answer that says whether the check started. The API names the reason when it could not send the check to the device. */
+const isStartUnknown = (status: number, code: string | undefined, body: unknown): boolean =>
+  isUnknownOutcome(status, code, body)
+  && (status === 500 || typeof (body as { error?: unknown } | null | undefined)?.error !== 'string');
 
 const severityColors: Record<string, string> = {
-  low: 'bg-warning/10 text-warning border-warning/30',
-  medium: 'bg-warning/20 text-warning border-warning/40',
-  high: 'bg-destructive/10 text-destructive border-destructive/30',
+  low: 'bg-warning/10 text-warning-ink border-warning/30',
+  medium: 'bg-warning/20 text-warning-ink border-warning/40',
+  high: 'bg-destructive/10 text-destructive-ink border-destructive/30',
 };
 
-function formatDuration(seconds: number | null | undefined): string {
-  if (seconds == null) return '-';
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
+/** The newest checks up to this many are shown. The API does not count them, so one more is asked for: it says whether there are older ones. */
+const HISTORY_LIMIT = 50;
 
+/** Every 3 seconds for two minutes, then every 15 seconds: about half an hour in all. */
+const HISTORY_PACE: ReadPace = [{ reads: 40, everyMs: 3_000 }, { reads: 112, everyMs: 15_000 }];
+
+const isRunning = ({ status }: Pick<Verification, 'status'>) => status === 'pending' || status === 'running';
 
 function readinessColor(score: number): string {
-  if (score >= 85) return 'text-success';
-  if (score >= 70) return 'text-warning';
+  if (score >= 85) return 'text-success-ink';
+  if (score >= 70) return 'text-warning-ink';
   return 'text-destructive';
 }
 
@@ -86,95 +66,157 @@ export default function BackupVerificationTab({
   deviceId: string;
   deviceStatus?: DeviceStatus;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [verifications, setVerifications] = useState<Verification[]>([]);
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // A history that could not be read is unknown, never "no history". The string
+  // is what the server or the connection said, if anything.
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
   const [triggering, setTriggering] = useState<VerificationType | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Checks started here that no history has shown with an end yet. */
+  const [started, setStarted] = useState<string[]>([]);
+  // The device on screen: an answer for another one comes too late.
+  const shownDevice = useRef(deviceId);
+  // The checks are read again while one runs: an older answer never replaces a newer one.
+  const reads = useRef({ sent: 0, shown: 0 });
+  /** The newest read while it is under way: the next automatic one waits for it. */
+  const reading = useRef<Promise<boolean> | null>(null);
 
-  const fetchData = useCallback(async () => {
+  const readHistory = useCallback(async (): Promise<boolean> => {
+    const read = ++reads.current.sent;
+    const isLate = () => shownDevice.current !== deviceId || read < reads.current.shown;
     try {
       const [vRes, rRes] = await Promise.all([
-        fetchWithAuth(`/backup/verifications?deviceId=${deviceId}&limit=50`),
+        fetchWithAuth(`/backup/verifications?deviceId=${deviceId}&limit=${HISTORY_LIMIT + 1}`),
         fetchWithAuth(`/backup/recovery-readiness?deviceId=${deviceId}`),
       ]);
 
-      if (vRes.ok) {
-        const vPayload = await vRes.json();
-        setVerifications(Array.isArray(vPayload.data) ? vPayload.data : []);
-      }
+      const vPayload = vRes.ok ? await vRes.json() : null;
+      const rPayload = rRes.ok ? await rRes.json() : null;
+      if (isLate()) return false;
+      reads.current.shown = read;
 
-      if (rRes.ok) {
-        const rPayload = await rRes.json();
-        const devices = rPayload.data?.devices ?? rPayload.data ?? [];
-        const match = Array.isArray(devices)
-          ? devices.find((d: Readiness) => d.deviceId === deviceId)
-          : null;
-        setReadiness(match ?? null);
-      }
-
-      // Surface error if either failed
-      if (!vRes.ok || !rRes.ok) {
-        const failedStatus = !vRes.ok ? vRes.status : rRes.status;
-        setError(`Failed to load data (${failedStatus})`);
+      // After a failed read, what is already on screen stays.
+      const historyRead = !!vPayload && vPayload.readFailed !== true;
+      if (historyRead) {
+        const rows: Verification[] = Array.isArray(vPayload.data) ? vPayload.data : [];
+        setVerifications(rows);
+        setStarted((ids) => {
+          const open = ids.filter((id) => !rows.some((row) => row.id === id && !isRunning(row)));
+          return open.length === ids.length ? ids : open;
+        });
+        setHistoryError(null);
       } else {
-        setError(undefined);
+        setHistoryError(vRes.ok ? '' : `HTTP ${vRes.status}`);
       }
+
+      const devices = rPayload?.data?.devices ?? rPayload?.data ?? [];
+      const match = Array.isArray(devices)
+        ? devices.find((d: Readiness) => d.deviceId === deviceId)
+        : null;
+      if (rPayload && (match || rPayload.data?.readFailed !== true)) {
+        setReadiness(match ?? null);
+        setReadinessError(null);
+      } else {
+        setReadinessError(rRes.ok ? '' : `HTTP ${rRes.status}`);
+      }
+      return historyRead;
     } catch (err) {
+      if (isLate()) return false;
+      reads.current.shown = read;
       console.error('[BackupVerificationTab] fetchData:', err);
-      setError(friendlyFetchError(err));
+      const message = friendlyFetchError(err);
+      setHistoryError(message);
+      setReadinessError(message);
+      return false;
     } finally {
-      setLoading(false);
+      if (shownDevice.current === deviceId) setLoading(false);
     }
   }, [deviceId]);
 
+  /** True when the history was read. */
+  const fetchData = useCallback((): Promise<boolean> => {
+    const read = readHistory().finally(() => {
+      if (reading.current === read) reading.current = null;
+    });
+    reading.current = read;
+    return read;
+  }, [readHistory]);
+
   useEffect(() => {
+    if (shownDevice.current !== deviceId) {
+      shownDevice.current = deviceId;
+      setVerifications([]);
+      setStarted([]);
+      setReadiness(null);
+      setHistoryError(null);
+      setReadinessError(null);
+      setLoading(true);
+    }
     fetchData();
   }, [fetchData]);
 
-  // Poll while any verification is pending/running
+  // What the history is read again for: the running checks it shows, and those started here.
+  const awaited = [...new Set([...started, ...verifications.slice(0, HISTORY_LIMIT).filter(isRunning).map(({ id }) => id)])].sort().join(' ');
+  const [stoppedReading, setStoppedReading] = useState(false);
+  const [readingRound, setReadingRound] = useState(0);
   useEffect(() => {
-    const hasPending = verifications.some(
-      (v) => v.status === 'pending' || v.status === 'running'
-    );
-    if (hasPending && !pollRef.current) {
-      pollRef.current = setInterval(fetchData, 3000);
-    } else if (!hasPending && pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [verifications, fetchData]);
+    setStoppedReading(false);
+    if (awaited === '') return undefined;
+    return readWhileVisible({
+      pace: HISTORY_PACE,
+      read: async () => {
+        await (reading.current ?? fetchData());
+        // The rows say what has ended, and with the last of them this effect stops.
+        return null;
+      },
+      onGiveUp: () => setStoppedReading(true),
+    });
+  }, [awaited, readingRound, fetchData]);
 
   const triggerVerification = async (type: VerificationType) => {
+    const check = type === 'integrity' ? t('backupVerificationTab.integrityCheck') : t('backupVerificationTab.testRestore');
     setTriggering(type);
-    setError(undefined);
+    const stays = startedInOrg();
+    const say = (type: 'success' | 'warning', message: string) => {
+      if (stays()) showToast({ type, message });
+    };
     try {
-      const body: Record<string, unknown> = { deviceId, verificationType: type };
-      const res = await fetchWithAuth('/backup/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error((errData as { error?: string }).error || `${res.status} ${res.statusText}`);
+      const { id, status } = await runAction<Partial<Verification>>(saidOnlyWhile(stays, {
+        request: () => fetchWithAuth('/backup/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId, verificationType: type }),
+        }),
+        parseSuccess: (body) => (requireApiAnswer(body) as { data?: { verification?: Partial<Verification> } }).data?.verification ?? {},
+        errorFallback: t('backupVerificationTab.noReasonGiven'),
+        toastText: (reason) => t('backupVerificationTab.notStarted', { check, reason }),
+        suppressErrorToast: isStartUnknown,
+      }));
+      if (id && status && isRunning({ status }) && shownDevice.current === deviceId) setStarted((ids) => [...ids, id]);
+      if (status === 'failed' || status === 'partial') {
+        say('warning', t('backupVerificationTab.endedAtOnce', { check, status: t(/* i18n-dynamic */ `recordStatus.${status}`) }));
+      } else {
+        say('success', t('backupVerificationTab.checkStarted', { check }));
       }
-
-      await fetchData();
     } catch (err) {
-      console.error('[BackupVerificationTab] triggerVerification:', err);
-      setError(`Verification could not be started: ${friendlyFetchError(err)}`);
+      if (err instanceof ActionError && isStartUnknown(err.status, err.code, err.body)) {
+        const read = await fetchData();
+        say('warning', read ? t('backupVerificationTab.outcomeUnknown', { check }) : t('backupVerificationTab.outcomeUnknownUnread', { check }));
+        return;
+      }
+      if (stays()) handleActionError(err, t('backupVerificationTab.notStarted', { check, reason: t('backupVerificationTab.noReasonGiven') }));
     } finally {
       setTriggering(null);
     }
+    await fetchData();
   };
 
+  const canStart = usePermissions().can('devices', 'execute');
+  const noHistory = canStart ? t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck') : t('backupVerificationTab.noVerificationHistory');
   const startBlock = deviceStartBlock(deviceStatus);
 
   if (loading) {
@@ -190,20 +232,22 @@ export default function BackupVerificationTab({
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive flex items-center justify-between">
-          <span>{error}</span>
-          <button type="button" onClick={fetchData} className="text-xs font-medium underline hover:no-underline">
-            {t('backupVerificationTab.tryAgain')} </button>
-        </div>
-      )}
-
       {/* Recovery Readiness Card */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="mb-4 flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-primary" />
           <h3 className="text-lg font-semibold">{t('backupVerificationTab.recoveryReadiness')}</h3>
         </div>
+        {readinessError !== null && (
+          <div className={readiness ? 'mb-4' : undefined}>
+            <ErrorState
+              testId="verification-readiness-error"
+              title={t('backupVerificationTab.readinessNotRead')}
+              message={readinessError}
+              onRetry={() => void fetchData()}
+            />
+          </div>
+        )}
         {readiness ? (
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="text-center">
@@ -222,39 +266,34 @@ export default function BackupVerificationTab({
             </div>
             <div>
               {readiness.riskFactors.length > 0 ? (
-                // The API's `message` is the human sentence ("No restore test
-                // has run in the last 30 days."); the code is only a fallback
-                // for a row that somehow arrives without one.
-                <ul className="space-y-1">
+                <ul data-testid="backup-risk-factors" className="space-y-1">
                   {readiness.riskFactors.map((rf) => (
                     <li
                       key={rf.code}
                       className={`rounded-md border px-2 py-1 text-xs font-medium ${severityColors[rf.severity] || ''}`}
                     >
-                      {rf.message?.trim() || rf.code.replace(/_/g, ' ')}
+                      {readinessRiskText(rf, t)}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <span className="text-xs text-success">{t('backupVerificationTab.noRiskFactors')}</span>
+                <span className="text-xs text-success-ink">{t('backupVerificationTab.noRiskFactors')}</span>
               )}
             </div>
           </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')} </p>
+        ) : readinessError !== null ? null : (
+          <p className="text-sm text-muted-foreground">{noHistory}</p>
         )}
       </div>
 
-      {/* Actions */}
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      {canStart && <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-lg font-semibold">{t('backupVerificationTab.verificationActions')}</h3>
             <p className="text-sm text-muted-foreground">
               {t('backupVerificationTab.runChecksToValidateBackupIntegrityAndRecoverability')} </p>
             {startBlock && (
-              <p className="mt-2 text-sm text-warning">
+              <p className="mt-2 text-sm text-warning-ink">
                 {startBlock === 'offline'
                   ? t('backupVerificationTab.deviceIsOfflineVerificationRequiresAConnectedAgent')
                   : t('backupVerificationTab.verificationStartsOnlyWhenOnline')}
@@ -266,7 +305,7 @@ export default function BackupVerificationTab({
               type="button"
               onClick={() => triggerVerification('integrity')}
               disabled={triggering !== null || startBlock !== null}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
             >
               {triggering === 'integrity' ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -288,90 +327,56 @@ export default function BackupVerificationTab({
               {t('backupVerificationTab.testRestore')}
               <MaturityBadge feature="backup_test_restore" />
             </button>
-            <button
-              type="button"
-              onClick={fetchData}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-            >
-              <RefreshCw className="h-4 w-4" />
-              {t('backupVerificationTab.refresh')} </button>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Verification History */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="mb-4 flex items-center gap-2">
           <FileCheck className="h-4 w-4 text-primary" />
           <h3 className="font-semibold">{t('backupVerificationTab.verificationHistory')}</h3>
+          <button
+            type="button"
+            onClick={() => void fetchData()}
+            className="ml-auto inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t('backupVerificationTab.refresh')} </button>
         </div>
-        {verifications.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.type')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.status')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.started')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.duration')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.filesOk')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationTab.filesFailed')}</th>
-                  <th className="pb-2">{t('backupVerificationTab.size')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {verifications.map((v) => {
-                  const cfg = statusConfig[v.status] || statusConfig.failed;
-                  const Icon = cfg.icon;
-                  const reason =
-                    typeof v.details?.reason === 'string' && v.details.reason.trim()
-                      ? v.details.reason.trim()
-                      : null;
-                  const duration = v.completedAt
-                    ? Math.round(
-                        (new Date(v.completedAt).getTime() - new Date(v.startedAt).getTime()) / 1000
-                      )
-                    : null;
-                  return (
-                    <tr key={v.id} className="border-b last:border-0">
-                      <td className="py-2 pr-4 capitalize">
-                        {v.verificationType.replace(/_/g, ' ')}
-                      </td>
-                      <td className="py-2 pr-4">
-                        <span className={`inline-flex items-center gap-1 ${cfg.color}`}>
-                          <Icon
-                            className={`h-3.5 w-3.5 ${v.status === 'running' ? 'animate-spin' : ''}`}
-                          />
-                          {cfg.label}
-                        </span>
-                        {v.details && Boolean((v.details as Record<string, unknown>).simulated) && (
-                          <span className="ml-1 inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border">
-                            {t('backupVerificationTab.simulated')} </span>
-                        )}
-                        {(v.status === 'failed' || v.status === 'partial') && reason && (
-                          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                            {reason}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2 pr-4 text-muted-foreground">
-                        {formatDateTime(v.startedAt)}
-                      </td>
-                      <td className="py-2 pr-4">
-                        {formatDuration(v.restoreTimeSeconds ?? duration)}
-                      </td>
-                      <td className="py-2 pr-4 text-success">{v.filesVerified}</td>
-                      <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
-                      <td className="py-2">{formatBytes(v.sizeBytes, '-')}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {historyError !== null && (
+          <div className={verifications.length > 0 ? 'mb-4' : undefined}>
+            <ErrorState
+              testId="verification-history-error"
+              title={t('backupVerificationTab.historyNotRead')}
+              message={historyError}
+              onRetry={() => void fetchData()}
+            />
           </div>
+        )}
+        {stoppedReading && (
+          <div
+            role="status"
+            data-testid="verification-reading-stopped"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+          >
+            <span>{t('backupVerificationTab.readingStopped')}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void fetchData();
+                setReadingRound((round) => round + 1);
+              }}
+              className="font-medium text-primary-ink underline underline-offset-4"
+            >
+              {t('backupVerificationTab.readOn')}
+            </button>
+          </div>
+        )}
+        {verifications.length === 0 ? historyError !== null ? null : (
+          <p className="text-sm text-muted-foreground">{noHistory}</p>
+        ) : (
+          <VerificationHistoryList verifications={verifications} limit={HISTORY_LIMIT} />
         )}
       </div>
     </div>

@@ -8,6 +8,21 @@ const { getUserPermissionsMock, executableRulesInForceMock } = vi.hoisted(() => 
 vi.mock('./configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
+  },
+}));
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
+}));
 
 vi.mock('../middleware/auth', () => ({
   hasSatisfiedMfa: (auth: { token?: { mfa?: boolean } }) => auth.token?.mfa === true,
@@ -288,6 +303,21 @@ describe('assertAutomationScriptAuthority', () => {
   it('refuses a script outside the writer\'s access even with scripts:execute', async () => {
     await expect(assertAutomationScriptAuthority(table, () => holder, { actions: [{ type: 'run_script', scriptId: OTHER }], turnsOffOnly: false }))
       .rejects.toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE', status: 400 });
+  });
+
+  it('an identity named for a script needs scripts:write, unless the same action is already stored', async () => {
+    const action = { type: 'run_script', scriptId: OWN, runAs: 'system', parameters: { a: '1', b: '2' } };
+    const judge = (actions: unknown[], storedActions?: unknown, authority: object = holder) =>
+      assertAutomationScriptAuthority(table, () => authority as typeof holder, { actions, turnsOffOnly: false, storedActions });
+    const refused = { code: 'RUN_AS_REQUIRES_SCRIPTS_WRITE', status: 403 };
+    await expect(judge([action])).rejects.toMatchObject(refused);
+    await expect(judge([action], [command])).rejects.toMatchObject(refused);
+    await expect(judge([{ ...action, parameters: { a: '1' } }], [action])).rejects.toMatchObject(refused);
+    await expect(judge([{ ...action, runAs: 'user' }], [action])).rejects.toMatchObject(refused);
+    await expect(judge([action], undefined, { ...holder, scriptsWrite: true })).resolves.toBeUndefined();
+    // The order of the parameters and the older name of the script id do not make another action.
+    await expect(judge([action], [{ type: 'run_script', script_id: OWN, runAs: 'system', parameters: { b: '2', a: '1' } }])).resolves.toBeUndefined();
+    await expect(judge([{ ...action, runAs: null }, { ...action, runAs: undefined }])).resolves.toBeUndefined();
   });
 
   it('accepts scripts:execute with access to every script named', async () => {
@@ -584,6 +614,28 @@ describe('assertCodeHandoffAllowed: the other features direct assignment gates',
     };
     await expect(assertCodeHandoffAllowed(handoffExecutor(world), H_SOURCE, { scopes: siteScope }, { ...fullAuthority, pamManagePolicy: false }))
       .resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['uninstall', 'ARM_REMOVE_EXECUTE_DENIED'],
+    ['install', 'DEVICES_EXECUTE_REQUIRED'],
+  ] as const)('a successor whose software policy does an %s by itself needs devices:execute and MFA', async (change, code) => {
+    changes.inForce.mockImplementation(async (id: string) => (id === H_SOFTWARE_POLICY ? change : null));
+    const world: HandoffWorld = {
+      carried: [{ id: 'own-link', featureType: 'software_policy', featurePolicyId: null }],
+      successors: [orgSuccessor],
+      successorLinks: [{ id: 'other-link', configPolicyId: H_OTHER, featureType: 'software_policy', featurePolicyId: H_SOFTWARE_POLICY }],
+    };
+    const handoff = (authority: any) => assertCodeHandoffAllowed(handoffExecutor(world), H_SOURCE, { scopes: siteScope }, authority);
+    try {
+      await expect(handoff({ ...fullAuthority, devicesExecute: false }))
+        .rejects.toMatchObject({ code, status: 403 });
+      await expect(handoff({ ...fullAuthority, mfaSatisfied: false })).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
+      await expect(handoff(null)).rejects.toMatchObject({ code });
+      await expect(handoff({ ...fullAuthority, pamManagePolicy: false })).resolves.toBeUndefined();
+    } finally {
+      changes.inForce.mockReset().mockResolvedValue(null);
+    }
   });
 
   it('a successor carrying a pam link needs pam.manage_policy', async () => {

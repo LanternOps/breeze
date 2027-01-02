@@ -1,21 +1,29 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ListChecks, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '../../lib/fetchAllSites';
 import { usePermissions } from '../../lib/permissions';
+import { useSiteLimit } from '../../lib/siteLimit';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
+import ReadFailed from '../shared/ReadFailed';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
+import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
+import { readListBody, rowsIn } from '../security/readListBody';
+import { useLiveRead, type OnRead } from './useLiveRead';
+import RuleCriteria, { NamedById, type Names } from './RuleCriteria';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import PamRuleModal from './PamRuleModal';
 import { type PamRule, type PamUnmatchedVerdict, VERDICT_LABELS } from './types';
 import {
   EmptyState,
-  ErrorAlert,
   Switch,
-  TableSkeleton,
+  actionsClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   btnPrimaryClass,
@@ -23,89 +31,78 @@ import {
   tableClass,
   tableWrapClass,
   tbodyClass,
+  tdActionsClass,
   tdClass,
+  thActionsClass,
   thClass,
   theadClass,
   theadRowClass,
   rowClass,
 } from './ui';
 import { asList } from '@/lib/asList';
-import { useStableT } from '@/lib/i18n/useStableT';
 
-function ruleCriteriaSummary(rule: PamRule, signerGroupNames: Record<string, string> = {}): string {
-  const parts: string[] = [];
-  if (rule.matchSigner) parts.push(`signer=${rule.matchSigner}`);
-  if (rule.matchSignerGroupId)
-    parts.push(`signer group=${signerGroupNames[rule.matchSignerGroupId] ?? rule.matchSignerGroupId}`);
-  if (rule.matchHash) parts.push(`hash=${rule.matchHash.slice(0, 12)}…`);
-  if (rule.matchPathGlob) parts.push(`path=${rule.matchPathGlob}`);
-  if (rule.matchParentImage) parts.push(`parent=${rule.matchParentImage}`);
-  if (rule.matchCommandLine) parts.push(`cmdline=${rule.matchCommandLine}`);
-  if (rule.matchUser) parts.push(`user=${rule.matchUser}`);
-  if (rule.matchAdGroup) parts.push(`group=${rule.matchAdGroup}`);
-  if (rule.matchToolName) parts.push(`tool=${rule.matchToolName}`);
-  if (rule.matchRiskTier !== null && rule.matchRiskTier !== undefined)
-    parts.push(`tier=${rule.matchRiskTier}`);
-  if (rule.timeWindow) parts.push(`window=${rule.timeWindow.start}-${rule.timeWindow.end}`);
-  return parts.join(' · ');
-}
+const namesOf = (list: { id: string; name: string }[]): Names => new Map(list.map((one) => [one.id, one.name]));
 
-export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
+export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
-  const [rules, setRules] = useState<PamRule[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The default verdict holds for the whole organization; a rule can hold for one site.
+  const siteLimited = useSiteLimit() === 'limited';
   const [editing, setEditing] = useState<PamRule | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamRule | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // siteId → name, resolved once for the Scope column (GET /pam/rules returns
-  // only siteId; no per-row lookups).
-  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
-  // signerGroupId → name, resolved once so the Criteria cell can show a group's
-  // name instead of a bare uuid (GET /pam/rules returns only the id).
-  const [signerGroupNames, setSignerGroupNames] = useState<Record<string, string>>({});
-  // Org default verdict for an elevation matching no policy and no rule.
-  const [defaultVerdict, setDefaultVerdict] = useState<PamUnmatchedVerdict>('require_approval');
+  // GET /pam/rules returns only the ids of a site and a signer group; the names are read once.
+  const siteNames = useRead<Names>('/orgs/sites', async (url, signal) =>
+    namesOf(await fetchAllSites<{ id: string; name: string }>(url, { signal })));
+  const groupNames = useRead<Names>('/pam/signer-groups', async (url, signal) =>
+    namesOf(rowsIn((await readListBody<{ signerGroups?: { id: string; name: string }[] }>(await fetchWithAuth(url, { signal }))).signerGroups)));
+  // Org default verdict for an elevation matching no policy and no rule. Shown
+  // only once it was read: until then, and after a failed read, it is null.
+  const [defaultVerdict, setDefaultVerdict] = useState<PamUnmatchedVerdict | null>(null);
+  const [verdictFailed, setVerdictFailed] = useState(false);
+  const [verdictAttempt, setVerdictAttempt] = useState(0);
+  // The setting belongs to one organization. With several in view there is none
+  // to read; a caller who has only one is served without a selection.
+  const orgScope = useOrgScope();
+  const orgCount = useOrgStore((s) => s.organizations.length);
+  const orgRequired = orgScope.scope === 'all' && orgCount !== 1;
+  const verdictReadable = orgScope.status !== 'loading' && !orgRequired;
+  const verdictKey = `${orgScope.orgId ?? orgScope.status}:${verdictAttempt}`;
+  const verdictKeyRef = useRef(verdictKey);
+  verdictKeyRef.current = verdictKey;
   const [savingDefault, setSavingDefault] = useState(false);
 
   useEffect(() => {
-    fetchAllSites<{ id: string; name: string }>('/orgs/sites')
-      .then((list) => {
-        setSiteNames(Object.fromEntries(list.map((s) => [s.id, s.name])));
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetchWithAuth('/pam/signer-groups')
-      .then(async (res) => {
-        if (!res.ok) return;
-        const body = await res.json();
-        const list = (body.signerGroups ?? []) as Array<{ id: string; name: string }>;
-        setSignerGroupNames(Object.fromEntries(list.map((g) => [g.id, g.name])));
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetchWithAuth('/pam/config')
-      .then(async (res) => {
-        if (!res.ok) return;
-        const body = await res.json();
-        if (body?.config?.defaultUnmatchedVerdict) {
-          setDefaultVerdict(body.config.defaultUnmatchedVerdict as PamUnmatchedVerdict);
+    setDefaultVerdict(null);
+    setVerdictFailed(false);
+    if (!verdictReadable) return;
+    const controller = new AbortController();
+    const read = async () => {
+      try {
+        const res = await fetchWithAuth('/pam/config', { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (res.status === 401) {
+          void navigateTo('/login', { replace: true });
+          return;
         }
-      })
-      .catch(() => {});
-  }, []);
+        const verdict: unknown = res.ok ? (await res.json())?.config?.defaultUnmatchedVerdict : undefined;
+        if (controller.signal.aborted) return;
+        if (verdict === 'require_approval' || verdict === 'auto_deny') setDefaultVerdict(verdict);
+        else setVerdictFailed(true);
+      } catch {
+        if (!controller.signal.aborted) setVerdictFailed(true);
+      }
+    };
+    void read();
+    return () => controller.abort();
+  }, [verdictKey, verdictReadable]);
 
   const changeDefaultVerdict = async (next: PamUnmatchedVerdict) => {
     if (savingDefault) return;
     const prev = defaultVerdict;
+    const key = verdictKey;
     setDefaultVerdict(next);
     setSavingDefault(true);
     try {
@@ -124,8 +121,11 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // The organization may have been left and read again before the save landed.
+      if (verdictKeyRef.current === key) setDefaultVerdict(next);
     } catch (err) {
-      setDefaultVerdict(prev); // roll back the optimistic change on failure
+      // Roll back the optimistic change on failure, unless another organization's value is shown by now.
+      if (verdictKeyRef.current === key) setDefaultVerdict(prev);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -140,47 +140,28 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
     }
   };
 
-  const fetchRules = useCallback(async (signal?: AbortSignal, { silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchWithAuth('/pam/rules', { signal });
-      if (!res.ok) {
-        if (res.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-          throw new Error(
-            stableT('pamPamRulesTab.errors.loadWithStatus', {
-              defaultValue: 'Failed to load rules (HTTP {{status}})',
-              status: res.status,
-            }),
-          );
-      }
-      const body = await res.json();
-      const list = ((body.rules ?? []) as PamRule[]).slice();
-      list.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
-      setRules(list);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT('pamPamRulesTab.errors.load', { defaultValue: 'Failed to load rules' }),
-      );
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [stableT]);
+  const read = useLiveRead(
+    '/pam/rules',
+    async (url, signal) => {
+      const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
+      return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+    },
+    (list) => list.length > 0,
+    liveTick,
+    onRead,
+  );
 
-  const lastTickRef = useRef(liveTick);
+  // A rule that came later can need a name that came later too: each such id is looked up once more.
+  const lookedUp = useRef(new Set<string>());
   useEffect(() => {
-    const silent = liveTick !== lastTickRef.current;
-    lastTickRef.current = liveTick;
-    const controller = new AbortController();
-    void fetchRules(controller.signal, { silent });
-    return () => controller.abort();
-  }, [fetchRules, liveTick]);
+    const missing = (names: typeof siteNames, id: string | null | undefined) =>
+      Boolean(id && names.data && !names.data.has(id) && !lookedUp.current.has(id));
+    const sites = (read.data ?? []).filter((rule) => missing(siteNames, rule.siteId)).map((rule) => rule.siteId!);
+    const groups = (read.data ?? []).filter((rule) => missing(groupNames, rule.matchSignerGroupId)).map((rule) => rule.matchSignerGroupId!);
+    for (const id of [...sites, ...groups]) lookedUp.current.add(id);
+    if (sites.length > 0) siteNames.reload();
+    if (groups.length > 0) groupNames.reload();
+  }, [read.data, siteNames.data, groupNames.data]);
 
   const toggleEnabled = async (rule: PamRule) => {
     try {
@@ -202,7 +183,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      void fetchRules();
+      read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -233,7 +214,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      void fetchRules();
+      read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -261,7 +242,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      void fetchRules();
+      read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -298,37 +279,94 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs">
-        <label htmlFor="pam-default-unmatched-verdict" className="text-sm font-medium">
-          {t('pamPamRulesTab.defaultVerdict.label', { defaultValue: 'Default verdict' })}
-        </label>
-        <select
-          id="pam-default-unmatched-verdict"
-          value={defaultVerdict}
-          onChange={(e) => void changeDefaultVerdict(e.target.value as PamUnmatchedVerdict)}
-          disabled={savingDefault || !canManage}
-          data-testid="pam-default-unmatched-verdict"
-          className={`${selectClass} disabled:opacity-50`}
-        >
-          <option value="require_approval">
-            {t('pamPamRulesTab.defaultVerdict.requireApproval', { defaultValue: 'Require approval' })}
-          </option>
-          <option value="auto_deny">
-            {t('pamPamRulesTab.defaultVerdict.autoDeny', { defaultValue: 'Auto-deny' })}
-          </option>
-        </select>
-        <span className="text-xs text-muted-foreground">
-          {t('pamPamRulesTab.defaultVerdict.help', {
-            defaultValue: 'Verdict when an elevation matches no policy or rule.',
-          })}
-        </span>
-      </div>
+      {orgRequired ? (
+        <OrgRequiredState description={t('pamPamRulesTab.defaultVerdict.orgRequired')} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs">
+          {defaultVerdict === null ? (
+            <>
+              <span className="text-sm font-medium">{t('pamPamRulesTab.defaultVerdict.label')}</span>
+              {verdictFailed ? (
+                <ErrorState
+                  size="sm"
+                  title={t('pamPamRulesTab.errors.loadDefaultVerdict')}
+                  onRetry={() => setVerdictAttempt((n) => n + 1)}
+                  testId="pam-default-verdict-error"
+                  retryTestId="pam-default-verdict-retry"
+                />
+              ) : (
+                <span className="text-sm text-muted-foreground" data-testid="pam-default-verdict-loading">
+                  {t('common:states.loading')}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <label htmlFor="pam-default-unmatched-verdict" className="text-sm font-medium">
+                {t('pamPamRulesTab.defaultVerdict.label', { defaultValue: 'Default verdict' })}
+              </label>
+              <select
+                id="pam-default-unmatched-verdict"
+                value={defaultVerdict}
+                onChange={(e) => void changeDefaultVerdict(e.target.value as PamUnmatchedVerdict)}
+                disabled={savingDefault || !canManage || siteLimited}
+                data-testid="pam-default-unmatched-verdict"
+                className={`${selectClass} disabled:opacity-50`}
+              >
+                <option value="require_approval">
+                  {t('pamPamRulesTab.defaultVerdict.requireApproval', { defaultValue: 'Require approval' })}
+                </option>
+                <option value="auto_deny">
+                  {t('pamPamRulesTab.defaultVerdict.autoDeny', { defaultValue: 'Auto-deny' })}
+                </option>
+              </select>
+            </>
+          )}
+          <span className="text-xs text-muted-foreground">
+            {t('pamPamRulesTab.defaultVerdict.help', {
+              defaultValue: 'Verdict when an elevation matches no policy or rule.',
+            })}
+          </span>
+          {siteLimited && canManage && <SiteLimitNotice about="defaultVerdict" />}
+        </div>
+      )}
 
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      <ReadRegion
+        read={read}
+        label={t('pamPamPage.tabs.rules')}
+        errorTitle={t('pamPamRulesTab.errors.load')}
+        layout="rows"
+        testId="pam-rules"
+      >
+        {(rules) => {
+          // Only a name that a rule needs is missed.
+          const failedNames = [
+            ...(rules.some((rule) => rule.siteId) ? [siteNames] : []),
+            ...(rules.some((rule) => rule.matchSignerGroupId) ? [groupNames] : []),
+          ].filter((names) => names.error);
+          return (
+      <div className="space-y-4">
+      {failedNames.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamRulesTab.names.failed')}
+          onRetry={() => failedNames.forEach((names) => names.reload())}
+          testId="pam-rules-names"
+          retryTestId="pam-rules-names-retry"
+        />
+      )}
+      {read.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamRulesTab.errors.load')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="pam-rules-stale"
+          retryTestId="pam-rules-stale-retry"
+        />
+      )}
 
-      {loading ? (
-        <TableSkeleton label={t('pamPamRulesTab.loading', { defaultValue: 'Loading rules…' })} />
-      ) : rules.length === 0 ? (
+      {rules.length === 0 ? (
         <EmptyState
           icon={ListChecks}
           title={t('pamPamRulesTab.empty.title', { defaultValue: 'No PAM rules yet' })}
@@ -346,8 +384,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                 <th className={thClass}>{t('pamPamRulesTab.table.criteria', { defaultValue: 'Criteria' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
-                <th className={thClass}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
-                <th className={thClass} />
+                <th className={`${thActionsClass} text-right`}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -364,11 +401,9 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                       </div>
                     )}
                   </td>
-                  <td className={`${tdClass} max-w-[320px] text-xs text-muted-foreground`}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate" title={ruleCriteriaSummary(rule, signerGroupNames)}>
-                        {ruleCriteriaSummary(rule, signerGroupNames) || '—'}
-                      </span>
+                  <td className={`${tdClass} min-w-[220px] max-w-[320px] text-xs text-muted-foreground`} data-testid={`pam-rule-criteria-${rule.id}`}>
+                    <div className="flex items-start gap-1.5">
+                      <RuleCriteria rule={rule} groupNames={groupNames} />
                       {rule.matchRiskTierStale && (
                         <span
                           data-testid={`pam-rule-stale-tier-${rule.id}`}
@@ -395,11 +430,11 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                     </div>
                   </td>
                   <td
-                    className={`${tdClass} whitespace-nowrap text-xs text-muted-foreground`}
+                    className={`${tdClass} max-w-[240px] text-xs text-muted-foreground`}
                     data-testid={`pam-rule-scope-${rule.id}`}
                   >
                     {rule.siteId
-                      ? siteNames[rule.siteId] ?? rule.siteId
+                      ? <NamedById id={rule.siteId} read={siteNames} />
                       : t('pamPamRulesTab.table.orgWide', { defaultValue: 'Org-wide' })}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
@@ -422,15 +457,15 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
                       )}
                     </div>
                   </td>
-                  <td className={tdClass}>
-                    <Switch
-                      checked={rule.enabled}
-                      onToggle={() => void toggleEnabled(rule)}
-                      testId={`pam-rule-toggle-${rule.id}`}
-                    />
-                  </td>
-                  <td className={`${tdClass} whitespace-nowrap text-right`}>
-                    <div className="inline-flex items-center gap-1.5">
+                  <td className={tdActionsClass}>
+                    <div className={actionsClass}>
+                      <Switch
+                        checked={rule.enabled}
+                        onToggle={() => void toggleEnabled(rule)}
+                        testId={`pam-rule-toggle-${rule.id}`}
+                        ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
+                        disabled={!canManage}
+                      />
                       {rule.suspendedVerdict && canManage && (
                         <button
                           type="button"
@@ -469,6 +504,10 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
           </table>
         </div>
       )}
+      </div>
+          );
+        }}
+      </ReadRegion>
 
       <ConfirmDialog
         open={deleteTarget !== null}
@@ -495,7 +534,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
           onSaved={() => {
             setCreating(false);
             setEditing(null);
-            void fetchRules();
+            read.reload();
           }}
         />
       )}

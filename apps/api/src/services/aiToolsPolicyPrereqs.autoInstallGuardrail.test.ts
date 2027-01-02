@@ -30,6 +30,8 @@ vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
 vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock }));
+// The person has the right that automatic uninstall needs (softwarePolicyAuthorization.test.ts).
+vi.mock('./softwarePolicyAuthorization', () => ({ aiCallerArmRemovalRefusal: vi.fn(async () => null) }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
@@ -68,7 +70,8 @@ function mockInsertReturns(row: unknown) {
 }
 
 function mockUpdate() {
-  const where = vi.fn(async () => undefined);
+  // The update is conditional and returns the row it wrote (#8959 W4a).
+  const where = vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'written' }] }));
   const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
   updateMock.mockReturnValue({ set });
   return { set, where };
@@ -109,6 +112,7 @@ describe('manage_software_policies create — autoInstall refusal (contract-A D4
       action: 'create',
       name: 'Armed for uninstall',
       mode: 'allowlist',
+      rules: { software: [{ name: 'Example Notes' }] },
       enforceMode: true,
       remediationOptions: { autoUninstall: true },
     }, makeOrgAuth()));

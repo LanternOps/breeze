@@ -85,6 +85,14 @@ vi.mock('../../jobs/accountingSyncWorker', () => ({
 // Phase D2, spec decision 10: a landed invoice push fans its payments out. The
 // coordinator's own suite proves what fanOutOwedPayments selects; this file
 // proves the invoice push CALLS it, in the right place, and survives it failing.
+// #15344: the coordinator makes sure that a void found after a push is owed.
+// The writes themselves run on real Postgres in accountingInvoiceOutbox.integration.test.ts.
+const { oweInvoiceVoidMock } = vi.hoisted(() => ({ oweInvoiceVoidMock: vi.fn(async () => {}) }));
+vi.mock('./accountingInvoiceOutbox', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./accountingInvoiceOutbox')>()),
+  oweInvoiceVoid: oweInvoiceVoidMock,
+}));
+
 vi.mock('./accountingPaymentPush', () => ({
   fanOutOwedPayments: fanOutOwedPaymentsMock,
 }));
@@ -123,6 +131,7 @@ vi.mock('./providerRegistry', () => ({
 
 vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 
+import { InvoicePushQuestion } from './accountingInvoiceMatch';
 import { invoices, invoiceLines, accountingEntityMappings } from '../../db/schema';
 import {
   pushInvoiceToAccounting,
@@ -177,6 +186,7 @@ interface MappingRow {
   remoteEntityType: string; remoteEntityId: string | null; remoteSyncToken: string | null;
   remoteCurrencyCode: string | null; remoteDocNumber: string | null;
   linkStatus: string; syncStatus: string; lastError: string | null;
+  updatedAt?: Date; createUnclearSince?: Date | null; createCheckedAt?: Date | null; pushQuestion?: unknown; pendingOp?: string | null; pendingSince?: Date | null;
 }
 
 function conditionContainsValue(obj: unknown, value: string, seen = new Set<unknown>()): boolean {
@@ -307,7 +317,7 @@ function setup(opts: {
     ...(derivedSubtotal !== undefined ? { subtotal: derivedSubtotal } : {}),
     ...opts.invoice,
   })];
-  currentMappings = (opts.mappings ?? [orgMappingRow()]).map((m) => ({ ...m }));
+  currentMappings = (opts.mappings ?? [orgMappingRow()]).map((m) => ({ updatedAt: new Date(), ...m }));
   lastLinesWhereCond = null;
   lastLinesOrderByArg = null;
 
@@ -332,6 +342,7 @@ function setup(opts: {
             return Promise.resolve(rows);
           },
           limit: () => Promise.resolve(rows),
+          for: () => Promise.resolve(rows),
           then: (resolve: (v: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
         };
       },
@@ -366,7 +377,11 @@ function stubUpdate() {
           updatedPatches.push({ table, patch });
           const idx = currentMappings.findIndex((row) => conditionContainsValue(cond, row.id));
           if (idx === -1) return Promise.resolve([]);
-          currentMappings[idx] = { ...currentMappings[idx], ...patch } as MappingRow;
+          // A CASE over the row's own columns: the real database runs it in
+          // accountingInvoiceOutbox.integration.test.ts. Here the row keeps its value.
+          const { createUnclearSince, ...plain } = patch;
+          const settled = createUnclearSince === null || createUnclearSince instanceof Date ? { createUnclearSince } : {};
+          currentMappings[idx] = { createUnclearSince: null, ...currentMappings[idx], ...plain, ...settled } as MappingRow;
           return Promise.resolve([currentMappings[idx]]);
         },
       }),
@@ -2258,7 +2273,10 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
 
-      expect(findRemoteInvoice).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh-token' }), INVOICE);
+      expect(findRemoteInvoice).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh-token' }), INVOICE, {
+        docNumber: 'INV-2026-0001', customerId: 'qb-cust-1', currencyCode: 'USD', subtotal: '100.00', txnDate: '2026-09-01',
+        linkedElsewhere: expect.any(Function),
+      });
       expect(voidInvoiceMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ invoiceId: INVOICE }), { remoteEntityId: 'xi-lost', remoteSyncToken: 'v1' });
       expect(currentMappings.find((m) => m.id === 'map-inv-1')).toMatchObject({ remoteEntityId: 'xi-lost', remoteSyncToken: 'v2', linkStatus: 'confirmed' });
     });
@@ -2314,10 +2332,37 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
       expect(columns).toContain('remote_entity_id');
     });
 
-    it('nothing found → no void call and no write (today\'s no-op)', async () => {
-      providerExtras.findRemoteInvoice = vi.fn(async () => null);
+    it('nothing is voided when the provider cannot say which invoice it is: the message says what is there (#15344)', async () => {
+      providerExtras.findRemoteInvoice = vi.fn(async () => {
+        throw new InvoicePushQuestion('xero', { kind: 'differs', number: 'INV-2026-0001', canCreate: false,
+          found: [{ remoteId: 'xi-9', number: 'INV-2026-0001', total: '250.00', currency: 'USD', date: null, role: 'candidate', canLink: true }] });
+      });
       setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
+      await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
+        code: 'remote_ambiguous', message: expect.stringMatching(/did not void anything in Xero.*INV-2026-0001, 250\.00 USD.*If it is this invoice, void it there/),
+      });
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
+    });
+
+    it('a row of which nothing can be in the books is not looked up (#15344)', async () => {
+      const findRemoteInvoice = vi.fn();
+      providerExtras.findRemoteInvoice = findRemoteInvoice;
+      const at = new Date();
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), { ...errorRow(), updatedAt: at, createCheckedAt: at, createUnclearSince: null }] });
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
+      expect(findRemoteInvoice).not.toHaveBeenCalled();
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['two hours after the void: the last word, no void call and no write', 2 * 60 * 60_000, null],
+      ['a minute after the void: it may still become visible, so the void stays owed', 60_000, 'create_unconfirmed'],
+    ] as const)('nothing found %s (#15344)', async (_name, owedFor, code) => {
+      providerExtras.findRemoteInvoice = vi.fn(async () => null);
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), { ...errorRow(), pendingOp: 'void', pendingSince: new Date(Date.now() - owedFor) }] });
+      const result = voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
+      if (code) await expect(result).rejects.toMatchObject({ code });
+      else await result;
       expect(voidInvoiceMock).not.toHaveBeenCalled();
       expect(updatedPatches).toHaveLength(0);
     });

@@ -245,7 +245,7 @@ async function executePreApprovedFleet(
   if (built.snapshot.deviceOrgIds.length !== 1 || built.snapshot.deviceOrgIds[0] !== i.run.orgId) {
     return policy('reference_not_owned', 'A script, device group or device this step names is not available to this flow run.', meta);
   }
-  const groupDefinitions = await loadDynamicGroupDefinitions(i.run.orgId, fleetSelectorGroupIds(i.step.input));
+  const groupDefinitions = await loadDynamicGroupDefinitions({ orgId: i.run.orgId, partnerId: ctx.auth.partnerId ?? null }, fleetSelectorGroupIds(i.step.input));
   const check = revalidateFleetBinding(binding, {
     // The PUBLICATION's literal step, never the rendered input.
     material: fleetScriptMaterialFromSnapshot(built.snapshot, i.step.input),

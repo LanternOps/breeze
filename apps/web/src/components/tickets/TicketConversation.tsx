@@ -8,6 +8,10 @@ import { ticketDisplayNumber, type TicketDetail } from './ticketConfig';
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  /** Without tickets:write the thread is only read. */
+  canWrite: boolean;
+  /** The signed-in user: their own comments are theirs to change. */
+  currentUserId?: string | null;
   compact?: boolean;
   focusCommentId?: string | null;
   onSaveDescription: (description: string) => void;
@@ -24,9 +28,10 @@ interface Props {
  * description, as message 1), then the feed. Message bodies hold a reading
  * measure near 72ch; the column itself may be wider.
  */
-export default function TicketConversation({ ticket, merged, compact, focusCommentId, onSaveDescription, onEditComment, onDeleteComment, canManageAnyComment, mergedFromNumbers }: Props) {
+export default function TicketConversation({ ticket, merged, canWrite, currentUserId, compact, focusCommentId, onSaveDescription, onEditComment, onDeleteComment, canManageAnyComment, mergedFromNumbers }: Props) {
   const { t } = useTranslation('tickets');
   const [editing, setEditing] = useState(false);
+  const canEdit = canWrite && !merged;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const startedBy = ticket.assist?.startedBy;
   const author = ticket.submitterName ?? ticket.submitterEmail ?? t('ticketFeed.requester');
@@ -64,7 +69,7 @@ export default function TicketConversation({ ticket, merged, compact, focusComme
             <time className="ml-auto" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
               {formatDateTime(ticket.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </time>
-            {!compact && !merged && !editing && (
+            {!compact && canEdit && !editing && (
               <button
                 type="button"
                 onClick={() => setEditing(true)}
@@ -75,7 +80,7 @@ export default function TicketConversation({ ticket, merged, compact, focusComme
               </button>
             )}
           </div>
-          {editing && !merged && !compact ? (
+          {editing && canEdit && !compact ? (
             <div className="space-y-2">
               <textarea
                 ref={textareaRef}
@@ -118,14 +123,12 @@ export default function TicketConversation({ ticket, merged, compact, focusComme
         ticketId={ticket.id}
         focusCommentId={focusCommentId}
         comments={ticket.comments}
-        onEditComment={merged ? undefined : onEditComment}
-        onDeleteComment={merged ? undefined : onDeleteComment}
-        // A requester's comment is never this user's own, so the server allows
-        // its delete (redaction) only with tickets:manage; offering it to anyone
-        // else is a 403 toast. Staff comments keep their controls (the server
-        // still refuses someone else's without tickets:manage). TicketFeed
-        // itself never offers Edit on a requester's words.
-        canManageComment={(c) => !merged && (canManageAnyComment || !isCustomerSide(c))}
+        onEditComment={canEdit ? onEditComment : undefined}
+        onDeleteComment={canEdit ? onDeleteComment : undefined}
+        // The server lets a person change their own comments, and anyone else's
+        // (a requester's: delete only) with tickets:manage. TicketFeed itself
+        // never offers Edit on a requester's words.
+        canManageComment={(c) => canEdit && (canManageAnyComment || (!!currentUserId && c.userId === currentUserId && !isCustomerSide(c)))}
         mergedFromNumbers={mergedFromNumbers}
         embedded
         compact={compact}

@@ -41,6 +41,17 @@ describe('ValueInput', () => {
     expect(onChange).toHaveBeenCalledWith(['id-1', 'id-5']);
   });
 
+  it('an unnamed site value reads Unknown site, not Unknown group', () => {
+    const siteField: FilterFieldDefinition = {
+      key: 'siteId', label: 'Site', category: 'hierarchy', type: 'enum', operators: ['equals', 'notEquals', 'in', 'notIn'],
+      enumValues: ['s-1'], enumLabels: { 's-1': 'Head office' },
+    };
+    render(<ValueInput field={siteField} operator="equals" value="gone" onChange={vi.fn()} />);
+
+    expect(screen.getByRole('option', { name: 'Unknown site' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Unknown group' })).not.toBeInTheDocument();
+  });
+
   describe('a stored value that is not among the options (#13448)', () => {
     const groupField: FilterFieldDefinition = {
       key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'enum', operators: ['equals', 'in'],
@@ -89,4 +100,20 @@ describe('ValueInput', () => {
 
       expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
     });
+});
+
+describe('ValueInput accessible names (#12858)', () => {
+  const named = (type: string) => ({ key: 'x', label: 'Last seen', category: 'core', type, operators: [] }) as never;
+  it.each([
+    ['string', 'equals', 'a', ['Last seen: value']],
+    ['number', 'equals', 1, ['Last seen: value']],
+    ['boolean', 'equals', true, ['Last seen: value']],
+    ['datetime', 'before', '2026-01-01T00:00:00.000Z', ['Last seen: value']],
+    ['datetime', 'withinLast', { amount: 7, unit: 'days' }, ['Last seen: value', 'Last seen: value, unit']],
+    ['datetime', 'between', { from: new Date(), to: new Date() }, ['Last seen: value, from', 'Last seen: value, to']],
+    ['string', 'in', ['a'], ['Last seen: value']],
+  ] as const)('%s, %s', (type, operator, value, names) => {
+    const { container } = render(<ValueInput field={named(type)} operator={operator} value={value as never} onChange={vi.fn()} />);
+    expect([...container.querySelectorAll('input, select')].map((control) => control.getAttribute('aria-label'))).toEqual(names);
+  });
 });

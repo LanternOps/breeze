@@ -1,5 +1,6 @@
 import { bodyLimit } from 'hono/body-limit';
 import type { Context, MiddlewareHandler } from 'hono';
+import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { requestCorrelationId } from '../services/safeRequestLabel';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
@@ -147,6 +148,80 @@ export function countedBodyLimit(policy: BodyLimitPolicy): MiddlewareHandler {
   };
 }
 
+/** The addresses of the large requests in progress, one entry per request, per rule (see `largeAtOnce`). */
+const largeInProgress = new Map<BodyLimitRule, string[]>();
+
+/**
+ * Gives the request a body that fails once `ms` have passed before its end.
+ * Returns whether that happened, and a way to stop the clock.
+ */
+function limitReadTime(c: Context, ms: number): { late: () => boolean; stop: () => void } {
+  const reader = c.req.raw.body!.getReader();
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  const body = new ReadableStream({
+    start(controller) {
+      timer = setTimeout(() => {
+        late = true;
+        controller.error(new Error('Request body took too long'));
+        void reader.cancel().catch(() => undefined);
+      }, ms);
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (late) return;
+        if (!done) return controller.enqueue(value);
+        stop();
+        controller.close();
+      } catch (err) {
+        stop();
+        if (!late) controller.error(err);
+      }
+    },
+    cancel(reason) {
+      stop();
+      return reader.cancel(reason);
+    },
+  });
+  c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit);
+  return { late: () => late, stop };
+}
+
+/** Runs `next` in one of the rule's places for a large body, or answers 503 when none is free. */
+async function withLargeBodyPlace(
+  c: Context, policy: BodyLimitPolicy, next: () => Promise<Response | void>,
+): Promise<Response | void> {
+  const { largeAtOnce, rule } = policy;
+  const declared = safeContentLength(c.req.header('Content-Length'));
+  if (!largeAtOnce || !c.req.raw.body || (declared !== 'unknown' && Number(declared) <= largeAtOnce.above)) return next();
+  const address = rateLimitIpKey(getTrustedClientIp(c));
+  const taken = largeInProgress.get(rule) ?? [];
+  if (taken.length >= largeAtOnce.max || taken.filter((other) => other === address).length >= largeAtOnce.maxPerAddress) {
+    console.warn(`[body-limit] busy rule=${rule} content_length=${declared} request_id=${requestCorrelationId(c)}`);
+    c.header('Retry-After', '60');
+    return c.json({ error: 'Too many large requests at once' }, 503);
+  }
+  largeInProgress.set(rule, [...taken, address]);
+  const reading = limitReadTime(c, largeAtOnce.readWithinMs);
+  try {
+    // Without a declared length the limit itself reads the body, and throws here.
+    const answer = await next().catch((err: unknown) => {
+      if (!reading.late()) throw err;
+    });
+    if (!reading.late()) return answer;
+    console.warn(`[body-limit] too slow rule=${rule} content_length=${declared} request_id=${requestCorrelationId(c)}`);
+    c.res = undefined;
+    c.res = c.json({ error: 'Request body took too long' }, 408);
+  } finally {
+    reading.stop();
+    const left = [...largeInProgress.get(rule)!];
+    left.splice(left.indexOf(address), 1);
+    largeInProgress.set(rule, left);
+  }
+}
+
 /** The global request body-size gate, registered once as `app.use('*')`. */
 export function createGlobalBodyLimitMiddleware(
   telemetry: BodyLimitTelemetry = {}
@@ -163,9 +238,10 @@ export function createGlobalBodyLimitMiddleware(
     }
 
     const policy = bodyLimitForPath(tunnel ? TUNNEL_HOST_POLICY_PATH : c.req.path);
-    return bodyLimit({
+    const limit = bodyLimit({
       maxSize: policy.maxSize,
       onError: ctx => rejectBodyLimit(ctx, policy, telemetry),
-    })(c, next);
+    });
+    return withLargeBodyPlace(c, policy, () => limit(c, next));
   };
 }

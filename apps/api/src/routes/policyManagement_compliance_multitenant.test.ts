@@ -102,7 +102,8 @@ vi.mock('../db/schema', () => ({
   },
   devices: {
     id: 'id',
-    hostname: 'hostname',
+    hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     status: 'status',
     osType: 'osType',
     orgId: 'orgId',
@@ -211,7 +212,7 @@ describe('policyManagement routes', () => {
         // count query
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ count: 3 }])
+            where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([{ status: 'compliant', count: 3 }]) })
           })
         } as any)
         // compliance rows
@@ -277,7 +278,7 @@ describe('policyManagement routes', () => {
             innerJoin: vi.fn().mockReturnValue({
               where: vi.fn((condition: unknown) => {
                 countWhere = condition;
-                return Promise.resolve([{ count: 0 }]);
+                return { groupBy: vi.fn().mockResolvedValue([]) };
               })
             })
           })
@@ -350,7 +351,7 @@ describe('policyManagement routes', () => {
             innerJoin: vi.fn().mockReturnValue({
               where: vi.fn((condition: unknown) => {
                 countWhere = condition;
-                return Promise.resolve([{ count: 0 }]);
+                return { groupBy: vi.fn().mockResolvedValue([]) };
               })
             })
           })
@@ -413,7 +414,7 @@ describe('policyManagement routes', () => {
     });
     const countQuery = () => ({
       from: vi.fn().mockReturnValue({
-        innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 1 }]) }),
+        innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([{ status: 'compliant', count: 1 }]) }) }),
       }),
     } as any);
     const rowsQuery = (rows: unknown[]) => ({
@@ -482,6 +483,82 @@ describe('policyManagement routes', () => {
         headers: { Authorization: 'Bearer token', 'x-restrict-site': SITE_ALLOWED },
       });
       await expectNoObservedRegistryValue(res);
+    });
+
+    // #14589: the table names a device by display name, else hostname. The
+    // field comes from the devices row the read already left-joins; a row whose
+    // device is gone keeps null for both and the web cell falls back to the id.
+    it('selects the device display name next to the hostname and passes it through (legacy policy)', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makePolicy()]) }),
+          }),
+        } as any)
+        .mockReturnValueOnce(countQuery())
+        .mockReturnValueOnce(rowsQuery([
+          legacyRegistryRow({ id: 'with-device', policyId: POLICY_ID, configPolicyId: null, deviceDisplayName: 'Front desk' }),
+          legacyRegistryRow({
+            id: 'deleted-device', policyId: POLICY_ID, configPolicyId: null,
+            deviceHostname: null, deviceDisplayName: null, deviceStatus: null, deviceOsType: null,
+          }),
+        ]));
+
+      const res = await app.request(`/policies/${POLICY_ID}/compliance`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token', 'x-restrict-site': SITE_ALLOWED },
+      });
+
+      expect(res.status).toBe(200);
+      const selected = vi.mocked(db.select).mock.calls[2]![0] as Record<string, unknown>;
+      expect(selected.deviceHostname).toBe('devices.hostname');
+      expect(selected.deviceDisplayName).toBe('devices.displayName');
+      const body = await res.json();
+      expect(body.data[0]).toMatchObject({ deviceHostname: 'host-1', deviceDisplayName: 'Front desk' });
+      expect(body.data[1]).toMatchObject({ deviceHostname: null, deviceDisplayName: null });
+      // deviceName stays the hostname a consumer may match on (#14760).
+      expect(body.nonCompliantDevices.map((d: any) => [d.deviceName, d.displayName])).toEqual([['host-1', 'Front desk'], [null, null]]);
+    });
+
+    it('selects the device display name next to the hostname (configuration policy)', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ id: POLICY_ID, orgId: ORG_ID, name: 'Configuration Policy', status: 'active' }]),
+            }),
+          }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: 'feature-link-1' }]) }),
+        } as any)
+        .mockReturnValueOnce(countQuery())
+        .mockReturnValueOnce(rowsQuery([
+          legacyRegistryRow({ policyId: null, configPolicyId: 'feature-link-1', configItemName: 'Lock', deviceDisplayName: 'Front desk' }),
+        ]))
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+            }),
+          }),
+        } as any);
+
+      const res = await app.request(`/policies/${POLICY_ID}/compliance`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token', 'x-restrict-site': SITE_ALLOWED },
+      });
+
+      expect(res.status).toBe(200);
+      const selected = vi.mocked(db.select).mock.calls[4]![0] as Record<string, unknown>;
+      expect(selected.deviceHostname).toBe('devices.hostname');
+      expect(selected.deviceDisplayName).toBe('devices.displayName');
+      const body = await res.json();
+      expect(body.data[0]).toMatchObject({ deviceHostname: 'host-1', deviceDisplayName: 'Front desk' });
+      expect(body.nonCompliantDevices.map((d: any) => [d.deviceName, d.displayName])).toEqual([['host-1', 'Front desk']]);
     });
 
     it('should return 404 for non-existent policy', async () => {

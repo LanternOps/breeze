@@ -7,8 +7,9 @@ import {
   MAX_LISTED_ROW_IDS,
   openSealedLeaves,
   fetchBatch,
+  locationState,
+  missingColumnLine,
   rowsFromResult,
-  tableExists,
   type EncryptedColumnSpec,
   type SecretReencryptionExecutor,
 } from './encryptedColumnRegistry';
@@ -84,6 +85,8 @@ export interface VerifyRegisteredSecretsResult {
   /** Own-key columns where values under the own key exist and none open: the key is wrong. */
   ownKeyNoneOpen: Array<{ location: string; values: number }>;
   skippedMissingTables: string[];
+  /** Registered `table.column` locations whose table exists but whose column does not. */
+  skippedMissingColumns: string[];
   errors: Array<{ location: string; error: string }>;
   /** Per key id, how many stored general-key values opened with this environment's material (every value). */
   keyProof: KeyProof;
@@ -117,7 +120,7 @@ async function checkManifestSigningKey(
   executor: SecretReencryptionExecutor,
   activeKeyId: string,
 ): Promise<ManifestSigningKeyCheck> {
-  if (!(await tableExists(executor, MANIFEST_TABLE))) {
+  if ((await locationState(executor, { table: MANIFEST_TABLE, column: MANIFEST_COLUMN })) !== 'present') {
     return { activeRows: 0, openedWithActiveKey: 0, ok: true };
   }
   const rows = rowsFromResult(await executor.execute(sql`
@@ -168,6 +171,7 @@ export async function verifyRegisteredSecrets(
     const manifestSigningKey = await checkManifestSigningKey(executor, activeKeyId);
     const counts = new Map<string, Map<string, number>>();
     const skippedMissingTables: string[] = [];
+    const skippedMissingColumns: string[] = [];
     const errors: VerifyRegisteredSecretsResult['errors'] = [];
     const unopenable: VerifyRegisteredSecretsResult['unopenable'] = [];
     const plaintext: VerifyRegisteredSecretsResult['plaintext'] = [];
@@ -184,8 +188,14 @@ export async function verifyRegisteredSecrets(
         // failed read (a timeout, a refused table) then ends there instead of
         // leaving the scan's transaction aborted for every later location.
         await isolate(async () => {
-          if (!(await tableExists(executor, spec.table))) {
+          const state = await locationState(executor, spec);
+          if (state === 'missing-table') {
             skippedMissingTables.push(spec.table);
+            return;
+          }
+          if (state === 'missing-column') {
+            skippedMissingColumns.push(location);
+            logger.warn(missingColumnLine(spec));
             return;
           }
           const perKey = counts.get(location) ?? new Map<string, number>();
@@ -272,6 +282,7 @@ export async function verifyRegisteredSecrets(
       acceptedUnopenable,
       ownKeyNoneOpen,
       skippedMissingTables,
+      skippedMissingColumns,
       errors,
       ok: manifestSigningKey.ok && outstandingRows === 0 && unopenable.length === 0 && plaintext.length === 0
         && errors.length === 0

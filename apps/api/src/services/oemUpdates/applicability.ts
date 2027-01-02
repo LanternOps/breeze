@@ -43,7 +43,11 @@ export function laneFor(manufacturer: string | null, model: string | null): OemL
   return null;
 }
 
-/** They write the machine's firmware, so they need a reboot Breeze controls (spec 4.5). */
+/**
+ * They write the machine's firmware: a run with one arms the not-returned monitor. Which
+ * categories need a reboot Breeze controls is a per-lane question, answered by
+ * `oemCategoryNeedsRestartControl` (`OEM_RESTART_CONTROLLED_CATEGORIES`, spec 4.5).
+ */
 export const OEM_FLASH_CATEGORIES: ReadonlySet<OemCategory> = new Set(['bios', 'firmware']);
 
 /** Sticky until the tool version or the model changes: each is a new question (spec 4.3). */

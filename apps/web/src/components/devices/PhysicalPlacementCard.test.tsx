@@ -66,7 +66,10 @@ describe('PhysicalPlacementCard', () => {
   it('renders an unlinked discovered asset against the discovery endpoint', async () => {
     route({ get: () => res(getPayload(null, { kind: 'discovered' })) });
     render(<PhysicalPlacementCard subject="discovered" id={ID} />);
-    expect(await screen.findByTestId('physical-placement-value-room')).toHaveTextContent('—');
+    expect((await screen.findByTestId('physical-placement-value-room')).textContent).toBe('—Not reported');
+    for (const key of ['rack', 'rackUnit', 'heightU']) {
+      expect(screen.getByTestId(`physical-placement-value-${key}`).textContent).toBe('—Not reported');
+    }
     expect(screen.getByTestId('physical-placement-edit')).toHaveTextContent('Add placement');
     expect(fetchMock).toHaveBeenCalledWith(`/discovery/assets/${ID}/placement`);
   });
@@ -110,7 +113,7 @@ describe('PhysicalPlacementCard', () => {
     fireEvent.click(screen.getByTestId('physical-placement-remove'));
     fireEvent.click(await screen.findByTestId('physical-placement-remove-confirm'));
     await waitFor(() => expect(put).toHaveBeenCalledWith(EMPTY_BODY));
-    await waitFor(() => expect(screen.getByTestId('physical-placement-value-room')).toHaveTextContent('—'));
+    await waitFor(() => expect(screen.getByTestId('physical-placement-value-room').textContent).toBe('—Not reported'));
   });
 
   it('an emptied form saves as removal', async () => {

@@ -4,7 +4,7 @@
   "empty": {
     "title": "Nessun flusso per ora",
     "body": "Un flusso è un elenco salvato di passaggi che Breeze segue allo stesso modo a ogni esecuzione. Può partire a un orario pianificato, al verificarsi di un evento, da un webhook o quando lo avvii. Usa un flusso quando il lavoro ha più passaggi, richiede un'approvazione o chiama altri strumenti. Non usa l'IA, a meno che un passaggio non la richieda. Per eseguire uno script a un orario pianificato, un'attività è più semplice.",
-    "how": "Creane uno con Nuova automazione, chiedi a Breeze AI di redigerlo oppure sposta un'attività esistente dalla pagina Attività.",
+    "how": "Creane uno con Nuovo flusso, chiedi a Breeze AI di redigerlo oppure sposta un'attività esistente dalla pagina Attività.",
     "jobsLink": "Vai ad Attività"
   },
   "list": {
@@ -16,6 +16,44 @@
     "trigger": "Trigger",
     "updated": "Aggiornato"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "L’elenco dei flussi accetta un solo stato alla volta",
+      "notHere": "L’elenco dei flussi non può essere filtrato in base a questo"
+    }
+  },
+  "bulk": {
+    "tableLabel": "Flussi",
+    "open": "Apri",
+    "viewRuns": "Visualizza esecuzioni",
+    "deleteDraft": "Elimina bozza",
+    "deleteDraftMessage_one": "Eliminare {{count}} bozza? L'operazione non può essere annullata.",
+    "deleteDraftMessage_other": "Eliminare {{count}} bozze? L'operazione non può essere annullata.",
+    "enableTitle": "Abilita flussi",
+    "enableReadFailed": "Impossibile caricare il flusso, quindi non è stato abilitato.",
+    "runReadFailed": "Impossibile caricare il flusso, quindi non è stato avviato.",
+    "enableWaiting_one": "{{waiting}} dei {{total}} flussi selezionati ha un passaggio che richiede approvazione. Attenderà una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita il flusso da solo.",
+    "enableWaiting_other": "{{waiting}} dei {{total}} flussi selezionati hanno un passaggio che richiede approvazione. Attenderanno una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita ogni flusso da solo.",
+    "enableNoneWaiting": "Nessuno dei {{total}} flussi selezionati ha un passaggio che richiede approvazione.",
+    "webhookSecretCleared": "L'abilitazione ha cancellato il segreto del webhook dei flussi seguenti. Ogni richiesta viene rifiutata finché non crei un nuovo segreto e lo dai al mittente.",
+    "webhookSecretUnread": "I flussi seguenti sono stati abilitati, ma non è stato possibile leggere se il loro segreto del webhook è stato cancellato. In tal caso le richieste vengono rifiutate finché non crei un nuovo segreto.",
+    "alreadyEnabled": "Già abilitato",
+    "notEnabled": "Non abilitato",
+    "notDraft": "Si può eliminare solo una bozza mai pubblicata",
+    "failed": "Non è stato possibile completare l'azione di gruppo.",
+    "codes": {
+      "NOT_FOUND": "Non trovato",
+      "PARTNER_WIDE_FORBIDDEN": "Flusso a livello di partner che non puoi modificare",
+      "VERSION_CONFLICT": "Modificato dopo il caricamento dell'elenco",
+      "ALREADY_ENABLED": "Già abilitato",
+      "NOT_ENABLED": "Non abilitato",
+      "FLOW_HAS_HISTORY": "È stato pubblicato o spostato da un job",
+      "VALIDATION_FAILED": "Richiede modifiche prima di poter essere abilitato",
+      "DELEGATION_SCOPE_RESTRICTED": "Il tuo accesso è limitato ad alcune sedi",
+      "SLUG_UNAVAILABLE": "Esiste già un flusso con questo nome",
+      "CONVERSION_NOT_SWITCHED": "Il job di origine non è stato commutato"
+    }
+  },
   "status": {
     "draft": "Bozza",
     "enabled": "Attivato",
@@ -26,21 +64,29 @@
       "binding_drift": "In pausa perché uno script o una destinazione pre-approvati sono cambiati.",
       "delegator_inactive": "In pausa perché la persona per conto della quale viene eseguito non è più attiva.",
       "org_merged": "In pausa perché l'organizzazione è stata unita.",
-      "event_dispatch_not_durable": "In pausa perché la consegna degli eventi non è durevole su questo server."
+      "event_dispatch_not_durable": "In pausa perché questo server non è configurato per consegnare ogni evento in modo affidabile."
     }
   },
   "trigger": {
     "schedule": "Pianificazione",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manuale"
+    "manual": "Manuale",
+    "unknown": "Un avvio che questa versione non riconosce"
   },
   "detail": {
     "back": "Torna ai flussi",
     "trigger": "Trigger",
     "inputs": "Input",
+    "inputType": {
+      "string": "Testo",
+      "number": "Numero",
+      "boolean": "Sì o no",
+      "uuid": "Identificativo"
+    },
     "steps": "Passaggi",
-    "version": "Versione {{version}}",
+    "version": "Revisione {{version}}",
+    "quietPeriod": "Periodo di quiete: {{duration}}",
     "createdInChat": "Creato in Breeze AI",
     "movedFromJob": "Spostato da un'attività",
     "movedFromJobReverted": "(riportato indietro)",
@@ -51,9 +97,15 @@
     "deleteConfirmTitle": "Eliminare questa bozza?",
     "deleteConfirmMessage": "La bozza viene rimossa definitivamente. L'operazione non può essere annullata.",
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
-    "deleteHasHistoryLink": "Apri l'attività"
+    "deleteHasHistoryLink": "Apri l'attività",
+    "deleteVersionConflict": "Qualcuno ha modificato questo flusso nel frattempo, quindi non è stato eliminato. È stato ricaricato: controllalo ed eliminalo di nuovo se lo vuoi ancora."
+  },
+  "flowRecord": {
+    "object": "flusso",
+    "slug": "Identificativo"
   },
   "step": {
+    "numbered": "Passaggio {{n}}: {{what}}",
     "tool": "Strumento",
     "tier": "Livello {{tier}}",
     "approval": "Approvazione",
@@ -80,7 +132,8 @@
       "create_alert": "Genera un avviso"
     },
     "notify": {
-      "channel": "Canale: {{channel}}"
+      "channel": "Canale: {{channel}}",
+      "chooseScope": "(scegli {{scope}} nell’intestazione per aprirlo)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -111,7 +164,8 @@
       },
       "offlineQueue": "Dispositivi offline: in coda",
       "offlineSkip": "Dispositivi offline: saltati",
-      "alert": "Gravità {{severity}}"
+      "alert": "Gravità {{severity}}",
+      "scriptUnknown": "Uno script eliminato o che non puoi vedere"
     }
   },
   "issues": {
@@ -169,8 +223,7 @@
     },
     "eventScope": "I flussi a evento reagiscono agli eventi della piattaforma qualunque ne sia la causa, comprese le azioni di persone, di altri flussi o di automazioni. Controlla il filtro del trigger prima di abilitare.",
     "missingPermissions": "Ti mancano permessi necessari ai passaggi di questo flusso:",
-    "eventNotDurable": "La consegna degli eventi non è durevole su questo server, quindi al momento i flussi a evento non possono essere abilitati.",
-    "forEachConcurrency": "I passaggi ripetuti per ogni elemento elaborano un elemento alla volta.",
+    "eventNotDurable": "Questo server non è configurato per consegnare ogni evento in modo affidabile, quindi al momento un flusso che parte da un evento non può essere abilitato.",
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",
@@ -204,7 +257,7 @@
     "invalidUuid": "{{name}} deve essere un ID valido.",
     "inputsInvalid": "Alcuni input non sono validi:",
     "notEnabled": "Questo flusso non è attivo, quindi non può essere eseguito.",
-    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire un flusso che opera sull’intera organizzazione.",
+    "delegationScopeRestricted": "Il tuo accesso è limitato ad alcuni siti, quindi non puoi eseguire, interrompere né disattivare un flusso che opera sull’intera organizzazione.",
     "interactiveUserRequired": "Solo una persona con accesso effettuato può avviare un’esecuzione manuale. Accedi all’app web e riprova.",
     "orgForbidden": "Non hai accesso a questa organizzazione.",
     "notManual": "Questo flusso non si esegue manualmente. Parte dal suo trigger."
@@ -212,6 +265,9 @@
   "runs": {
     "empty": "Ancora nessuna esecuzione.",
     "emptyFiltered": "Nessuna esecuzione corrisponde a questo filtro.",
+    "newer_one": "{{count}} esecuzione più recente non è visualizzata.",
+    "newer_other": "{{count}} esecuzioni più recenti non sono visualizzate.",
+    "showNewest": "Mostra le esecuzioni più recenti",
     "status": {
       "queued": "In coda",
       "running": "In esecuzione",
@@ -248,15 +304,47 @@
     },
     "filter": {
       "label": "Stato",
-      "all": "Tutti gli stati"
+      "all": "Tutti gli stati",
+      "unknown": "Stato sconosciuto"
     },
-    "loadFailed": "Impossibile caricare le esecuzioni."
+    "scope": {
+      "limited": "Sono visualizzate solo le esecuzioni di {{org}}.",
+      "limitedUnnamed": "Sono visualizzate solo le esecuzioni dell'organizzazione selezionata.",
+      "all": "Sono visualizzate le esecuzioni di tutte le tue organizzazioni.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "showOne": "Mostra solo {{org}}",
+      "showOneUnnamed": "Mostra solo l'organizzazione selezionata"
+    },
+    "loadFailed": "Impossibile caricare le esecuzioni.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Mostra le esecuzioni dell'ultima lettura."
   },
   "runDetail": {
     "title": "Esecuzione del flusso",
-    "back": "Torna alle esecuzioni",
+    "object": "esecuzione del flusso",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",
+    "openRequest": "Apri la richiesta",
+    "openRequestOfItem": "Apri la richiesta di {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "Annullare questa esecuzione di {{flow}}?",
+      "message": "L’esecuzione per {{org}} si ferma e non può essere ripresa. Ciò che i suoi passaggi hanno fatto non viene annullato.",
+      "done": "Già terminati",
+      "underWay": "In corso",
+      "notStarted": "Non ancora iniziati",
+      "none": "Nessuno",
+      "mayFinish": "Ciò che questo passaggio sta facendo può ancora terminare.",
+      "requestWithdrawn": "Se la sua richiesta di approvazione è ancora aperta, viene ritirata. Un’azione già approvata può ancora terminare.",
+      "keep": "Mantieni l’esecuzione",
+      "meanwhile": "Un passaggio può iniziare o terminare prima che l’esecuzione si fermi.",
+      "requested": "Annullamento richiesto. L’esecuzione non è ancora annullata."
+    },
+    "again": {
+      "button": "Avvia di nuovo",
+      "hint": "Avvia una nuova esecuzione del flusso così com’è ora. Questa esecuzione resta com’è.",
+      "hintInputs": "Gli input vanno inseriti di nuovo.",
+      "readFailed": "Impossibile verificare se questo flusso può essere avviato di nuovo.",
+      "orgUnavailable": "L’organizzazione dell’esecuzione precedente non è disponibile. Scegli l’organizzazione per la nuova esecuzione."
+    },
     "error": {
       "step_failed": "Un passaggio non è riuscito.",
       "rejected": "Un approvatore ha rifiutato un passaggio.",
@@ -306,11 +394,26 @@
       },
       "input": "Dati in ingresso",
       "output": "Risultato",
+      "records": {
+        "script": "Script eseguito:",
+        "devices": {
+          "all": "Dispositivi:",
+          "sent": "Inviato a:",
+          "failed": "Impossibile inviare a:",
+          "skipped": "Saltati, offline:",
+          "leftOut": "Esclusi, finestra di manutenzione:",
+          "sentOrLeftOut": "Inviato a, o esclusi per una finestra di manutenzione:"
+        },
+        "more": "e altri {{number}}, vedi i dati qui sotto",
+        "none": "Nessuno"
+      },
       "truncated": "Il risultato è stato accorciato perché troppo grande.",
       "notReached": "Non raggiunto",
       "pending": "In attesa",
       "item": "Elemento {{index}}",
-      "approver": "Approvatore: {{id}}",
+      "approver": "Approvato da {{name}}",
+      "approverSelf": "Approvato da te",
+      "approverUnknown": "Approvato da un altro utente (nome non disponibile)",
       "attempt": "Tentativo {{n}}",
       "show": "Mostra dettagli",
       "hide": "Nascondi dettagli",
@@ -319,14 +422,13 @@
       "pruned": "I dettagli sono stati rimossi dalla politica di conservazione.",
       "redacted": "I dettagli del passaggio non sono disponibili con il tuo livello di accesso.",
       "aiUsage": "IA: {{input}} token in ingresso, {{output}} in uscita, {{cost}}",
+      "costBelow": "meno di {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Esecuzione non trovata.",
     "alreadyTerminal": "Questa esecuzione è già terminata.",
     "loadFailed": "Impossibile caricare questa esecuzione.",
-    "retry": "Riprova",
-    "version": "Versione {{version}} (pubblicazione {{seq}})",
-    "org": "Organizzazione: {{org}}",
+    "version": "Revisione {{version}} (pubblicazione {{seq}})",
     "waitingUntil": "In attesa fino a {{time}}",
     "queuedNote": "In coda. In attesa di uno slot di esecuzione libero.",
     "paused": "Aggiornamenti in tempo reale sospesi.",
@@ -343,11 +445,19 @@
     "runStarted": "Esecuzione avviata",
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
-    "draftDeleted": "Bozza eliminata"
+    "draftDeleted": "Bozza eliminata",
+    "saved": "Flusso salvato",
+    "cancelRequested": "Annullamento richiesto"
   },
   "disable": {
-    "title": "Disattiva flusso",
-    "message": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito."
+    "title_one": "Disattiva flusso",
+    "title_other": "Disattiva {{count}} flussi",
+    "titleNamed": "Disattiva \"{{name}}\"",
+    "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
+    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
+    "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
+    "leftOut_other": "{{count}} dei flussi selezionati vengono esclusi perché non sono abilitati.",
+    "none": "Nessuno dei flussi selezionati è abilitato, quindi non c’è nulla da disattivare."
   },
   "webhook": {
     "title": "Webhook",
@@ -407,7 +517,6 @@
     "title": "Consegne recenti",
     "empty": "Ancora nessuna consegna.",
     "loadFailed": "Impossibile caricare le consegne.",
-    "loadMore": "Carica altro",
     "hidden": "Gli ID di consegna e i valori dell’organizzazione sono nascosti con il tuo livello di accesso.",
     "columns": {
       "received": "Ricevuta",
@@ -546,13 +655,17 @@
         "title": "Condizione di destinazione sconosciuta",
         "line": "Un tipo di condizione che l'esecutore delle attività ignora; un flusso non può copiarla in sicurezza."
       },
+      "target_filter_refused": {
+        "title": "Filtro su dati segnalati dal dispositivo",
+        "line": "Il filtro usa il nome host, i tag, il software o un altro dato che un dispositivo segnala su sé stesso. Nessuna esecuzione lo usa. Prima modifica il filtro o scegli un gruppo di dispositivi."
+      },
+      "event_target_not_carried": {
+        "title": "Attività su evento limitata ad alcuni dispositivi",
+        "line": "Un flusso avviato da un evento viene eseguito sul dispositivo dell'evento. Lo spostamento non può limitarlo ai dispositivi di questa attività, quindi l'attività resta com'è finché la sua destinazione non è tutti i dispositivi."
+      },
       "targets_over_cap": {
         "title": "Troppi dispositivi",
         "line": "Questa attività ha come destinazione più di 400 dispositivi; un passaggio di flusso ne esegue al massimo 500."
-      },
-      "partner_wide_group_target": {
-        "title": "Un'attività per tutte le organizzazioni punta a gruppi",
-        "line": "I flussi per tutte le organizzazioni non possono ancora avere come destinazione gruppi di dispositivi, quindi questa attività non può diventare un flusso."
       },
       "run_as_elevated": {
         "title": "Viene eseguita con privilegi elevati",
@@ -790,22 +903,29 @@
       "convertAll": "Avvia l'ombra per tutte le attività convertibili",
       "converting": "Avvio…",
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
+      "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
+      "bulkNotAttempted_one": "{{count}} attività non è stata tentata perché i dati sono in uso. Riprova più tardi.",
+      "bulkNotAttempted_other": "{{count}} attività non sono state tentate perché i dati sono in uso. Riprova più tardi.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },
   "flowEditor": {
-    "titleNew": "Nuova automazione",
+    "titleNew": "Nuovo flusso",
     "titleEdit": "Modifica {{name}}",
     "subtitle": "Crea il flusso con il modulo oppure modifica direttamente il suo documento. Entrambe le schede modificano lo stesso documento.",
     "backToFlow": "Torna al flusso",
     "tabs": {
+      "label": "Viste del flusso",
       "form": "Modulo",
       "document": "Documento"
     },
     "owner": {
       "title": "Proprietario",
       "organization": "Solo questa organizzazione",
-      "partner": "Tutte le organizzazioni"
+      "oneOrganization": "Una sola organizzazione",
+      "partner": "Tutte le organizzazioni",
+      "unset": "Prima di salvare, scegli se questo flusso è per una sola organizzazione o per tutte."
     },
     "enabledReadOnly": "Questo flusso è abilitato, quindi non può essere modificato. Disattivalo per apportare modifiche, poi abilitalo di nuovo.",
     "disableAndEdit": "Disattiva e modifica",
@@ -813,15 +933,23 @@
     "notFormShaped": "Il modulo non può mostrare tutto il contenuto di questo documento, quindi qui è di sola lettura. Modifica invece il documento.",
     "openDocument": "Apri il documento",
     "validateFailed": "Impossibile controllare il documento: {{message}}",
+    "validateNoReason": "il server non ha indicato il motivo",
     "conflict": "Qualcun altro ha salvato questo flusso mentre lo modificavi. Le tue modifiche sono ancora qui. Ricarica per ottenere l'ultima versione; ricaricando perdi le tue modifiche.",
     "reload": "Ricarica",
     "saveInvalid": "Il flusso non è stato salvato perché il documento contiene errori. Correggi i problemi elencati e salva di nuovo.",
+    "parameterNames": "Il nome di un parametro non è accettato, quindi non è stato fatto nulla. Correggi prima il nome segnalato.",
+    "parameterNamesDocument": "Il nome di un parametro nella scheda Modulo non è accettato. Correggilo prima lì; fino ad allora questo documento non può essere modificato.",
     "notDraft": "Questo flusso è abilitato, quindi non può essere salvato. Disattivalo prima.",
     "webhookNext": "Salvato. I flussi webhook si abilitano dalla pagina del flusso: crea lì il segreto del webhook, consegnalo al mittente, poi abilita il flusso.",
     "webhookTabLink": "Apri la scheda Webhook",
     "limits": "Ogni esecuzione raggiunge al massimo {{devices}} dispositivi e invia al massimo {{notices}} notifiche. Un flusso ha al massimo {{steps}} passaggi.",
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
+    "firstSave": {
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
+    },
     "shadow": {
       "title": "Reimpostare il confronto?",
       "message": "Questo flusso è stato spostato da un'attività ed è ancora confrontato con essa. Salvare una modifica reimposta le prove del confronto e il confronto riparte da capo."
@@ -838,7 +966,6 @@
       "listsFailed": "Impossibile caricare i tuoi script e canali di notifica. Aggiorna la pagina per riprovare.",
       "trigger": {
         "title": "Quando viene eseguito",
-        "timezone": "Fuso orario",
         "eventDeviceHelp": "Le azioni vengono eseguite sul dispositivo che ha generato l'evento.",
         "eventNoDeviceNoRun": "Se un avviso arriva senza dispositivo, non viene avviata nessuna esecuzione.",
         "eventNoDeviceFails": "Se un evento arriva senza dispositivo, l'esecuzione non riesce.",
@@ -850,8 +977,6 @@
         "resolverHelp": "Un flusso per tutte le organizzazioni individua l'organizzazione dal corpo della richiesta: indica il campo del corpo che contiene l'identificatore dell'organizzazione e il sistema da cui proviene tale identificatore.",
         "resolverPath": "Campo del corpo",
         "resolverSystem": "Sistema",
-        "webhookHelp": "Salva il flusso, poi crea il segreto del webhook e abilita il flusso dalla sua scheda Webhook.",
-        "manualHelp": "Il flusso viene eseguito solo quando qualcuno lo avvia.",
         "resolverKind": "L'identificativo proviene da",
         "resolverKindSystem": "Un sistema esterno",
         "resolverKindBreezeOrg": "Un ID organizzazione Breeze"
@@ -859,9 +984,17 @@
       "target": {
         "title": "Dispositivi",
         "triggerDevice": "Il dispositivo che ha generato l'evento.",
+        "modeChoose": "Dispositivi che scegli",
+        "unset": "Nessun dispositivo scelto. Scegli dove vengono eseguite le azioni prima di salvare.",
         "choose": "Scegli su quali dispositivi vengono eseguite le azioni. Tutti i dispositivi è solo il punto di partenza.",
         "keep": "Usa tutti i dispositivi",
-        "partnerWide": "Un flusso per tutte le organizzazioni può avere come destinazione tutti i dispositivi o un filtro, non dispositivi o gruppi specifici."
+        "partnerWide": "Un flusso per tutte le organizzazioni può avere come destinazione tutti i dispositivi, un gruppo di dispositivi per tutte le organizzazioni o un filtro. Non può avere come destinazione dispositivi specifici o i gruppi di una singola organizzazione.",
+        "groupUnavailable": "Un gruppo di dispositivi scelto non è disponibile per questo flusso. Deselezionalo per rimuoverlo.",
+        "namesFailed": "Impossibile leggere i nomi.",
+        "hiddenDevices_one": "{{count}} dispositivo è stato rimosso o non è visibile per te.",
+        "hiddenDevices_other": "{{count}} dispositivi sono stati rimossi o non sono visibili per te.",
+        "hiddenGroups_one": "{{count}} gruppo di dispositivi è stato rimosso o non è visibile per te.",
+        "hiddenGroups_other": "{{count}} gruppi di dispositivi sono stati rimossi o non sono visibili per te."
       },
       "actions": {
         "title": "Azioni",
@@ -879,6 +1012,15 @@
         "parameterName": "Nome del parametro",
         "parameterValue": "Valore del parametro",
         "parameterAdd": "Aggiungi un parametro",
+        "parameterNameTaken": "Un altro parametro ha già questo nome.",
+        "parameterNameSame": "Sul dispositivo questo nome è uguale a {{name}}. Scegline un altro.",
+        "parameterNameInvalid": "Inizia con una lettera o un trattino basso. Poi usa solo lettere, cifre, trattini bassi e trattini.",
+        "parameterExtra": "Non è uno dei parametri propri dello script.",
+        "parameterUnused": "Questo flusso contiene anche il valore {{value}}. Non viene usato.",
+        "parameterUnusedSecret": "Questo flusso contiene anche un valore proprio. Non viene mostrato qui e non viene usato.",
+        "parameterDefault": "Predefinito: {{value}}",
+        "parameterEmpty": "Viene inviato un valore vuoto al posto di quello predefinito.",
+        "parameterUnset": "Nessun valore",
         "severityInfo": "Informazione",
         "severityWarning": "Avvertenza",
         "severityCritical": "Critico",
@@ -898,11 +1040,61 @@
         "notify": "Notifica",
         "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
         "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
-        "noChannels": "Aggiungi un canale di notifica per usare Notifica."
+        "noChannels": "Aggiungi un canale di notifica per usare Notifica.",
+        "channelsFailed": "Impossibile caricare i canali di notifica."
+      },
+      "triggers": {
+        "triggers": "Trigger",
+        "triggersHelp": "Il flusso viene eseguito quando si attiva uno dei suoi trigger. Senza trigger viene eseguito solo quando qualcuno lo avvia.",
+        "addSchedule": "Aggiungi pianificazione",
+        "addEvent": "Aggiungi evento",
+        "addWebhook": "Aggiungi webhook",
+        "noTriggers": "Nessun trigger. Questo flusso viene eseguito solo quando qualcuno lo avvia.",
+        "schedule": "Pianificazione",
+        "event": "Evento",
+        "webhook": "Webhook",
+        "removeTrigger": "Rimuovi il trigger {{number}}",
+        "cronExpression": "Espressione cron",
+        "timezone": "Fuso orario",
+        "eventType": "Evento",
+        "selectEvent": "Seleziona un evento",
+        "webhookHelp": "Salva il flusso, poi crea il segreto del webhook e attiva il flusso nella sua scheda Webhook.",
+        "devicePath": "Dispositivi nel corpo della richiesta (facoltativo)",
+        "devicePathHelp": "Il campo del corpo che indica i dispositivi, ad esempio body.deviceIds. Una richiesta che indica dispositivi esegue ogni azione solo su quelli che fanno parte della destinazione; non aggiunge mai un dispositivo. Lascia vuoto per eseguire sull'intera destinazione.",
+        "rateLimitNote": "I trigger di evento hanno un limite di frequenza. Gli eventi oltre il limite vengono scartati; un trigger di pianificazione può coprire i dispositivi mancati.",
+        "quietPeriod": "Periodo di quiete (minuti)",
+        "quietPeriodHelp": "Dopo che questo flusso è stato eseguito su un dispositivo, nessun trigger lo riavvia su quel dispositivo per questo numero di minuti. 0 lo esegue ogni volta.",
+        "errQuietPeriod": "Inserisci un numero intero di minuti da {{min}} a {{max}}.",
+        "removeLastTitle": "Rimuovere l'ultimo trigger?",
+        "removeLastMessage": "Questo flusso non avrà trigger e verrà eseguito solo quando qualcuno lo avvia.",
+        "removeLastConfirm": "Rimuovi trigger",
+        "errTriggerLimit": "Un flusso può avere fino a {{max}} trigger.",
+        "errScheduleLimit": "Un flusso può avere fino a {{max}} trigger di pianificazione.",
+        "errWebhookLimit": "Un flusso può avere un solo trigger webhook.",
+        "errCron": "Inserisci un'espressione cron a cinque campi, ad esempio 0 2 * * *.",
+        "errTimezone": "Scegli un fuso orario.",
+        "errEventRequired": "Scegli un evento.",
+        "errEventDuplicate": "Ogni evento può essere usato da un solo trigger.",
+        "errEventUnsupported": "Questo evento non può avviare un flusso. Scegli un altro evento.",
+        "errFilter": "Il nome di un campo del filtro evento non è valido. Usa lettere, numeri, punti e trattini bassi, iniziando con una lettera.",
+        "errResolver": "La ricerca dell'organizzazione non è valida. Indica il campo del corpo come body.name e, per un sistema esterno, il suo nome.",
+        "errDevicePath": "Il campo del dispositivo non è valido. Indicalo come body.name, ad esempio body.deviceIds.",
+        "errTriggerInvalid": "Questo trigger non è valido.",
+        "every5Min": "Ogni 5 min",
+        "everyHour": "Ogni ora",
+        "every6Hours": "Ogni 6 ore",
+        "dailyAtMidnight": "Ogni giorno a mezzanotte",
+        "weekdaysAt9am": "Giorni feriali alle 9:00",
+        "weeklySunday": "Ogni settimana (domenica)",
+        "quietPeriodSkipsRuns": "Tra due esecuzioni della pianificazione possono esserci solo {{distance}}. Un dispositivo salta ogni esecuzione che arriva prima della fine del periodo di quiete.",
+        "quietPeriodSetZero": "Imposta il periodo di quiete a 0"
       }
     },
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",
     "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
+    "triggersInvalid": "Correggi i trigger segnalati sopra prima di salvare.",
+    "targetUnset": "Scegli i dispositivi nella sezione Dispositivi prima di salvare.",
+    "orgUnset": "Scegli l’organizzazione a cui appartiene questo flusso prima di salvare.",
     "validation": {
       "name": "Dai un nome al flusso (fino a 120 caratteri).",
       "steps": "Un flusso richiede almeno un’azione, entro il limite massimo.",
@@ -930,8 +1122,13 @@
       "message": "Scrivi un messaggio per questa azione (fino a 4000 caratteri).",
       "parameters": "Un parametro dello script non è valido. Dai un nome a ogni parametro.",
       "target": "Scegli su quali dispositivi viene eseguito questo flusso.",
-      "inputInvalid": "Questo valore non è valido. Controlla il campo al percorso indicato."
+      "inputInvalid": "Questo valore non è valido. Controlla il campo al percorso indicato.",
+      "devicePath": "Il campo del dispositivo non è valido. Indicalo come body.name, ad esempio body.deviceIds.",
+      "quietPeriod": "Inserisci un periodo di quiete da 0 a 1440 minuti.",
+      "triggers": "Un flusso può avere fino a 5 trigger: al massimo 3 pianificazioni, un webhook e un trigger per evento."
     },
-    "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo."
+    "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo.",
+    "nothingChanged": "Non è cambiato nulla, quindi non c’era nulla da salvare.",
+    "enableNotOpened": "Impossibile aprire la finestra di attivazione. Riprova."
   }
 }

@@ -4190,15 +4190,15 @@ jobs:
             --tag "${SIGNED_IMAGE_REPOSITORY}:${VERSION}"
             --tag "${SIGNED_IMAGE_REPOSITORY}:sha-${SHORT_SHA}"
           )
-          if [[ "$MOVING_CHANNELS" == "true" ]]; then
+          # A prerelease (rc, hotfix candidate) gets its exact tags only. The
+          # shared channels are what self-hosted installs pull.
+          if [[ "$MOVING_CHANNELS" == "true" && "$VERSION" != *-* ]]; then
             MAJOR="${VERSION%%.*}"
             remainder="${VERSION#*.}"
             MINOR="${remainder%%.*}"
             tags+=(--tag "${SIGNED_IMAGE_REPOSITORY}:${MAJOR}.${MINOR}")
             tags+=(--tag "${SIGNED_IMAGE_REPOSITORY}:${MAJOR}")
-            if [[ "$VERSION" != *-* ]]; then
-              tags+=(--tag "${SIGNED_IMAGE_REPOSITORY}:latest")
-            fi
+            tags+=(--tag "${SIGNED_IMAGE_REPOSITORY}:latest")
           fi
           docker buildx imagetools create \
             "${tags[@]}" \

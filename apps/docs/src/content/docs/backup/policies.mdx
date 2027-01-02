@@ -15,7 +15,7 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
 ## Creating a Backup Policy
 
 <Steps>
-1. Go to **Settings > Configuration Policies**.
+1. Go to **Fleet → Config Policies**.
 
 2. Click **Create Policy** (or edit an existing one).
 
@@ -36,11 +36,18 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
 
    **Schedule** — frequency (daily, weekly, monthly), time of day, timezone, and optionally day-of-week or day-of-month.
 
-   **Retention** — Grandfather-Father-Son (GFS) settings:
-   - Daily snapshots to keep
-   - Weekly snapshots to keep
-   - Monthly snapshots to keep
-   - Yearly snapshots to keep (for compliance)
+   **Retention** — Grandfather-Father-Son (GFS) settings control how long to keep a snapshot, not how many snapshots to keep. Multiply each matching tier’s value by the number of days below:
+
+   - Daily (`keepDaily`): 1 day
+   - Weekly (`keepWeekly`): 7 days
+   - Monthly (`keepMonthly`): 30 days
+   - Yearly (`keepYearly`): 365 days
+
+   Every snapshot is tagged daily. When GFS is configured, a snapshot also gets a weekly tag if it completes on the configured weekday (Sunday by default), a monthly tag on the last day of the month, and a yearly tag on December 31. These dates are based on the backup completion time in UTC.
+
+   Breeze uses the longest window that applies, measured from backup completion. For a snapshot tagged daily and weekly only, `keepDaily: 7` and `keepWeekly: 4` give a 28-day GFS window. If `retentionDays: 30`, the window is 30 days.
+
+   The version limit (`maxVersions`) applies separately, after the age check. If a device exceeds this limit for a configuration, Breeze can prune older snapshots before their retention window ends. See [storage retention rules](/backup/storage/#creating-a-storage-configuration) for protections such as legal holds and the last restorable snapshot.
 
 5. **Assign the policy** to organizations, sites, device groups, or individual devices.
 
@@ -86,7 +93,33 @@ On Windows, file backups automatically use Volume Shadow Copy (VSS) to capture a
 
 `**` matches zero or more path segments, a pattern that matches a folder skips the whole subtree, and matching is case-insensitive on Windows only. A trailing `/` carries no special meaning (`foo/` is the same as `foo`). Invalid patterns are logged and ignored rather than failing the backup.
 
+### Skip application caches
+
+File backups skip folders that applications rebuild by themselves. The setting is **Skip application caches** on the policy's **Backup** tab, under the exclusion patterns for a custom file selection, or under the profile picker when the linked profile backs up files. It is **on by default**, and a policy saved before the setting existed counts as on.
+
+When it is on, the server adds a built-in list of patterns to the exclusions it sends with every file backup, after the policy's own patterns (a built-in pattern the policy already lists is sent once). Nothing changes on the agent, and your own exclusion patterns stay as they are. Turn it off to back these folders up again. Snapshots already taken are not changed.
+
+The list holds only data an application rebuilds or downloads again. It never includes documents, `.pst` files, cloud-synced folders such as OneDrive, browser bookmarks, saved passwords, history or preferences, or `AppData/Roaming` as a whole.
+
+| Group | Patterns |
+|---|---|
+| Windows temporary files and web cache | `**/AppData/Local/Temp/**`, `**/AppData/Local/Microsoft/Windows/INetCache/**` |
+| Google Chrome caches | `Cache`, `Code Cache`, `GPUCache`, `Service Worker/CacheStorage` and `Service Worker/ScriptCache` in each profile under `**/AppData/Local/Google/Chrome/User Data/*/` |
+| Microsoft Edge caches | The same five folders in each profile under `**/AppData/Local/Microsoft/Edge/User Data/*/` |
+| Firefox caches | `**/AppData/Local/Mozilla/Firefox/Profiles/*/cache2/**`, `**/AppData/Local/Mozilla/Firefox/Profiles/*/startupCache/**` (the local profile folder only; bookmarks and history live in the roaming profile) |
+| New Outlook local store | `**/AppData/Local/Microsoft/Olk/EBWebView/**` (synced again from the mail server) |
+| Microsoft Teams cache | `**/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/**` |
+| Spotify cache | `**/AppData/Local/Spotify/Storage/**`, `**/AppData/Local/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/**` |
+| Desktop app caches | `**/AppData/*/*/Cache/**`, `**/AppData/*/*/Code Cache/**`, `**/AppData/*/*/GPUCache/**` (a folder with that name directly under an app folder in `AppData`) |
+| VS Code extensions | `**/.vscode/extensions/**` (installed again from the marketplace) |
+| macOS caches | `**/Library/Caches/**` |
+| Linux caches | `**/.cache/**` |
+
+The whole list is sent to every device; a pattern for another operating system matches nothing there. The tab's **What is skipped** list shows the same patterns. Over the API, the setting is `skipAppCaches` (`true` or `false`) at the top level of the backup link's `inlineSettings`.
+
 **What a file backup preserves** (agent v0.112.0 and later): regular files, symbolic links (as links, never followed), empty and specially-permissioned directories, owner and group, and the full permission bits including setuid/setgid/sticky. Sockets, FIFOs and device nodes are skipped. Ownership and the special bits are reapplied on restore only when the restore runs as root (never on Windows); otherwise the restore prints one summary warning and keeps the files. A snapshot that records any of these extras is written in a newer manifest format that **older agents cannot restore correctly** — restore it with a v0.112.0 or later agent. Snapshots containing only plain files are unchanged.
+
+**Selecting a link or a mounted volume.** If a path you select is itself a link to a folder (a symbolic link, or a junction on Windows), the files behind it are not backed up. Select the folder the link leads to as well. On Windows the same applies to a folder where a volume is mounted: select the volume by its drive letter, and assign one first if it has none. From agent 0.134.0, the job shows a warning with these paths if their files are not in the backup another way.
 
 ### Hyper-V Backup
 
@@ -140,7 +173,7 @@ A manual backup works the same way: if that selection already has a job queued o
 ## Monitoring Policy Coverage
 
 The Backup dashboard **Overview** tab shows:
-- **Devices Protected** — count of devices assigned to at least one backup policy
+- **Devices with a restore point** — count of devices that have at least one snapshot to restore from
 - **Devices Needing Backup** — devices with overdue or missing backups
 
 Individual device status is visible on each device's **Backup** tab, showing the assigned policy, last successful backup, and next scheduled run.

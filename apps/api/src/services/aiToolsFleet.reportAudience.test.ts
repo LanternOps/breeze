@@ -700,6 +700,48 @@ describe('generate_report leaves the email recipient list to the recipient tool'
     expect(rendered.params).toContain(JSON.stringify({ siteIds: [] }));
   });
 
+  describe('the schedule in a config is checked as the report form\'s is', () => {
+    const create = async (schedule: unknown) => JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID, schedule: 'weekly', config: { columns: ['hostname'], schedule } }, partnerAuth(),
+    ));
+    const update = async (config: unknown, stored: unknown = { schedule: { time: '09:00', day: 'monday' } }) => {
+      selectReturning({ ...definition('device_inventory'), seriesId: null, config: stored });
+      return JSON.parse(await handlerFor('generate_report')({ action: 'update', reportId: 'rep1', config }, partnerAuth()));
+    };
+    const saved = () => new PgDialect().sqlToQuery(setArgs.at(-1)!.config as SQL).params;
+    const REFUSED: Array<[unknown, string]> = [
+      [{ day: 1 }, 'config.schedule.day'], [{ time: 900 }, 'config.schedule.time'], [{ time: '25:00' }, 'config.schedule.time'],
+      [{ date: 40 }, 'config.schedule.date'], [{ day: ['monday'] }, 'config.schedule.day'], ['weekly', 'config.schedule'],
+      [[], 'config.schedule'], [null, 'config.schedule'],
+    ];
+
+    it.each(REFUSED)('%j is refused on create and update, the answer names %s, nothing written', async (schedule, field) => {
+      for (const r of [await create(schedule), await update({ schedule })]) {
+        expect(r.success).not.toBe(true);
+        expect(r.error).toContain(`${field}: `);
+      }
+      expect(mockDb.insert).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it('a readable schedule is saved as the routes save it: a numeric date as text', async () => {
+      expect((await create({ time: '07:30', day: 'Friday', date: 15 })).success).toBe(true);
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({
+        config: { columns: ['hostname'], schedule: { time: '07:30', day: 'Friday', date: '15' } },
+      }));
+      expect((await update({ schedule: { date: 15 } })).success).toBe(true);
+      expect(saved()).toContain(JSON.stringify({ schedule: { date: '15' } }));
+    });
+
+    it('an update that does not touch the schedule is not refused', async () => {
+      const stored = { columns: ['hostname'], schedule: { time: '09:00', day: 1 } };
+      expect((await update({ columns: ['serial'] }, stored)).success).toBe(true);
+      expect((await update({ columns: ['serial'], schedule: { day: 1, time: '09:00' } }, stored)).success).toBe(true);
+      expect(saved()).toContain(JSON.stringify({ columns: ['serial'], schedule: { day: 1, time: '09:00' } }));
+      expect((await update({ columns: ['serial'], schedule: { day: 2, time: '09:00' } }, stored)).error).toContain('config.schedule.day');
+    });
+  });
+
   it('an update of another field leaves config untouched', async () => {
     selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
     const r = JSON.parse(await handlerFor('generate_report')(

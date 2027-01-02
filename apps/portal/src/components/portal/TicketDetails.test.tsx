@@ -41,6 +41,27 @@ const ticket = (over: Partial<TicketDetailsType> = {}): TicketDetailsType => ({
 
 beforeEach(() => addTicketComment.mockReset());
 
+describe('TicketDetails resolution', () => {
+  it('shows the note above the conversation as plain text with its line breaks', () => {
+    const note = 'Replaced the fuser.\n<script>alert(1)</script><b>bold</b>';
+    const { container } = render(<TicketDetails ticket={ticket({ status: 'resolved', resolutionNote: note })} />);
+    const text = screen.getByTestId('ticket-resolution-note');
+    expect(text.textContent).toBe(note);
+    expect(text.children).toHaveLength(0);
+    expect(container.querySelector('script')).toBeNull();
+    expect(text).toHaveClass('whitespace-pre-wrap', '[overflow-wrap:anywhere]');
+    expect(screen.getByRole('heading', { name: 'Resolution' })).toBeTruthy();
+    const activity = screen.getByRole('heading', { name: 'Activity' });
+    expect(text.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([null, undefined, '', '  '])('shows no block for note %j', (resolutionNote) => {
+    render(<TicketDetails ticket={ticket({ status: 'resolved', resolutionNote })} />);
+    expect(screen.queryByText('Resolution')).toBeNull();
+    expect(screen.queryByTestId('ticket-resolution-note')).toBeNull();
+  });
+});
+
 describe('TicketDetails opening and authors', () => {
   it.each(['Sam', ''])('shows a technician opening once for name "%s"', (name) => {
     const message = 'I can help with your printer.';

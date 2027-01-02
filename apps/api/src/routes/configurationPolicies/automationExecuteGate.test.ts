@@ -109,6 +109,40 @@ describe('automationWriteActsOnDevicesBeyond', () => {
     });
   });
 
+  describe('a quiet period the caller did not send is the one the save keeps (#13824)', () => {
+    const KEY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const stored = (over: Record<string, unknown> = {}) => settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0, ...over }));
+
+    it('renaming an item by its key, or saving it by its name, does not act beyond', async () => {
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY, name: 'Renamed' })))).toBe(false);
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY.toUpperCase() })))).toBe(false);
+      expect(await actsBeyond(stored(), settings(item([command()])))).toBe(false);
+    });
+
+    it('the value kept is the stored one, whatever it is', async () => {
+      const thirty = stored({ quietPeriodMinutes: 30 });
+      expect(await actsBeyond(thirty, settings(item([command()], { itemKey: KEY })))).toBe(false);
+      expect(await actsBeyond(thirty, settings(item([command()])))).toBe(false);
+      expect(await actsBeyond(thirty, settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 })))).toBe(true);
+    });
+
+    it('a sent value is compared as sent', async () => {
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 60 })))).toBe(true);
+      expect(await actsBeyond(stored({ quietPeriodMinutes: 60 }), settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 })))).toBe(true);
+    });
+
+    it('an item the save stores as a new one has the default, not a stored item\'s value', async () => {
+      const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      // Neither its key nor its name is a stored item's.
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: other, name: 'New' })))).toBe(true);
+      // The second use of one key.
+      expect(await actsBeyond(
+        settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 }), item([command()], { itemKey: other, name: 'B', quietPeriodMinutes: 0 })),
+        settings(item([command()], { itemKey: KEY }), item([command()], { itemKey: KEY, name: 'C' })),
+      )).toBe(true);
+    });
+  });
+
   it('duplicating a device-acting automation acts beyond (each stored one vouches for one)', async () => {
     expect(await actsBeyond(settings(item([command()])), settings(item([command()]), item([command()], { name: 'B' })))).toBe(true);
   });
@@ -241,6 +275,13 @@ describe('automationOverrideDeleteActsBeyond', () => {
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(false);
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(NOTIFY)] } })).toBe(false);
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [] } })).toBe(false);
+  });
+
+  it('compares the parent\'s automation as stored, not as an update of the deleted one', async () => {
+    const KEY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const own = settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 }));
+    // Same name, no value of its own: 60 by default, not the 0 of the override.
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(own)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
   });
 
   it('an unreadable parent fails closed', async () => {

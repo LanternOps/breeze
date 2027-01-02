@@ -46,7 +46,7 @@ const read = async (input: Record<string, unknown>) => JSON.parse(await tool.han
 function rows(values: unknown[]) {
   const q = Object.assign(Promise.resolve(values), {
     from: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
+    leftJoin: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
   });
   select.mockReturnValueOnce(q);
   return q;
@@ -79,6 +79,22 @@ it.each([[{ ...status, deviceId }, 'Device not found'], [outstanding, 'Series no
     expect(open).not.toHaveBeenCalled();
   },
 );
+
+it('pairs like units for current and legacy series', async () => {
+  const row = { ...series, filesCovered: 10, filesInventoried: 12, inventoryComplete: true };
+  rows([{ ...row, filesCoveredOnly: 0 }, row]);
+  expect((await read(status)).data).toMatchObject([
+    { filesCovered: 0, filesInventoried: 12 },
+    { filesCovered: 10, filesInventoried: 12 },
+  ]);
+});
+
+it('keeps the working checkpoint id private while reporting series progress', async () => {
+  rows([{ ...series, privateBase: true }, { ...series, privateBase: false }]);
+  const { data } = await read(status);
+  expect(data[0].baseSnapshotDbId).toBeNull();
+  expect(data[1].baseSnapshotDbId).toBe(series.baseSnapshotDbId);
+});
 
 it('limits open series and projects progress and stall details without storage internals', async () => {
   const q = rows([series, series]);

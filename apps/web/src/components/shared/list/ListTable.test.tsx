@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ListTable, resolveColumns, type ListTableProps } from './ListTable';
@@ -160,6 +160,34 @@ describe('ListTable', () => {
     expect(within(note).getByText('Not for every class')).toHaveClass('sr-only');
   });
 
+  it.each(['size', 'note'])('the header of %s explains its column: by pointer, by keyboard and to a screen reader', async (id) => {
+    const onSort = vi.fn();
+    setup({ onSort, columns: COLS.map((c) => (c.id === id ? { ...c, hint: 'What this column counts' } : c)) });
+    const label = COLS.find((c) => c.id === id)!.label;
+    const help = screen.getByRole('button', { name: `About ${label}` });
+    expect(help.closest('th')).toHaveTextContent(label);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    act(() => help.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('What this column counts');
+    expect(help).toHaveAccessibleDescription('What this column counts');
+    fireEvent.keyDown(help, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.mouseEnter(help);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    // Asking what it means does not sort.
+    fireEvent.click(help);
+    expect(onSort).not.toHaveBeenCalled();
+  });
+
+  it('a column that cannot be sorted says both why and what it is', () => {
+    setup({ columns: COLS.map((c) => (c.id === 'note' ? { ...c, hint: 'What this column counts', sortDisabledReason: 'Not for every class' } : c)) });
+    const note = screen.getByTestId('lt-sort-disabled-note');
+    expect(within(note).getByText('Not for every class')).toHaveClass('sr-only');
+    expect(within(note).getByRole('button', { name: 'About Note' })).toBeInTheDocument();
+  });
+
   it('sets aria-rowcount to total + 1, or -1 when the total is unknown', () => {
     const { unmount } = setup({ total: 120 });
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '121');
@@ -273,5 +301,58 @@ describe('ListTable', () => {
     expect(onBodyKeyDown).toHaveBeenCalled();
     fireEvent.focus(screen.getByTestId('lt-row-a'));
     expect(onBodyFocus).toHaveBeenCalled();
+  });
+});
+
+describe('ListTable: row layout (#14460)', () => {
+  it('draws exactly as before when no row layout is given', () => {
+    setup({ selection: selection(), renderRowActions: () => <button type="button">menu</button>, offset: 50, total: 60 });
+    const body = screen.getByTestId('lt').querySelector('tbody')!;
+    const trs = Array.from(body.querySelectorAll('tr'));
+    expect(trs.map((tr) => tr.getAttribute('aria-rowindex'))).toEqual(['52', '53']);
+    expect(trs.map((tr) => tr.getAttribute('data-row-index'))).toEqual(['0', '1']);
+    expect(trs.map((tr) => tr.className)).toEqual(['hover:bg-muted/40', 'hover:bg-muted/40']);
+    // The name cell holds the cell's content as it is: no wrapper, no lead.
+    const nameCell = trs[0]!.querySelector('[data-name-cell]')!;
+    expect(nameCell.innerHTML).toBe('Alpha');
+    expect(body.querySelector('[data-row-lead]')).toBeNull();
+  });
+
+  it('a layout that returns nothing for every row changes nothing', () => {
+    const plain = setup({ selection: selection(), offset: 50, total: 60 });
+    const before = plain.container.innerHTML;
+    plain.unmount();
+    const laidOut = setup({ selection: selection(), offset: 50, total: 60, rowLayout: () => undefined });
+    expect(laidOut.container.innerHTML).toBe(before);
+  });
+
+  it('draws the lead in the name cell, the group edge and a full-width line after a row', () => {
+    setup({
+      selection: selection(),
+      renderRowActions: () => <button type="button">menu</button>,
+      offset: 50,
+      total: 60,
+      rowLayout: (r) =>
+        r.id === 'a'
+          ? { grouped: true, lead: <button type="button">toggle</button>, after: <button type="button">2 hidden</button> }
+          : { grouped: true },
+    });
+    const body = screen.getByTestId('lt').querySelector('tbody')!;
+    const trs = Array.from(body.querySelectorAll('tr'));
+    expect(trs).toHaveLength(3);
+    // Every drawn row takes the next row index, the line included.
+    expect(trs.map((tr) => tr.getAttribute('aria-rowindex'))).toEqual(['52', '53', '54']);
+    // Only data rows take part in keyboard navigation.
+    expect(trs.map((tr) => tr.getAttribute('data-row-index'))).toEqual(['0', null, '1']);
+    const lead = within(trs[0]!.querySelector('[data-name-cell]') as HTMLElement).getByRole('button', { name: 'toggle' });
+    expect(lead.closest('[data-row-lead]')).not.toBeNull();
+    expect(trs[0]!.querySelector('[data-name-cell]')).toHaveTextContent('toggleAlpha');
+    const line = trs[1]!;
+    expect(line).toHaveAttribute('data-testid', 'lt-after-a');
+    const cell = line.querySelector('td')!;
+    // checkbox + three columns + actions
+    expect(cell).toHaveAttribute('colspan', '5');
+    expect(within(cell).getByRole('button', { name: '2 hidden' })).toBeInTheDocument();
+    for (const tr of trs) expect(tr.className).toContain('border-l-primary/40');
   });
 });

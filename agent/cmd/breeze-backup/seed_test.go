@@ -103,11 +103,16 @@ func TestSeedProgressWire(t *testing.T) {
 }
 
 func TestSeedDeclineBounded(t *testing.T) {
-	raw := `{"seedSeriesId":null,"seedDeclinedReason":"unsupported_destination"}`
-	for _, s := range []string{raw, strings.Replace(raw, "null", `"series"`, 1)} {
-		out := lastResortStdout(s, deliveryLimit{})
-		if !strings.Contains(out, `"seedDeclinedReason":"unsupported_destination"`) || !strings.Contains(out, strings.Split(s, ",")[0][1:]) {
-			t.Fatal(out)
+	for _, reason := range []string{"unsupported_destination", "ordinary_run"} {
+		raw := `{"seedSeriesId":null,"seedDeclinedReason":"` + reason + `"}`
+		for _, s := range []string{raw, strings.Replace(raw, "null", `"series"`, 1)} {
+			out := lastResortStdout(s, deliveryLimit{})
+			if !strings.Contains(out, `"seedDeclinedReason":"`+reason+`"`) || !strings.Contains(out, strings.Split(s, ",")[0][1:]) {
+				t.Fatal(out)
+			}
 		}
+	}
+	if out := lastResortStdout(`{"seedDeclinedReason":"something else"}`, deliveryLimit{}); strings.Contains(out, "seedDeclinedReason") {
+		t.Fatal(out)
 	}
 }

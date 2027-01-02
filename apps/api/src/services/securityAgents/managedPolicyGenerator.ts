@@ -5,6 +5,7 @@ import {
 } from '@breeze/shared/validators';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { captureException } from '../sentry';
+import { lockComplianceRowsOfPolicy } from '../softwareComplianceRowLock';
 import {
   configPolicyFeatureLinks,
   configurationPolicies,
@@ -323,7 +324,9 @@ export async function syncManagedSoftwarePolicy(
     .from(softwarePolicies)
     .where(eq(softwarePolicies.managedByLinkId, link.id))
     .limit(1)
-    .for('update');
+    // Not FOR UPDATE: dropCachedViolations waits for status rows, and a pass
+    // that holds them still writes audits that refer to the policy (settlePolicyForce).
+    .for('no key update');
 
   const plan = planManagedPolicySync(existing ? (existing as ExistingManagedRow) : null, desired.row);
   const base = {
@@ -410,6 +413,7 @@ function catalogMissingMessage(vendors: VendorKey[]): string {
  * in between.
  */
 async function dropCachedViolations(executor: DbExecutor, policyId: string, removedCatalogIds: string[]): Promise<void> {
+  await lockComplianceRowsOfPolicy(policyId, executor);
   const removed = sql`ARRAY[${sql.join(removedCatalogIds.map((id) => sql`${id}`), sql`, `)}]::text[]`;
   await executor
     .update(softwareComplianceStatus)

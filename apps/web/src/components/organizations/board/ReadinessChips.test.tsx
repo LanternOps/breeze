@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import '@/lib/i18n';
-import type { BoardRow } from '@/lib/orgReadiness';
+import { REPAIR_TARGETS, repairHref, type BoardRow, type ChipKey } from '@/lib/orgReadiness';
 import { ReadinessChips } from './ReadinessChips';
 
 const ORG_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -54,7 +54,7 @@ describe('ReadinessChips', () => {
         accountApplicable: true,
       },
     };
-    render(<ReadinessChips row={row} section="all" />);
+    render(<><ReadinessChips row={row} section="setup" /><ReadinessChips row={row} section="account" /></>);
     const noSite = screen.getByRole('link', { name: 'No site for Alpha Ltd' });
     expect(noSite).toHaveAttribute('href', `/organizations/${ORG_ID}#sites`);
     expect(noSite).toHaveAttribute('title', 'Open the Sites tab for Alpha Ltd');
@@ -65,9 +65,17 @@ describe('ReadinessChips', () => {
     expect(noSite.className).toContain('text-warning-strong');
   });
 
-  it('honours a custom test-id prefix (phone cards)', () => {
-    const row: BoardRow = { ...base, chips: { setup: [{ key: 'noPolicy', tone: 'warning', target: 'policies', href: '/configuration-policies' }], account: [], accountApplicable: true } };
-    render(<ReadinessChips row={row} section="setup" testIdPrefix="org-board-card-chip" />);
-    expect(screen.getByTestId('org-board-card-chip-noPolicy')).toHaveAttribute('href', '/configuration-policies');
+  it('says where the chips of invitations, overdue invoices and the billing address lead', () => {
+    const chip = (key: ChipKey, count?: number) => ({
+      key, tone: 'warning' as const, target: REPAIR_TARGETS[key], href: repairHref(REPAIR_TARGETS[key], ORG_ID), count,
+    });
+    const account = [chip('invitation', 2), chip('overdueInvoices', 1), chip('billingAddress')];
+    render(<ReadinessChips row={{ ...base, chips: { setup: [], account, accountApplicable: true } }} section="account" />);
+    // Contacts have no filter for invitations, so the chip says that it opens the contacts.
+    const invitation = screen.getByTestId('org-board-chip-invitation');
+    expect(invitation).toHaveTextContent('2 invitations not accepted · open contacts');
+    expect(invitation).toHaveAttribute('href', `/organizations/${ORG_ID}#contacts`);
+    expect(screen.getByTestId('org-board-chip-overdueInvoices')).toHaveAttribute('title', 'Open the overdue invoices of Alpha Ltd');
+    expect(screen.getByTestId('org-board-chip-billingAddress')).toHaveAttribute('title', 'Open the billing settings of Alpha Ltd');
   });
 });

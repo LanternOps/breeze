@@ -1,15 +1,10 @@
 package discovery
 
 import (
-	"bufio"
-	"log/slog"
+	"context"
 	"net"
-	"os/exec"
 	"regexp"
-	"runtime"
 	"strings"
-
-	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // macPattern matches MAC addresses in common formats: aa:bb:cc:dd:ee:ff or aa-bb-cc-dd-ee-ff
@@ -19,73 +14,7 @@ var macPattern = regexp.MustCompile(`([0-9a-fA-F]{1,2}[:\-][0-9a-fA-F]{1,2}[:\-]
 // Works on macOS (`arp -a`), Linux (`arp -an`), and Windows (`arp -a`).
 // Useful as a fallback when pcap-based ARP scanning fails due to permissions.
 func ReadARPCache() map[string]string {
-	results := make(map[string]string)
-
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = procspawn.Command("arp", "-a")
-	case "linux":
-		cmd = procspawn.Command("arp", "-an")
-	case "windows":
-		cmd = procspawn.Command("arp", "-a")
-	default:
-		slog.Debug("ARP cache reading not supported on this OS", "os", runtime.GOOS)
-		return results
-	}
-
-	out, err := cmd.Output()
-	if err != nil {
-		slog.Debug("Failed to read ARP cache", "error", err)
-		return results
-	}
-
-	scanner := bufio.NewScanner(strings.NewReader(string(out)))
-	for scanner.Scan() {
-		line := scanner.Text()
-		ip, mac := parseARPLine(line)
-		if ip != "" && mac != "" {
-			results[ip] = mac
-		}
-	}
-
-	// Also add the local machine's own IPs — these won't be in the ARP cache
-	// because you don't ARP yourself.
-	addLocalInterfaces(results)
-
-	slog.Debug("Read ARP cache", "entries", len(results))
-	return results
-}
-
-// addLocalInterfaces adds the machine's own IP→MAC mappings from its network interfaces.
-func addLocalInterfaces(results map[string]string) {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return
-	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		if len(iface.HardwareAddr) == 0 {
-			continue
-		}
-		mac := iface.HardwareAddr.String()
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, addr := range addrs {
-			ipNet, ok := addr.(*net.IPNet)
-			if !ok || ipNet.IP.To4() == nil {
-				continue
-			}
-			ip := ipNet.IP.String()
-			if _, exists := results[ip]; !exists {
-				results[ip] = mac
-			}
-		}
-	}
+	return openers.neighbors(context.Background(), nil)
 }
 
 // parseARPLine extracts IP and MAC from a single line of arp output.

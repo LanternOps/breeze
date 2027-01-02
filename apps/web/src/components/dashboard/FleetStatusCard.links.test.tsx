@@ -15,11 +15,18 @@ import { parseListHash } from '../shared/list/useListHashState';
 const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { DeviceStats, OfflineDevice } from './types';
+import type { AlertsSummary, DeviceStats, OfflineDevice } from './types';
 
 function loaded<T>(data: T): DashboardQueryState<T> {
   return { data, error: null, isLoading: false, isFetching: false, unavailable: false, staleScope: false };
 }
+
+const openAlerts = (open: Partial<AlertsSummary['openBySeverity']>): AlertsSummary => ({
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0, ...open },
+  byStatus: { active: 0, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
+  total: 0,
+});
 
 const fullViewer: NavViewer = {
   isPlatformAdmin: false,
@@ -41,8 +48,8 @@ const stats: DeviceStats = {
 };
 const offlineRows: OfflineDevice[] = Array.from({ length: 6 }, (_, i) => ({
   id: `d${i}`,
-  name: `host-${String.fromCharCode(97 + i)}`,
-  lastSeen: '2026-10-01T00:00:00Z',
+  hostname: `host-${String.fromCharCode(97 + i)}`,
+  lastSeenAt: '2026-10-01T00:00:00Z',
 }));
 
 const hashOf = (href: string | null) => href!.slice(href!.indexOf('#'));
@@ -53,7 +60,7 @@ beforeEach(() => {
 
 describe('FleetStatusCard links', () => {
   const renderCard = () =>
-    render(<FleetStatusCard devices={loaded(stats)} offline={loaded(offlineRows)} />);
+    render(<FleetStatusCard devices={loaded(stats)} offline={loaded(offlineRows)} alerts={loaded(openAlerts({}))} showOrg={false} onChanged={() => {}} />);
 
   it('title links to agent devices with data-testid', () => {
     renderCard();
@@ -84,6 +91,19 @@ describe('FleetStatusCard links', () => {
     ]);
   });
 
+  it('leaves a device in maintenance out of the offline rows, as the Offline count does', () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    render(<FleetStatusCard
+      devices={loaded(stats)}
+      offline={loaded([{ id: 'm', hostname: 'in-maintenance', maintenanceUntil: at(3_600_000) }, { id: 'o', hostname: 'plain-offline', maintenanceUntil: at(-1000) }])}
+      alerts={loaded(openAlerts({}))}
+      showOrg={false}
+      onChanged={() => {}}
+    />);
+    expect(screen.queryByText('in-maintenance')).toBeNull();
+    expect(screen.getByText('plain-offline')).toBeInTheDocument();
+  });
+
   it('"View N offline" decodes to status equals offline + agent (the old ?status=offline href was dead)', () => {
     renderCard();
     const href = screen.getByTestId('dashboard-fleet-view-offline-link').getAttribute('href');
@@ -109,5 +129,29 @@ describe('FleetStatusCard links', () => {
     const cls = screen.getByTestId('dashboard-fleet-legend-offline-link').className;
     expect(cls).toMatch(/underline/);
     expect(cls).toMatch(/focus-visible:ring/);
+  });
+});
+
+describe('"Your fleet is healthy" (all devices online)', () => {
+  const allOnline: DeviceStats = { ...stats, total: 3, online: 3, offline: 0, byStatus: { online: 3 } };
+  const renderCard = (alerts: DashboardQueryState<AlertsSummary>) =>
+    render(<FleetStatusCard devices={loaded(allOnline)} offline={loaded<OfflineDevice[]>([])} alerts={alerts} showOrg={false} onChanged={() => {}} />);
+
+  it('is said when no critical or high alert is open', () => {
+    renderCard(loaded(openAlerts({ medium: 2, low: 1 })));
+    expect(screen.getByTestId('dashboard-fleet-healthy')).toBeInTheDocument();
+  });
+
+  it.each<[string, DashboardQueryState<AlertsSummary>]>([
+    ['a critical alert is open', loaded(openAlerts({ critical: 1 }))],
+    ['a high alert is open', loaded(openAlerts({ high: 1 }))],
+    ['the alert counts could not be read', { ...loaded(openAlerts({})), data: null, error: new Error('boom') }],
+    ['the last refresh of the alert counts failed', { ...loaded(openAlerts({})), error: new Error('boom') }],
+    ['the viewer may not read alerts', { ...loaded(openAlerts({})), data: null, unavailable: true }],
+    ['the counts are of the organization just left', { ...loaded(openAlerts({})), staleScope: true }],
+  ])('is not said when %s; the devices are still all online', (_case, alerts) => {
+    renderCard(alerts);
+    expect(screen.queryByTestId('dashboard-fleet-healthy')).toBeNull();
+    expect(screen.getByText('dashboard.fleetStatus.allOnline')).toBeInTheDocument();
   });
 });

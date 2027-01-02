@@ -83,6 +83,20 @@ describe('OrgSwitcherPane', () => {
     expect(screen.queryByTestId('org-switcher-count-billing')).toBeNull();
   });
 
+  it('says that none is online, in the warning colour, when no device is offline or online', () => {
+    renderPane({ summary: { ...SUMMARY, devices: { total: 5, online: 0, offline: 0 } } });
+    const devices = screen.getByTestId('org-switcher-count-devices');
+    expect(devices.textContent).toBe('5 · none online');
+    expect(devices.querySelector('.text-warning-strong')?.textContent).toBe('none online');
+  });
+
+  it('an organization without devices keeps the calm count', () => {
+    renderPane({ summary: { ...SUMMARY, devices: { total: 0, online: 0, offline: 0 } } });
+    const devices = screen.getByTestId('org-switcher-count-devices');
+    expect(devices.textContent).toBe('0 · 0 offline');
+    expect(devices.querySelector('.text-warning-strong')).toBeNull();
+  });
+
   it('zero offline and zero critical lose their tones', () => {
     renderPane({
       summary: {
@@ -95,7 +109,8 @@ describe('OrgSwitcherPane', () => {
     expect(devices.textContent).toBe('42 · 0 offline');
     expect(devices.querySelector('.text-warning-strong')).toBeNull();
     const alerts = screen.getByTestId('org-switcher-count-alerts');
-    expect(alerts.textContent).toBe('none');
+    // The line counts critical alerts only: "none" read as no alerts at all (#15861).
+    expect(alerts.textContent).toBe('no critical');
     expect(alerts.className).not.toContain('text-destructive');
   });
 

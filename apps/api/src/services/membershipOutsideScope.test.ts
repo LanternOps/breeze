@@ -11,6 +11,7 @@ vi.mock('../db', () => ({
 import { getTableName } from 'drizzle-orm';
 import {
   assertNoMembershipOutsideScope,
+  listAccountMemberships,
   MembershipOutsideScopeError,
 } from './membershipOutsideScope';
 
@@ -60,6 +61,23 @@ const PARTNER = { scope: 'partner' as const, partnerId: '33333333-3333-4333-8333
 
 beforeEach(() => {
   getCurrentDbAccessContextMock.mockReturnValue({ scope: 'system' });
+});
+
+describe('listAccountMemberships', () => {
+  it('returns every organization and partner membership', async () => {
+    const { tx } = fakeTx({
+      organization_users: [{ orgId: 'org-a' }, { orgId: 'org-b' }],
+      partner_users: [{ partnerId: 'partner-a' }],
+    });
+    expect(await listAccountMemberships(tx as never, USER)).toEqual({ orgIds: ['org-a', 'org-b'], partnerIds: ['partner-a'] });
+  });
+
+  it.each([['organization'], ['partner'], [undefined]])('refuses to run in a %s context', async (scope) => {
+    getCurrentDbAccessContextMock.mockReturnValue(scope ? { scope } : (undefined as never));
+    const { tx, calls } = fakeTx({});
+    await expect(listAccountMemberships(tx as never, USER)).rejects.toThrow(/system DB context/);
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('assertNoMembershipOutsideScope', () => {

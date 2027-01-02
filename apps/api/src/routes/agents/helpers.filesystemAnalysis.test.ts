@@ -54,6 +54,7 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 
@@ -81,11 +82,22 @@ vi.mock('../../services/filesystemAnalysis', () => ({
   saveFilesystemSnapshot: vi.fn(),
   upsertFilesystemScanState: vi.fn(),
 }));
+// The reads behind the decision are proven on real Postgres
+// (filesystemAutomaticScan.integration.test.ts); the decision itself is real.
+vi.mock('../../services/filesystemAutomaticScan', async (importActual) => ({
+  ...(await importActual<typeof import('../../services/filesystemAutomaticScan')>()),
+  loadAutomaticScanFacts: vi.fn(),
+}));
 vi.mock('../../services/cloudflareMtls', () => ({ CloudflareMtlsService: vi.fn() }));
 vi.mock('../../services/sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('../metrics', () => ({ recordSoftwareRemediationDecision: vi.fn() }));
 vi.mock('../../services/aiRemoteToolsPolicy', () => ({
   checkDeviceRemoteToolsPolicy: vi.fn(async () => ({ allowed: true })),
+}));
+const { requesterCheck } = vi.hoisted(() => ({ requesterCheck: vi.fn() }));
+vi.mock('../../services/commandAuthorizationSubject', () => ({
+  capturedRequesterStillAuthorized: (...a: unknown[]) => requesterCheck(...a),
+  capturedSessionScope: (subject: { scope?: string } | null) => subject?.scope,
 }));
 vi.mock('../../services/filesystemAnalysisPolicyMetrics', () => ({
   recordFilesystemAutoTriggerSkipped: vi.fn(),
@@ -95,7 +107,7 @@ import { queueCommandForExecution } from '../../services/commandQueue';
 import { checkDeviceRemoteToolsPolicy } from '../../services/aiRemoteToolsPolicy';
 import { recordFilesystemAutoTriggerSkipped } from '../../services/filesystemAnalysisPolicyMetrics';
 
-import { handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis } from './helpers';
+import { filesystemThresholdQuiet, handleFilesystemAnalysisCommandResult, maybeQueueThresholdFilesystemAnalysis } from './helpers';
 import {
   claimFilesystemScanGeneration,
   setFilesystemScanGeneration,
@@ -107,6 +119,9 @@ import {
   saveFilesystemSnapshot,
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
+import {
+  loadAutomaticScanFacts, type AutomaticScanFacts,
+} from '../../services/filesystemAutomaticScan';
 import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 const DEVICE_ID = '00000000-0000-4000-8000-000000000001';
@@ -126,8 +141,31 @@ function result(): z.infer<typeof commandResultSchema> {
   return { commandId: 'c', status: 'completed', exitCode: 0, stdout: '{"x":1}' } as never;
 }
 
+const HOUR = 60 * 60 * 1000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
+
+/** A device that never had a scan. */
+function scanFacts(over: Partial<AutomaticScanFacts> = {}): AutomaticScanFacts {
+  return {
+    lastSnapshotAt: null, scanInFlight: false, lastCommandAt: null, lastCommandEndedAt: null, volumeRuns: [], volumeSnapshotAt: null, hasCheckpoint: false,
+    lastBaselineCompletedAt: null, lastAppliedCommandId: null, lastDiskUsedPercent: null, disks: [], ...over,
+  };
+}
+
+/** An automatic scan of C: that ran `hours` ago and stopped at a checkpoint. */
+function unfinishedFacts(hours: number, resumeAttempt: unknown): AutomaticScanFacts {
+  const at = ago(hours);
+  return scanFacts({
+    lastSnapshotAt: at, volumeSnapshotAt: at, hasCheckpoint: true, lastAppliedCommandId: 'run',
+    lastCommandAt: at, lastCommandEndedAt: at, volumeRuns: [{ id: 'run', resumeAttempt }],
+  });
+}
+
+const queuedPayload = () => (insertValuesMock.mock.calls[0]![0] as { payload: Record<string, unknown> }).payload;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(loadAutomaticScanFacts).mockReset().mockResolvedValue(scanFacts());
   parkedDeviceIds.clear();
   selectQueue.length = 0;
   dbMock.transaction.mockImplementation(async (fn) => fn(dbMock));
@@ -135,6 +173,7 @@ beforeEach(() => {
   vi.mocked(parseFilesystemAnalysisStdout).mockReturnValue({ ok: true });
   vi.mocked(getFilesystemScanState).mockResolvedValue(null as never);
   vi.mocked(checkDeviceRemoteToolsPolicy).mockResolvedValue({ allowed: true });
+  requesterCheck.mockResolvedValue(true);
 });
 
 describe('handleFilesystemAnalysisCommandResult — baseline completion', () => {
@@ -216,7 +255,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       AGENT_ID,
     );
 
-    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000dd');
+    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000dd', dbMock);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
   });
@@ -239,7 +278,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       ORG_ID,
       AGENT_ID,
     );
-    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000ee');
+    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000ee', dbMock);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
   });
 
@@ -425,6 +464,56 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
+  // #5137: the server continues the scan on the starter's behalf. The next step
+  // is re-checked for that person only when the first one was.
+  const SUBJECT = { v: 1, kind: 'user', userId: 'u', permission: { resource: 'devices', action: 'execute' } };
+  it.each([
+    ['captured', SUBJECT, true],
+    ['none', null, false],
+  ])('a continuation of a scan whose requester was %s is queued the same way', async (_label, subject, expected) => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: subject }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ userId: 'u', requesterSession: expected, preferHeartbeat: false });
+  });
+
+  it('stops the chain when the person who started the scan lost their access', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    requesterCheck.mockResolvedValue(false);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(requesterCheck).toHaveBeenCalledWith(dbMock, DEVICE_ID, SUBJECT);
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
+    expect(insertValuesMock.mock.calls.filter(([v]) => (v as { type?: string }).type === 'filesystem_analysis')).toEqual([]);
+    // What the scan found so far is kept.
+    expect(saveFilesystemSnapshot).toHaveBeenCalled();
+  });
+
+  it('leaves the answer to the heartbeat claim when it cannot be read: queued, not pushed', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    requesterCheck.mockRejectedValue(new Error('connection reset'));
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ requesterSession: true, preferHeartbeat: true });
+  });
+
+  it('the raw fallback row keeps the captured requester of the scan it continues', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'refused' } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    const inserted = insertValuesMock.mock.calls.map(([v]) => v as { type?: string }).filter((v) => v.type === 'filesystem_analysis');
+    expect(inserted).toEqual([expect.objectContaining({ createdBy: 'u', authorizationSubject: SUBJECT })]);
+  });
+
   it('owes no delivery when the device is not online: the row waits for its heartbeat', async () => {
     vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
     vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
@@ -566,12 +655,13 @@ describe('filesystem analysis for a device whose tenant is not active', () => {
 
   it('reads the tenant status only for a device past the cooldowns, just before the insert', async () => {
     const recentSnapshotDevice = { id: '00000000-0000-4000-8000-0000000002a1', osType: 'windows', orgId: ORG_ID } as never;
-    selectQueue.push([{ id: 'snapshot-1' }]);
+    vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({ lastSnapshotAt: ago(1) }));
     await expect(maybeQueueThresholdFilesystemAnalysis(recentSnapshotDevice, 99)).resolves.toEqual({ queued: false });
 
     const recentCommandDevice = { id: '00000000-0000-4000-8000-0000000002a2', osType: 'windows', orgId: ORG_ID } as never;
-    selectQueue.push([]);
-    selectQueue.push([{ id: 'command-1' }]);
+    vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({
+      lastCommandAt: ago(1), lastCommandEndedAt: ago(1), volumeRuns: [{ id: 'command-1', resumeAttempt: 0 }],
+    }));
     await expect(maybeQueueThresholdFilesystemAnalysis(recentCommandDevice, 99)).resolves.toEqual({ queued: false });
 
     expect(tenantReads).toEqual([]);
@@ -613,22 +703,19 @@ describe('disk-threshold scan for a device whose tenant is not active, on repeat
     const now = vi.spyOn(Date, 'now').mockReturnValue(start);
     try {
       tenantStateByDevice.set('00000000-0000-4000-8000-0000000003b1', null);
-      selectQueue.push([], []);
       await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toEqual({ queued: false });
       expect(tenantReads).toHaveLength(1);
 
       // A second heartbeat inside the window: no reads at all, no insert.
-      const selectsBefore = dbMock.select.mock.calls.length;
       now.mockReturnValue(start + 5 * 60 * 1000 - 1);
       await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toEqual({ queued: false });
       expect(tenantReads).toHaveLength(1);
-      expect(dbMock.select.mock.calls.length).toBe(selectsBefore);
+      expect(loadAutomaticScanFacts).toHaveBeenCalledTimes(1);
       expect(checkDeviceRemoteToolsPolicy).toHaveBeenCalledTimes(1);
 
       // After the window the device is evaluated again; now active, it is scanned.
       tenantStateByDevice.set('00000000-0000-4000-8000-0000000003b1', 'active');
       now.mockReturnValue(start + 5 * 60 * 1000 + 1);
-      selectQueue.push([], []);
       await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
       expect(tenantReads).toHaveLength(2);
       expect(insertValuesMock).toHaveBeenCalledTimes(1);
@@ -639,9 +726,7 @@ describe('disk-threshold scan for a device whose tenant is not active, on repeat
 
   it('does not hold back a device of an active tenant', async () => {
     const device = { id: '00000000-0000-4000-8000-0000000003b2', osType: 'windows', orgId: ORG_ID } as never;
-    selectQueue.push([], []);
     await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
-    selectQueue.push([], []);
     await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
     expect(tenantReads).toHaveLength(2);
     expect(insertValuesMock).toHaveBeenCalledTimes(2);
@@ -650,12 +735,12 @@ describe('disk-threshold scan for a device whose tenant is not active, on repeat
 
 describe('filesystem analysis for a device parked in a holding org', () => {
   it('never queues a threshold scan', async () => {
-    parkedDeviceIds.add(DEVICE_ID);
-    const queued = await maybeQueueThresholdFilesystemAnalysis(
-      { id: DEVICE_ID, osType: 'windows', orgId: ORG_ID } as never,
-      99,
-    );
+    // Its own id: another test's device could still be inside the remembered answer.
+    const id = '00000000-0000-4000-8000-0000000004c1';
+    parkedDeviceIds.add(id);
+    const queued = await maybeQueueThresholdFilesystemAnalysis({ id, osType: 'windows', orgId: ORG_ID } as never, 99);
     expect(queued).toEqual({ queued: false });
+    expect(loadAutomaticScanFacts).not.toHaveBeenCalled();
     expect(insertValuesMock).not.toHaveBeenCalled();
   });
 
@@ -798,5 +883,136 @@ describe('automatic filesystem_analysis triggers honour the remote-tools policy 
       DEVICE_ID, 'filesystem_analysis', expect.objectContaining({ resumeAttempt: 4 }), expect.anything(),
     );
     expect(recordFilesystemAutoTriggerSkipped).not.toHaveBeenCalled();
+  });
+});
+
+describe('automatic disk scans hold back while little changes (#15467)', () => {
+  let seq = 0;
+  let device: { id: string; osType: string; orgId: string };
+  beforeEach(() => {
+    seq += 1;
+    device = { id: `00000000-0000-4000-8000-0000000005${String(seq).padStart(2, '0')}`, osType: 'windows', orgId: ORG_ID };
+  });
+  const beat = () => maybeQueueThresholdFilesystemAnalysis(device as never, 95);
+  const PENDING = [{ path: 'C:\\Users', depth: 1 }];
+
+  it('starts a full scan at the root on two workers, and clears what a dropped checkpoint had counted', async () => {
+    await expect(beat()).resolves.toMatchObject({ queued: true, path: 'C:\\' });
+    expect(queuedPayload()).toMatchObject({ path: 'C:\\', scanMode: 'baseline', workers: 2, resumeAttempt: 0 });
+    expect(queuedPayload()).not.toHaveProperty('checkpoint');
+    expect(upsertFilesystemScanState).toHaveBeenCalledWith(device.id, ORG_ID, 'C:\\', { checkpoint: {}, aggregate: {} });
+    expect(setFilesystemScanGeneration).toHaveBeenCalledWith(device.id, ORG_ID, 'C:\\', 'row-1');
+  });
+
+  it('continues an unfinished scan from its checkpoint and keeps the aggregate, in nobody\'s name', async () => {
+    vi.mocked(loadAutomaticScanFacts).mockResolvedValue(unfinishedFacts(3, 4));
+    vi.mocked(getFilesystemScanState).mockResolvedValue({ checkpoint: { pendingDirs: PENDING } } as never);
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue(PENDING);
+    await expect(beat()).resolves.toMatchObject({ queued: true });
+    expect(queuedPayload()).toMatchObject({
+      scanMode: 'baseline', trigger: 'threshold', workers: 2, resumeAttempt: 5, checkpoint: { pendingDirs: PENDING },
+    });
+    const row = insertValuesMock.mock.calls[0]![0];
+    expect(row).not.toHaveProperty('createdBy');
+    expect(row).not.toHaveProperty('authorizationSubject');
+    expect(upsertFilesystemScanState).not.toHaveBeenCalled();
+  });
+
+  it('starts at the root when the stored checkpoint names no usable folder', async () => {
+    vi.mocked(loadAutomaticScanFacts).mockResolvedValue(unfinishedFacts(3, 4));
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([]);
+    await expect(beat()).resolves.toMatchObject({ queued: true });
+    expect(queuedPayload()).toMatchObject({ resumeAttempt: 0 });
+    expect(queuedPayload()).not.toHaveProperty('checkpoint');
+    expect(upsertFilesystemScanState).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers "nothing is due" for five minutes, then reads again', async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({ lastSnapshotAt: ago(1) }));
+      await expect(beat()).resolves.toEqual({ queued: false });
+      now.mockReturnValue(start + 5 * 60 * 1000 - 1);
+      await expect(beat()).resolves.toEqual({ queued: false });
+      expect(loadAutomaticScanFacts).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(start + 5 * 60 * 1000 + 1);
+      await expect(beat()).resolves.toEqual({ queued: false });
+      expect(loadAutomaticScanFacts).toHaveBeenCalledTimes(2);
+      expect(checkDeviceRemoteToolsPolicy).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('drops the remembered answers of devices that never came back, and holds a bounded number', async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const quietBeat = (n: number) => maybeQueueThresholdFilesystemAnalysis({ ...device, id: `quiet-${n}` } as never, 95);
+    try {
+      filesystemThresholdQuiet.clear();
+      vi.mocked(loadAutomaticScanFacts).mockResolvedValue(scanFacts({ scanInFlight: true }));
+      for (let n = 0; n < 3; n += 1) await quietBeat(n);
+      expect(filesystemThresholdQuiet.size).toBe(3);
+      now.mockReturnValue(start + 5 * 60 * 1000 + 1);
+      await quietBeat(3);
+      expect(filesystemThresholdQuiet.size).toBe(1);
+
+      for (let n = 4; n < 10_050; n += 1) await quietBeat(n);
+      expect(filesystemThresholdQuiet.size).toBe(10_000);
+      // The newest answers are kept, the oldest made room.
+      expect(filesystemThresholdQuiet.has('quiet-10049')).toBe(true);
+      expect(filesystemThresholdQuiet.has('quiet-3')).toBe(false);
+    } finally {
+      now.mockRestore();
+      filesystemThresholdQuiet.clear();
+    }
+  });
+
+  it('decides again before it writes: a scan queued in between wins', async () => {
+    vi.mocked(loadAutomaticScanFacts).mockResolvedValueOnce(scanFacts()).mockResolvedValueOnce(scanFacts({ scanInFlight: true }));
+    await expect(beat()).resolves.toEqual({ queued: false });
+    expect(insertValuesMock).not.toHaveBeenCalled();
+    expect(upsertFilesystemScanState).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an automatic scan runs on two workers, also when it started with more', 'threshold', 6, 2],
+    ['a scan a person started keeps its number', 'on_demand', 6, 6],
+  ])('the continuation of %s', async (_label, trigger, workers, expected) => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue(PENDING);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    const command = {
+      id: '00000000-0000-4000-8000-0000000000cc', deviceId: DEVICE_ID, createdBy: null,
+      payload: { scanMode: 'baseline', trigger, workers, autoContinue: true, resumeAttempt: 0, path: 'C:\\' },
+    } as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toMatchObject({ workers: expected });
+  });
+
+  it.each([
+    ['a short scan', 'incremental', []],
+    ['an unfinished full scan', 'baseline', PENDING],
+  ])('%s leaves the figure of the last complete scan alone', async (_label, scanMode, pending) => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue(pending);
+    vi.mocked(getFilesystemScanState).mockResolvedValue({ lastDiskUsedPercent: 86, lastBaselineCompletedAt: ago(5) } as never);
+    selectQueue.push([{ osType: 'linux' }], [{ mountPoint: '/', usedPercent: 88.5 }]);
+    const command = {
+      id: '00000000-0000-4000-8000-0000000000cc', deviceId: DEVICE_ID, createdBy: null,
+      payload: { scanMode, trigger: 'on_demand', autoContinue: false, path: '/' },
+    } as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(upsertFilesystemScanState).mock.calls[0]![3].lastDiskUsedPercent).toBe(86);
+  });
+
+  it('a complete scan without a disk figure does not keep the figure of an older one', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([]);
+    vi.mocked(getFilesystemScanState).mockResolvedValue({ lastDiskUsedPercent: 88 } as never);
+    selectQueue.push([{ osType: 'linux' }], []);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(upsertFilesystemScanState).mock.calls[0]![3].lastDiskUsedPercent).toBeNull();
   });
 });

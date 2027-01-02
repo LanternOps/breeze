@@ -75,7 +75,7 @@ describe('tokenRevocation', () => {
 
       expect(result).toBe(true);
       expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('Redis unavailable — failing closed (treating token as revoked)')
+        expect.stringContaining('Redis unavailable: the user revocation state cannot be read')
       );
     });
 
@@ -89,7 +89,7 @@ describe('tokenRevocation', () => {
 
       expect(result).toBe(true);
       expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('Failed to check token revocation state — failing closed'),
+        expect.stringContaining('Failed to read the user revocation state'),
         expect.any(Error)
       );
     });

@@ -96,10 +96,13 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/fleetDesign/preview.ts': { use: 'shows', why: 'shows how a fleet design apply changes the members of its own static group' },
   'services/fleetDesign/applyTargets.ts': { use: 'shows', why: 'fingerprints the members a fleet design apply was previewed with, to refuse a stale apply' },
   'services/fleetDesign/drift.ts': { use: 'shows', why: 'counts assigned devices for a drift report; runs nothing' },
+  // Leaving devices out.
+  'services/patchRunPolicy.ts': { use: 'protects', why: 'leaves out of a made-up patch run the devices that joined a group since the missed time; it only removes devices the scheduler already resolved' },
   // Showing and counting.
   'routes/devices/core.ts': { use: 'shows', why: 'filters the device list by group and lists a device\'s groups' },
   'services/deviceListQuery/groups.ts': { use: 'shows', why: 'filters device list queries by group' },
   'services/deviceListQuery/projections/admission.ts': { use: 'shows', why: 'shows each listed device\'s state in a reviewed group\'s review list; the decisions go through services/groupAdmissions.ts' },
+  'services/siteAppliedPolicies.ts': { use: 'shows', why: 'counts a site\'s devices in each group that carries a configuration policy, for the site record\'s Policies tab' },
   'routes/partnerApi/devices.ts': { use: 'shows', why: 'lists each device\'s groups in the partner API device list' },
   'routes/analytics.ts': { use: 'shows', why: 'measures an SLA definition over a group\'s devices for a report' },
   'routes/monitorDefinitions.ts': { use: 'shows', why: 'lists the devices a monitor\'s policies are assigned to, for the monitor view' },
@@ -109,6 +112,7 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/contacts/responsibilities.ts': { use: 'shows', why: 'finds the contacts responsible for a device through its groups' },
   'services/monitors/conversion/convert.ts': { use: 'shows', why: 'previews what converting legacy alert rules to monitors changes per device' },
   'services/monitors/conversion/legacyBaseline.ts': { use: 'shows', why: 'reads the legacy alerting baseline a conversion is compared against' },
+  'services/contractEstimateSql.ts': { use: 'shows', why: 'counts a group\'s billable devices for the contract estimates the contract list sorts by and adds up; runs nothing' },
   // Authorizing.
   'services/configPolicyCodeAuthoring.ts': { use: 'authorizes', why: 'checks which assignments a policy being authored could take over' },
   // Protective features and detection.
@@ -309,6 +313,12 @@ describe('execution member reads', () => {
       expect(countCalls(body, 'executionGatedHierarchy'), `${name} reads the execution-gated hierarchy`).toBe(1);
       expect(countCalls(body, 'keepExecutionGroupRows'), `${name} keeps only execution-group rows`).toBe(1);
     }
-    expect(countCalls(functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices'), 'executionGroupsForDevices')).toBe(1);
+    // The batch delegates to the chunk resolver, which must keep asking for the execution-safe groups.
+    const batch = functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices');
+    expect(countCalls(batch, 'resolveFeatureLinkWinnerChunk')).toBe(1);
+    expect(batch).toContain("{ groups: 'executionSafe', scan }");
+    expect(countCalls(functionBody(resolver, 'resolveFeatureLinkWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationsForDevicesWithPolicy'), 'resolveAutomationWinnerChunk')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
   });
 });

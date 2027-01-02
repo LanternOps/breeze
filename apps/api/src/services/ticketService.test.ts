@@ -139,6 +139,8 @@ vi.mock('../db', () => ({
   // Context helpers behave as passthroughs but ARE spies: the service routes
   // some validation reads through a system-scope DB context (RLS concern) and
   // deliberately does NOT route others (#3258 W03 I6).
+  // The real one waits for the commit; with no context held it runs the work at once, as here.
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
   runOutsideDbContext: (fn: () => unknown) => ctxMocks.runOutsideDbContext(fn),
   withSystemDbAccessContext: (fn: () => unknown) => ctxMocks.withSystemDbAccessContext(fn),
   db: {
@@ -1213,6 +1215,51 @@ describe('changeTicketStatus', () => {
   });
 });
 
+// The customer portal shows a resolution note only when the write that stored it
+// also set resolutionNotePortalVisible.
+describe('changeTicketStatus — resolution note visibility in the portal', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    valuesMock.mockClear();
+    setMock.mockClear();
+    dbMocks.updateReturning.mockResolvedValue([{ id: 't-1' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1' }]);
+  });
+  const row = (status: string) => ({ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status, statusId: null, resolvedAt: null, createdAt: new Date() });
+  const patch = () => setMock.mock.calls[0]![0] as Record<string, unknown>;
+
+  it('a resolve with a note stores the note and makes it visible in one write', async () => {
+    dbMocks.selectResult.mockResolvedValue([row('open')]);
+    await changeTicketStatus('t-1', { status: 'resolved' }, { resolutionNote: 'Replaced toner' }, actor);
+    expect(patch()).toMatchObject({ resolutionNote: 'Replaced toner', resolutionNotePortalVisible: true });
+  });
+
+  it('a blank note is not visible', async () => {
+    dbMocks.selectResult.mockResolvedValue([row('open')]);
+    await changeTicketStatus('t-1', { status: 'resolved' }, { resolutionNote: '  \n ' }, actor);
+    expect(patch()).toMatchObject({ resolutionNotePortalVisible: false });
+  });
+
+  it('a note its author was not told the requester sees stays hidden', async () => {
+    dbMocks.selectResult.mockResolvedValue([row('open')]);
+    await changeTicketStatus('t-1', { status: 'resolved' }, { resolutionNote: 'Fixed', resolutionNoteStaffOnly: true }, actor);
+    expect(patch()).toMatchObject({ resolutionNote: 'Fixed', resolutionNotePortalVisible: false });
+  });
+
+  it('a reopening hides the note, so a later direct close does not show the old one', async () => {
+    dbMocks.selectResult.mockResolvedValue([row('resolved')]);
+    await changeTicketStatus('t-1', { status: 'open' }, {}, actor);
+    expect(patch()).toMatchObject({ status: 'open', resolutionNotePortalVisible: false });
+    expect(patch()).not.toHaveProperty('resolutionNote');
+  });
+
+  it('closing a resolved ticket leaves the note and its visibility alone', async () => {
+    dbMocks.selectResult.mockResolvedValue([row('resolved')]);
+    await changeTicketStatus('t-1', { status: 'closed' }, {}, actor);
+    expect(patch()).not.toHaveProperty('resolutionNotePortalVisible');
+  });
+});
+
 describe('changeTicketStatus — ML triage feedback on resolve/reopen (#6697)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1545,7 +1592,9 @@ describe('changeTicketStatus — aiDraftId (P2-4, #4191, Task A10)', () => {
 
     // The fast-path ticket UPDATE payload carries the draft's content.
     const ticketUpdatePayload = setMock.mock.calls[0]![0];
-    expect(ticketUpdatePayload).toMatchObject({ statusId: 'new-status-id', resolutionNote: 'AI relabel note' });
+    expect(ticketUpdatePayload).toMatchObject({
+      statusId: 'new-status-id', resolutionNote: 'AI relabel note', resolutionNotePortalVisible: true,
+    });
 
     // The draft was actually consumed — not silently dropped.
     const draftUpdatePayload = setMock.mock.calls[1]![0];

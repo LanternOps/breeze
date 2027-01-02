@@ -16,13 +16,15 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { generate, generateSecret } from 'otplib';
 import { authRoutes } from '../../routes/auth';
 import { encryptMfaTotpSecret } from '../../services/mfaSecretCrypto';
-import { refreshTokenFamilies, users } from '../../db/schema';
+import { auditLogs, refreshTokenFamilies, users } from '../../db/schema';
 import { verifyToken } from '../../services/jwt';
 import * as tokenRevocation from '../../services/tokenRevocation';
+import { rotateRefreshTokenFamilyCurrentJti } from '../../services/refreshTokenFamily';
+import { db, withSystemDbAccessContext } from '../../db';
 import { getRedis } from '../../services/redis';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
@@ -188,6 +190,8 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
     expect(before?.revokedAt).toBeNull();
     expect(await getTestRedis().get(marker)).toBe('1');
     const read = rejectRefreshJtiReads();
+    // Within the grace window the family row cannot tell a race from a replay (#13513).
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = '3600';
     try {
       const refusal = await refreshWithCookies(app, spent, binding);
       expect(refusal.status).toBe(503);
@@ -196,9 +200,28 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
       expect(await readFamily()).toEqual(before);
     } finally {
       read.mockRestore();
+      process.env.REFRESH_ROTATION_GRACE_SECONDS = '0';
     }
 
     expect((await refreshWithCookies(app, spent, binding)).status).toBe(401);
+    expect(await readFamily()).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
+  });
+
+  it('ends the family of a token replaced before the grace window, also during a JTI read outage (#13513)', async () => {
+    const { spent, current } = await rotateOnce('spent-outage@example.com');
+    const { familyId } = await refreshClaims(spent);
+    const readFamily = async () => (await getTestDb().select().from(refreshTokenFamilies)
+      .where(eq(refreshTokenFamilies.familyId, familyId)))[0];
+    const read = rejectRefreshJtiReads();
+    try {
+      // The current token is no replay, whatever its age.
+      expect((await refreshWithCookies(app, current, binding)).status).toBe(503);
+      expect((await readFamily())?.revokedAt).toBeNull();
+      expect((await refreshWithCookies(app, spent, binding)).status).toBe(401);
+    } finally {
+      read.mockRestore();
+    }
     expect(await readFamily()).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
     expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
   });
@@ -209,6 +232,8 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
     const redis = getTestRedis();
     expect(await redis.del(marker)).toBe(1);
 
+    // Inside the grace a spent token without its marker is a race, as with it.
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = '15';
     const stale = await refreshWithCookies(app, spent, binding);
     expect(stale.status).toBe(401);
     expect(await stale.response.json()).toMatchObject({ reason: 'refresh_raced' });
@@ -463,5 +488,194 @@ describe('Refresh-Token Rotation Leeway (#1107)', () => {
     // The critical assertion: B is still alive — the family was NOT revoked.
     const followup = await refreshWithCookies(app, cookiesB, binding);
     expect(followup.status).toBe(200);
+  });
+});
+
+/**
+ * The family row decides on its own whether a presented token was exchanged
+ * before, so none of these cases depends on what Redis remembers. Redis is
+ * emptied in every test (a restart without data, a failover to a standby that
+ * was behind).
+ */
+describe('Refresh-token reuse decided from the family row', () => {
+  const GRACE_SECONDS = 1;
+  const password = 'FamilyPass123!';
+  const pastTheGrace = () => new Promise((resolve) => setTimeout(resolve, GRACE_SECONDS * 1000 + 1_100));
+  let app: Hono;
+  let partnerId: string;
+  let binding: string;
+  let prevGrace: string | undefined;
+
+  beforeEach(async () => {
+    prevGrace = process.env.REFRESH_ROTATION_GRACE_SECONDS;
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = String(GRACE_SECONDS);
+    app = new Hono();
+    app.route('/auth', authRoutes);
+    partnerId = (await createPartner()).id;
+    binding = (await bootstrapAuthBinding()).cookie;
+  });
+
+  afterEach(() => {
+    if (prevGrace === undefined) delete process.env.REFRESH_ROTATION_GRACE_SECONDS;
+    else process.env.REFRESH_ROTATION_GRACE_SECONDS = prevGrace;
+  });
+
+  async function signedInAndRotatedOnce(email: string) {
+    await createUser({ partnerId, withMembership: true, email, password });
+    const spent = await loginAndExtractCookies(app, email, password, binding);
+    const { familyId } = await refreshClaims(spent);
+    const [beforeRotation] = await getTestDb().select().from(refreshTokenFamilies)
+      .where(eq(refreshTokenFamilies.familyId, familyId));
+    const rotated = await refreshWithCookies(app, spent, binding);
+    expect(rotated.status).toBe(200);
+    return { spent, current: rotated.nextCookies!, familyId, beforeRotation: beforeRotation! };
+  }
+
+  const emptyRedis = () => getTestRedis().flushdb();
+  const family = async (familyId: string) => (await getTestDb().select().from(refreshTokenFamilies)
+    .where(eq(refreshTokenFamilies.familyId, familyId)))[0]!;
+
+  it('ends the chain, and records it, when a spent token comes back after the grace', async () => {
+    const { spent, current, familyId } = await signedInAndRotatedOnce('row-reuse@example.com');
+    await emptyRedis();
+    await pastTheGrace();
+
+    const replay = await refreshWithCookies(app, spent, binding);
+    expect(replay.status).toBe(401);
+    expect(await replay.response.json()).toEqual({ error: 'Invalid refresh token' });
+    expect(await family(familyId)).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
+
+    await vi.waitFor(async () => {
+      const rows = await getTestDb().select({ details: auditLogs.details }).from(auditLogs).where(and(
+        eq(auditLogs.action, 'auth.refresh.reuse_detected'),
+        eq(auditLogs.resourceId, familyId),
+      ));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.details).toMatchObject({ detection: 'family_record' });
+    });
+  });
+
+  it('keeps the person signed in who holds the current token, however long the pause was', async () => {
+    const { current } = await signedInAndRotatedOnce('row-current@example.com');
+    await emptyRedis();
+    await pastTheGrace();
+    const next = await refreshWithCookies(app, current, binding);
+    expect(next.status).toBe(200);
+    expect((await refreshWithCookies(app, next.nextCookies!, binding)).status).toBe(200);
+  });
+
+  it('treats a spent token inside the grace as a race and leaves the chain alone', async () => {
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = '60';
+    const { spent, current, familyId } = await signedInAndRotatedOnce('row-race@example.com');
+    await emptyRedis();
+    const loser = await refreshWithCookies(app, spent, binding);
+    expect(loser.status).toBe(401);
+    expect(await loser.response.json()).toMatchObject({ reason: 'refresh_raced' });
+    expect(loser.response.headers.get('set-cookie')).toBeNull();
+    expect((await family(familyId)).revokedAt).toBeNull();
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(200);
+  });
+
+  it('never calls a request reuse that lost its rotation while it waited, however long that took', async () => {
+    await createUser({ partnerId, withMembership: true, email: 'row-slow@example.com', password });
+    const shared = await loginAndExtractCookies(app, 'row-slow@example.com', password, binding);
+    const { familyId } = await refreshClaims(shared);
+    await emptyRedis();
+
+    // Hold the family row longer than the grace: all requests read it as
+    // current, then queue for the lock and exchange one after the other.
+    let requests!: Promise<Awaited<ReturnType<typeof refreshWithCookies>>[]>;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM refresh_token_families WHERE family_id = ${familyId} FOR UPDATE`);
+      requests = Promise.all(Array.from({ length: 4 }, () => refreshWithCookies(app, shared, binding)));
+      // At least one is past its own read of the row and waits for the lock.
+      await vi.waitFor(async () => {
+        const [row] = await getTestDb().execute<{ waiting: number }>(sql`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND usename = 'breeze_app'`);
+        expect(Number(row!.waiting)).toBeGreaterThan(0);
+      }, { timeout: 10_000, interval: 50 });
+      await pastTheGrace();
+    });
+    const results = await requests;
+
+    const winners = results.filter((result) => result.status === 200);
+    expect(winners).toHaveLength(1);
+    expect((await family(familyId)).revokedAt).toBeNull();
+    expect((await refreshWithCookies(app, winners[0]!.nextCookies!, binding)).status).toBe(200);
+  });
+
+  /**
+   * One rotation in its own transaction, as /refresh does it, stalled for
+   * longer than the grace: before the row is written (a wait for a lock) or
+   * between the write and the commit. `afterCommit` is what the route does then.
+   */
+  async function stalledRotation(spent: RefreshCookies, stall: 'before the write' | 'before the commit') {
+    const claims = await verifyToken(decodeURIComponent(spent.refreshCookieValue.slice('breeze_refresh_token='.length)));
+    await withSystemDbAccessContext(() => db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1`);
+      if (stall === 'before the write') await pastTheGrace();
+      await rotateRefreshTokenFamilyCurrentJti(tx, {
+        familyId: claims!.fam!, userId: claims!.sub, presentedJti: claims!.jti!, successorJti: 'synthetic-successor',
+      });
+      if (stall === 'before the commit') await pastTheGrace();
+    }));
+    return async () => {
+      await tokenRevocation.markRefreshTokenJtiRotated(claims!.jti!);
+      await tokenRevocation.touchFamilyLastUsed(claims!.fam!);
+    };
+  }
+
+  it.each(['before the write', 'before the commit'] as const)(
+    'a sibling that reads just after a rotation that stalled %s lost a race',
+    async (stall) => {
+      const email = `row-stall-${stall.replaceAll(' ', '-')}@example.com`;
+      await createUser({ partnerId, withMembership: true, email, password });
+      const shared = await loginAndExtractCookies(app, email, password, binding);
+      const { familyId } = await refreshClaims(shared);
+      const afterCommit = await stalledRotation(shared, stall);
+
+      // The winner has committed; its marker lands a moment later.
+      const sibling = refreshWithCookies(app, shared, binding);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await afterCommit();
+
+      const answer = await sibling;
+      expect(answer.status).toBe(401);
+      expect(await answer.response.json()).toMatchObject({ reason: 'refresh_raced' });
+      expect((await family(familyId)).revokedAt).toBeNull();
+    },
+  );
+
+  it('leaves a family alone that has no record of its current token yet', async () => {
+    const { current, familyId } = await signedInAndRotatedOnce('row-legacy@example.com');
+    await getTestDb().update(refreshTokenFamilies).set({ currentRefreshJtiDigest: null })
+      .where(eq(refreshTokenFamilies.familyId, familyId));
+    await emptyRedis();
+    await pastTheGrace();
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(200);
+    expect(await family(familyId)).toMatchObject({ revokedAt: null, currentRefreshJtiDigest: expect.any(String) });
+  });
+
+  it('does not punish the holder of the latest token when the database lost the rotation that issued it', async ({ onTestFinished }) => {
+    const touch = vi.spyOn(tokenRevocation, 'touchFamilyLastUsed');
+    onTestFinished(() => { touch.mockRestore(); });
+    const { current, familyId, beforeRotation } = await signedInAndRotatedOnce('row-lost-commit@example.com');
+    await touch.mock.results[0]?.value;
+    // What a standby that was behind shows after it took over: the row as it was
+    // before the rotation. Two seconds earlier, so the whole-second `iat` of the
+    // client's token is later than it.
+    await getTestDb().update(refreshTokenFamilies).set({
+      currentRefreshJtiDigest: beforeRotation.currentRefreshJtiDigest,
+      lastUsedAt: new Date(beforeRotation.lastUsedAt.getTime() - 2_000),
+    }).where(eq(refreshTokenFamilies.familyId, familyId));
+    await emptyRedis();
+    await pastTheGrace();
+
+    const refused = await refreshWithCookies(app, current, binding);
+    expect(refused.status).toBe(401);
+    expect(await refused.response.json()).toMatchObject({ reason: 'refresh_raced' });
+    expect((await family(familyId)).revokedAt).toBeNull();
   });
 });

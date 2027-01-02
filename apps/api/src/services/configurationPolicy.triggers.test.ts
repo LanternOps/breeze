@@ -34,7 +34,7 @@ vi.mock('../db', () => ({
   runAfterDbContextExit: vi.fn(),
 }));
 
-import { addFeatureLink, listFeatureLinks, updateFeatureLink } from './configurationPolicy';
+import { addFeatureLink, featureLinkSettingsWritable, listFeatureLinks, updateFeatureLink } from './configurationPolicy';
 import { AutomationTriggerError } from './configPolicyAutomationTriggers';
 import { configPolicyAutomations, configPolicyAutomationTriggers, configPolicyFeatureLinks } from '../db/schema';
 import { db } from '../db';
@@ -453,6 +453,93 @@ describe('config-policy automation trigger list: save path', () => {
       inlineSettings: { items: [item('Nightly', { itemKey: ITEM, quietPeriodMinutes: 1441 })] },
     }, 'policy-1'));
     expect(error.code).toBe('TRIGGER_INVALID');
+  });
+});
+
+describe('config-policy automation: the time zone of a schedule is checked when it is saved', () => {
+  const UNKNOWN_ZONE = 'Not/A_Zone';
+  const T2 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const schedule = (over: Item = {}) => ({ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC', ...over });
+  const badLive = () => [liveSchedule({ timezone: UNKNOWN_ZONE, triggerTimezone: UNKNOWN_ZONE })];
+  const save = (over: Item, name = 'Nightly') => updateFeatureLink('link-1', {
+    inlineSettings: { items: [item(name, over)] },
+  }, 'policy-1');
+
+  it('a new item with an unknown time zone is refused, in either form', async () => {
+    const captured = captureTx();
+    const byList = await refusal(addFeatureLink('policy-1', 'automation', null, {
+      items: [item('Nightly', { triggers: [schedule(), schedule({ cron: '0 3 * * *', timezone: UNKNOWN_ZONE })] })],
+    }));
+    expect(byList).toMatchObject({ code: 'TRIGGER_INVALID' });
+    expect(byList.message).toContain('triggers.1.timezone');
+    const byFields = await refusal(addFeatureLink('policy-1', 'automation', null, {
+      items: [item('Nightly', { triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: UNKNOWN_ZONE })],
+    }));
+    expect(byFields).toMatchObject({ code: 'TRIGGER_INVALID' });
+    expect(byFields.message).toContain('timezone');
+    expect(captured.linkInserts).toEqual([]);
+  });
+
+  it('an alias is saved as sent', async () => {
+    const captured = captureTx();
+    await addFeatureLink('policy-1', 'automation', null, { items: [item('Nightly', { triggers: [schedule({ timezone: 'US/Mountain' })] })] });
+    expect(captured.triggerRows).toEqual([expect.objectContaining({ timezone: 'US/Mountain' })]);
+  });
+
+  it('an item sent back with its stored schedule is saved, whatever its time zone', async () => {
+    const legacy = { triggerType: 'schedule', cronExpression: '0 2 * * *', timezone: UNKNOWN_ZONE };
+    const list = [schedule({ id: T1, timezone: UNKNOWN_ZONE })];
+    for (const sent of [{ ...legacy, triggers: list }, { triggers: list }, legacy]) {
+      const captured = captureTx(storedAutomationLink, badLive());
+      await save({ itemKey: ITEM, ...sent, quietPeriodMinutes: 15 });
+      expect(captured.triggerRows).toEqual([expect.objectContaining({ triggerKey: T1, timezone: UNKNOWN_ZONE })]);
+    }
+  });
+
+  it('a second trigger may be added beside the stored one; its own time zone is checked', async () => {
+    const stored = schedule({ id: T1, timezone: UNKNOWN_ZONE });
+    const captured = captureTx(storedAutomationLink, badLive());
+    await save({ itemKey: ITEM, triggers: [stored, schedule({ cron: '0 4 * * *' })] });
+    expect(captured.triggerRows).toHaveLength(2);
+
+    const refused = captureTx(storedAutomationLink, badLive());
+    await refusal(save({ itemKey: ITEM, triggers: [stored, schedule({ id: T2, cron: '0 4 * * *', timezone: UNKNOWN_ZONE })] }));
+    expect(refused.triggerRows).toEqual([]);
+  });
+
+  it('a changed schedule must name a known time zone', async () => {
+    const captured = captureTx(storedAutomationLink, badLive());
+    await refusal(save({ itemKey: ITEM, triggers: [schedule({ id: T1, cron: '0 5 * * *', timezone: UNKNOWN_ZONE })] }));
+    await refusal(save({ itemKey: ITEM, triggerType: 'schedule', cronExpression: '0 5 * * *', timezone: UNKNOWN_ZONE }));
+    expect(captured.linkSets).toEqual([]);
+    await save({ itemKey: ITEM, triggers: [schedule({ id: T1, timezone: 'Europe/Paris' })] });
+    expect(captured.triggerRows).toEqual([expect.objectContaining({ triggerKey: T1, timezone: 'Europe/Paris' })]);
+  });
+
+  it('turning on an item whose stored time zone is unknown is refused', async () => {
+    const triggers = [schedule({ id: T1, timezone: UNKNOWN_ZONE })];
+    const off = () => captureTx(storedAutomationLink, badLive().map((row) => ({ ...row, enabled: false })));
+    let captured = off();
+    const error = await refusal(save({ itemKey: ITEM, triggers, enabled: true }));
+    expect(error).toMatchObject({ code: 'TRIGGER_INVALID' });
+    expect(error.message).toContain('triggers.0.timezone');
+    // An absent `enabled` is saved as on.
+    await refusal(save({ itemKey: ITEM, triggers }));
+    expect(captured.linkSets).toEqual([]);
+
+    captured = off();
+    await save({ itemKey: ITEM, triggers, enabled: false });
+    await save({ itemKey: ITEM, triggers: [schedule({ id: T1 })], enabled: true });
+    expect(captured.triggerRows).toHaveLength(2);
+
+    captured = captureTx(storedAutomationLink, badLive().map((row) => ({ ...row, enabled: true })));
+    await save({ itemKey: ITEM, triggers, enabled: true });
+    expect(captured.triggerRows).toHaveLength(1);
+  });
+
+  it('settings a new link would refuse are not writable (a copy leaves them behind)', () => {
+    expect(featureLinkSettingsWritable('automation', { items: [item('Nightly', { triggers: [schedule()] })] })).toBe(true);
+    expect(featureLinkSettingsWritable('automation', { items: [item('Nightly', { triggers: [schedule({ timezone: UNKNOWN_ZONE })] })] })).toBe(false);
   });
 });
 

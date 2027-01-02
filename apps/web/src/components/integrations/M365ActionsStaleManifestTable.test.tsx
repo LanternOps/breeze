@@ -4,20 +4,24 @@ import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
 import { fetchWithAuth } from "../../stores/auth";
 
 const state = vi.hoisted(() => ({
-  selectOrganization: vi.fn(),
+  applyOrgSwitch: vi.fn(async () => undefined),
+  currentOrgId: null as string | null,
   toasts: [] as unknown[],
 }));
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 
 vi.mock("../../stores/orgStore", () => ({
-  useOrgStore: vi.fn((selector: (value: { selectOrganization: (id: string) => void }) => unknown) =>
-    selector({ selectOrganization: state.selectOrganization }),
+  useOrgStore: vi.fn((selector: (value: { currentOrgId: string | null }) => unknown) =>
+    selector({ currentOrgId: state.currentOrgId }),
   ),
 }));
+
+vi.mock("../../lib/orgSwitch", () => ({ applyOrgSwitch: state.applyOrgSwitch }));
 
 vi.mock("../shared/Toast", () => ({
   showToast: vi.fn((toast: unknown) => { state.toasts.push(toast); }),
@@ -63,6 +67,7 @@ describe("M365ActionsStaleManifestTable", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.toasts = [];
+    state.currentOrgId = null;
     window.history.replaceState({}, "", "/integrations#m365");
   });
 
@@ -111,6 +116,21 @@ describe("M365ActionsStaleManifestTable", () => {
     expect(screen.getByRole("heading", { name: "Organizations needing Microsoft 365 re-consent" })).toBeInTheDocument();
   });
 
+  it("says that there can be more and offers no order when the server stopped at 500", async () => {
+    const connections = Array.from({ length: 500 }, (_, i) => row({ id: `55555555-5555-4555-8555-${String(i).padStart(12, "0")}` }));
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections }));
+    const { unmount } = render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findByTestId("m365-stale-cut")).toHaveTextContent("Only the first 500 connections are listed. There can be more.");
+    expect(screen.queryByRole("button", { name: /^Sort by/ })).toBeNull();
+    expect(screen.getAllByTestId("m365-stale-connection-row")).toHaveLength(500);
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: connections.slice(1) }));
+    render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findAllByRole("button", { name: /^Sort by/ })).toHaveLength(4);
+    expect(screen.queryByTestId("m365-stale-cut")).toBeNull();
+  });
+
   it("renders nothing at all when nothing is stale", async () => {
     fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [] }));
 
@@ -153,15 +173,54 @@ describe("M365ActionsStaleManifestTable", () => {
     expect(screen.queryByTestId("m365-stale-connection-row")).not.toBeInTheDocument();
   });
 
-  it("selecting a row opens the organization and writes the URL hash, never a query param", async () => {
+  it("selecting a row switches the organization the normal way, which loads the cards again", async () => {
     fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [row()] }));
 
     render(<M365ActionsStaleManifestTable />);
     fireEvent.click(await screen.findByTestId("m365-stale-connection-row"));
 
-    expect(window.location.hash).toBe(`#m365-reconsent-${ORG_A}`);
-    expect(window.location.search).toBe("");
-    expect(state.selectOrganization).toHaveBeenCalledWith(ORG_A);
-    expect(screen.getByTestId("m365-stale-connection-row")).toHaveAttribute("aria-current", "true");
+    expect(state.applyOrgSwitch).toHaveBeenCalledTimes(1);
+    expect(state.applyOrgSwitch).toHaveBeenCalledWith(ORG_A, expect.stringContaining("Acme Corp"));
+    // The hash names the tab, which the switch keeps.
+    expect(window.location.hash).toBe("#m365");
+  });
+
+  it("marks the row of the organization in view", async () => {
+    state.currentOrgId = ORG_A;
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [row()] }));
+    render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findByTestId("m365-stale-connection-row")).toHaveAttribute("aria-current", "true");
+  });
+
+  describe("sorting and pages", () => {
+    const names = () => screen.getAllByTestId("m365-stale-connection-row").map((tr) => tr.querySelector("td")!.textContent);
+    const guid = (i: number) => `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
+
+    it("sorts by every column without switching the organization", async () => {
+      fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [
+        row({ id: guid(1), orgName: "Bravo", displayName: "T3", manifestVersion: 1, lastVerifiedAt: null }),
+        row({ id: guid(2), orgName: "Alpha", displayName: "T2", manifestVersion: 2, lastVerifiedAt: "2026-07-15T18:01:00.000Z" }),
+        row({ id: guid(3), orgName: "Charlie", displayName: "T1", manifestVersion: 0, lastVerifiedAt: "2026-07-14T18:01:00.000Z" }),
+      ] }));
+      render(<M365ActionsStaleManifestTable />);
+      fireEvent.click(await screen.findByRole("button", { name: "Sort by Organization" }));
+      expect(names()).toEqual(["Alpha", "Bravo", "Charlie"]);
+      fireEvent.click(screen.getByTestId("m365-stale-sort-tenant"));
+      expect(names()).toEqual(["Charlie", "Alpha", "Bravo"]);
+      fireEvent.click(screen.getByTestId("m365-stale-sort-version"));
+      expect(names()).toEqual(["Charlie", "Bravo", "Alpha"]);
+      fireEvent.click(screen.getByTestId("m365-stale-sort-verified"));
+      expect(names()).toEqual(["Charlie", "Alpha", "Bravo"]);
+      expect(state.applyOrgSwitch).not.toHaveBeenCalled();
+    });
+
+    it("has pages", async () => {
+      fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: Array.from({ length: 60 }, (_, i) => row({ id: guid(i) })) }));
+      render(<M365ActionsStaleManifestTable />);
+      await screen.findByTestId("m365-stale-manifest-table");
+      expect(names()).toHaveLength(50);
+      fireEvent.click(screen.getByTestId("m365-stale-pager-next"));
+      expect(names()).toHaveLength(10);
+    });
   });
 });

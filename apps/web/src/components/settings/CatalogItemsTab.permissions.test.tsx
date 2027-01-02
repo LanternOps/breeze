@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CatalogItemsTab from './CatalogItemsTab';
@@ -27,6 +27,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -47,7 +48,7 @@ const LAPTOP = {
   markupPercent: null, unitOfMeasure: 'each', taxable: true, taxCategory: null,
   isActive: true, createdAt: '2026-01-01', updatedAt: '2026-01-01',
   id: 'l1', itemType: 'hardware' as const, name: 'Laptop', sku: 'LAP-9',
-  unitPrice: '1200.00', costBasis: null, isBundle: false,
+  unitPrice: '1200.00', costBasis: null, isBundle: false, prices: [],
 };
 
 beforeEach(() => {
@@ -63,23 +64,23 @@ describe('CatalogItemsTab — permission gating', () => {
   it('read-only (catalog:read) hides Add item and the whole row action menu', async () => {
     state.permissions = [{ resource: 'catalog', action: 'read' }];
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
 
     expect(screen.queryByTestId('catalog-add-item')).not.toBeInTheDocument();
     // RowActions has nothing actionable → it renders no kebab trigger at all.
-    expect(screen.queryByTestId('catalog-actions-l1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-menu-l1')).not.toBeInTheDocument();
   });
 
   it('write-without-delete shows Add item and Edit but NOT Archive', async () => {
     // The subtle case: Archive needs catalog:delete, Edit needs catalog:write.
     state.permissions = [{ resource: 'catalog', action: 'write' }];
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
 
     expect(screen.getByTestId('catalog-add-item')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('catalog-actions-l1'));
-    expect(await screen.findByTestId('catalog-edit-l1')).toBeInTheDocument();
-    expect(screen.queryByTestId('catalog-archive-l1')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('catalog-table-row-l1')).getByTestId('catalog-menu-l1'));
+    expect(await screen.findByTestId('catalog-action-edit-l1')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-action-archive-l1')).not.toBeInTheDocument();
   });
 
   it('delete grant reveals Archive in the row menu', async () => {
@@ -88,9 +89,9 @@ describe('CatalogItemsTab — permission gating', () => {
       { resource: 'catalog', action: 'delete' },
     ];
     render(<CatalogItemsTab />);
-    await screen.findByText('Laptop');
+    await screen.findByTestId('catalog-table-row-l1');
 
-    fireEvent.click(screen.getByTestId('catalog-actions-l1'));
-    await waitFor(() => expect(screen.getByTestId('catalog-archive-l1')).toBeInTheDocument());
+    fireEvent.click(within(screen.getByTestId('catalog-table-row-l1')).getByTestId('catalog-menu-l1'));
+    await waitFor(() => expect(screen.getByTestId('catalog-action-archive-l1')).toBeInTheDocument());
   });
 });

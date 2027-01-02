@@ -39,7 +39,10 @@ export const dontRebootFixture: ReplayFixture = {
   extractorReplies: [
     {
       instructions: [
-        { effect: 'deny', verb: 'reboot', targets: ['PC-01', 'PC-02'], condition: null, until: null, text: "don't reboot PC-01 and PC-02" },
+        {
+          quote: "Don't reboot PC-01 and PC-02", effect: 'deny', verb: 'reboot', targets: ['PC-01', 'PC-02'], subject: null,
+          condition: null, until: null, text: "don't reboot PC-01 and PC-02",
+        },
       ],
     },
   ],

@@ -167,6 +167,20 @@ export function sanitizeCommandResultForHistory(
   };
 }
 
+/**
+ * A script command as a caller without `scripts:read` sees it. The script pages
+ * and GET /devices/:id/scripts give a run's parameters and failure text only
+ * with that permission; its output is omitted from command history for everyone.
+ */
+function withholdScriptDetails(payload: unknown, result: unknown): { payload: unknown; result: unknown } {
+  return {
+    payload: isRecord(payload) ? { ...payload, parameters: null } : payload,
+    result: isRecord(result)
+      ? { ...result, ...('error' in result ? { error: null } : {}), ...('data' in result ? { data: null } : {}) }
+      : result,
+  };
+}
+
 export function sanitizeCommandForHistory<T extends { type: string; payload?: unknown; result?: unknown }>(
   command: T,
   opts: {
@@ -176,12 +190,18 @@ export function sanitizeCommandForHistory<T extends { type: string; payload?: un
      * pages of history never balloon by megabytes of base64 per profile row.
      */
     allowRawStdout?: boolean;
+    /** Whether the caller holds `scripts:read`. Absent means no: see `withholdScriptDetails`. */
+    canReadScripts?: boolean;
   } = {},
 ): T {
   const keepRawStdout = opts.allowRawStdout === true && RAW_STDOUT_COMMAND_TYPES.has(command.type);
+  // Server-side bookkeeping, not history: the claim-time requester check (#5137) and the order of writing (#16022).
+  const { authorizationSubject: _requester, queueSeq: _order, ...visible } =
+    command as T & { authorizationSubject?: unknown; queueSeq?: unknown };
+  const payload = sanitizeCommandPayloadForAudit(command.type, command.payload as CommandPayload | null | undefined);
+  const result = sanitizeCommandResultForHistory(command.result as CommandResult | null | undefined, { keepRawStdout });
   return {
-    ...command,
-    payload: sanitizeCommandPayloadForAudit(command.type, command.payload as CommandPayload | null | undefined),
-    result: sanitizeCommandResultForHistory(command.result as CommandResult | null | undefined, { keepRawStdout }),
-  } as T;
+    ...visible,
+    ...(command.type === SCRIPT && !opts.canReadScripts ? withholdScriptDetails(payload, result) : { payload, result }),
+  } as unknown as T;
 }

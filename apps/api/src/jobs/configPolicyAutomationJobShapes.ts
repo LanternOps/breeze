@@ -25,6 +25,7 @@
  */
 import { isCronDue } from '../services/cronDue';
 import type { ScheduledAutomationWithTarget } from '../services/featureConfigResolver';
+import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import type { AutomationAssignmentLevel, AutomationQueueJobData } from './queueSchemas';
 
 type TriggerConfigPolicyScheduleJobData = Extract<AutomationQueueJobData, { type: 'trigger-config-policy-schedule' }>;
@@ -52,6 +53,25 @@ export function legacyConfigPolicyScheduleOccurrence(automationId: string, slotK
 }
 export function legacyConfigPolicyEventOccurrence(automationId: string, deviceId: string, eventId: string): string {
   return `${automationId}:event:${deviceId}:${eventId}`;
+}
+
+/** `<itemKey>:<triggerKey>:schedule:<slot>` or `<automationId>:schedule:<slot>`, the slot as `YYYYMMDDHHmm` in UTC. */
+const SCHEDULE_OCCURRENCE_RE = /^[^:]+(?::[^:]+)?:schedule:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
+
+/**
+ * The time of the slot a schedule occurrence key names (either of the two
+ * shapes above), or null for an event's key and for anything else. The quiet
+ * period counts from it (services/automationQuietPeriod.ts).
+ */
+export function configPolicyOccurrenceSlotInstant(occurrenceKey: string): Date | null {
+  const match = SCHEDULE_OCCURRENCE_RE.exec(occurrenceKey);
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  // Date.UTC rolls an out-of-range field over; a real slot round-trips.
+  const real = at.getUTCMonth() === month - 1 && at.getUTCDate() === day
+    && at.getUTCHours() === hour && at.getUTCMinutes() === minute;
+  return real ? at : null;
 }
 
 /** Whether an occurrence key is one of this item's: its own key's or (compatibility, remove with B3) the row's legacy key. */
@@ -134,6 +154,24 @@ export function configPolicyEventRunJobId(
     : `cp-automation-event-${automation.id}-${triggerKey}-${policyId}-${deviceId}-${eventId}`;
 }
 
+/** The four occurrence keys above. The last part is the slot, or the event's device and id. */
+const OCCURRENCE_RE = /^([^:]+)(?::([^:]+))?:(schedule|event):(.+)$/;
+
+/**
+ * The execute job id the trigger stage gave the run of this occurrence, as the
+ * two functions above build it. `automationId` is the item's row: a legacy key
+ * names it itself. Null for a key of another shape.
+ */
+export function configPolicyRunJobIdOf(run: { occurrenceKey: string; automationId: string | null; policyId: string }): string | null {
+  const match = OCCURRENCE_RE.exec(run.occurrenceKey);
+  if (!match) return null;
+  const [, owner, triggerKey, kind, rest] = match;
+  const automationId = triggerKey ? run.automationId : owner!;
+  if (!automationId) return null;
+  return [kind === 'schedule' ? 'cp-automation-run' : 'cp-automation-event', automationId, ...(triggerKey ? [triggerKey] : []),
+    run.policyId, ...rest!.split(':')].join('-');
+}
+
 export interface DueConfigPolicyScheduleDispatch {
   configPolicyAutomationId: string;
   configPolicyAutomationName: string;
@@ -167,7 +205,12 @@ export function collectDueConfigPolicyScheduleDispatches(
       continue;
     }
 
-    if (!isCronDue(trigger.cron, trigger.timezone || 'UTC', scanDate)) {
+    const timezone = trigger.timezone || 'UTC';
+    if (!scheduleIsEvaluable({ kind: 'config_policy_automation', id: cpAutomation.id }, trigger.cron, timezone)) {
+      continue;
+    }
+
+    if (!isCronDue(trigger.cron, timezone, scanDate)) {
       continue;
     }
 

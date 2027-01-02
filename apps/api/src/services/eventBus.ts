@@ -3,10 +3,13 @@ import { getRedisConnection } from './redis';
 import { randomUUID } from 'crypto';
 import { runOutsideDbContext } from '../db';
 import { captureException, captureMessage } from './sentry';
-import { partitionSubscribersForEvent } from './eventSubscriberRegistry';
+import { isRedisUnavailable, RedisUnavailableError, waitForRedis, withinRedisWait } from './redisWait';
+import { HandlerUnfinishedError, runEventHandler, whenHandlerEnds } from './eventHandlerRun';
+import { isEventTooOldFor, logEventTooOld, partitionSubscribersForEvent } from './eventSubscriberRegistry';
 import { eventDispatchMode } from '../config/env';
 import { enqueueRouteEvent, recordShadowLocalInvocation } from './eventDispatchQueue';
 import { currentFlowExecutionFrame } from './flows/flowExecutionContext';
+import type { SubscriberId } from './eventSubscriberIds';
 
 // Event types for type safety
 export type EventType =
@@ -79,6 +82,8 @@ export type EventType =
   | 'incident.contained'
   | 'incident.escalated'
   | 'incident.closed'
+  // A step without an event of its own (analyzing, recovering).
+  | 'incident.status_changed'
   // Script events
   | 'script.started'
   | 'script.completed'
@@ -114,6 +119,10 @@ export type EventType =
   | 'patch.installed'
   | 'patch.failed'
   | 'patch.rollback'
+  // #14129: a winget update left the app missing; a version held or released.
+  | 'patch.install_broken'
+  | 'patch.version_held'
+  | 'patch.version_released'
   // Vulnerability events (BE-16)
   | 'vulnerability.critical_detected'
   | 'vulnerability.remediation_scheduled'
@@ -166,8 +175,8 @@ export type EventType =
   // targetInternalNumber }).
   | 'ticket.merged'
   // Ticket migration windows (#8313). The ONLY event an import produces: one
-  // per org in the window, published after the window closes, with the
-  // deterministic eventId `${windowId}:${orgId}` so a retry never duplicates.
+  // per org in the window, published after the window closes, with an eventId
+  // made from window, org and closing time so a retry never duplicates.
   // Ids and counts only (services/migrationWindows.ts).
   | 'migration.window_closed'
   // Metric-anomaly incident events (#3828 wave-6-4 task 2). Published by
@@ -317,7 +326,11 @@ export interface BreezeEvent<T = Record<string, unknown>> {
 }
 
 export interface PublishOptions {
-  /** Stable logical identity for a durable publisher; retries may physically redeliver. */
+  /**
+   * Stable logical identity for a durable publisher (`stableEventId`); retries
+   * may physically redeliver. An event published with a fixed id is repeated for
+   * a handler that failed (services/eventOutbox.ts); one without is not.
+   */
   eventId?: string;
   /** Immutable source timestamp for durable publication retries. */
   occurredAt?: string;
@@ -343,18 +356,41 @@ export interface PublishOptions {
 
 export type EventHandler<T = Record<string, unknown>> = (event: BreezeEvent<T>) => Promise<void>;
 
-// Stream key pattern: breeze:events:{orgId}
-const STREAM_PREFIX = 'breeze:events';
-const MAX_STREAM_LENGTH = 10000; // Trim streams to prevent unbounded growth
+// Channels: breeze:events:live:{orgId} and breeze:events:global
+const CHANNEL_PREFIX = 'breeze:events';
 /** #5221: how far ahead of now a publisher's `occurredAt` may be before it is reported. */
 const FUTURE_OCCURRED_AT_REPORT_MS = 60_000;
+/** How long a publish waits for one handler. The handler goes on; it counts as failed. */
+const HANDLER_WAIT_MS = 30_000;
+
+/** The event could neither be published nor stored: nobody was told. */
+export class EventNotStoredError extends Error {
+  override readonly name = 'EventNotStoredError';
+  constructor(event: BreezeEvent, cause: unknown) {
+    super(`${event.type} ${event.id} could neither be published nor stored`, { cause });
+  }
+}
+
+/** The handlers have run, but a failed one could not be stored for a repeat. */
+export class DeliveryNotStoredError extends Error {
+  override readonly name = 'DeliveryNotStoredError';
+  constructor(event: BreezeEvent, cause: unknown) {
+    super(`a failed handler of ${event.type} ${event.id} could not be stored for a repeat: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  }
+}
+
+const isMissingRedis = (error: unknown): boolean =>
+  isRedisUnavailable(error) || (error instanceof HandlerUnfinishedError && error.redisAway);
 
 /**
- * EventBus - Redis Streams + pub/sub based event system.
+ * EventBus - runs the handlers of an event and broadcasts it over Redis pub/sub.
  *
  * Features:
- * - Durable event log via Redis Streams (XADD, MAXLEN-capped)
+ * - In-process delivery to the registered subscribers (or, for the ones that are
+ *   configured so, through a queue: services/eventDispatchQueue.ts)
  * - Real-time delivery via pub/sub (org-scoped live channel + global channel)
+ * - No event log. What must not be lost is in Postgres: the publisher's outbox
+ *   and the deliveries that are still owed (services/eventOutbox.ts)
  * - Correlation ID tracking for distributed tracing
  * - Priority-based routing
  */
@@ -370,7 +406,11 @@ class EventBus {
     if (this.redisClient && this.redisClient.status !== 'end') {
       return this.redisClient;
     }
-    this.redisClient = getRedisConnection();
+    try {
+      this.redisClient = getRedisConnection();
+    } catch (cause) {
+      throw new RedisUnavailableError('no connection', { cause });
+    }
     return this.redisClient;
   }
 
@@ -388,7 +428,20 @@ class EventBus {
   }
 
   /**
-   * Publish an event to the event bus
+   * Publish an event to the event bus.
+   *
+   * WHILE REDIS IS AWAY the event is stored and published when Redis is back
+   * (services/eventOutbox.ts), and this returns its id: the caller's work goes on.
+   * The caller waits at most REDIS_WAIT_MS (5 s) first, and not at all once Redis
+   * has been away for that long, because it may hold a database transaction. The
+   * event is stored in that transaction when there is one, so the change and its
+   * event stay together. The same holds for any other error before the first
+   * handler has run. This rejects only for an invalid event, or with
+   * `EventNotStoredError` when the event cannot be stored either.
+   *
+   * If Redis goes away after that, the publish succeeds. Every handler is still
+   * started, but one that needs Redis is not waited for and counts as failed
+   * until it finishes (services/eventHandlerRun.ts).
    */
   async publish<T = Record<string, unknown>>(
     type: EventType,
@@ -397,6 +450,36 @@ class EventBus {
     source: string,
     options: PublishOptions = {}
   ): Promise<string> {
+    const event = this.build(type, orgId, payload, source, options);
+    try {
+      await this.announce(event as BreezeEvent);
+    } catch (error) {
+      // Loaded only when needed: it imports the schema and this module.
+      const { storeUnpublishedEvent } = await import('./eventOutbox');
+      try {
+        await storeUnpublishedEvent(event as BreezeEvent, { generatedId: options.eventId === undefined }, error);
+      } catch (cause) {
+        throw new EventNotStoredError(event as BreezeEvent, cause);
+      }
+      return event.id;
+    }
+    await this.runHandlers(event as BreezeEvent, options.eventId !== undefined);
+    return event.id;
+  }
+
+  /**
+   * Publish an event that has its own row (services/eventOutbox.ts). Rejects
+   * when Redis is away, before any handler has run: the row stays.
+   */
+  async publishStored(
+    type: EventType, orgId: string, payload: Record<string, unknown>, source: string, options: PublishOptions & { eventId: string },
+  ): Promise<void> {
+    const event = this.build(type, orgId, payload, source, options);
+    await this.announce(event);
+    await this.runHandlers(event, true);
+  }
+
+  private build<T>(type: EventType, orgId: string, payload: T, source: string, options: PublishOptions): BreezeEvent<T> {
     const eventId = options.eventId ?? randomUUID();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
       throw new Error('Invalid eventId');
@@ -410,14 +493,12 @@ class EventBus {
       console.warn(`[EventBus] ${type} ${eventId}: occurredAt ${occurredAt.toISOString()} is more than 60 s in the future`);
       captureMessage('event published with a future occurredAt', { eventCode: 'event_occurred_at_future', level: 'warning' });
     }
-    const streamKey = `${STREAM_PREFIX}:${orgId}`;
-
     // Normalise an empty-string siteId to "no attribution" so the WS filter
     // never matches against a blank id.
     const siteId =
       typeof options.siteId === 'string' && options.siteId.length > 0 ? options.siteId : undefined;
 
-    const event: BreezeEvent<T> = {
+    return {
       id: eventId,
       type,
       orgId,
@@ -433,34 +514,36 @@ class EventBus {
         ...flowAncestryMetadata(options),
       }
     };
+  }
 
-    // Escape any active AsyncLocalStorage DB transaction context before doing
-    // Redis-bound work. Otherwise a publishEvent call made from inside a
-    // transaction (e.g. alertWorker, createAlert, publishEvent) holds the
-    // Postgres connection in `idle in transaction` for as long as Redis takes.
-    // Any local handler (e.g. webhookDelivery / automationWorker `*`
-    // subscribers that queue BullMQ deliveries) compounds that wait. Under a
-    // Redis stall this manifested as Postgres pool exhaustion and login
-    // lockout on 2026-05-21.
+  /**
+   * Everything before the first handler: the live channels, and the queue of the
+   * subscribers that are configured so. Rejects when a part of it did not work.
+   *
+   * Escapes any active AsyncLocalStorage DB transaction context before doing
+   * Redis-bound work. Otherwise a publishEvent call made from inside a
+   * transaction (e.g. alertWorker, createAlert, publishEvent) holds the
+   * Postgres connection in `idle in transaction` for as long as Redis takes.
+   * Any local handler (e.g. webhookDelivery / automationWorker `*`
+   * subscribers that queue BullMQ deliveries) compounds that wait. Under a
+   * Redis stall this manifested as Postgres pool exhaustion and login
+   * lockout on 2026-05-21.
+   */
+  private announce(event: BreezeEvent): Promise<void> {
     return runOutsideDbContext(async () => {
+      const { type, orgId, id: eventId } = event;
       const redis = this.getOrCreateRedis();
+      await waitForRedis(redis, `publishing ${type}`);
 
-      // Add to Redis Stream
-      await redis.xadd(
-        streamKey,
-        'MAXLEN',
-        '~',
-        MAX_STREAM_LENGTH.toString(),
-        '*',
-        'event',
-        JSON.stringify(event)
-      );
+      const message = JSON.stringify(event);
 
-      // Also publish to pub/sub for real-time subscribers
-      await redis.publish(`${STREAM_PREFIX}:live:${orgId}`, JSON.stringify(event));
+      await withinRedisWait(redis, `publishing ${type}`, (async () => {
+        // Real-time subscribers of the organization (the events WebSocket)
+        await redis.publish(`${CHANNEL_PREFIX}:live:${orgId}`, message);
 
-      // Publish to global channel for cross-org subscribers (webhooks, etc.)
-      await redis.publish(`${STREAM_PREFIX}:global`, JSON.stringify(event));
+        // Global channel for cross-org subscribers
+        await redis.publish(`${CHANNEL_PREFIX}:global`, message);
+      })());
 
       if (type !== 'monitoring.check_failed' && type !== 'monitoring.check_recovered') {
         console.log(`[EventBus] Published ${type} for org ${orgId}: ${eventId}`);
@@ -473,14 +556,47 @@ class EventBus {
       // delivery is unchanged. enqueueRouteEvent itself never throws.
       const dispatchMode = eventDispatchMode();
       if (dispatchMode !== 'off') {
-        await enqueueRouteEvent(event as BreezeEvent);
+        const queued = await withinRedisWait(redis, `queueing ${type}`, enqueueRouteEvent(event))
+          .catch((error: unknown) => {
+            console.error('[EventBus] route-event not queued', eventId, error);
+            return false;
+          });
+        // In enforce mode the queued subscribers get the event only from this
+        // job. No handler has run yet, and the job id is the event id, so the
+        // whole event can be sent again.
+        if (!queued && dispatchMode === 'enforce') {
+          throw new Error(`event ${eventId} could not be queued for its subscribers`);
+        }
       }
+    });
+  }
 
-      // Invoke local in-process handlers immediately (this is the only
-      // delivery path — there is no consumer-group replay of the stream).
-      await this.invokeLocalHandlers(event as BreezeEvent);
-
-      return eventId;
+  /**
+   * Run the local handlers. A handler that failed runs again later
+   * (services/eventOutbox.ts) when the event has a fixed id, so that a repeat is
+   * the same event to every consumer, and for any event when it was Redis that
+   * was missing. If that cannot be stored, this rejects with
+   * `DeliveryNotStoredError`: a caller with an outbox sends the event again.
+   */
+  private runHandlers(event: BreezeEvent, fixedId: boolean): Promise<void> {
+    return runOutsideDbContext(async () => {
+      const failures = await this.invokeLocalHandlers(event, this.getOrCreateRedis());
+      const owed = fixedId ? failures : failures.filter(({ error }) => isMissingRedis(error));
+      if (owed.length > 0) {
+        const { recordFailedDeliveries } = await import('./eventOutbox');
+        try {
+          await recordFailedDeliveries(event, owed);
+        } catch (cause) {
+          if (fixedId) throw new DeliveryNotStoredError(event, cause);
+          console.error('[EventBus] a failed handler could not be stored for a repeat', event.id, cause);
+        }
+      }
+      for (const { subscriberId, error } of failures) {
+        whenHandlerEnds(error, event, subscriberId, async () => {
+          // It did finish, only later: it is not run again.
+          if (owed.length > 0) await (await import('./eventOutbox')).settleLateSuccess(event.id, subscriberId, 1);
+        });
+      }
     });
   }
 
@@ -488,12 +604,10 @@ class EventBus {
    * Publish an event addressed to ONE user.
    *
    * This deliberately does NOT go through `publish()`. That path also writes
-   * the org's Redis STREAM (persisted, MAXLEN-capped), the GLOBAL cross-org
-   * channel that webhook delivery subscribes to, and every local wildcard
-   * handler (webhookDelivery, automationWorker). A private notification taking
-   * that route would be persisted for anything reading the stream, could be
-   * forwarded to a customer's webhook endpoint, and could trigger automations
-   * — none of which the recipient consented to.
+   * the GLOBAL cross-org channel and runs every wildcard handler
+   * (webhookDelivery, automationWorker). A private notification taking that
+   * route could be forwarded to a customer's webhook endpoint and could trigger
+   * automations — none of which the recipient consented to.
    *
    * So this writes exactly one thing: the live pub/sub channel the WS
    * dispatcher reads. The transport is still org-wide (that is how the
@@ -528,8 +642,9 @@ class EventBus {
     // Same reason as publish(): never hold a Postgres transaction open across
     // Redis-bound work.
     return runOutsideDbContext(async () => {
-      const redis = this.getOrCreateRedis();
-      await redis.publish(`${STREAM_PREFIX}:live:${orgId}`, JSON.stringify(event));
+      // Nobody waits for this one, so it may wait for Redis: it only tells an
+      // open page to fetch, and it is not worth a row.
+      await this.getOrCreateRedis().publish(`${CHANNEL_PREFIX}:live:${orgId}`, JSON.stringify(event));
       return eventId;
     });
   }
@@ -538,16 +653,19 @@ class EventBus {
    * Invoke local in-process handlers for an event
    * Called when publishing to handle local subscribers immediately.
    *
-   * Failures here are swallowed (not rethrown) so one buggy subscriber
-   * can't take down the publishEvent path — the BullMQ subscribers in
-   * webhookDelivery.ts and automationWorker.ts depend on this. The
-   * tradeoff is silent failure of e.g. a dropped delivery enqueue, so
-   * each failure is emitted as a structured log line (JSON-shaped via
-   * console.error) that carries enough context (event.id, event.orgId,
-   * event.source, event.type, handler index) to be searchable by an
-   * operator and pulled into ops dashboards. See issue #820.
+   * Failures here are not rethrown, so one buggy subscriber can't take down
+   * the publishEvent path — the BullMQ subscribers in webhookDelivery.ts and
+   * automationWorker.ts depend on this. Each failure is emitted as a
+   * structured log line (JSON-shaped via console.error) that carries enough
+   * context (event.id, event.orgId, event.source, event.type, handler index)
+   * to be searchable by an operator and pulled into ops dashboards. See issue
+   * #820. Returns the registered subscribers whose handler failed; publish()
+   * stores them for another run when the event has a fixed id.
    */
-  private async invokeLocalHandlers(event: BreezeEvent): Promise<void> {
+  private async invokeLocalHandlers(event: BreezeEvent, redis: Redis): Promise<Array<{ subscriberId: SubscriberId; error: unknown }>> {
+    // Every handler is started, also when Redis goes away meanwhile: one that does
+    // not need it finishes, and one that queues a job does so when Redis returns.
+    const run = (handler: EventHandler): Promise<void> => runEventHandler(redis, handler, event, HANDLER_WAIT_MS);
     const typeHandlers = this.handlers.get(event.type) || new Set();
     const wildcardHandlers = this.handlers.get('*') || new Set();
     const allHandlers = [...typeHandlers, ...wildcardHandlers];
@@ -555,8 +673,9 @@ class EventBus {
     let handlerIndex = 0;
     for (const handler of allHandlers) {
       try {
-        await handler(event);
+        await run(handler);
       } catch (err) {
+        whenHandlerEnds(err, event, `legacy-${handlerIndex}`, async () => undefined);
         // Structured shape so ops can grep / aggregate / forward to a
         // log aggregator. Keep using console.error rather than throw so
         // a single failing subscriber doesn't stop the publish loop.
@@ -584,9 +703,11 @@ class EventBus {
     // this in-process path and the queue path (eventDispatchWorker) mutually
     // exclusive in `enforce` mode.
     const { local } = partitionSubscribersForEvent(event.type);
+    const failures: Array<{ subscriberId: SubscriberId; error: unknown }> = [];
     for (const sub of local) {
       try {
-        await sub.handler(event);
+        if (isEventTooOldFor(sub, event)) logEventTooOld(sub, event);
+        else await run(sub.handler);
         // Shadow-mode bookkeeping (wave 3.5c, #4085): fire-and-forget — a
         // Redis hiccup recording shadow stats must never affect delivery.
         // No-ops entirely outside shadow mode (see recordShadowLocalInvocation).
@@ -594,6 +715,7 @@ class EventBus {
           console.warn('[EventBus] shadow-record-failed', err);
         });
       } catch (error) {
+        failures.push({ subscriberId: sub.id, error });
         // Local delivery keeps wave-3d semantics: a buggy subscriber must not
         // break the publish path (#820). Queue delivery (eventDispatchWorker)
         // deliberately does NOT catch — the throw drives BullMQ retries.
@@ -623,6 +745,7 @@ class EventBus {
         });
       }
     }
+    return failures;
   }
 
   /**
@@ -715,6 +838,7 @@ export const EVENT_TYPES = {
   INCIDENT_CONTAINED: 'incident.contained' as const,
   INCIDENT_ESCALATED: 'incident.escalated' as const,
   INCIDENT_CLOSED: 'incident.closed' as const,
+  INCIDENT_STATUS_CHANGED: 'incident.status_changed' as const,
   // Script
   SCRIPT_STARTED: 'script.started' as const,
   SCRIPT_COMPLETED: 'script.completed' as const,
@@ -739,6 +863,9 @@ export const EVENT_TYPES = {
   PATCH_INSTALLED: 'patch.installed' as const,
   PATCH_FAILED: 'patch.failed' as const,
   PATCH_ROLLBACK: 'patch.rollback' as const,
+  PATCH_INSTALL_BROKEN: 'patch.install_broken' as const,
+  PATCH_VERSION_HELD: 'patch.version_held' as const,
+  PATCH_VERSION_RELEASED: 'patch.version_released' as const,
   // Vulnerability (BE-16)
   VULNERABILITY_CRITICAL_DETECTED: 'vulnerability.critical_detected' as const,
   VULNERABILITY_REMEDIATION_SCHEDULED: 'vulnerability.remediation_scheduled' as const,
@@ -845,6 +972,6 @@ export const EVENT_TYPES = {
   AI_OPERATOR_TASK_FINISHED: 'ai.operator.task.finished' as const,
   TICKET_STALE: 'ticket.stale' as const,
   // Wave 2 (#3823). Addressed to one user via publishUserEvent — never
-  // broadcast, never written to the stream or the global channel.
+  // broadcast, never written to the global channel.
   NOTIFICATION_CREATED: 'notification.created' as const,
 };

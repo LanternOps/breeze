@@ -135,7 +135,8 @@ export function mintEnrollmentCredentials(): EnrollmentCredentials {
 /**
  * The role a re-enrolling install reports, against the matched row's stored
  * role: the rule the heartbeat applies (services/agentReportedDeviceRole.ts).
- * An install that reports no role reports `unknown`, as a new row would store.
+ * An install that reports no role reports `unknown`, as a new row would store;
+ * that keeps a real role the row already has.
  */
 function reenrollmentRoleOutcome(existing: StoredDeviceRole, data: EnrollBody) {
   return resolveAgentReportedDeviceRole(existing, data.deviceRole || 'unknown');
@@ -177,6 +178,11 @@ export function reenrollDeviceSet(input: {
     ...CLEARED_AGENT_CREDENTIALS,
     agentId: cr.agentId,
     enrollmentIp,
+    // The class belongs to the previous enrolment's address. Unjudged again
+    // until the ip-classify job, or else the promotion run, answers.
+    enrollmentIpClass: 'unknown' as const,
+    enrollmentIpAsn: null,
+    enrollmentIpClassifiedAt: null,
     agentTokenHash: cr.tokenHash,
     watchdogTokenHash: cr.watchdogTokenHash,
     helperTokenHash: cr.helperTokenHash,

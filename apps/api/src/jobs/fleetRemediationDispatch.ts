@@ -1,15 +1,20 @@
-import { eq } from 'drizzle-orm';
-import { Job, Queue, Worker } from 'bullmq';
+import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
+import { Job, Queue, Worker, type JobsOptions } from 'bullmq';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { fleetRemediationRuns } from '../db/schema/fleetFindings';
+import { fleetRemediationRuns, fleetRemediationRunTargets } from '../db/schema/fleetFindings';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import {
   dispatchRunChunk,
   isTerminalRunStatus,
+  markRunDispatchFailed,
+  NOT_SENT_IN_TIME_REASON,
   pollRunProgress,
   REMEDIATION_CHUNK_SIZE,
+  remediationDispatchLimitMs,
 } from '../services/fleetFindings/dispatch';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 
 const FLEET_REMEDIATION_DISPATCH_QUEUE = 'fleet-remediation-dispatch';
@@ -38,6 +43,30 @@ export function buildDispatchChunkJobId(runId: string, chunkIndex: number): stri
 
 export function buildPollRunJobId(runId: string): string {
   return `fleet-run-poll-${runId}`;
+}
+
+// A chunk that dies on a transient fault (DB blip, Redis hiccup) would
+// otherwise strand its whole page of targets as `pending` until the 30-minute
+// poll timeout rewrote them as failures. `dispatchRunChunk` is idempotent by
+// construction — it claims each target with a conditional UPDATE and skips
+// already-claimed rows — so a retry re-dispatches nothing it already sent.
+const CHUNK_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 200 },
+} satisfies JobsOptions;
+
+async function schedulePoll(runId: string): Promise<void> {
+  await getFleetRemediationDispatchQueue().upsertJobScheduler(
+    buildPollRunJobId(runId),
+    { every: POLL_INTERVAL_MS },
+    {
+      name: 'poll-run',
+      data: { type: 'poll-run', runId },
+      opts: { removeOnComplete: { count: 20 }, removeOnFail: { count: 50 } },
+    }
+  );
 }
 
 /**
@@ -77,35 +106,98 @@ export async function enqueueRemediationDispatch(runId: string, targetCount: num
   // exists in Redis (see bullmq's `Repeat.getRepeatableData`, which never
   // populates `id` off the live hash) — matching on `.id` there always
   // fails, silently leaking one repeatable poll job per run forever.
-  await queue.upsertJobScheduler(
-    buildPollRunJobId(runId),
-    { every: POLL_INTERVAL_MS },
-    {
-      name: 'poll-run',
-      data: { type: 'poll-run', runId },
-      opts: { removeOnComplete: { count: 20 }, removeOnFail: { count: 50 } },
-    }
-  );
+  await schedulePoll(runId);
 
   await queue.addBulk(
     Array.from({ length: chunkCount }, (_, chunkIndex) => ({
       name: 'dispatch-chunk',
       data: { type: 'dispatch-chunk' as const, runId, chunkIndex },
-      opts: {
-        jobId: buildDispatchChunkJobId(runId, chunkIndex),
-        // A chunk that dies on a transient fault (DB blip, Redis hiccup) would
-        // otherwise strand its whole page of targets as `pending` until the
-        // 30-minute poll timeout rewrote them as failures. `dispatchRunChunk`
-        // is idempotent by construction — it claims each target with a
-        // conditional UPDATE and skips already-claimed rows — so a retry
-        // re-dispatches nothing it already sent.
-        attempts: 3,
-        backoff: { type: 'exponential' as const, delay: 5000 },
-        removeOnComplete: { count: 100 },
-        removeOnFail: { count: 200 },
-      },
+      opts: { ...CHUNK_JOB_OPTIONS, jobId: buildDispatchChunkJobId(runId, chunkIndex) },
     }))
   );
+}
+
+const system = <T>(fn: () => Promise<T>): Promise<T> => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+const RECOVERY_PAGE = 200;
+/** A run younger than this still has its own jobs on the way. */
+const RECOVERY_AFTER_MS = 2 * 60_000;
+
+type OpenRun = Pick<typeof fleetRemediationRuns.$inferSelect, 'id' | 'orgId' | 'actionKind' | 'commandType' | 'createdAt'>;
+
+/**
+ * Runs that are still open, read from Postgres by the 10-minute findings tick.
+ * Their jobs exist only in Redis:
+ *
+ *  - targets nobody sent a command to: their chunk is queued again while the
+ *    run may still send (`remediationDispatchLimitMs`: 10 minutes for a restart,
+ *    30 for the rest); after that they are closed as not sent;
+ *  - targets with a command: the results are read, and the 30-second poll is
+ *    put back when the run is still waiting for some.
+ */
+export async function recoverOpenRemediationRuns(): Promise<void> {
+  const queue = getFleetRemediationDispatchQueue();
+  for (let after: string | null = null; ;) {
+    const cursor: string | null = after;
+    const page: OpenRun[] = await system(() => db
+      .select({
+        id: fleetRemediationRuns.id,
+        orgId: fleetRemediationRuns.orgId,
+        actionKind: fleetRemediationRuns.actionKind,
+        commandType: fleetRemediationRuns.commandType,
+        createdAt: fleetRemediationRuns.createdAt,
+      })
+      .from(fleetRemediationRuns)
+      .where(and(
+        inArray(fleetRemediationRuns.status, ['queued', 'running']),
+        lt(fleetRemediationRuns.createdAt, new Date(Date.now() - RECOVERY_AFTER_MS)),
+        cursor ? gt(fleetRemediationRuns.id, cursor) : undefined,
+      ))
+      .orderBy(asc(fleetRemediationRuns.id))
+      .limit(RECOVERY_PAGE));
+    for (const run of page) {
+      try {
+        await recoverRun(queue, run);
+      } catch (error) {
+        // The rows are unchanged: the next tick takes the run again.
+        console.error(`[FleetRemediationDispatchWorker] Could not recover run ${run.id}:`, error);
+        captureException(error, undefined, { org_id: run.orgId }, { fingerprint: ['fleet-remediation-recovery'] });
+      }
+    }
+    if (page.length < RECOVERY_PAGE) return;
+    after = page[page.length - 1]!.id;
+  }
+}
+
+async function recoverRun(
+  queue: Queue<FleetRemediationDispatchJobData>,
+  run: OpenRun,
+): Promise<void> {
+  if (Date.now() - run.createdAt.getTime() > remediationDispatchLimitMs(run)) {
+    await system(() => markRunDispatchFailed(run.id, NOT_SENT_IN_TIME_REASON));
+  } else {
+    // Pages as `dispatchRunChunk` cuts them: every target, in the order of its id.
+    const chunks = await system(() => db.execute<{ chunk: number }>(sql`
+      SELECT DISTINCT chunk FROM (
+        SELECT t.status, ((row_number() OVER (ORDER BY t.target_device_uuid) - 1) / ${REMEDIATION_CHUNK_SIZE}::int)::int AS chunk
+        FROM ${fleetRemediationRunTargets} t WHERE t.run_id = ${run.id}::uuid
+      ) paged WHERE status = 'pending'
+    `));
+    for (const { chunk } of Array.from(chunks)) {
+      await enqueueOrReplaceStale(
+        queue as Queue,
+        'dispatch-chunk',
+        buildDispatchChunkJobId(run.id, chunk),
+        { type: 'dispatch-chunk', runId: run.id, chunkIndex: chunk },
+        CHUNK_JOB_OPTIONS,
+        '[FleetRemediationDispatchWorker]',
+      );
+    }
+  }
+  if (await queue.getJobScheduler(buildPollRunJobId(run.id))) return;
+  await system(() => pollRunProgress(run.id));
+  const [row] = await system(() => db
+    .select({ status: fleetRemediationRuns.status }).from(fleetRemediationRuns).where(eq(fleetRemediationRuns.id, run.id)).limit(1));
+  if (row && !isTerminalRunStatus(row.status)) await schedulePoll(run.id);
 }
 
 async function removePollScheduler(runId: string): Promise<void> {

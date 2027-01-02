@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // Mock fetchWithAuth for loadOrgs (called directly) and bulk action calls.
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 
 // Mock showToast to suppress UI side-effects.
 const showToast = vi.fn();
@@ -22,6 +22,7 @@ vi.mock('../../../lib/api/quotes', () => ({
   createQuote: vi.fn(),
 }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import { QuotesPage } from './QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
@@ -48,10 +49,10 @@ describe('QuotesPage bulk delete', () => {
 
   it('selects rows and posts ids to /quotes/bulk-delete', async () => {
     render(<QuotesPage />);
-    await screen.findByTestId(`quotes-row-${Q1}`);
+    await screen.findByTestId(`quotes-table-row-${Q1}`);
 
-    fireEvent.click(screen.getByTestId(`quotes-select-${Q1}`));
-    fireEvent.click(screen.getByTestId(`quotes-select-${Q2}`));
+    fireEvent.click(screen.getByTestId(`quotes-table-select-${Q1}`));
+    fireEvent.click(screen.getByTestId(`quotes-table-select-${Q2}`));
 
     // bulk-delete response + refetch response
     fetchWithAuth.mockResolvedValueOnce(
@@ -70,5 +71,20 @@ describe('QuotesPage bulk delete', () => {
       expect(call).toBeTruthy();
       expect(JSON.parse((call![1] as RequestInit).body as string).ids).toEqual([Q1, Q2]);
     });
+  });
+
+  it('counts what failed in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<QuotesPage />);
+      fireEvent.click(await screen.findByTestId(`quotes-table-select-${Q1}`));
+      fetchWithAuth.mockResolvedValueOnce(json({ data: { total: 2, succeeded: 1, skipped: 0, failed: 1, skippedReasons: {} } }));
+      fireEvent.click(screen.getByTestId('quotes-bulk-action-delete'));
+      fireEvent.click(await screen.findByTestId('quotes-bulk-delete-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('1 fehlgeschlagen') })));
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

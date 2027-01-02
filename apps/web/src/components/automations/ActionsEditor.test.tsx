@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { describe, it, expect } from 'vitest';
+import { pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 import ActionsEditor from './ActionsEditor';
 
 function Host({ allowAiTriage = false }: { allowAiTriage?: boolean }) {
@@ -18,7 +19,7 @@ describe('ActionsEditor filter selects accessible name (#7156)', () => {
   it('gives the action type and script selects a real accessible name', () => {
     render(<Host />);
     expect(screen.getByRole('combobox', { name: 'Action type' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Script' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Script Select a script...' })).toBeInTheDocument();
   });
 
   it('gives the notification-channel select a real accessible name', () => {
@@ -127,5 +128,36 @@ describe('ActionsEditor (#5289)', () => {
     expect(screen.getAllByRole('button', { name: /remove action/i })[0]).not.toBeDisabled();
     fireEvent.click(screen.getAllByRole('button', { name: /remove action/i })[0]);
     expect(screen.getByTestId('count').textContent).toBe('1');
+  });
+});
+
+describe('ActionsEditor stored values that are not in the list (#14905)', () => {
+  function StoredHost({ listed }: { listed: boolean }) {
+    const form = useForm({
+      defaultValues: { actions: [{ type: 'run_script', scriptId: 's-far' }, { type: 'deploy_software', catalogId: 'c-far' }] },
+    });
+    return (
+      <FormProvider {...form}>
+        <ActionsEditor
+          name="actions"
+          scripts={listed ? [{ id: 's-far', name: 'Far script' }] : [{ id: 's-1', name: 'First' }]}
+          softwareCatalog={listed ? [{ id: 'c-far', name: 'Far title' }] : []}
+        />
+        <output data-testid="values">{JSON.stringify(form.watch('actions'))}</output>
+      </FormProvider>
+    );
+  }
+  const shown = (name: string) =>
+    (screen.getByRole('combobox', { name }) as HTMLSelectElement).selectedOptions[0]?.textContent;
+
+  it('shows the id, keeps the value, and shows the name once the list holds it', () => {
+    const { rerender } = render(<StoredHost listed={false} />);
+    expect(pickedEntity(screen.getByTestId('action-0-script'))).toBe('s-far');
+    expect(shown('Software')).toBe('c-far');
+    rerender(<StoredHost listed />);
+    expect(pickedEntity(screen.getByTestId('action-0-script'))).toBe('Far script');
+    expect(shown('Software')).toBe('Far title');
+    expect(screen.getByTestId('values')).toHaveTextContent('"scriptId":"s-far"');
+    expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');
   });
 });

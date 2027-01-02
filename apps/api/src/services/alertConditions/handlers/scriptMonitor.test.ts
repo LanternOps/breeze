@@ -12,6 +12,7 @@ vi.mock('../../../db', () => ({
 
 vi.mock('../../../db/schema', () => ({
   scriptExecutions: {
+    id: 'scriptExecutions.id',
     monitorId: 'scriptExecutions.monitorId',
     deviceId: 'scriptExecutions.deviceId',
     status: 'scriptExecutions.status',
@@ -23,7 +24,15 @@ vi.mock('../../../db/schema', () => ({
   },
 }));
 
+// The evaluator's own context read, which is not under test here.
+vi.mock('../utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils')>()),
+  getLatestMetric: vi.fn(async () => null),
+}));
+
 import { scriptMonitorHandler, type ScriptMonitorCondition } from './scriptMonitor';
+import { evaluateConditions } from '..';
+import { applyOverrides } from '../../monitors/kinds';
 import { scriptKind } from '../../monitors/kinds/script';
 
 const DEVICE_ID = 'device-1';
@@ -41,6 +50,28 @@ function setRows(rows: Array<Record<string, unknown>>) {
       }),
     }),
   });
+}
+
+/**
+ * A device's whole history, newest first, for the duration tests: the newest-run
+ * read (limit 1) starts it, and each further read takes the next page. Which rows
+ * the SQL itself selects is covered by monitorScriptDuration.integration.test.ts.
+ */
+function setHistory(rows: Array<Record<string, unknown>>) {
+  let position = 0;
+  mockDb.select.mockImplementation(() => ({
+    from: () => ({
+      where: () => ({
+        orderBy: () => ({
+          limit: (n: number) => {
+            const page = rows.slice(position, position + n);
+            position += n;
+            return Promise.resolve(page);
+          },
+        }),
+      }),
+    }),
+  }));
 }
 
 function makeExecution(overrides: Record<string, unknown> = {}) {
@@ -359,6 +390,118 @@ describe('scriptMonitorHandler', () => {
     expect(result.description).toBe('still fresh enough');
   });
 
+  describe('durationMinutes (#13083)', () => {
+    const NOW = new Date('2026-09-13T00:00:00.000Z').getTime();
+    const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000);
+    const failed = (ago: number, overrides: Record<string, unknown> = {}) => makeExecution({
+      id: `run-${ago}`, status: 'failed', exitCode: 1, completedAt: minutesAgo(ago), createdAt: minutesAgo(ago), ...overrides,
+    });
+    const passed = (ago: number) => failed(ago, { status: 'completed', exitCode: 0 });
+    const timedOut = (ago: number) => failed(ago, { status: 'timeout', exitCode: -1, errorMessage: 'execution timed out after 60 seconds' });
+    const evaluate = (history: Array<Record<string, unknown>>, overrides: Partial<ScriptMonitorCondition> = {}) => {
+      setHistory(history);
+      return scriptMonitorHandler.evaluate(condition({ intervalMinutes: 5, durationMinutes: 10, ...overrides }), DEVICE_ID);
+    };
+    const notLongEnough = (description: string) => ({ passed: false, dataAvailable: false, description });
+
+    it('a streak that has not reached the duration is no data, and says how far it is', async () => {
+      expect(await evaluate([failed(0), failed(6), passed(11)]))
+        .toEqual(notLongEnough('Failing for 6 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('a streak that reaches the duration breaches, described by its newest run', async () => {
+      const result = await evaluate([
+        failed(1, { stdout: '::breeze:monitor:: {"state":"breach","detail":"newest"}' }), failed(6), failed(11), passed(16),
+      ]);
+      expect(result).toEqual({ passed: true, description: 'newest' });
+    });
+
+    it('never rounds up: one second short is not enough', async () => {
+      const result = await evaluate([failed(0), failed(5), failed(10, { completedAt: new Date(minutesAgo(10).getTime() + 1000) })]);
+      expect(result).toEqual(notLongEnough('Failing for 9 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('a single failure does not breach as the clock runs, with the interval longer than the duration', async () => {
+      const hourly = { intervalMinutes: 60, durationMinutes: 30 };
+      // Evaluated every minute until the second run: 0, 30 and 59 minutes after the only failure.
+      for (const ago of [0, 30, 59]) {
+        expect(await evaluate([failed(ago), passed(ago + 60)], hourly))
+          .toEqual(notLongEnough('Failing for 0 of 30 minutes: Script exited with code 1'));
+      }
+      // The second failure in a row is what breaches.
+      expect((await evaluate([failed(0), failed(60), passed(120)], hourly)).passed).toBe(true);
+    });
+
+    it('a device that goes offline right after one failure does not breach', async () => {
+      // No further run is dispatched. 14 minutes is past the duration and still inside the 3-interval limit.
+      expect(await evaluate([failed(14), passed(19)]))
+        .toEqual(notLongEnough('Failing for 0 of 10 minutes: Script exited with code 1'));
+      expect(await evaluate([failed(16), passed(21)])).toEqual(notLongEnough('No recent probe result'));
+    });
+
+    it('one passing run resets the streak', async () => {
+      const result = await evaluate([failed(0), failed(5), passed(10), failed(15), failed(20)]);
+      expect(result).toEqual(notLongEnough('Failing for 5 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('an ok marker on a non-zero exit is a passing run', async () => {
+      const okMarker = failed(5, { stdout: '::breeze:monitor:: {"state":"ok"}' });
+      expect(await evaluate([failed(0), okMarker, failed(10), failed(15)]))
+        .toEqual(notLongEnough('Failing for 0 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('a passing newest run is OK at once, whatever came before', async () => {
+      const result = await evaluate([passed(0), failed(5), failed(10), failed(15)]);
+      expect(result).toEqual({ passed: false, description: 'Script exited with code 0' });
+      expect(mockDb.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('a run with no verdict does not end the streak', async () => {
+      expect((await evaluate([failed(0), timedOut(5), failed(10), passed(15)])).passed).toBe(true);
+    });
+
+    it('a run with no verdict does not extend the streak', async () => {
+      expect(await evaluate([failed(0), failed(5), timedOut(10), passed(15)]))
+        .toEqual(notLongEnough('Failing for 5 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('a run that could not start is skipped, though its exit code is 1', async () => {
+      const couldNotStart = failed(10, { errorMessage: 'script content is empty' });
+      expect(await evaluate([failed(0), failed(5), couldNotStart, passed(15)]))
+        .toEqual(notLongEnough('Failing for 5 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('two failures exactly 3 intervals apart are one streak; further apart they are not', async () => {
+      expect((await evaluate([failed(0), failed(15)])).passed).toBe(true);
+      expect(await evaluate([failed(0), failed(16), failed(21), failed(26)]))
+        .toEqual(notLongEnough('Failing for 0 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('runs with no verdict do not bridge a gap', async () => {
+      expect(await evaluate([failed(0), timedOut(5), timedOut(10), timedOut(15), failed(20)]))
+        .toEqual(notLongEnough('Failing for 0 of 10 minutes: Script exited with code 1'));
+    });
+
+    it('a gap that restarts the streak reads as unknown, so an open alert is not resolved', async () => {
+      setHistory([failed(0), failed(60), failed(65), failed(70)]);
+      const result = await evaluateConditions(condition({ intervalMinutes: 5, durationMinutes: 10 }), DEVICE_ID);
+      expect(result.triggered).toBe(false);
+      expect(result.dataState).toBe('unknown');
+    });
+
+    it('reads page after page and stops once the answer is known', async () => {
+      const history = Array.from({ length: 200 }, (_, i) => failed(i * 5));
+      expect((await evaluate(history, { durationMinutes: 300 })).passed).toBe(true);
+      // The newest run, then 60 of the 199 older ones, 20 at a time.
+      expect(mockDb.select).toHaveBeenCalledTimes(4);
+    });
+
+    it('without a duration the newest run alone decides, with one read', async () => {
+      expect((await evaluate([failed(0), passed(5)], { durationMinutes: undefined })).passed).toBe(true);
+      expect(mockDb.select).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('validate', () => {
     it('rejects a missing monitorId', () => {
       const errors = scriptMonitorHandler.validate({ intervalMinutes: 60 }, 'c');
@@ -368,6 +511,13 @@ describe('scriptMonitorHandler', () => {
     it('rejects a non-positive intervalMinutes', () => {
       const errors = scriptMonitorHandler.validate({ monitorId: MONITOR_ID, intervalMinutes: 0 }, 'c');
       expect(errors).toContain('c.intervalMinutes: Must be a positive number');
+    });
+
+    it('rejects a non-positive durationMinutes and accepts an absent one', () => {
+      const base = { monitorId: MONITOR_ID, intervalMinutes: 60 };
+      expect(scriptMonitorHandler.validate({ ...base, durationMinutes: 0 }, 'c'))
+        .toContain('c.durationMinutes: Must be a positive number');
+      expect(scriptMonitorHandler.validate({ ...base, durationMinutes: 10 }, 'c')).toEqual([]);
     });
 
     it('accepts a valid condition', () => {
@@ -382,10 +532,19 @@ describe('scriptKind (monitors/kinds/script.ts)', () => {
     expect(scriptKind.overridableKeys).not.toContain('scriptId');
   });
 
-  it('allows intervalMinutes and timeoutSeconds to be overridden', () => {
-    expect(scriptKind.overridableKeys).toEqual(
-      expect.arrayContaining(['intervalMinutes', 'timeoutSeconds']),
-    );
+  it('allows intervalMinutes, timeoutSeconds and durationMinutes to be overridden', () => {
+    expect(scriptKind.overridableKeys).toEqual(['intervalMinutes', 'timeoutSeconds', 'durationMinutes']);
+  });
+
+  it('compiles an overridden duration, and refuses one out of range (#13083)', () => {
+    const authored = {
+      scriptId: '00000000-0000-4000-8000-000000000002', intervalMinutes: 5, timeoutSeconds: 60, durationMinutes: 10, breachOnNonZeroExit: true,
+    };
+    const compile = (overrides: Record<string, unknown> | null) =>
+      scriptKind.toAlertCondition(applyOverrides(scriptKind, authored, overrides), { monitorId: MONITOR_ID });
+    expect(compile(null)).toMatchObject({ durationMinutes: 10 });
+    expect(compile({ durationMinutes: 30 })).toMatchObject({ durationMinutes: 30, intervalMinutes: 5 });
+    expect(() => compile({ durationMinutes: 1441 })).toThrow();
   });
 
   it('is not agent-delivered — the server dispatches the script', () => {

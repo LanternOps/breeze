@@ -13,17 +13,20 @@
 import {
   bucketForBackupRow,
   deriveBackupHealth,
+  isLargeBackupOutdated,
   mapBackupJobStatus,
   worstBackupStatus,
   BACKUP_STATUS_BUCKET_IDS,
   EXTERNAL_BACKUP_STATUSES,
+  type BackupHealth,
   type BackupHealthRow,
   type BackupHealthSummary,
   type ExternalBackupStatus,
+  type LargeBackupState,
 } from '@breeze/shared';
 
 import { getBackupProvider } from './backupProviders/registry';
-import { compareRowKeys } from './backupHealthCursor';
+import { compareRowKeys, type DerivedStatusFilter } from './backupHealthCursor';
 
 export type BackupJobStatus =
   | 'checkpointed'
@@ -60,12 +63,14 @@ export interface BreezeLegRow {
   deviceStatus: string;
   /** Status of the device's newest RUN (latestBackupRunOrderBy), null when it has none. */
   seed?: BackupHealthRow['seed'];
+  /** Later backups being saved in parts; null for almost every device. */
+  largeBackups?: LargeBackupState[] | null;
   jobStatus: BackupJobStatus | null;
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
   lastSuccessAt: Date | string | null;
-  /** backup_jobs.total_size of the newest run — the closest first-party analogue
-   *  of the vendor's "used storage". */
+  /** backup_jobs.total_size of the newest RESTORABLE run — the closest first-party
+   *  analogue of the vendor's "used storage". */
   totalSize: number | string | null;
   errorsCount: number | null;
   hasJobs: boolean;
@@ -236,6 +241,7 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     lastSuccessAt,
     errorsCount,
     seed: row.seed,
+    largeBackups: row.largeBackups,
     // #13546: only a STARTED job is supervised. The stale reaper fails a
     // running job that goes quiet or stops transferring; a `pending` one
     // (also mapped to in_progress) may be a catch-up waiting on an offline
@@ -246,6 +252,8 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
   return {
     key: row.key,
     seed: row.seed ? { ...row.seed, lastCheckpointAt: toIso(row.seed.lastCheckpointAt) } : null,
+    ...(row.largeBackups?.length ? { largeBackupInParts: true } : {}),
+    ...(row.largeBackups?.some((backup) => backup.stalled) ? { largeBackupStalled: true } : {}),
     source: 'breeze',
     providerKey: null,
     providerLabel: null,
@@ -387,6 +395,33 @@ export function foldJobsIntoDays(
 }
 
 /**
+ * Keep the bar in step with the verdict of a large backup in parts (#14633).
+ *
+ * Parts are not in the bar, so a system image that completes every night would
+ * paint each day green while the row says the files are old. From the moment
+ * that made the row a warning, an observed day is `in_progress`, and
+ * `interrupted` once the series stalled. A worse day stays as it is, and a day
+ * without an observation stays grey.
+ */
+export function markOutdatedLargeBackupDays(
+  days: ReadonlyMap<string, ExternalBackupStatus>,
+  backups: readonly LargeBackupState[],
+  now: Date,
+): Map<string, ExternalBackupStatus> {
+  return new Map([...days].map(([day, status]) => {
+    // The day as it stood when it ended, today as it stands now.
+    const at = new Date(Math.min(Date.parse(day) + 86_400_000, now.getTime()));
+    let marked = status;
+    for (const backup of backups) {
+      if (new Date(backup.openedAt) > at || !isLargeBackupOutdated(backup, at)) continue;
+      const stalled = backup.stalled && (backup.stalledSince == null || new Date(backup.stalledSince) <= at);
+      marked = worstBackupStatus(marked, stalled ? 'interrupted' : 'in_progress');
+    }
+    return [day, marked];
+  }));
+}
+
+/**
  * Turn the provider ledger into per-day cells (#12025).
  *
  * A ledger row is an OBSERVATION: "a poll on this day saw the device's
@@ -473,6 +508,20 @@ export function emptyBackupHealthSummary(): BackupHealthSummary {
     byHealth: { healthy: 0, warning: 0, critical: 0, unknown: 0 },
     byRecency: { under_24h: 0, under_48h: 0, over_48h: 0, never: 0 },
   };
+}
+
+/**
+ * Whether a list narrowed by `filter` holds this row. It reads the very values
+ * that `foldBackupHealthSummary` counts, so a count and the rows behind it
+ * cannot disagree. Null without such a filter: every row passes.
+ */
+export function derivedRowFilter(
+  { health, lastStatus, recency }: { health?: readonly BackupHealth[] } & DerivedStatusFilter = {},
+): ((row: BackupHealthRow) => boolean) | null {
+  if (!health?.length && !lastStatus?.length && !recency?.length) return null;
+  return (row) => (!health?.length || health.includes(row.health))
+    && (!lastStatus?.length || lastStatus.includes(row.status))
+    && (!recency?.length || recency.includes(row.recency));
 }
 
 /**

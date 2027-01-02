@@ -1,0 +1,20 @@
+{
+  "title": "Status dos provedores",
+  "endpoints": "Dispositivos",
+  "unhealthy": "Com problemas",
+  "unmapped": "Clientes sem mapeamento",
+  "stale": "Clientes com sincronização antiga",
+  "failed": "Clientes com falha na sincronização",
+  "pending": "Clientes aguardando a primeira sincronização",
+  "lastSync": "Última sincronização",
+  "never": "Nunca",
+  "connection": {
+    "connected": "Conectado",
+    "error": "Erro",
+    "reauth_required": "Entre novamente"
+  },
+  "partial": "O Breeze pode não ter tudo o que esses provedores encontraram.",
+  "denied": "Você não tem acesso ao status dos outros provedores de EDR.",
+  "loadFailed": "Não foi possível carregar o status dos outros provedores de EDR.",
+  "open": "Abrir estes provedores na página de EDR"
+}

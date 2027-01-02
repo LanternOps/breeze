@@ -39,7 +39,7 @@ const POLICY = {
 
 function prime(opts: { catalog?: unknown[]; link?: unknown[] } = {}) {
   queued.push(opts.catalog ?? [{ id: HUNTRESS_CATALOG, integrationProvider: 'huntress' }]);
-  queued.push(opts.link ?? [{ inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true }] } }]);
+  queued.push(opts.link ?? [{ id: 'link-1', inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true }] } }]);
 }
 
 beforeEach(() => {
@@ -80,7 +80,7 @@ describe('loadManagedRuleApplicability', () => {
   });
 
   it("honours the link's per-vendor platform list", async () => {
-    prime({ link: [{ inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true, platforms: ['macos'] }] } }] });
+    prime({ link: [{ id: 'link-1', inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true, platforms: ['macos'] }] } }] });
     orgReadiness.mockResolvedValueOnce(new Map([['org-1', { ok: true }]]));
     const a = await loadManagedRuleApplicability(POLICY, [{ deviceId: 'd1', orgId: 'org-1', osType: 'windows' }]);
     expect(a.filterViolations('d1', [missing(HUNTRESS_CATALOG)]).notApplicable[0]?.reason).toBe('platform_not_selected');
@@ -97,7 +97,7 @@ describe('loadManagedRuleApplicability', () => {
 
   it.each([
     ['missing', []],
-    ['unparseable', [{ inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true, apiKey: 'x' }] } }]],
+    ['unparseable', [{ id: 'link-1', inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true, apiKey: 'x' }] } }]],
   ])('fails closed when the link is %s (its platform limits are unknown)', async (_name, link) => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     prime({ link: link as unknown[] });
@@ -179,7 +179,7 @@ describe('loadManagedRuleApplicability — SentinelOne rule (#6960 W04, vendor-g
     type: 'missing', rule: { name: 'Sentinel Agent*', catalogId: S1_CATALOG }, severity: 'high', detectedAt: '2026-01-01T00:00:00Z',
   };
 
-  const S1_LINK = [{ inlineSettings: { version: 1, agents: [{ vendor: 'sentinelone', enabled: true }] } }];
+  const S1_LINK = [{ id: 'link-s1', inlineSettings: { version: 1, agents: [{ vendor: 'sentinelone', enabled: true }] } }];
   /** The package's latest version as a correctly prepared S1 MSI. */
   const S1_MSI = { catalogId: S1_CATALOG, supportedOs: ['windows'], fileType: 'msi', silentInstallArgs: 'SITE_TOKEN={s1_site_token} /q' };
 
@@ -278,7 +278,7 @@ describe('loadManagedRuleApplicability — tenant-variable (DNS) rules and servi
     managedByLinkId: 'link-dns',
     rules: { software: [{ name: 'NextDNS CLI (Windows)', catalogId: NEXTDNS_WIN }], allowUnknown: true },
   };
-  const NEXTDNS_LINK = [{ inlineSettings: { version: 1, agents: [{ vendor: 'nextdns', enabled: true }] } }];
+  const NEXTDNS_LINK = [{ id: 'link-dns', inlineSettings: { version: 1, agents: [{ vendor: 'nextdns', enabled: true }] } }];
 
   function violation(type: 'missing' | 'not_running' | 'service_unverified', catalogId = NEXTDNS_WIN): SoftwarePolicyViolation {
     return {
@@ -355,7 +355,7 @@ describe('loadManagedRuleApplicability — tenant-variable (DNS) rules and servi
         { id: CONTROLD_WIN, integrationProvider: null, builtinPackageKey: 'controld_windows' },
         { id: CONTROLD_MAC, integrationProvider: null, builtinPackageKey: 'controld_macos' },
       ],
-      link: [{ inlineSettings: { version: 1, agents: [{ vendor: 'controld', enabled: true }] } }],
+      link: [{ id: 'link-cd', inlineSettings: { version: 1, agents: [{ vendor: 'controld', enabled: true }] } }],
     });
     orgReadiness.mockResolvedValueOnce(new Map([['org-ready', { ok: true }]]));
     const a = await loadManagedRuleApplicability(

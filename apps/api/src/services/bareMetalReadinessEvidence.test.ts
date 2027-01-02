@@ -60,7 +60,10 @@ describe('summarizeBareMetalEvidence', () => {
       completedAt: new Date(NOW - day(100) + min(10)),
     });
     const s = summarizeBareMetalEvidence([old], NOW);
-    expect(s.riskFactors.map((r) => r.code)).toContain('bare_metal_rehearsal_stale');
+    // The number of the sentence also stands beside it, for the page that says it in another language.
+    expect(s.riskFactors).toContainEqual({
+      code: 'bare_metal_rehearsal_stale', severity: 'medium', message: 'The last successful bare-metal rebuild is 99 day(s) old.', days: 99,
+    });
   });
 
   it('puts a latest failure first even when an older success exists', () => {
@@ -71,7 +74,8 @@ describe('summarizeBareMetalEvidence', () => {
     ], NOW);
     expect(s.latestFailed).toBe(true);
     expect(s.riskFactors[0]?.code).toBe('bare_metal_recovery_failed');
-    expect(s.riskFactors[0]?.severity).toBe('high');
+    // This sentence has no number.
+    expect(s.riskFactors[0]).toEqual({ code: 'bare_metal_recovery_failed', severity: 'high', message: 'The most recent bare-metal rebuild failed.' });
   });
 
   it('a failure followed by a later success is medium, not latestFailed', () => {
@@ -80,7 +84,9 @@ describe('summarizeBareMetalEvidence', () => {
       row({}),
     ], NOW);
     expect(s.latestFailed).toBe(false);
-    expect(s.riskFactors[0]).toMatchObject({ code: 'bare_metal_recovery_failed', severity: 'medium' });
+    expect(s.riskFactors[0]).toEqual({
+      code: 'bare_metal_recovery_failed', severity: 'medium', message: '1 recent bare-metal rebuild(s) failed before the latest success.', count: 1,
+    });
   });
 
   it('only refused rows is no evidence', () => {
@@ -110,7 +116,9 @@ describe('summarizeBareMetalEvidence', () => {
       row({ validatedAt: new Date(NOW - day(2) + min(90)), completedAt: new Date(NOW - day(2) + min(90)) }),
     ], NOW);
     expect(s.measuredRtoMinutes).toBe(90);
-    expect(s.riskFactors.map((r) => r.code)).toContain('bare_metal_rto_above_target');
+    expect(s.riskFactors).toContainEqual({
+      code: 'bare_metal_rto_above_target', severity: 'medium', message: 'The slowest recent bare-metal rebuild took 90 minute(s).', minutes: 90,
+    });
   });
 
   it('ignores in-flight rows', () => {

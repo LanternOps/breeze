@@ -5,6 +5,7 @@ const SOURCE_ID = '11111111-1111-4111-8111-111111111111';
 const shared = vi.hoisted(() => ({
   addMock: vi.fn<(name: string, data: unknown, opts: unknown) => Promise<{ id: string }>>(
     async () => ({ id: 'job-1' })),
+  getJobMock: vi.fn<(id: string) => Promise<unknown>>(async () => undefined),
   closeQueueMock: vi.fn(async () => undefined),
   workerOnMock: vi.fn(),
   workerCloseMock: vi.fn(async () => undefined),
@@ -35,6 +36,7 @@ vi.mock('bullmq', () => ({
 vi.mock('../services/bullmqQueue', () => ({
   createInstrumentedQueue: shared.createInstrumentedQueueMock.mockImplementation(() => ({
     add: shared.addMock,
+    getJob: shared.getJobMock,
     close: shared.closeQueueMock,
   })),
 }));
@@ -93,6 +95,28 @@ describe('enqueueToolSourceDiscovery', () => {
       attempts: 3,
       backoff: { type: 'exponential', delay: 5_000 },
     });
+  });
+
+  // Finished jobs are kept, and BullMQ drops an add whose id still exists: without this
+  // "Re-discover" is answered with success and nothing runs.
+  it.each(['completed', 'failed'])('a %s job of the source gives way to the new one', async (state) => {
+    const remove = vi.fn(async () => undefined);
+    shared.getJobMock.mockResolvedValueOnce({ id: `discover-${SOURCE_ID}`, getState: async () => state, remove });
+    await enqueueToolSourceDiscovery(SOURCE_ID);
+
+    expect(shared.getJobMock).toHaveBeenCalledWith(`discover-${SOURCE_ID}`);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(shared.addMock).toHaveBeenCalledTimes(1);
+    expect(remove.mock.invocationCallOrder[0]!).toBeLessThan(shared.addMock.mock.invocationCallOrder[0]!);
+  });
+
+  it.each(['waiting', 'active', 'delayed'])('a %s job of the source is not restarted', async (state) => {
+    const remove = vi.fn(async () => undefined);
+    shared.getJobMock.mockResolvedValueOnce({ id: `discover-${SOURCE_ID}`, getState: async () => state, remove });
+    await enqueueToolSourceDiscovery(SOURCE_ID);
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(shared.addMock).not.toHaveBeenCalled();
   });
 
   // Regression guard: BullMQ 5 throws "Custom Id cannot contain :" on Queue.add,

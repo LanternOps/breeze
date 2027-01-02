@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { forgetDeviceFacts } from '../devices/facts/useDeviceFacts';
+import { decodeListFilter } from '../shared/list/listFilterCodec';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
@@ -17,8 +19,11 @@ vi.mock('@/lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
-import FirewallPage from './FirewallPage';
-import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
+import FirewallPage, { FIREWALL_TILES } from './FirewallPage';
+import {
+  SECURITY_FILTER_KEYS,
+  COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
+} from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'firewall-list';
@@ -76,8 +81,8 @@ describe('FirewallPage on the shared device list', () => {
     expect(headers).toContain('Firewall');
     // The profiles and rule count are not on the list.
     expect(headers).not.toContain('Rules');
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(1)}`)).toHaveTextContent('Enabled');
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(2)}`)).toHaveTextContent('Disabled');
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(1)}`)).toHaveTextContent(/^On$/);
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(2)}`)).toHaveTextContent(/^Off$/);
     expect(within(t).getByTestId(`firewall-enabled-${uuid(3)}`)).toHaveTextContent(/^Unknown$/);
 
     const header = within(t).getByRole('columnheader', { name: /^Firewall/ });
@@ -86,8 +91,8 @@ describe('FirewallPage on the shared device list', () => {
   });
 
   it.each([
-    ['Enabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
-    ['Disabled', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false }],
+    ['On', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
+    ['Off', { field: 'securityStatus.firewallEnabled', operator: 'equals', value: false }],
     // A report without a reading; the server never matches a device with no report (#14388).
     ['Unknown', { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' }],
     ['Windows', { field: 'osType', operator: 'equals', value: 'windows' }],
@@ -102,21 +107,37 @@ describe('FirewallPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
-  // Enabled, Disabled and Unknown are one choice: lighting two would AND to no
+  // The chip says what the filter asks, also for a report without a reading (#14388).
+  it('the active chip reads "Firewall is unknown", "Firewall is Off"', async () => {
+    const server = serve();
+    render(<FirewallPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Unknown' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(1));
+    const chip = within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.firewallEnabled');
+    expect(chip).toHaveTextContent(/^Firewall is unknown$/);
+    // Another reading keeps the field's own summary.
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Off' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions?.[0]).toMatchObject({ operator: 'equals', value: false }));
+    expect(within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.firewallEnabled'))
+      .toHaveTextContent(/^Firewall is Off$/);
+  });
+
+  // On, Off and Unknown are one choice: lighting two would AND to no
   // device (#14388).
-  it('Enabled, Disabled and Unknown replace each other', async () => {
+  it('On, Off and Unknown replace each other', async () => {
     const server = serve();
     render(<FirewallPage />);
     await table();
     const chip = (name: string) => within(screen.getByTestId('quick-add-chips')).getByRole('button', { name });
     const only = (condition: Record<string, unknown>) => ({ operator: 'AND', conditions: [condition] });
     const UNKNOWN = { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' };
-    fireEvent.click(chip('Enabled'));
+    fireEvent.click(chip('On'));
     await waitFor(() => expect(lastQuery(server).filter).toEqual(only({ field: 'securityStatus.firewallEnabled', operator: 'equals', value: true })));
     fireEvent.click(chip('Unknown'));
     await waitFor(() => expect(lastQuery(server).filter).toEqual(only(UNKNOWN)));
-    expect(chip('Enabled')).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(chip('Disabled'));
+    expect(chip('On')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(chip('Off'));
     await waitFor(() => expect(lastQuery(server).filter).toEqual(only({ field: 'securityStatus.firewallEnabled', operator: 'equals', value: false })));
     expect(chip('Unknown')).toHaveAttribute('aria-pressed', 'false');
     // A chip on another field stays beside it.
@@ -129,8 +150,8 @@ describe('FirewallPage on the shared device list', () => {
     const { container } = render(<FirewallPage />);
     await table();
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
-    expect(screen.getByTestId('firewall-stat-enabled')).toHaveTextContent('6');
-    expect(screen.getByTestId('firewall-stat-disabled')).toHaveTextContent('1');
+    expect(screen.getByTestId('firewall-stat-enabled')).toHaveTextContent('On6');
+    expect(screen.getByTestId('firewall-stat-disabled')).toHaveTextContent('Off1');
     expect(screen.getByTestId('firewall-stat-unknown')).toHaveTextContent('1');
     expect(screen.getByTestId('firewall-stat-not-reported')).toHaveTextContent('1');
     // Coverage is over the devices that report: 6 of 8.
@@ -142,7 +163,7 @@ describe('FirewallPage on the shared device list', () => {
     expect(request!.query).toMatchObject({ scope: {}, class: 'agent', include: [{ name: 'securityStatus', args: {} }] });
     expect(request!.counts.map((c) => c.key)).toEqual(['total', 'enabled', 'disabled', 'unknown', 'notReported']);
     expect(request!.counts[0]!.filter).toBeUndefined();
-    for (const [key, label] of [['enabled', 'Enabled'], ['disabled', 'Disabled'], ['unknown', 'Unknown'], ['notReported', 'Not reported']]) {
+    for (const [key, label] of [['enabled', 'On'], ['disabled', 'Off'], ['unknown', 'Unknown'], ['notReported', 'Not reported']]) {
       fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: label }));
       const chip = request!.counts.find((c) => c.key === key)!.filter;
       await waitFor(() => expect(lastQuery(server).filter).toEqual(chip));
@@ -151,11 +172,11 @@ describe('FirewallPage on the shared device list', () => {
     }
   });
 
-  it('a device with no security report is blank, not Disabled (#13852)', async () => {
+  it('a device with no security report says so, and is not Off (#13852)', async () => {
     serve({ rows: [summary(7, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } })] });
     render(<FirewallPage />);
     const t = await table();
-    expect(within(t).getByTestId(`firewall-enabled-${uuid(7)}`)).toHaveTextContent(/^-$/);
+    expect(within(t).getByTestId(`firewall-enabled-${uuid(7)}`)).toHaveTextContent(/^Not reported$/);
   });
 
   it('failed tiles show dashes and no coverage bar; the list stays up', async () => {
@@ -202,5 +223,95 @@ describe('FirewallPage on the shared device list', () => {
     expect(countsCalls(server).at(-1)!.query.scope).toEqual({ orgIds: ['org-b'] });
     await act(async () => answer(countsAnswer({ ...TILES, total: 4 })(COUNTS_URL, countsCalls(server).at(-1))!));
     await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('4'));
+  });
+});
+
+describe('FirewallPage: links, "Open in Devices" and older servers (#15690)', () => {
+  beforeEach(() => forgetDeviceFacts());
+  const open = async (hash: string, facts = factsNotFound) => {
+    window.history.replaceState(null, '', `/security/firewall${hash}`);
+    const server = serve({ other: facts });
+    render(<FirewallPage />);
+    await table();
+    return server;
+  };
+  const only = (...conditions: FilterCondition[]) => ({ filter: { operator: 'AND', conditions } });
+  const LINKS: Array<[string, Record<string, unknown>]> = [
+    ['', {}],
+    ['#class=agent', {}],
+    ...Object.values(FIREWALL_TILES).flatMap((tile): Array<[string, Record<string, unknown>]> => (tile ? [[filterHash(tile), only(tile)]] : [])),
+    ...([
+      { field: 'securityStatus.firewallEnabled', operator: 'notEquals', value: true },
+      { field: 'securityStatus.firewallEnabled', operator: 'isNotNull', value: '' },
+      { field: 'osType', operator: 'equals', value: 'macos' },
+    ] as FilterCondition[]).map((condition): [string, Record<string, unknown>] => [filterHash(condition), only(condition)]),
+    ['#q=host&sort=securityStatus.firewallEnabled.desc', { search: 'host', sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' } }],
+  ];
+
+  it.each([['an older server', factsNotFound], ['a server that names the facts', factsNamed]])('an old link gives the same request: %s', async (_name, facts) => {
+    for (const [hash, request] of LINKS) {
+      const server = await open(hash, facts);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      // One request, and exactly this one: no other devices, order or data.
+      expect(server.queries, hash).toEqual([listRequest(request)]);
+      cleanup();
+      forgetDeviceFacts();
+    }
+  }, 15_000);
+
+  it('saved columns, order and sort survive', async () => {
+    window.localStorage.setItem('breeze.list.u1.security.firewall', JSON.stringify({
+      v: 1, pageSize: 100, sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' },
+      columns: ['firewallEnabled', 'hostname'].map((id) => ({ id, visible: true })).concat({ id: 'os', visible: false }),
+    }));
+    const server = await open('');
+    expect(server.queries).toEqual([listRequest({ pageSize: 100, sort: { key: 'securityStatus.firewallEnabled', dir: 'desc' } })]);
+    const headers = within(await table()).getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
+    expect(headers.slice(0, -1)).toEqual(['Firewall', 'Device']);
+  });
+
+  it('Open in Devices carries filters and show=security', async () => {
+    const condition: FilterCondition = { field: 'securityStatus.firewallEnabled', operator: 'isNull', value: '' };
+    await open(`${filterHash(condition)}&q=web`, factsNamed);
+    const link = await screen.findByTestId(`${LIST}-open-in-devices`);
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    const params = new URLSearchParams(hash);
+    expect(path).toBe('/devices');
+    expect([params.get('class'), params.get('show'), params.get('q')]).toEqual(['agent', 'security', 'web']);
+    expect(decodeListFilter(params.get('filters')!)).toEqual({ operator: 'AND', conditions: [condition] });
+  });
+
+  it('without the answer the page still works: its columns, filters and tiles, and no link to a list that does not know them', async () => {
+    const server = await open('');
+    await waitFor(() => expect(server.calls.some((c) => c.url === FACTS_URL)).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(within(await table()).getAllByTestId(/^firewall-enabled-/)).toHaveLength(3);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
+  });
+
+  it('each Firewall tile opens the list it counts', async () => {
+    const server = await open('');
+    await waitFor(() => expect(screen.getByTestId('firewall-stat-total')).toHaveTextContent('9'));
+    const counted = countsCalls(server)[0]!.counts;
+    for (const [testId, key] of [
+      ['firewall-stat-enabled', 'enabled'], ['firewall-stat-disabled', 'disabled'], ['firewall-stat-unknown', 'unknown'],
+      ['firewall-stat-not-reported', 'notReported'], ['firewall-stat-total', 'total'],
+    ] as const) {
+      fireEvent.click(screen.getByTestId(testId).closest('a')!);
+      const filter = counted.find((count) => count.key === key)!.filter;
+      await waitFor(() => expect(lastQuery(server)).toEqual(listRequest(filter ? { filter } : {})));
+    }
+    // A share is no set of devices.
+    expect(screen.getByTestId('firewall-stat-coverage').closest('a')).toBeNull();
+  });
+
+  it('a tile without its number leads nowhere', async () => {
+    serve({ other: (url) => (url === COUNTS_URL ? json({ error: 'x' }, 500) : undefined) });
+    render(<FirewallPage />);
+    await table();
+    await screen.findByTestId('firewall-summary-error');
+    for (const key of ['total', 'enabled', 'disabled', 'unknown', 'not-reported']) expect(screen.getByTestId(`firewall-stat-${key}`).closest('a')).toBeNull();
   });
 });

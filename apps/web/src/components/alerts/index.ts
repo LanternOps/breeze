@@ -4,7 +4,8 @@ export type { Alert, AlertSeverity, AlertStatus } from './AlertList';
 
 // Alert Details
 export { default as AlertDetails } from './AlertDetails';
-export type { NotificationHistory, LinkedAlertTicket } from './AlertDetails';
+export type { LinkedAlertTicket } from './AlertDetails';
+export type { NotificationHistory } from './AlertNotificationHistory';
 
 // Alert conditions are authored as monitors at /alerts/monitors.
 // Retired alert rule and template routes redirect there.

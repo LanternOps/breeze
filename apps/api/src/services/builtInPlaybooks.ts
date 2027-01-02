@@ -235,7 +235,6 @@ async function fallbackEnsureBuiltIn(playbook: BuiltInPlaybook): Promise<void> {
 }
 
 export async function seedBuiltInPlaybooks(): Promise<void> {
-  const builtinScopeKey = '00000000-0000-0000-0000-000000000000';
   let primaryCount = 0;
   let fallbackCount = 0;
 
@@ -268,7 +267,7 @@ export async function seedBuiltInPlaybooks(): Promise<void> {
           NOW(),
           NOW()
         )
-        ON CONFLICT ((COALESCE(org_id, ${builtinScopeKey}::uuid)), lower(name))
+        ON CONFLICT ((COALESCE(org_id, '00000000-0000-0000-0000-000000000000'::uuid)), lower(name))
         DO UPDATE SET
           description = EXCLUDED.description,
           steps = EXCLUDED.steps,

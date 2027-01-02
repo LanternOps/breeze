@@ -15,7 +15,7 @@ vi.mock('../stores/auth', () => ({
   }) => unknown) => select({ user: { permissions: perms.current }, tokens: jwt.token ? { accessToken: jwt.token } : null }),
 }));
 
-import { useAutopayEnabled } from './autopayVisibility';
+import { useAutopayEnabled, useKnownAutopayEnabled } from './autopayVisibility';
 
 const settingsResponse = (autopayEnabled: boolean) =>
   new Response(JSON.stringify({ autopayEnabled }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -82,6 +82,19 @@ describe('useAutopayEnabled', () => {
     perms.current = [{ resource: 'billing', action: 'manage' }];
     rerender();
     await waitFor(() => expect(result.current).toBe(true));
+    expect(fetchWithAuthMock).toHaveBeenCalledOnce();
+  });
+
+  it('shares the answer with a reader that must not ask itself (the header search)', async () => {
+    // A session that may not ask puts the shared answer back to "off".
+    perms.current = [];
+    renderHook(() => useAutopayEnabled()).unmount();
+    perms.current = [{ resource: 'billing', action: 'manage' }];
+    const known = renderHook(() => useKnownAutopayEnabled());
+    expect(known.result.current).toBe(false);
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+    renderHook(() => useAutopayEnabled());
+    await waitFor(() => expect(known.result.current).toBe(true));
     expect(fetchWithAuthMock).toHaveBeenCalledOnce();
   });
 });

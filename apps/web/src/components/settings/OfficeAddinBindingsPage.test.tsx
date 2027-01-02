@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), runAction: vi.fn(), handleActionError: vi.fn(), navigateTo: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: mocks.fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: mocks.fetchWithAuth,
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: null }),
+}));
 vi.mock('../../lib/runAction', () => ({ runAction: mocks.runAction, handleActionError: mocks.handleActionError }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: mocks.navigateTo }));
 // formatDate now routes through the central dateTimeFormat helper, which
@@ -88,6 +92,16 @@ describe('OfficeAddinBindingsPage', () => {
 
     await waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledWith('/office-addin/bindings'));
     expect(screen.queryByTestId('confirm-revoke-binding')).not.toBeInTheDocument();
+  });
+
+  it('asks in a dialog that Escape closes, naming the technician', async () => {
+    render(<OfficeAddinBindingsPage />);
+    fireEvent.click(await screen.findByTestId(`revoke-binding-${BINDING_ID}`));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Tess Tech');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.runAction).not.toHaveBeenCalled();
   });
 
   it('redirects to login on a 401', async () => {

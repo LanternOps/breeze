@@ -6,10 +6,12 @@ import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
+import { policyHash } from "../../peripherals/peripheralView";
 import PolicyLinkSelector from "./PolicyLinkSelector";
-import { fetchWithAuth } from "../../../stores/auth";
+import { LinkedPolicyReadFailed, useLinkedPolicySummary } from "./useLinkedPolicySummary";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 type PolicySummary = {
   name: string;
   deviceClass: string;
@@ -39,6 +41,7 @@ export default function PeripheralControlTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
@@ -48,8 +51,6 @@ export default function PeripheralControlTab({
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
   );
-  const [linkedPolicySummary, setLinkedPolicySummary] =
-    useState<PolicySummary | null>(null);
   // #5080: the initializer above only runs once, at mount — if `parentLink`
   // arrives afterward (or `existingLink` is cleared, e.g. by handleLinkChanged
   // after a revert on this or another tab causing a re-render), the selection
@@ -58,42 +59,15 @@ export default function PeripheralControlTab({
     if (!existingLink) setSelectedPolicyId(parentLink?.featurePolicyId ?? null);
   }, [existingLink, parentLink]);
   const meta = FEATURE_META.peripheral_control;
-  useEffect(() => {
-    if (!selectedPolicyId || !meta.fetchUrl) {
-      setLinkedPolicySummary(null);
+  const linkedPolicy = useLinkedPolicySummary<PolicySummary>(meta.fetchUrl, selectedPolicyId);
+  const linkedPolicySummary = linkedPolicy.data;
+  // Save was clicked with no policy chosen.
+  const [choiceMissing, setChoiceMissing] = useState(false);
+  const handleSave = async () => {
+    if (!selectedPolicyId) {
+      setChoiceMissing(true);
       return;
     }
-    let cancelled = false;
-    fetchWithAuth(`${meta.fetchUrl}/${selectedPolicyId}`)
-      .then(async (res) => {
-        if (!res.ok || cancelled) return;
-        const json = await res.json();
-        const data = json.data ?? json;
-        if (!cancelled) {
-          setLinkedPolicySummary({
-            name: data.name,
-            deviceClass: data.deviceClass,
-            action: data.action,
-            targetType: data.targetType,
-            isActive: data.isActive,
-            exceptions: data.exceptions,
-          });
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.warn(
-            `[PeripheralControlTab] Failed to load linked policy ${selectedPolicyId}:`,
-            err,
-          );
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedPolicyId, meta.fetchUrl]);
-  const handleSave = async () => {
-    if (!selectedPolicyId) return;
     clearError();
     const result = await save(existingLink?.id ?? null, {
       featureType: "peripheral_control",
@@ -103,16 +77,15 @@ export default function PeripheralControlTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(null);
-      setLinkedPolicySummary(null);
     }
   };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(parentLink.featurePolicyId ?? null);
@@ -148,16 +121,31 @@ export default function PeripheralControlTab({
             <PolicyLinkSelector
               fetchUrl={meta.fetchUrl}
               selectedId={selectedPolicyId}
+              selectedName={linkedPolicySummary?.name}
               onSelect={setSelectedPolicyId}
+              policyOrgId={orgId}
             />
+          )}
+          {choiceMissing && !selectedPolicyId && (
+            <p data-field-error className="mt-2 text-sm text-destructive-ink">
+              {i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.chooseFirst")}
+            </p>
           )}
         </div>
 
-        {linkedPolicySummary && (
+        <LinkedPolicyReadFailed read={linkedPolicy} />
+        {linkedPolicySummary && selectedPolicyId && (
           <div className="rounded-md border bg-muted/20 p-4">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-medium">
-                {linkedPolicySummary.name}
+                <a
+                  href={`/peripherals${policyHash(selectedPolicyId)}`}
+                  onClick={(event) => claimSamePageHashClick(event)}
+                  // A parent's form is locked and takes no pointer; its link does.
+                  className="pointer-events-auto text-primary hover:underline"
+                >
+                  {linkedPolicySummary.name}
+                </a>
               </h4>
               <span
                 className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${linkedPolicySummary.isActive ? "bg-success/15 text-success border-success/30" : "bg-muted text-muted-foreground border-border"}`}

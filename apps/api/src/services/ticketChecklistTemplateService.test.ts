@@ -30,7 +30,7 @@ vi.mock('../db', () => {
     c.transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(c));
     return c;
   };
-  return { db: chain() };
+  return { db: chain(), withDbTransactionIfHeld: (fn: () => unknown) => fn() };
 });
 
 // #5808 W03 — the delete guard's RULES live in ./checklistTemplateReference and

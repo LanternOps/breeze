@@ -21,7 +21,8 @@ const REASONS: readonly GroupExecutionRefusalReason[] = [
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
-function parseSummary(raw: unknown): GroupExecutionSummary | null {
+/** A group's summary as the API sends it; null when it is not one. */
+export function parseGroupExecution(raw: unknown): GroupExecutionSummary | null {
   if (!isRecord(raw)) return null;
   const { source, reason, fields, causeGroupId, memberCount, admitted, proposed, removalProposed } = raw;
   if (!SOURCES.includes(source as GroupExecutionSource) || typeof memberCount !== 'number') return null;
@@ -51,7 +52,7 @@ export function parseGroupVerdicts(body: unknown): GroupExecutionVerdict[] {
   if (!isRecord(body) || !Array.isArray(body.data)) return [];
   return body.data.flatMap((raw: unknown) => {
     if (!isRecord(raw) || typeof raw.groupId !== 'string') return [];
-    const execution = parseSummary(raw.execution);
+    const execution = parseGroupExecution(raw.execution);
     if (!execution) return [];
     const effect = raw.policyEffect;
     const policyEffect = isRecord(effect) && isStringList(effect.skips) && isStringList(effect.applies)

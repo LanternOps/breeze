@@ -13,9 +13,11 @@ import {
   UNGROUPED_LABEL
 } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
+import AccessDenied from '../shared/AccessDenied';
+import { arrangeUnplaced } from './topologyArrange';
 
 // Register the fcose layout once at module scope (guarded — re-registering on a
-// hot-reload throws). Used for Auto-arrange of never-placed nodes only.
+// hot-reload throws). Used for never-placed nodes only.
 let fcoseRegistered = false;
 function registerFcose() {
   if (fcoseRegistered) return;
@@ -126,6 +128,13 @@ export type TopologyEditApi = {
 
 type NetworkTopologyMapProps = {
   height?: number;
+  /**
+   * The one site to draw (#14564). The read stays organization-wide (GET
+   * /discovery/topology takes no site), so the map keeps only this site's nodes,
+   * the edges between them and the subnets they fall in. Nodes with no site are
+   * drawn only on the organization map. Absent: the whole organization.
+   */
+  siteId?: string;
   onNodeClick?: (nodeId: string) => void;
   onEditApiReady?: (api: TopologyEditApi) => void;
 };
@@ -525,7 +534,8 @@ function buildStylesheet(theme: TopologyTheme): cytoscape.StylesheetStyle[] {
 // Persisted pan/zoom so a user's view survives reloads (#1728). Keyed by a
 // signature of the node set so a different topology (e.g. another org) doesn't
 // inherit a stale viewport — it falls back to fit-to-screen instead.
-const VIEWPORT_STORAGE_KEY = 'breeze.topology.viewport';
+// v2: a view saved before nodes were arranged was framed on a single point.
+const VIEWPORT_STORAGE_KEY = 'breeze.topology.viewport.v2';
 
 type SavedViewport = { sig: string; zoom: number; pan: { x: number; y: number } };
 
@@ -594,6 +604,7 @@ function fitToContent(cy: cytoscape.Core): void {
 
 export default function NetworkTopologyMap({
   height = 600,
+  siteId,
   onNodeClick,
   onEditApiReady
 }: NetworkTopologyMapProps) {
@@ -605,6 +616,7 @@ export default function NetworkTopologyMap({
   const [profileSubnets, setProfileSubnets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
 
   const localizedNodeLabel = useCallback(
     (label: string, kind?: 'manual' | 'discovered' | null, role?: ManualRole | null) => {
@@ -655,21 +667,42 @@ export default function NetworkTopologyMap({
   const connectSourceRef = useRef<string | null>(null);
   const connectNodesRef = useRef<((s: string, t: string) => Promise<void>) | null>(null);
 
+  // Only the latest read may set state: a slower answer for a previous site must
+  // not draw that site under the current one. A move to another site drops what
+  // is drawn before its read answers; a retry on the same site keeps it.
+  const fetchSeqRef = useRef(0);
+  const drawnSiteRef = useRef(siteId);
   const fetchTopology = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
+    const isCurrent = () => seq === fetchSeqRef.current;
+    if (drawnSiteRef.current !== siteId) {
+      drawnSiteRef.current = siteId;
+      setNodes([]);
+      setLinks([]);
+      setLayout([]);
+      setProfileSubnets([]);
+      setSelected(null);
+    }
     try {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/discovery/topology');
+      if (!isCurrent()) return;
+      setDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('networkTopologyMap.errors.fetch'));
       }
       const data = await response.json();
+      if (!isCurrent()) return;
       const rawNodes = data.nodes ?? data.data?.nodes ?? [];
       const rawLinks = data.edges ?? data.links ?? data.data?.edges ?? [];
       const rawSubnets: string[] = Array.isArray(data.subnets) ? data.subnets : [];
       const rawLayout: TopologyLayoutRow[] = Array.isArray(data.layout) ? data.layout : [];
 
-      const mappedNodes: TopologyNode[] = rawNodes.map(mapNode);
+      const mappedNodes: TopologyNode[] = rawNodes
+        .map(mapNode)
+        .filter((n: TopologyNode) => !siteId || n.siteId === siteId);
       const nodeIds = new Set(mappedNodes.map((n: TopologyNode) => n.id));
 
       // Only ever render edges the backend actually observed (issue #1325). We
@@ -683,16 +716,17 @@ export default function NetworkTopologyMap({
       // Skip malformed layout rows so a bad x/y can't crash the canvas.
       setLayout(
         rawLayout.filter(
-          (r) => r && Number.isFinite(r.x) && Number.isFinite(r.y) && typeof r.nodeId === 'string'
+          (r) =>
+            r && Number.isFinite(r.x) && Number.isFinite(r.y) && typeof r.nodeId === 'string' && nodeIds.has(r.nodeId)
         )
       );
       setProfileSubnets(rawSubnets);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('networkTopologyMap.errors.generic'));
+      if (isCurrent()) setError(err instanceof Error ? err.message : stableT('networkTopologyMap.errors.generic'));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [stableT]);
+  }, [siteId, stableT]);
 
   useEffect(() => {
     fetchTopology();
@@ -717,14 +751,16 @@ export default function NetworkTopologyMap({
   }, [subnetGroups]);
 
   // Manual nodes require a site to scope the insert (RLS doesn't defend the site
-  // axis). The topology view is org-wide; derive the active site as the single
+  // axis). A map drawn for one site creates in that site (#14564), even before it
+  // has any node. The organization map derives the active site as the single
   // distinct site among loaded nodes. If assets span multiple sites (or none has
   // a site yet) we can't pick one unambiguously, so the palette is disabled.
   const activeSiteId = useMemo(() => {
+    if (siteId) return siteId;
     const siteIds = new Set<string>();
     for (const n of nodes) if (n.siteId) siteIds.add(n.siteId);
     return siteIds.size === 1 ? [...siteIds][0] : undefined;
-  }, [nodes]);
+  }, [nodes, siteId]);
 
   // Device-type legend only lists the types actually present on the map.
   const presentTypes = useMemo(
@@ -1014,7 +1050,7 @@ export default function NetworkTopologyMap({
       container: mountRef.current,
       elements,
       style: buildStylesheet(readTopologyTheme()),
-      // preset: consume saved positions; never auto-layout on every render.
+      // preset: consume saved positions; nodes without one are arranged below.
       layout: { name: 'preset' },
       wheelSensitivity: 0.2,
       // Pan + scroll-zoom are always on; only node-dragging is edit-only (#1728).
@@ -1025,6 +1061,7 @@ export default function NetworkTopologyMap({
       boxSelectionEnabled: false
     });
     cyRef.current = cy;
+    arrangeUnplaced(cy, placedRef.current);
 
     // The container may have been laid out (or resized from a hidden tab) after
     // cytoscape measured it; re-measure and frame the saved positions so nodes
@@ -1328,6 +1365,8 @@ export default function NetworkTopologyMap({
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="topology-map-denied" />;
 
   if (error && nodes.length === 0) {
     return (

@@ -7,6 +7,7 @@ import { topologyRead, topologyWrite } from './topologyApi';
 import { parseTopologyHash, writeTopologyHash } from './topologyHash';
 import TraceResultPanel from './TraceResultPanel';
 import { randomUuid } from '@/lib/randomUuid';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 const terminal = (run: TopologyDiagnosticRun) => ['completed', 'failed', 'cancelled', 'expired'].includes(run.state);
 
 export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevision, onClose }: { siteId: string; subject: CreateTopologyDiagnosticRequest['subject']; graphRevision: string; onClose: () => void }) {
@@ -99,7 +100,7 @@ export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevisio
     <button data-testid={tracing ? 'topology-trace-start' : 'topology-diagnostic-start'} className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || !selected?.eligible || runs.some((run) => !terminal(run))} onClick={() => void start()}>{runs.length ? t('retryNewRun') : t('runDiagnostic')}</button>
     {runs.map((run) => <div key={run.id} data-testid={`topology-run-${run.id}`} className="space-y-2 border-t pt-3">
       <p role="status">{run.cancelRequestedAt && !terminal(run) ? t('stopRequested') : run.state} · {run.plan.family} · {run.assessment}</p>
-      <p className="break-words text-sm">{t('origin')}: {run.plan.origin.agentId} · {run.plan.origin.contextKey} · {t('deadline')}: {new Date(run.deadline).toLocaleString()}</p>
+      <p className="break-words text-sm">{t('origin')}: {run.plan.origin.agentId} · {run.plan.origin.contextKey} · {t('deadline')}: {formatDateTime(run.deadline)}</p>
       <p className="text-sm">{t('acceptedPlan')}: {run.plan.steps.map((step) => step.method.toUpperCase()).join(' → ')}</p>
       {run.reasons.map((reason) => <p key={reason}>{reason === 'target_not_configured' ? t('targetNotConfigured') : reasonText(reason)}</p>)}
       <ul className="space-y-2">{run.steps.map((step) => <li key={step.id} className="break-words text-sm"><span data-testid="topology-actual-method">{step.attribution.actualMethod?.toUpperCase() ?? t('notMeasured')}</span>: {step.reason === 'icmp_no_response' || step.attribution.requestedMethod === 'icmp' && step.state === 'timeout' ? t('noIcmpResponse') : step.state} · {step.attribution.family ?? t('unknown')} · {step.attribution.resolvedIp ?? t('unknown')} · {step.attribution.contextKey ?? t('unknown')} · {step.attribution.quality}</li>)}</ul>

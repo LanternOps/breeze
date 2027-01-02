@@ -17,7 +17,7 @@ const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef,
 const profileMocks = vi.hoisted(() => ({
   listProfiles: vi.fn(), getProfile: vi.fn(), createProfile: vi.fn(), updateProfile: vi.fn(),
   replaceProfileRows: vi.fn(), saveProfile: vi.fn(), cloneProfile: vi.fn(), writeRouteAudit: vi.fn(),
-  listAiModelChoices: vi.fn(),
+  listAiModelChoices: vi.fn(), listProfileOrganizations: vi.fn(),
 }));
 vi.mock('../services/billingProfileService', () => ({
   ...profileMocks,
@@ -571,5 +571,28 @@ describe('GET /ai-model-choices (#7608)', () => {
   it('is 403 for an org-scope token', async () => {
     authRef.current = { scope: 'organization', partnerId: null };
     expect((await billingProfilesRoutes.request('/ai-model-choices')).status).toBe(403);
+  });
+});
+
+describe('GET /:id/organizations', () => {
+  const ID = '33333333-3333-4333-8333-333333333333';
+  it('names the organizations that use the profile and counts them all, for the acting partner', async () => {
+    const usage = { organizations: [{ id: 'o1', name: 'Alpha' }], total: 2 };
+    profileMocks.listProfileOrganizations.mockResolvedValue(usage);
+    const res = await billingProfilesRoutes.request(`/${ID}/organizations`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(usage);
+    expect(profileMocks.listProfileOrganizations).toHaveBeenCalledWith(ID, '11111111-1111-4111-8111-111111111111');
+  });
+  it('is refused where archiving is, like the archive itself', async () => {
+    authRef.current!.partnerOrgAccess = 'selected';
+    expect((await billingProfilesRoutes.request(`/${ID}/organizations`)).status).toBe(403);
+    authRef.current!.partnerOrgAccess = 'all';
+    permsRef.current = { permissions: [] };
+    expect((await billingProfilesRoutes.request(`/${ID}/organizations`)).status).toBe(403);
+    expect(profileMocks.listProfileOrganizations).not.toHaveBeenCalled();
+  });
+  it('refuses an id that is not one', async () => {
+    expect((await billingProfilesRoutes.request('/nope/organizations')).status).toBe(400);
   });
 });

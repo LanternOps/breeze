@@ -246,7 +246,7 @@ describe('contract: suspendBitLocker is server-only (#12321)', () => {
   it('#13202: aiQueueCommand omits bitlockerSuspend from its options', () => {
     const text = files.find((f) => f.rel === 'apps/api/src/services/aiDispatch.ts')?.text ?? '';
     const body = functionBody(text, 'aiQueueCommand') ?? '';
-    expect(text).toMatch(/options: Omit<Parameters<typeof queueCommand>\[4\] & object, 'aiOrigin' \| 'bitlockerSuspend'>/);
+    expect(text).toMatch(/options: Omit<Parameters<typeof queueCommand>\[4\] & object, 'aiOrigin' \| 'bitlockerSuspend' \| 'preread'>/);
     expect(body).toMatch(/bitlockerSuspend: _serverOnly, \.\.\.forwarded/);
   });
 

@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { Link2, Plus, X } from 'lucide-react';
 import { ticketLinkLabel, type TicketLinkLabel, type TicketLinkType } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { handleActionError, ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { statusConfig, type TicketStatus } from './ticketConfig';
@@ -92,6 +94,7 @@ const SEARCH_RESULT_LIMIT = 10;
 
 export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite, embedded = false, onCountChange }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [links, setLinks] = useState<TicketLinkRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -350,16 +353,15 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
                     </span>
                   </span>
                 ) : (
-                  <a
-                    // The full-page view by id: the queue (`/tickets#<number>`) only holds
-                    // the open tab, so a resolved/closed counterpart would not be found.
-                    href={`/tickets/${encodeURIComponent(row.other.id)}`}
-                    className="flex min-w-0 flex-1 items-center gap-2 hover:underline"
-                    data-testid={`ticket-link-open-${row.id}`}
-                  >
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{row.other.ticketNumber}</span>
-                    <span className="truncate">{row.other.subject}</span>
-                  </a>
+                  // The full-page view by id: the queue (`/tickets#<number>`) only holds
+                  // the open tab, so a resolved/closed counterpart would not be found.
+                  <EntityLink
+                    kind="ticket"
+                    id={row.other.id}
+                    name={[row.other.ticketNumber, row.other.subject].filter(Boolean).join(' ')}
+                    className="flex-1"
+                    testId={`ticket-link-open-${row.id}`}
+                  />
                 )}
                 <span
                   className={cn(

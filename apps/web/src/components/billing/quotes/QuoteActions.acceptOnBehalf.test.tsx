@@ -416,3 +416,46 @@ describe('Accept on behalf', () => {
     });
   });
 });
+
+describe('Accept on behalf and work that is not saved', () => {
+  const draft = () => sent({ status: 'draft', sentAt: null });
+  const fill = () => {
+    fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
+    fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4711' } });
+  };
+  const cases = [
+    ['a save is under way', { savePending: true }, 'quote-send-saving-hint', /Saving changes/],
+    ['a field could not be saved', { unsavedFieldLabel: 'Terms' }, 'quote-send-unsaved-hint', /Terms/],
+  ] as const;
+
+  it.each(cases)('is held back while %s, and says why', (_when, props, hint, words) => {
+    render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} {...props} />);
+    expect(screen.getByTestId('quote-accept-on-behalf')).toBeDisabled();
+    expect(screen.getByTestId('quote-accept-on-behalf')).toHaveAccessibleDescription(words);
+    expect(screen.getByTestId(hint)).toBeVisible();
+  });
+
+  it.each(cases)('names itself in the hint for a person who may not send, while %s', (_when, props, hint) => {
+    perms.granted = ['quotes:read', 'quotes:accept'];
+    render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} {...props} />);
+    expect(screen.getByTestId(hint)).toHaveTextContent('Accept on behalf');
+    expect(screen.getByTestId(hint)).not.toHaveTextContent('Send');
+  });
+
+  it.each([...cases, ['the quote could not be read again', { stale: true }, '', /On hold/] as const])(
+    'asks again when the window is confirmed: nothing is sent when %s by then, and the text stays',
+    async (_when, props, _hint, words) => {
+      const view = render(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} />);
+      fill();
+      view.rerender(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} {...props} />);
+      fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(words) }));
+      expect(api.acceptQuoteOnBehalf).not.toHaveBeenCalled();
+      expect(screen.getByTestId('accept-on-behalf-reference')).toHaveValue('PO 4711');
+
+      view.rerender(<QuoteActions detail={draft()} variant="header" onChanged={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
+      await waitFor(() => expect(api.acceptQuoteOnBehalf).toHaveBeenCalledTimes(1));
+    },
+  );
+});

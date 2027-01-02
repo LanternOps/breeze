@@ -27,6 +27,22 @@ describe('OperatorTaskEvents', () => {
     expect(screen.getByTestId('task-event-3')).toHaveTextContent('detail 3');
   });
 
+  it('names the step of an event as the steps panel does, and an unknown one as sent', () => {
+    const [first, second] = events(2);
+    render(<OperatorTaskEvents workflowKey="identity_onboarding" events={[{ ...first!, stepKey: 'manual_work' }, { ...second!, stepKey: 'a_newer_step' }]} />);
+    expect(screen.getByTestId('task-event-1')).toHaveTextContent('Handover');
+    expect(screen.getByTestId('task-event-1')).not.toHaveTextContent('manual_work');
+    expect(screen.getByTestId('task-event-2')).toHaveTextContent('a_newer_step');
+  });
+
+  it.each([['investigate', 'Investigate'], ['execute', 'Execute'], ['observe', 'Observe'], ['verify', 'Verify']])(
+    'names the %s step of a service recovery',
+    (stepKey, words) => {
+      render(<OperatorTaskEvents workflowKey="service_recovery" events={[{ ...events(1)[0]!, stepKey }]} />);
+      expect(screen.getByText(words)).toBeInTheDocument();
+    },
+  );
+
   it('shows the most recent 200 and reveals the rest of what was fetched on "show all"', () => {
     render(<OperatorTaskEvents events={events(250)} />);
     expect(screen.getAllByTestId(/^task-event-\d+$/)).toHaveLength(200);

@@ -29,12 +29,13 @@ export function isAccountingProviderId(v: string): v is AccountingProviderId {
 }
 
 /** Per-provider UI treatment. Xero follows its app-certification rules
- *  (branded connect, confirmed disconnect); QuickBooks keeps the pre-W02
- *  unbranded, unconfirmed behaviour byte-for-byte. */
-export interface AccountingProviderUi { brandedConnect: boolean; confirmDisconnect: boolean }
+ *  (branded connect); QuickBooks keeps the unbranded button. Both ask before a
+ *  disconnect: `releasesOnDisconnect` = the connection is also removed on the
+ *  provider's side, which the question then says. */
+export interface AccountingProviderUi { brandedConnect: boolean; releasesOnDisconnect: boolean }
 export const ACCOUNTING_PROVIDER_UI: Record<AccountingProviderId, AccountingProviderUi> = {
-  quickbooks: { brandedConnect: false, confirmDisconnect: false },
-  xero: { brandedConnect: true, confirmDisconnect: true },
+  quickbooks: { brandedConnect: false, releasesOnDisconnect: false },
+  xero: { brandedConnect: true, releasesOnDisconnect: true },
 };
 
 /** Status responses from an API older than Xero W02 carry no `capabilities`

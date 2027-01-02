@@ -79,3 +79,24 @@ describe('PartnerNotificationsTab: saved channel secrets', () => {
     expect(screen.queryByTestId('partner-notifications-slack-webhook-remove')).toBeNull();
   });
 });
+
+describe('PartnerNotificationsTab: settings nothing uses', () => {
+  it('says that the sender, mail server and Slack settings are not used yet', () => {
+    render(<Harness initial={{}} onChange={vi.fn()} />);
+    expect(screen.getByTestId('partner-notifications-unused')).toHaveTextContent('not used yet');
+  });
+});
+
+describe('PartnerNotificationsTab: custom SMTP', () => {
+  it('tells "not set" from "no", and can be put back', () => {
+    const onChange = vi.fn();
+    render(<Harness initial={{}} onChange={onChange} />);
+    const select = screen.getByTestId('partner-notifications-use-custom-smtp');
+    expect(select).toHaveValue('');
+    fireEvent.change(select, { target: { value: 'no' } });
+    expect(onChange).toHaveBeenLastCalledWith({ useCustomSmtp: false });
+    expect(select).toHaveValue('no');
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onChange).toHaveBeenLastCalledWith({ useCustomSmtp: undefined });
+  });
+});

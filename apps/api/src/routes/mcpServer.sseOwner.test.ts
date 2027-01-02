@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const testState = vi.hoisted(() => ({
   scopes: ['ai:read'] as string[],
@@ -348,6 +348,58 @@ describe('legacy HTTP+SSE POST /message across API processes (#13656 W4e)', () =
     await reader.cancel();
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(testState.store.has(`${OWNER_KEY}${sessionId}`)).toBe(false);
+  });
+
+  describe('while the stream stays open (#14376)', () => {
+    // Only the 30 s keep-alive is faked; the stream's 100 ms delivery loop keeps real timers.
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('renews the owner record on every keep-alive, so it outlives its TTL', async () => {
+      testState.redis = fakeRedis();
+      testState.usesRedis = true;
+      const { reader, sessionId } = await openStream();
+      const key = `${OWNER_KEY}${sessionId}`;
+      void (async () => { while (!(await reader.read().catch(() => ({ done: true }))).done); })();
+
+      for (let tick = 0; tick < 3; tick++) {
+        testState.store.delete(key); // the TTL ran out between keep-alives
+        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.waitFor(() => expect(testState.store.has(key)).toBe(true));
+      }
+      expect(JSON.parse(testState.store.get(key)!)).toEqual({ instanceId: INSTANCE_ID, principalKey: 'key-1' });
+      // Another process still refuses this session by name.
+      expect(testState.redis.set).toHaveBeenLastCalledWith(key, expect.any(String), 'PX', 90_000);
+      await reader.cancel();
+    });
+
+    it('leaves no record when the stream closes while a renewal is in flight', async () => {
+      testState.redis = fakeRedis();
+      testState.usesRedis = true;
+      const { reader, sessionId } = await openStream();
+      const key = `${OWNER_KEY}${sessionId}`;
+      void (async () => { while (!(await reader.read().catch(() => ({ done: true }))).done); })();
+
+      let renewed = () => {};
+      testState.redis.set.mockImplementationOnce((k: string, v: string) => new Promise((resolve) => {
+        renewed = () => { testState.store.set(k, v); resolve('OK'); };
+      }));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await reader.cancel();
+      await vi.waitFor(() => expect(testState.store.has(key)).toBe(false));
+      renewed();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(testState.store.has(key)).toBe(false);
+    });
+
+    it('writes nothing to Redis on a keep-alive when Redis is not configured', async () => {
+      testState.redis = fakeRedis();
+      const { reader } = await openStream();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(testState.redis.set).not.toHaveBeenCalled();
+      expect(testState.redis.del).not.toHaveBeenCalled();
+      await reader.cancel();
+    });
   });
 
   it('keeps today\'s 202 for an own session when Redis is not configured', async () => {

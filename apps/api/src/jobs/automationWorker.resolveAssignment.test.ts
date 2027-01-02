@@ -1,6 +1,8 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
+// Whether the policy still applies is checked against Postgres (policyRemediationRunSweep.integration.test.ts).
+vi.mock('./policyRemediationRunSweep', () => ({ closeRemediationOutOfReach: vi.fn(async () => false) }));
 // Unit coverage for automationWorker's config-policy assignment device
 // resolution (#2286) — the automation-run sibling of the patch-scheduler
 // TOCTOU clamp added in PR #2285 (#2280 review). These tests prove the query

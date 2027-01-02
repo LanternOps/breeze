@@ -8,6 +8,8 @@ import {
   organizations,
 } from '../db/schema';
 import type { HelperPermissionLevel } from './helperToolFilter';
+import { assistRoleReadings } from './agentReportedDeviceRole';
+import { sqlRoleOsMatch } from './devicePolicySet';
 import { auditRefusedExecutionGroups } from './executionTargetGating';
 import { executionGroupsForDevice } from './executionGroupMembers';
 
@@ -41,7 +43,7 @@ export async function resolveHelperPermissionLevelForDevice(
   fallback: HelperPermissionLevel = DEFAULT_HELPER_PERMISSION_LEVEL,
 ): Promise<HelperPermissionLevel> {
   const [device] = await db
-    .select({ orgId: devices.orgId, siteId: devices.siteId })
+    .select({ orgId: devices.orgId, siteId: devices.siteId, deviceRole: devices.deviceRole, deviceRoleSource: devices.deviceRoleSource, osType: devices.osType })
     .from(devices)
     .where(eq(devices.id, deviceId))
     .limit(1);
@@ -96,11 +98,13 @@ export async function resolveHelperPermissionLevelForDevice(
     );
   }
 
-  const rows = await db
+  const candidateRows = await db
     .select({
       level: configPolicyAssignments.level,
       targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
     .from(configPolicyAssignments)
@@ -113,22 +117,24 @@ export async function resolveHelperPermissionLevelForDevice(
       ),
     )
     .where(and(eq(configurationPolicies.status, 'active'), or(...targetConditions)));
-
-  if (rows.length === 0) return fallback;
-
-  rows.sort((a, b) => {
+  const ceilingOnly = (row: (typeof candidateRows)[number]) =>
+    row.level === 'device_group' && !executionGroupKeys.has(row.targetId.toLowerCase());
+  candidateRows.sort((a, b) => {
     const levelDiff = (LEVEL_PRIORITY[b.level] ?? 0) - (LEVEL_PRIORITY[a.level] ?? 0);
     if (levelDiff !== 0) return levelDiff;
     return a.assignmentPriority - b.assignmentPriority;
   });
-
-  const ceilingOnly = (row: (typeof rows)[number]) =>
-    row.level === 'device_group' && !executionGroupKeys.has(row.targetId.toLowerCase());
-  const trusted = rows.find((row) => !ceilingOnly(row));
-  const trustedLevel = trusted ? deriveHelperPermissionLevelFromSettings(trusted.inlineSettings, fallback) : fallback;
-  const top = rows[0]!;
-  if (!ceilingOnly(top)) return trustedLevel;
-  return lowerHelperPermissionLevel(trustedLevel, deriveHelperPermissionLevelFromSettings(top.inlineSettings, trustedLevel));
+  const levelFor = (deviceRole: string): HelperPermissionLevel => {
+    // The assignment's role and OS filters, as for the helper settings the device is sent.
+    const rows = candidateRows.filter((row) => sqlRoleOsMatch(row, { deviceRole, osType: device.osType }));
+    const top = rows[0];
+    if (!top) return fallback;
+    const trusted = rows.find((row) => !ceilingOnly(row));
+    const trustedLevel = trusted ? deriveHelperPermissionLevelFromSettings(trusted.inlineSettings, fallback) : fallback;
+    if (!ceilingOnly(top)) return trustedLevel;
+    return lowerHelperPermissionLevel(trustedLevel, deriveHelperPermissionLevelFromSettings(top.inlineSettings, trustedLevel));
+  };
+  return assistRoleReadings(device).map(levelFor).reduce(lowerHelperPermissionLevel);
 }
 
 const HELPER_LEVEL_RANK: Record<HelperPermissionLevel, number> = { basic: 0, standard: 1, extended: 2 };

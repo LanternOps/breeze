@@ -88,6 +88,9 @@ export function projectDeviceEvent(row: DeviceEventRow) {
     resource: row.resource,
     initiatedBy: row.initiatedBy,
     errorMessage: row.errorMessage,
+    // Left out when there is none: two nulls on every row make the chat budget cut rows off a default page.
+    ...(row.correction ? { correction: row.correction } : {}),
+    ...(row.corrects ? { corrects: row.corrects } : {}),
   };
 }
 

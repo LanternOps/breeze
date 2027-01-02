@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
-import { devices, softwarePolicies, softwareRemediationRequests } from '../../db/schema';
+import { devices, softwarePolicies, softwareRemediationRequests, type SoftwareRemediationTitle } from '../../db/schema';
 import { consumeManualRemediationAuthorization } from '../../jobs/softwareRemediationWorker';
 import { pruneExpiredRemediationRequests } from '../../jobs/softwareRemediationRequestCleanup';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -63,11 +63,12 @@ async function seedOrgPolicy(orgId: string): Promise<string> {
   return row!.id;
 }
 
-async function seedRequest(fields: { orgId: string | null; partnerId: string | null; policyId: string; deviceId: string; consumed?: boolean; expiresAt?: Date }): Promise<string> {
+async function seedRequest(fields: { orgId: string | null; partnerId: string | null; policyId: string; deviceId: string; consumed?: boolean; expiresAt?: Date; titles?: SoftwareRemediationTitle[] }): Promise<string> {
   const [row] = await withDbAccessContext(SYSTEM_CTX, () =>
     db.insert(softwareRemediationRequests).values({
       orgId: fields.orgId, partnerId: fields.partnerId, policyId: fields.policyId, deviceId: fields.deviceId,
       requestedByUserId: null,
+      titles: fields.titles,
       expiresAt: fields.expiresAt ?? new Date(Date.now() + 60 * 60 * 1000),
       consumedAt: fields.consumed ? new Date() : null,
     }).returning({ id: softwareRemediationRequests.id }),
@@ -95,6 +96,47 @@ describe('software_remediation_requests — RLS + device-move + consume (#3553)'
 
     expect(visibleToA.map((r) => r.id)).toContain(requestId);
     expect(visibleToB).toHaveLength(0);
+  });
+
+  it('the titles of an order are read by its owner alone, and the consume hands them over once (#15436)', async () => {
+    const [partnerA, partnerB] = [await createPartner(), await createPartner()];
+    const [orgA, orgA2] = [await createOrganization({ partnerId: partnerA.id }), await createOrganization({ partnerId: partnerA.id })];
+    const siteA = await createSite({ orgId: orgA.id });
+    const deviceD = await seedDevice(orgA.id, siteA.id);
+    const policyP = await seedOrgPolicy(orgA.id);
+    const titles = [{ name: 'BitTorrent', vendor: null, version: '7' }];
+    const requestId = await seedRequest({ orgId: orgA.id, partnerId: null, policyId: policyP, deviceId: deviceD, titles });
+    const read = (context: DbAccessContext) => withDbAccessContext(context, () =>
+      db.select({ titles: softwareRemediationRequests.titles }).from(softwareRemediationRequests).where(eq(softwareRemediationRequests.id, requestId)));
+
+    expect(await read(partnerContext(partnerA.id, [orgA.id]))).toEqual([{ titles }]);
+    expect(await read(partnerContext(partnerA.id, [orgA2.id]))).toEqual([]);
+    expect(await read(partnerContext(partnerB.id, []))).toEqual([]);
+
+    const consume = () => withDbAccessContext(SYSTEM_CTX, () => consumeManualRemediationAuthorization({ manualRequestId: requestId, policyId: policyP, deviceId: deviceD }));
+    expect(await consume()).toMatchObject({ authorized: true, order: { titles, orderedAt: expect.any(Date) } });
+    expect(await consume()).toEqual({ authorized: false, requestedByUserId: null, order: null, alreadyUsed: true });
+  });
+
+  it('only a used order of this policy and device is "already used"; unknown, expired and of another device are not (#15436)', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const [deviceId, otherDevice] = [await seedDevice(org.id, site.id), await seedDevice(org.id, site.id)];
+    const [policyId, otherPolicy] = [await seedOrgPolicy(org.id), await seedOrgPolicy(org.id)];
+    const of = { orgId: org.id, partnerId: null, policyId, deviceId };
+    const used = await seedRequest({ ...of, consumed: true });
+    const usedAndExpired = await seedRequest({ ...of, consumed: true, expiresAt: new Date(Date.now() - 60_000) });
+    const expired = await seedRequest({ ...of, expiresAt: new Date(Date.now() - 60_000) });
+    const consume = (manualRequestId: string, over = {}) => withDbAccessContext(SYSTEM_CTX, () =>
+      consumeManualRemediationAuthorization({ manualRequestId, policyId, deviceId, ...over }));
+
+    for (const id of [used, usedAndExpired]) expect(await consume(id)).toMatchObject({ authorized: false, alreadyUsed: true });
+    const refused = { authorized: false, requestedByUserId: null, order: null };
+    expect(await consume(expired)).toEqual(refused);
+    expect(await consume(randomUUID())).toEqual(refused);
+    expect(await consume(used, { deviceId: otherDevice })).toEqual(refused);
+    expect(await consume(used, { policyId: otherPolicy })).toEqual(refused);
   });
 
   it('device-move invalidation: a request does NOT consume after its device leaves the policy\'s org', async () => {

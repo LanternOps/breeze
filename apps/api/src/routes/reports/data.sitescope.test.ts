@@ -18,7 +18,7 @@ vi.mock('../../db/schema', () => ({
     id: 'devices.id', orgId: 'devices.orgId', siteId: 'devices.siteId', status: 'devices.status',
     osType: 'devices.osType', agentVersion: 'devices.agentVersion', lastSeenAt: 'devices.lastSeenAt',
   },
-  deviceSoftware: {}, deviceMetrics: {}, deviceHardware: {}, alerts: {}, alertRules: {},
+  softwareInventory: {}, deviceMetrics: {}, deviceHardware: {}, alerts: {}, alertRules: {},
 }));
 
 vi.mock('../../middleware/auth', () => ({

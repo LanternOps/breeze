@@ -1,12 +1,21 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { usePermissions } from '../../lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { tabsInMode } from '../organizations/record/orgRecordTabs';
+import { flagCondition } from '../tickets/ticketsPageHash';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { PARTNER_WIDE, type MigrationWindow } from './ticketImportApi';
-import { Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { type LoadError } from '../shared/states/loadError';
+import { formatNumber } from '../../lib/i18n/format';
+import { ImportReadFailed, Panel, OrgName, buttonDanger, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * Migration windows on the import page (#8313 W6; spec 2026-10-19 §5.11;
@@ -16,9 +25,22 @@ import { Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriend
  * (step 8) reuses the summary table and the close button.
  */
 
+/**
+ * The organization's imported tickets, in every status and with the merged
+ * ones. They can be of other windows as well: the list has no filter for one
+ * window, so the link stands beside the counts and not on them.
+ */
+const IMPORTED_TICKETS_HASH = `tickets&tickets.status=all&tickets.merged=1&tickets.filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [flagCondition('imported')] }))}`;
+
 export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; nameOfOrg: (orgId: string) => string }) {
   const { t } = useTranslation('ticketImport');
+  const { can } = usePermissions();
+  // The tab the links open: a service management mode can take it away.
+  const mode = useOrgStore((s) => s.serviceManagementMode);
+  const ticketsTab = can('tickets', 'read') && tabsInMode(mode).includes('tickets');
+  const isLinked = (o: { orgId: string; ticketsImported: number }) => ticketsTab && o.ticketsImported > 0 && nameOfOrg(o.orgId) !== o.orgId;
   return (
+    <>
     <table className="w-full text-sm" data-testid={`ticket-import-window-summary-${win.id}`}>
       <thead className="text-left text-xs text-muted-foreground">
         <tr>
@@ -31,20 +53,32 @@ export function WindowSummaryTable({ win, nameOfOrg }: { win: MigrationWindow; n
       <tbody>
         {win.counts.orgs.map((o) => (
           <tr key={o.orgId} className="border-t">
-            <td className="py-1 pr-2">{nameOfOrg(o.orgId)}</td>
-            <td className="py-1 pr-2 text-right tabular-nums">{formatCount(o.ticketsImported)}</td>
-            <td className="py-1 pr-2 text-right tabular-nums">{formatCount(o.commentsImported)}</td>
-            <td className="py-1 text-right tabular-nums">{formatCount(o.attachmentsImported)}</td>
+            <td className="py-1 pr-2">
+              <OrgName orgId={o.orgId} nameOf={nameOfOrg} />
+              {isLinked(o) && (
+                <div>
+                  <EntityLink kind="org" id={o.orgId} name={t('windows.importedTicketsOf', { org: nameOfOrg(o.orgId) })} hash={IMPORTED_TICKETS_HASH}
+                    tone="muted" className="text-xs" testId={`ticket-import-window-org-tickets-${o.orgId}`} />
+                </div>
+              )}
+            </td>
+            <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.ticketsImported)}</td>
+            <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(o.commentsImported)}</td>
+            <td className="py-1 text-right tabular-nums">{formatNumber(o.attachmentsImported)}</td>
           </tr>
         ))}
         <tr className="border-t font-medium">
           <td className="py-1 pr-2">{t('windows.total')}</td>
-          <td className="py-1 pr-2 text-right tabular-nums" data-testid={`ticket-import-window-total-tickets-${win.id}`}>{formatCount(win.counts.ticketsImported)}</td>
-          <td className="py-1 pr-2 text-right tabular-nums">{formatCount(win.counts.commentsImported)}</td>
-          <td className="py-1 text-right tabular-nums">{formatCount(win.counts.attachmentsImported)}</td>
+          <td className="py-1 pr-2 text-right tabular-nums" data-testid={`ticket-import-window-total-tickets-${win.id}`}>{formatNumber(win.counts.ticketsImported)}</td>
+          <td className="py-1 pr-2 text-right tabular-nums">{formatNumber(win.counts.commentsImported)}</td>
+          <td className="py-1 text-right tabular-nums">{formatNumber(win.counts.attachmentsImported)}</td>
         </tr>
       </tbody>
     </table>
+    {win.counts.orgs.some(isLinked) && (
+      <p className="mt-1 text-xs text-muted-foreground" data-testid={`ticket-import-window-links-note-${win.id}`}>{t('windows.importedTicketsNote')}</p>
+    )}
+    </>
   );
 }
 
@@ -95,9 +129,11 @@ export function closedReasonLabel(t: ReturnType<typeof useTranslation>['t'], win
   return win.closedReason ? t(/* i18n-dynamic */ `windows.reason.${win.closedReason}`) : '';
 }
 
-export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, onChanged }: {
+export default function MigrationWindowList({ windows, loadError, onRetry, nameOfOrg, onChanged }: {
   windows: MigrationWindow[];
-  loadFailed: boolean;
+  loadError: LoadError | null;
+  /** Reads the windows again. */
+  onRetry: () => unknown;
   nameOfOrg: (orgId: string) => string;
   onChanged: () => void;
 }) {
@@ -107,8 +143,9 @@ export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, on
 
   return (
     <Panel title={t('windows.title')} testId="ticket-import-windows">
-      {loadFailed && <Notice tone="error" testId="ticket-import-windows-failed">{t('windows.loadFailed')}</Notice>}
-      {!loadFailed && sorted.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-windows-empty">{t('windows.empty')}</p>}
+      <StateRegion label={t('windows.title')} className="space-y-2">
+      {loadError && <ImportReadFailed error={loadError} message={t('windows.loadFailed')} onRetry={onRetry} testId="ticket-import-windows-failed" />}
+      {!loadError && sorted.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-windows-empty">{t('windows.empty')}</p>}
       {sorted.length > 0 && (
         <ul className="divide-y" data-testid="ticket-import-windows-list">
           {sorted.map((w) => (
@@ -125,9 +162,9 @@ export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, on
                       : t('windows.closedSummary', { opened: formatDateTime(w.openedAt), closed: formatDateTime(w.closedAt), reason: closedReasonLabel(t, w) })}
                     {' · '}
                     {t('windows.countsLine', {
-                      tickets: formatCount(w.counts.ticketsImported),
-                      comments: formatCount(w.counts.commentsImported),
-                      attachments: formatCount(w.counts.attachmentsImported),
+                      tickets: formatNumber(w.counts.ticketsImported),
+                      comments: formatNumber(w.counts.commentsImported),
+                      attachments: formatNumber(w.counts.attachmentsImported),
                     })}
                   </span>
                 </div>
@@ -144,6 +181,7 @@ export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, on
           ))}
         </ul>
       )}
+      </StateRegion>
     </Panel>
   );
 }

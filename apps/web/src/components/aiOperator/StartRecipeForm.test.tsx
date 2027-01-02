@@ -507,6 +507,26 @@ describe('StartRecipeForm — review-round regressions', () => {
 // W07 R2b (Task 17 case 1, the other direction): one component, one recipeKey
 // prop. The offboarding workflow renders none of onboarding's fields; the
 // onboarding direction is pinned in StartRecipeOnboardingFields.test.tsx.
+describe('StartRecipeForm — a contact without a name or an address', () => {
+  it('is listed in words, not by its id', async () => {
+    extra = (url) => (url.startsWith(`/orgs/organizations/${ORG}/contacts`)
+      ? json({ data: [{ id: HEIR, name: null, email: null, phone: null, siteId: null }], pagination: { total: 1 } })
+      : undefined);
+    draftResponse = () => json({ data: draft({ person: { resolved: null, candidates: [{ id: CAND_A, name: null, email: null }] } }) });
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
+    fireEvent.click(screen.getByTestId('start-recipe-inheritor-mode-contact'));
+    const select = await screen.findByTestId('start-recipe-inheritor-contact');
+    expect(await within(select).findByText('Contact without a name')).toHaveValue(HEIR);
+    fireEvent.click(screen.getByTestId('start-recipe-inheritor-mode-none'));
+    fireEvent.change(screen.getByTestId('start-recipe-person-hint'), { target: { value: 'Dana' } });
+    const pv = await preview();
+    expect(pv).toHaveTextContent('Contact without a name');
+    expect(pv).not.toHaveTextContent(CAND_A);
+    fireEvent.click(screen.getByTestId(`start-recipe-candidate-${CAND_A}`));
+    expect(screen.getByTestId('start-recipe-person')).toHaveTextContent('Contact without a name');
+  });
+});
+
 describe('StartRecipeForm — recipeKey selects the field set', () => {
   it('identity_offboarding renders no onboarding field', () => {
     render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);

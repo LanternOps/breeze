@@ -78,6 +78,10 @@ const metricNamesByType: Record<MetricType, Array<{ value: string; labelKey: str
   ]
 };
 
+/** The name a person reads for a metric that was queried. */
+export const metricLabelKey = (metricName: string): string =>
+  Object.values(metricNamesByType).flat().find(({ value }) => value === metricName)?.labelKey ?? metricName;
+
 const aggregationOptions = [
   { value: 'avg', labelKey: 'analytics.queryBuilder.aggregations.average' },
   { value: 'sum', labelKey: 'analytics.queryBuilder.aggregations.sum' },
@@ -100,6 +104,10 @@ const defaultState: QueryState = {
   aggregation: 'avg',
   timeRange: '24h'
 };
+
+/** A custom range runs only with both dates, start first (`YYYY-MM-DD` compares as a string). */
+const isMissingCustomDates = ({ timeRange, startDate, endDate }: QueryState): boolean =>
+  timeRange === 'custom' && (!startDate || !endDate || startDate > endDate);
 
 const getDateRange = (timeRange: QueryState['timeRange'], startDate?: string, endDate?: string) => {
   const now = new Date();
@@ -132,6 +140,7 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
   const [executing, setExecuting] = useState(false);
   const [error, setError] = useState<string>();
 
+  const missingDates = isMissingCustomDates(state);
   const metricOptions = useMemo(() => metricNamesByType[state.metricType], [state.metricType]);
 
   useEffect(() => {
@@ -149,6 +158,8 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
       setError(t('analytics.queryBuilder.errors.noDevicesSelected'));
       return;
     }
+
+    if (isMissingCustomDates(state)) return;
 
     setExecuting(true);
     setError(undefined);
@@ -172,14 +183,17 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
 
       if (!response.ok) {
         const detail = (await response.json().catch(() => null)) as { error?: unknown } | null;
-        throw new Error(typeof detail?.error === 'string' ? detail.error : `${response.status} ${response.statusText}`);
+        setError(typeof detail?.error === 'string' ? detail.error : t('analytics.queryBuilder.errors.failedToExecuteQuery'));
+        return;
       }
 
       const result = await response.json();
       const series: Array<Record<string, unknown>> = Array.isArray(result.series) ? result.series : [];
       onQueryResult?.({ query: state, interval, series: interval === 'day' ? toDateOnlyBuckets(series) : series });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('analytics.queryBuilder.errors.failedToExecuteQuery'));
+      // The browser's own words ("Failed to fetch") are for the console.
+      console.error('[QueryBuilder] the query failed', err);
+      setError(t('analytics.queryBuilder.errors.failedToExecuteQuery'));
     } finally {
       setExecuting(false);
     }
@@ -237,6 +251,7 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
         <label className="space-y-1 text-xs font-medium text-muted-foreground">
           {t('analytics.queryBuilder.labels.timeRange')}
           <select
+            data-testid="query-builder-time-range"
             value={state.timeRange}
             onChange={event => setState(prev => ({ ...prev, timeRange: event.target.value as QueryState['timeRange'] }))}
             className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -255,6 +270,7 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
             {t('analytics.queryBuilder.labels.startDate')}
             <input
               type="date"
+              data-testid="query-builder-start-date"
               value={state.startDate ?? ''}
               onChange={event => setState(prev => ({ ...prev, startDate: event.target.value }))}
               className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -264,12 +280,18 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
             {t('analytics.queryBuilder.labels.endDate')}
             <input
               type="date"
+              data-testid="query-builder-end-date"
               value={state.endDate ?? ''}
               onChange={event => setState(prev => ({ ...prev, endDate: event.target.value }))}
               className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </label>
         </div>
+      )}
+      {missingDates && (
+        <p className="mt-2 text-xs text-muted-foreground" role="status" data-testid="query-builder-dates-missing">
+          {t('analytics.queryBuilder.customRangeIncomplete')}
+        </p>
       )}
       {error && (
         <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -281,7 +303,8 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
           <button
             type="button"
             onClick={executeQuery}
-            disabled={executing}
+            data-testid="query-builder-run"
+            disabled={executing || missingDates}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {executing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}

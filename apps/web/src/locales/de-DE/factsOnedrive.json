@@ -1,0 +1,33 @@
+{
+  "family": "OneDrive",
+  "columns": {
+    "signedIn": "OneDrive-Anmeldung",
+    "filesOnDemandOn": "Dateien bei Bedarf",
+    "kfmRedirected": "Ordnersicherung",
+    "mountedCount": "Eingebundene Bibliotheken",
+    "entitledCount": "Zugewiesene Bibliotheken",
+    "driftCount": "Bibliotheksabweichungen",
+    "lastReportedAt": "Letzter OneDrive-Bericht"
+  },
+  "fields": {
+    "signedIn": "OneDrive-Anmeldung",
+    "filesOnDemandOn": "Dateien bei Bedarf",
+    "kfmRedirected": "Umgeleitete Ordner",
+    "mountedCount": "Eingebundene Bibliotheken",
+    "entitledCount": "Zugewiesene Bibliotheken",
+    "driftCount": "Bibliotheksabweichungen",
+    "lastReportedAt": "Letzter OneDrive-Bericht",
+    "kfmFolders": "Gefundene Ordner",
+    "kfmProtected": "Alle Ordner geschützt",
+    "reported": "OneDrive-Bericht"
+  },
+  "values": {
+    "on": "Ein",
+    "off": "Aus",
+    "yes": "Ja",
+    "no": "Nein",
+    "notReported": "Nicht gemeldet",
+    "unknown": "Unbekannt",
+    "noneReported": "Keine gemeldet"
+  }
+}

@@ -23,6 +23,8 @@ export class AiAgentsPage extends BasePage {
   flowNext = () => this.page.getByTestId('agent-create-flow-next');
   flowBack = () => this.page.getByTestId('agent-create-flow-back');
   flowCancel = () => this.page.getByTestId('agent-create-flow-cancel');
+  /** Cancel asks this first when the draft was changed. */
+  flowDiscardConfirm = () => this.page.getByTestId('agent-create-flow-discard-confirm');
   flowCreate = () => this.page.getByTestId('agent-create-flow-create');
   /** Vertical stepper circle for step `index` (0=purpose, 1=does, 2=safety, 3=review). */
   stepperStep = (index: number) => this.page.getByTestId(`setup-stepper-step-${index}`);

@@ -2,7 +2,7 @@ import {
   type EndpointChatDirection,
   type EndpointConversationStatus,
 } from '@breeze/shared';
-import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { runAction, type RunActionOptions } from './runAction';
 
 export type ChatStatus = EndpointConversationStatus;
@@ -92,16 +92,16 @@ export function mergeMessages(existing: ChatMessage[], incoming: ChatMessage[]):
 const BASE = '/endpoint-messages/conversations';
 
 /** GET /conversations?deviceId=: newest conversations for a device. */
-export async function listConversations(deviceId: string): Promise<ChatConversation[]> {
-  const response = await fetchWithAuth(`${BASE}?deviceId=${encodeURIComponent(deviceId)}`);
+export async function listConversations(deviceId: string, orgId?: string): Promise<ChatConversation[]> {
+  const response = await fetchForOrg(orgId, `${BASE}?deviceId=${encodeURIComponent(deviceId)}`);
   if (!response.ok) throw new Error(`chat_list_failed_${response.status}`);
   return ((await response.json()) as { conversations: ChatConversation[] }).conversations ?? [];
 }
 
 /** GET /conversations/:id?since=: the conversation plus messages created after `since`. */
-export async function getConversation(id: string, since?: string): Promise<ChatSnapshot> {
+export async function getConversation(id: string, since?: string, orgId?: string): Promise<ChatSnapshot> {
   const qs = since ? `?since=${encodeURIComponent(since)}` : '';
-  const response = await fetchWithAuth(`${BASE}/${encodeURIComponent(id)}${qs}`);
+  const response = await fetchForOrg(orgId, `${BASE}/${encodeURIComponent(id)}${qs}`);
   if (!response.ok) throw new ChatReadError(response.status);
   return (await response.json()) as ChatSnapshot;
 }
@@ -116,11 +116,12 @@ export function sendChatMessage(
   conversationId: string,
   input: { messageId: string; body: string },
   opts: MutationOptions<{ message: ChatMessage }>,
+  orgId?: string,
 ): Promise<{ message: ChatMessage }> {
   return runAction<{ message: ChatMessage }>({
     ...opts,
     request: () =>
-      fetchWithAuth(`${BASE}/${encodeURIComponent(conversationId)}/messages`, {
+      fetchForOrg(orgId, `${BASE}/${encodeURIComponent(conversationId)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
@@ -132,10 +133,11 @@ export function sendChatMessage(
 export function closeConversation(
   conversationId: string,
   opts: MutationOptions<ChatCloseResponse>,
+  orgId?: string,
 ): Promise<ChatCloseResponse> {
   return runAction<ChatCloseResponse>({
     ...opts,
-    request: () => fetchWithAuth(`${BASE}/${encodeURIComponent(conversationId)}/close`, { method: 'POST' }),
+    request: () => fetchForOrg(orgId, `${BASE}/${encodeURIComponent(conversationId)}/close`, { method: 'POST' }),
   });
 }
 

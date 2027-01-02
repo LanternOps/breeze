@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { minutesText } from './durationUnits';
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
 import { BACKUP_HIGH_READINESS_THRESHOLD, BACKUP_LOW_READINESS_THRESHOLD } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import '../../lib/i18n';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
+import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
 
 type RiskFactor = {
   code: string;
@@ -18,6 +25,7 @@ type RiskFactor = {
 type DeviceReadiness = {
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   readinessScore: number;
   estimatedRtoMinutes?: number | null;
   estimatedRpoMinutes?: number | null;
@@ -28,6 +36,7 @@ type Verification = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   verificationType: string;
   status: string;
   startedAt: string;
@@ -37,6 +46,8 @@ type Verification = {
 };
 
 type FleetHealth = {
+  /** A read behind these figures failed, so they may understate the real state. */
+  readFailed?: boolean;
   verification?: {
     total?: number;
     passedLast24h?: number;
@@ -51,56 +62,156 @@ type FleetHealth = {
     lowReadinessCount?: number;
     criticalDevicesAtRisk?: number;
   };
-  escalations?: {
-    verificationFailures?: number;
-    criticalVerificationFailures?: number;
-  };
 };
 
 function readinessColor(score: number): string {
-  if (score >= BACKUP_HIGH_READINESS_THRESHOLD) return 'text-success';
-  if (score >= BACKUP_LOW_READINESS_THRESHOLD) return 'text-warning';
+  if (score >= BACKUP_HIGH_READINESS_THRESHOLD) return 'text-success-ink';
+  if (score >= BACKUP_LOW_READINESS_THRESHOLD) return 'text-warning-ink';
   return 'text-destructive';
 }
 
-function formatMinutes(minutes?: number | null): string {
-  if (minutes == null || !Number.isFinite(minutes)) return '--';
-  if (minutes < 60) return `${Math.round(minutes)}m`;
-  const hours = Math.floor(minutes / 60);
-  const remainder = Math.round(minutes % 60);
-  return remainder > 0 ? `${hours}h ${remainder}m` : `${hours}h`;
+const isMinutes = (value?: number | null): value is number => value != null && Number.isFinite(value);
+
+const deviceNameOf = (row: Pick<DeviceReadiness, 'deviceId' | 'deviceName'>) => row.deviceName ?? row.deviceId.slice(0, 8);
+
+function RowDevice({ row }: { row: Pick<DeviceReadiness, 'deviceId' | 'deviceName' | 'deviceHostname'> }) {
+  return <DeviceCell device={{ id: row.deviceId, name: deviceNameOf(row), hostname: row.deviceHostname }} showOrg={false} />;
 }
 
-function formatTime(iso?: string | null): string {
-  return formatUserDateTime(iso, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const FAILURE_COLUMN_IDS = ['device', 'type', 'started', 'filesOk', 'filesFailed', 'reason'];
+const reasonOf = (check: Verification) => (typeof check.details?.reason === 'string' ? check.details.reason.trim() : '') || null;
+
+/** `limitText` when the server cut the list: an order of a part would put the wrong check first. */
+function failureColumnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn<Verification>[] {
+  const sortable = (key: string) => (limitText ? { sortDisabledReason: limitText } : { sortKey: key });
+  const typeOf = (check: Verification) =>
+    t(/* i18n-dynamic */ `verificationTypes.${check.verificationType}`, { defaultValue: check.verificationType.replace(/_/g, ' ') });
+  return [
+    {
+      id: 'device', label: t('backupVerificationOverview.device'), ...sortable('device'), locked: true, card: 'title',
+      exportValue: deviceNameOf, cell: (check) => <RowDevice row={check} />,
+    },
+    { id: 'type', label: t('backupVerificationOverview.type'), ...sortable('type'), exportValue: typeOf, cell: typeOf },
+    {
+      id: 'started', label: t('backupVerificationOverview.started'), ...sortable('started'),
+      exportValue: (check) => Date.parse(check.startedAt) || null,
+      cell: (check) => formatUserDateTime(check.startedAt, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    },
+    {
+      id: 'filesOk', label: t('backupVerificationOverview.filesOk'), ...sortable('filesOk'), align: 'right',
+      exportValue: (check) => check.filesVerified, cell: (check) => <span className="text-success-ink">{formatNumber(check.filesVerified)}</span>,
+    },
+    {
+      id: 'filesFailed', label: t('backupVerificationOverview.filesFailed'), ...sortable('filesFailed'), align: 'right',
+      exportValue: (check) => check.filesFailed, cell: (check) => <span className="text-destructive">{formatNumber(check.filesFailed)}</span>,
+    },
+    {
+      id: 'reason', label: t('backupVerificationOverview.reason'), ...sortable('reason'), exportValue: reasonOf,
+      cell: (check) => (
+        <div className="max-w-md break-words text-muted-foreground">
+          {reasonOf(check) ?? <MissingValue reason="notReported" />}
+          <BackupErrorDetail detail={check.details?.errorDetail} />
+        </div>
+      ),
+    },
+  ];
+}
+
+const READINESS_COLUMN_IDS = ['device', 'score', 'rto', 'rpo', 'risks'];
+
+function readinessColumnsOf(t: TFunction<'backup'>): ListColumn<DeviceReadiness>[] {
+  const minutes = (value?: number | null) => (isMinutes(value) ? minutesText(value) : <MissingValue reason="notReported" />);
+  return [
+    {
+      id: 'device', label: t('backupVerificationOverview.device'), sortKey: 'device', locked: true, card: 'title',
+      exportValue: deviceNameOf, cell: (device) => <RowDevice row={device} />,
+    },
+    {
+      id: 'score', label: t('backupVerificationOverview.score'), sortKey: 'score', align: 'right',
+      exportValue: (device) => device.readinessScore,
+      cell: (device) => <span className={cn('font-semibold', readinessColor(device.readinessScore))}>{device.readinessScore}</span>,
+    },
+    {
+      id: 'rto', label: t('backupVerificationOverview.estRto'), sortKey: 'rto', align: 'right',
+      exportValue: (device) => (isMinutes(device.estimatedRtoMinutes) ? device.estimatedRtoMinutes : null), cell: (device) => minutes(device.estimatedRtoMinutes),
+    },
+    {
+      id: 'rpo', label: t('backupVerificationOverview.estRpo'), sortKey: 'rpo', align: 'right',
+      exportValue: (device) => (isMinutes(device.estimatedRpoMinutes) ? device.estimatedRpoMinutes : null), cell: (device) => minutes(device.estimatedRpoMinutes),
+    },
+    {
+      id: 'risks', label: t('backupVerificationOverview.riskFactors'), sortKey: 'risks', align: 'right',
+      exportValue: (device) => device.riskFactors.length, cell: (device) => formatNumber(device.riskFactors.length),
+    },
+  ];
+}
+
+/** A tile's number leads to the list below, but only when that list shows exactly the rows it counts. */
+function CountToList({ count, rows, list, children }: {
+  /** Null when it is not known. */
+  count: number | null; rows: number; list: RefObject<HTMLDivElement | null>; children: ReactNode;
+}) {
+  const { t } = useTranslation('backup');
+  if (count === null || count === 0 || count !== rows) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      aria-label={t('backupVerificationOverview.showList', { count })}
+      onClick={() => {
+        if (!list.current) return;
+        list.current.focus({ preventScroll: true });
+        scrollWithinNearest(list.current, { block: 'start', behavior: 'smooth' });
+      }}
+      className="underline decoration-border underline-offset-4 hover:decoration-current"
+    >
+      {children}
+    </button>
+  );
 }
 
 export default function BackupVerificationOverview() {
   const { t } = useTranslation('backup');
   const [health, setHealth] = useState<FleetHealth | null>(null);
   const [devices, setDevices] = useState<DeviceReadiness[]>([]);
+  // Failed and partial checks that no later passed check replaced; the API decides which.
   const [failures, setFailures] = useState<Verification[]>([]);
+  /** Null when the server did not count them: what it sent may be a part. */
+  const [failureTotal, setFailureTotal] = useState<number | null>(null);
+  const [hasPassed, setHasPassed] = useState(false);
+  const [listReadFailed, setListReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const failureList = useRef<HTMLDivElement>(null);
+  const lowList = useRef<HTMLDivElement>(null);
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       setError(undefined);
 
-      const [healthRes, readinessRes, verificationsRes] = await Promise.all([
+      let incomplete = false;
+      const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number | null }> => {
+        const response = await fetchWithAuth(`/backup/verifications?${query}&limit=50`);
+        if (!response.ok) throw new Error('Failed to load verification history');
+        const payload = await response.json();
+        if (payload?.readFailed === true) incomplete = true;
+        const rows: Verification[] = (Array.isArray(payload?.data) ? payload.data : [])
+          .filter((v: Verification) => v.details?.simulated !== true);
+        return { rows, total: typeof payload?.total === 'number' ? payload.total : null };
+      };
+
+      const [healthRes, readinessRes, current, passed] = await Promise.all([
         fetchWithAuth('/backup/health'),
         fetchWithAuth('/backup/recovery-readiness'),
-        fetchWithAuth('/backup/verifications?limit=50')
+        readChecks('currentFailures=true'),
+        readChecks('status=passed'),
       ]);
 
       if (!healthRes.ok) throw new Error('Failed to load fleet health data');
       if (!readinessRes.ok) throw new Error('Failed to load readiness data');
-      if (!verificationsRes.ok) throw new Error('Failed to load verification history');
 
       const healthPayload = await healthRes.json();
       const readinessPayload = await readinessRes.json();
-      const verificationsPayload = await verificationsRes.json();
 
       const healthData = healthPayload?.data ?? healthPayload ?? {};
       setHealth(healthData);
@@ -114,14 +225,10 @@ export default function BackupVerificationOverview() {
             : [];
       setDevices(readinessData);
 
-      const rawVerifications: Verification[] = Array.isArray(verificationsPayload?.data)
-        ? verificationsPayload.data
-        : Array.isArray(verificationsPayload)
-          ? verificationsPayload
-          : [];
-      setFailures(
-        rawVerifications.filter((v) => v.status === 'failed' && v.details?.simulated !== true)
-      );
+      setFailures(current.rows);
+      setFailureTotal(current.total);
+      setHasPassed(passed.rows.length > 0);
+      setListReadFailed(incomplete || current.total === null || readinessPayload?.data?.readFailed === true);
     } catch (err) {
       console.error('[BackupVerificationOverview] fetchData:', err);
       setError(friendlyFetchError(err));
@@ -133,6 +240,13 @@ export default function BackupVerificationOverview() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const limitText = failureTotal === null
+    ? t('backupVerificationOverview.failuresIncomplete')
+    : failureTotal > failures.length
+      ? t('backupVerificationOverview.failuresLimit', { count: failures.length, total: formatNumber(failureTotal) }) : null;
+  const failureColumns = useMemo(() => failureColumnsOf(t, limitText), [t, limitText]);
+  const readinessColumns = useMemo(() => readinessColumnsOf(t), [t]);
 
   if (loading) {
     return (
@@ -147,15 +261,7 @@ export default function BackupVerificationOverview() {
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('backupVerificationOverview.tryAgain')} </button>
-      </div>
+      <ErrorState testId="verification-overview-error" message={error} onRetry={fetchData} />
     );
   }
 
@@ -164,7 +270,11 @@ export default function BackupVerificationOverview() {
   const hasReadinessData = devices.length > 0;
   const highReadiness = devices.filter((device) => device.readinessScore >= BACKUP_HIGH_READINESS_THRESHOLD).length;
   const lowReadiness = health?.readiness?.lowReadinessCount ?? 0;
-  const recentFailures = health?.escalations?.verificationFailures ?? failures.length;
+  const readFailed = health?.readFailed === true || listReadFailed;
+  // A count from a failed read can only be too low, so a zero says nothing.
+  const countOrUnknown = (value: number) => (readFailed && value === 0 ? '--' : value);
+  // Asked only when no failure is current.
+  const verificationState = readFailed ? 'unknown' : hasPassed ? 'passing' : 'never';
   // Same band the API counts for the Low Readiness tile, so the tile and this
   // table always agree. A device with no restore test tops out at 80 (#7328):
   // not high, but not low either, so it does not belong here.
@@ -174,6 +284,10 @@ export default function BackupVerificationOverview() {
 
   return (
     <div className="space-y-6">
+      {readFailed && (
+        <ErrorState testId="verification-unknown" title={t('backupVerificationOverview.healthUnknown')} onRetry={fetchData} />
+      )}
+
       {/* Fleet readiness summary */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -198,7 +312,7 @@ export default function BackupVerificationOverview() {
             <CheckCircle2 className="h-4 w-4" />
             {t('backupVerificationOverview.highReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-success">{highReadiness}</span>
+            <span className="text-2xl font-semibold text-success-ink" data-testid="verification-high-readiness">{countOrUnknown(highReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -206,7 +320,9 @@ export default function BackupVerificationOverview() {
             <AlertTriangle className="h-4 w-4" />
             {t('backupVerificationOverview.lowReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-warning">{lowReadiness}</span>
+            <span className="text-2xl font-semibold text-warning-ink" data-testid="verification-low-readiness">
+              <CountToList count={lowReadiness} rows={lowDevices.length} list={lowList}>{countOrUnknown(lowReadiness)}</CountToList>
+            </span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -214,95 +330,71 @@ export default function BackupVerificationOverview() {
             <Clock className="h-4 w-4" />
             {t('backupVerificationOverview.recentFailures')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-destructive">{recentFailures}</span>
+            <span className="text-2xl font-semibold text-destructive" data-testid="verification-recent-failures">
+              <CountToList count={failureTotal} rows={failures.length} list={failureList}>{failureTotal === null ? '--' : countOrUnknown(failureTotal)}</CountToList>
+            </span>
           </div>
         </div>
       </div>
 
       {/* Recent failures table */}
-      <div className="rounded-lg border bg-card p-5 shadow-xs">
+      <div ref={failureList} tabIndex={-1} className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.recentFailures')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.failedVerificationChecksAcrossAllDevices')}</p>
-        {failures.length === 0 ? (
-          <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            {t('backupVerificationOverview.noFailedVerificationsAllChecksPassing')} </div>
+        {failures.length === 0 ? verificationState === 'unknown' ? null : (
+          <div
+            data-testid={`verification-${verificationState}`}
+            className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground"
+          >
+            {verificationState === 'passing'
+              ? t('backupVerificationOverview.noFailedVerificationsAllChecksPassing')
+              : t('backupVerificationOverview.neverVerified')}
+          </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.device')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.type')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.started')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.filesOk')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.filesFailed')}</th>
-                  <th className="pb-2">{t('backupVerificationOverview.reason')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {failures.map((v) => (
-                  <tr key={v.id} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8) }} showOrg={false} />
-                    </td>
-                    <td className="py-2 pr-4 capitalize text-muted-foreground">
-                      {v.verificationType.replace(/_/g, ' ')}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{formatTime(v.startedAt)}</td>
-                    <td className="py-2 pr-4 text-success">{v.filesVerified}</td>
-                    <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
-                    <td className="py-2 text-muted-foreground">
-                      {typeof v.details?.reason === 'string' && v.details.reason.trim() ? v.details.reason.trim() : '--'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <ObjectList<Verification>
+              listId="backup-verification-failures"
+              hashPrefix="failures"
+              label={t('backupVerificationOverview.recentFailures')}
+              object={t('backupVerificationOverview.failedChecks')}
+              columns={failureColumns}
+              defaultColumns={FAILURE_COLUMN_IDS}
+              source={{ kind: 'static', rows: failures }}
+              getRowId={(check) => check.id}
+              getRowLabel={deviceNameOf}
+              rowSelection={false}
+              sortAllowed={() => limitText === null}
+              testId="verification-failures"
+            />
+            {limitText && <p className="mt-3 text-xs text-muted-foreground" data-testid="verification-failures-shown">{limitText}</p>}
           </div>
         )}
       </div>
 
       {/* Low readiness devices table */}
-      <div data-testid="low-readiness-devices" className="rounded-lg border bg-card p-5 shadow-xs">
+      <div ref={lowList} tabIndex={-1} data-testid="low-readiness-devices" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.lowReadinessDevices')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.lowReadinessDevicesDescription', { threshold: BACKUP_LOW_READINESS_THRESHOLD })}</p>
-        {lowDevices.length === 0 ? (
+        {lowDevices.length === 0 ? readFailed ? null : (
           <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
             {hasReadinessData
               ? t('backupVerificationOverview.allDevicesMeetTheReadinessThreshold')
               : t('backupVerificationOverview.noDevicesScoredYet')} </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.device')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.score')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.estRto')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.estRpo')}</th>
-                  <th className="pb-2">{t('backupVerificationOverview.riskFactors')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lowDevices.map((d) => (
-                  <tr key={d.deviceId} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: d.deviceId, name: d.deviceName ?? d.deviceId.slice(0, 8) }} showOrg={false} />
-                    </td>
-                    <td className={cn('py-2 pr-4 font-semibold', readinessColor(d.readinessScore))}>
-                      {d.readinessScore}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatMinutes(d.estimatedRtoMinutes)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatMinutes(d.estimatedRpoMinutes)}
-                    </td>
-                    <td className="py-2 text-muted-foreground">{d.riskFactors.length}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <ObjectList<DeviceReadiness>
+              listId="backup-low-readiness"
+              hashPrefix="readiness"
+              label={t('backupVerificationOverview.lowReadinessDevices')}
+              object={t('backupVerificationOverview.lowReadinessDevices')}
+              columns={readinessColumns}
+              defaultColumns={READINESS_COLUMN_IDS}
+              source={{ kind: 'static', rows: lowDevices }}
+              getRowId={(device) => device.deviceId}
+              getRowLabel={deviceNameOf}
+              rowSelection={false}
+              testId="low-readiness"
+            />
           </div>
         )}
       </div>

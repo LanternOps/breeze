@@ -184,6 +184,30 @@ func lockSeedFile(root *os.Root, name string) (func(), error) {
 
 var seedParentFreeSpace extsort.FreeSpace
 var checkSeedSpace = seedinventory.CheckStateSpace
+var syncSeedFile = (*os.File).Sync
+
+var errDamagedRecord = errors.New("damaged seed state record")
+
+// readSeedRecord reads one of our own records. A power cut can leave it empty,
+// cut off or full of zero bytes, and it must not end every later run. Warn
+// and return errDamagedRecord, so that the caller goes on without the record.
+// A file that cannot be read stays an error of the run.
+func readSeedRecord(dir *os.Root, name string, decode func([]byte) error) error {
+	if exists, err := stateFileExists(dir, name); err != nil {
+		return err
+	} else if !exists {
+		return os.ErrNotExist
+	}
+	data, err := securefs.ReadRegularInRoot(dir, name)
+	if err != nil {
+		return err
+	}
+	if err := decode(data); err != nil {
+		log.Warn("a saved backup state file is damaged, continuing without it", "path", filepath.Join(dir.Name(), name), "error", err)
+		return errDamagedRecord
+	}
+	return nil
+}
 
 // Install a complete record in the same pinned directory. Only remove
 // temporary files we created. The caller checks any stale or final entry.
@@ -192,6 +216,10 @@ func writeSeedRecord(dir *os.Root, tmp, name string, value any, syncFile bool) e
 	if err != nil {
 		return err
 	}
+	return writeSeedBytes(dir, tmp, name, data, syncFile)
+}
+
+func writeSeedBytes(dir *os.Root, tmp, name string, data []byte, syncFile bool) error {
 	if err := checkSeedSpace(dir, uint64(len(data))); err != nil {
 		return err
 	}
@@ -201,7 +229,7 @@ func writeSeedRecord(dir *os.Root, tmp, name string, value any, syncFile bool) e
 	}
 	_, err = f.Write(data)
 	if err == nil && syncFile {
-		err = f.Sync()
+		err = syncSeedFile(f)
 	}
 	err = errors.Join(err, f.Close())
 	if err == nil {

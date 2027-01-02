@@ -73,9 +73,9 @@ interface ApiResponse {
 
 // ─── Fetch logic ─────────────────────────────────────────────────────────────
 
-async function doFetch(): Promise<TicketConfig | null> {
+async function doFetch(send: (path: string) => Promise<Response>): Promise<TicketConfig | null> {
   try {
-    const response = await fetchWithAuth('/ticket-config');
+    const response = await send('/ticket-config');
     if (!response.ok) {
       return null;
     }
@@ -106,13 +106,16 @@ async function doFetch(): Promise<TicketConfig | null> {
  * back to static config.
  *
  * Failed fetches are not cached — the next call retries automatically.
+ *
+ * `send`: how a part of a record asks, for the record's organization. The answer
+ * is the partner's whatever organization is named, so all callers share one cache.
  */
-export async function fetchTicketConfig(): Promise<TicketConfig | null> {
+export async function fetchTicketConfig(send: (path: string) => Promise<Response> = fetchWithAuth): Promise<TicketConfig | null> {
   if (cachedPromise !== null) {
     return cachedPromise;
   }
 
-  const promise = doFetch().then((result) => {
+  const promise = doFetch(send).then((result) => {
     // If the fetch failed, clear the cache so the next caller retries.
     if (result === null) {
       cachedPromise = null;

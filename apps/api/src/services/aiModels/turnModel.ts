@@ -78,7 +78,7 @@ export async function describeTurnModel(
  * outside any request (W03 settlement does the same). Throws on failure; the
  * caller reports it and never fails the turn on it.
  */
-export async function persistLastTurnModel(input: { orgId: string; sessionId: string; turnModel: AiTurnModel }): Promise<void> {
+export async function persistLastTurnModel(input: { orgId: string; sessionId: string; turnModel: AiTurnModel | null }): Promise<void> {
   await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     await db.update(aiSessions)
       .set({ lastTurnModel: input.turnModel })

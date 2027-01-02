@@ -1,0 +1,20 @@
+{
+  // Integration tests, first letters a to i.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-integration-1.tsbuildinfo" },
+  "include": [
+    "src/__tests__/integration/a*.test.ts", "src/__tests__/integration/a*/**/*.test.ts",
+    "src/__tests__/integration/b*.test.ts", "src/__tests__/integration/b*/**/*.test.ts",
+    "src/__tests__/integration/c*.test.ts", "src/__tests__/integration/c*/**/*.test.ts",
+    "src/__tests__/integration/d*.test.ts", "src/__tests__/integration/d*/**/*.test.ts",
+    "src/__tests__/integration/e*.test.ts", "src/__tests__/integration/e*/**/*.test.ts",
+    "src/__tests__/integration/f*.test.ts", "src/__tests__/integration/f*/**/*.test.ts",
+    "src/__tests__/integration/g*.test.ts", "src/__tests__/integration/g*/**/*.test.ts",
+    "src/__tests__/integration/h*.test.ts", "src/__tests__/integration/h*/**/*.test.ts",
+    "src/__tests__/integration/i*.test.ts", "src/__tests__/integration/i*/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

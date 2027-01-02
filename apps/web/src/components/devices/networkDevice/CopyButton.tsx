@@ -17,12 +17,15 @@ export function CopyButton({
   label,
   testId,
   onCopied,
+  onFailed,
   compact = false,
 }: {
   value: string;
   label: string;
   testId: string;
   onCopied?: (message: string) => void;
+  /** Nothing was copied: the browser refused, or has no clipboard here. */
+  onFailed?: () => void;
   /**
    * Confirm with the icon alone at a fixed 24px size, and announce through a
    * status region: in a dense one-line row (the device header facts) the
@@ -39,11 +42,15 @@ export function CopyButton({
   }, []);
 
   const handleCopy = async () => {
-    if (!navigator.clipboard?.writeText) return;
+    if (!navigator.clipboard?.writeText) {
+      onFailed?.();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(value);
     } catch {
-      // Denied or unavailable — say nothing rather than claim a copy.
+      // Denied or unavailable — never claim a copy.
+      onFailed?.();
       return;
     }
     setCopied(true);

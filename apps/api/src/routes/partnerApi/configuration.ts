@@ -147,6 +147,7 @@ const CONFIGURATION_FAILURE = {
   'configuration-assignments': 'Partner configuration assignment export failed.',
   scripts: 'Partner script export failed.',
   automations: 'Partner automation export failed.',
+  flows: 'Partner flow export failed.',
   'backup-configurations': 'Partner backup configuration export failed.',
   'custom-fields': 'Partner custom field export failed.',
   'custom-field-values': 'Partner custom field value export failed.',
@@ -158,7 +159,7 @@ function uuidArray(values: readonly string[]): SQL {
     : sql`ARRAY[${sql.join(values.map((value) => sql`${value}::uuid`), sql`, `)}]`;
 }
 
-function effectiveOrganizations(
+export function effectiveOrganizations(
   principal: PartnerApiPrincipalContext,
   query: ExportQueryInput,
   resource: keyof typeof CONFIGURATION_FAILURE,
@@ -527,7 +528,14 @@ function sourceQuery(resource: PartnerExportResource, principal: PartnerApiPrinc
   }
 }
 
-async function exportResource(c: Context, resource: keyof typeof CONFIGURATION_FAILURE, schema: { parse(value: unknown): unknown }) {
+export type ConfigurationSource = (principal: PartnerApiPrincipalContext, query: ExportQueryInput) => SQL;
+
+export async function exportResource(
+  c: Context,
+  resource: keyof typeof CONFIGURATION_FAILURE,
+  schema: { parse(value: unknown): unknown },
+  source: ConfigurationSource = (principal, query) => sourceQuery(resource, principal, query),
+) {
   const principal = c.get('partnerApiPrincipal') as PartnerApiPrincipalContext;
   const parsed = parseExportQuery(c, resource, principal);
   if (parsed instanceof Response) return parsed;
@@ -537,7 +545,7 @@ async function exportResource(c: Context, resource: keyof typeof CONFIGURATION_F
     bindPartnerExportSnapshot(parsed, snapshotAt);
     const rows = orgIds.length === 0
       ? []
-      : await db.execute<DesiredConfigurationRow>(pageQuery(sourceQuery(resource, principal, parsed), parsed));
+      : await db.execute<DesiredConfigurationRow>(pageQuery(source(principal, parsed), parsed));
     const normalizedRows = rows.map((row) => {
       const normalized = normalizeSourceRow<DesiredConfigurationRow>(row);
       if (resource !== 'configuration-policies') {

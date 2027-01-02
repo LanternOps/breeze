@@ -13,7 +13,13 @@
  */
 import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import type { BackupHealth, ExternalBackupStatus } from '@breeze/shared';
+import {
+  BACKUP_HEALTH_CURSOR_MISMATCH,
+  type BackupHealth,
+  type BackupHealthDevicesPage,
+  type BackupHealthOrder,
+  type ExternalBackupStatus,
+} from '@breeze/shared';
 
 import { zValidator } from '../../lib/validation';
 import { db } from '../../db';
@@ -22,10 +28,12 @@ import { requirePermission } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   listBackupHealthRows,
+  listOrderedBackupHealth,
   summarizeBackupHealth,
   type BackupHealthListOptions,
 } from '../../services/backupHealthReadModel';
-import { BACKUP_HEALTH_DEFAULT_LIMIT } from '../../services/backupHealthCursor';
+import { BACKUP_HEALTH_DEFAULT_LIMIT, cursorHasFilter } from '../../services/backupHealthCursor';
+import { decodeOrderedCursor, isOrderedCursor } from '../../services/backupHealthOrder';
 import { getBackupProvider, isBackupProviderKey } from '../../services/backupProviders/registry';
 import { emptyBackupHealthSummary } from '../../services/backupHealthRows';
 import { backupHealthDevicesQuerySchema } from './schemas';
@@ -75,14 +83,38 @@ backupHealthRoutes.get(
 
     const siteIds = callerAllowedSiteIds(auth, c);
     const summary = emptyBackupHealthSummary();
+    const byBar = {
+      lastStatus: query.lastStatus as ExternalBackupStatus[] | undefined,
+      recency: query.recency,
+    };
+    const orderedBy: BackupHealthOrder | undefined = query.sort && { sort: query.sort, order: query.order ?? 'asc' };
+
+    // The sign for the page that this server knows `lastStatus` and `recency`. An answer without `sort` stays as it was.
+    const barFilters = orderedBy && { barFilters: true };
+
+    // A cursor is a place in one order of the rows of one bar filter. In another one it would skip rows.
+    const mismatch = () => c.json({
+      code: BACKUP_HEALTH_CURSOR_MISMATCH,
+      error: 'The cursor does not belong to this order or filter of the list. Start again at the first page.',
+    }, 400);
+    const after = orderedBy && query.cursor ? decodeOrderedCursor(query.cursor, orderedBy) : null;
+    if (query.cursor && !after && isOrderedCursor(query.cursor)) return mismatch();
+    if (query.cursor && !cursorHasFilter(query.cursor, byBar)) return mismatch();
+    // A cursor of the list without an order, in a request that names one: it goes on only where
+    // the list is too long to be ordered, which the read tells.
+    const plainCursor = Boolean(orderedBy && query.cursor && !after);
 
     if (orgIds.length === 0 || siteIds?.length === 0) {
+      if (plainCursor) return mismatch();
       // A caller who can see nothing has not observed a healthy fleet; the
       // all-zero summary says exactly that.
-      return c.json({ data: { rows: [], summary, nextCursor: null, stale: false, unmappedDevices: 0 } });
+      const nothing: BackupHealthDevicesPage = {
+        rows: [], summary, nextCursor: null, stale: false, unmappedDevices: 0, ...(orderedBy && { orderedBy }),
+      };
+      return c.json({ data: { ...nothing, ...barFilters } });
     }
 
-    const opts: BackupHealthListOptions = {
+    const opts: Omit<BackupHealthListOptions, 'page' | 'labels'> = {
       sources: query.source as Array<'breeze' | 'provider'> | undefined,
       // The Cove-email default: rows with backup evidence. The overview's
       // "Include devices without any backup" toggle sends withBackup=false.
@@ -90,29 +122,44 @@ backupHealthRoutes.get(
       filter: {
         health: query.health as BackupHealth[] | undefined,
         status: query.status as ExternalBackupStatus[] | undefined,
+        ...byBar,
         search: query.search,
       },
-      page: { limit: query.limit ?? BACKUP_HEALTH_DEFAULT_LIMIT, cursor: query.cursor ?? null },
     };
     const scope = { orgIds, siteIds };
+    const limit = query.limit ?? BACKUP_HEALTH_DEFAULT_LIMIT;
 
-    const [page, totals, unmappedDevices] = await Promise.all([
-      listBackupHealthRows(scope, opts),
-      summarizeBackupHealth(scope, { sources: opts.sources, onlyWithBackup: opts.onlyWithBackup, filter: opts.filter }),
-      resolveUnmappedDevices(auth),
-    ]);
+    const listWithoutOrder = () => listBackupHealthRows(scope, { ...opts, page: { limit, cursor: query.cursor ?? null } });
 
-    return c.json({
-      data: {
-        rows: page.rows,
-        summary: totals,
-        nextCursor: page.nextCursor,
-        // Drives the overview's "data as of" banner. True when ANY row on this
-        // page is backed by evidence we no longer trust.
-        stale: page.rows.some((row: { stale: boolean }) => row.stale),
-        unmappedDevices,
-      },
-    });
+    /** Null: the cursor is none of the list that is given. */
+    const readPage = async (): Promise<Pick<BackupHealthDevicesPage, 'rows' | 'summary' | 'nextCursor' | 'orderedBy'> | null> => {
+      if (!orderedBy) {
+        const [list, totals] = await Promise.all([listWithoutOrder(), summarizeBackupHealth(scope, opts)]);
+        return { ...list, summary: totals };
+      }
+      const ordered = await listOrderedBackupHealth(scope, opts, { by: orderedBy, after, limit });
+      if (ordered.complete) {
+        return plainCursor ? null : { rows: ordered.rows, nextCursor: ordered.nextCursor, summary: ordered.summary, orderedBy };
+      }
+      // Too long to be ordered: the answer is the one without `sort`, and names no order.
+      return after ? null : { ...await listWithoutOrder(), summary: ordered.summary };
+    };
+
+    const [page, unmappedDevices] = await Promise.all([readPage(), resolveUnmappedDevices(auth)]);
+    if (!page) return mismatch();
+
+    const data: BackupHealthDevicesPage = {
+      rows: page.rows,
+      summary: page.summary,
+      nextCursor: page.nextCursor,
+      // Drives the overview's "data as of" banner. True when ANY row on this
+      // page is backed by evidence we no longer trust.
+      stale: page.rows.some((row) => row.stale),
+      unmappedDevices,
+      // The sign for the page that this server sorts.
+      ...(page.orderedBy && { orderedBy: page.orderedBy }),
+    };
+    return c.json({ data: { ...data, ...barFilters } });
   },
 );
 

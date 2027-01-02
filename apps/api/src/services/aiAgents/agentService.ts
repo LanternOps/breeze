@@ -8,7 +8,7 @@ import {
   type CreateAiAgentInput,
   type UpdateAiAgentInput,
 } from '@breeze/shared';
-import { db } from '../../db';
+import { db, withDbTransactionIfHeld } from '../../db';
 import { aiAgents, type AiAgentRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { createAuditLog } from '../auditService';
@@ -34,6 +34,7 @@ import { assertResearchAgentEdit, pinResearchCreateInput, ResearchAgentEditError
 import { assertTroubleshootAgentEdit, TroubleshootAgentEditError } from './troubleshootAgentEdit';
 import { ensureDefaultPatchSchedule } from './scheduleService';
 import { AGENT_CAPABILITIES } from './agentCapabilities';
+import { entriesGrantingNothing } from './allowlistEntryCheck';
 
 export class UnsupportedAgentModeError extends Error {
   readonly code = 'mode_not_supported';
@@ -119,6 +120,27 @@ export class UnknownToolCapabilityError extends Error {
     super(`unknown_tool_capability: ${unknown.join(', ')}`);
     this.name = 'UnknownToolCapabilityError';
   }
+}
+
+/**
+ * #13197: `toolAllowlist` entries this write ADDS that would grant nothing.
+ * `unknown` names them in the order sent.
+ */
+export class UnknownAllowlistEntryError extends Error {
+  readonly code = 'unknown_tool_allowlist_entry';
+
+  constructor(public unknown: string[]) {
+    super(`These tools do not exist or need no permission: ${unknown.join(', ')}`);
+    this.name = 'UnknownAllowlistEntryError';
+  }
+}
+
+/** Entries already stored are left alone, so an agent with an old one can still be saved. */
+function assertAddedEntriesGrantSomething(stored: readonly string[], next: readonly string[]): void {
+  const have = new Set(stored);
+  const added = [...new Set(next)].filter((entry) => !have.has(entry));
+  const unknown = added.length > 0 ? entriesGrantingNothing(added) : [];
+  if (unknown.length > 0) throw new UnknownAllowlistEntryError(unknown);
 }
 
 /**
@@ -723,6 +745,7 @@ export async function createAgent(
   // Agent tool grants W2 (#13236): unknown capability ids are refused before
   // anything is written (scalarPolicyColumns normalizes the same list again).
   normalizeToolCapabilitiesChosen(input.toolCapabilitiesChosen ?? []);
+  assertAddedEntriesGrantSomething([], input.toolAllowlist);
 
   // Recipients are membership-validated BEFORE anything is written: a typo'd
   // or cross-tenant id must never be persisted, because notification-time
@@ -769,12 +792,9 @@ export async function createAgent(
   const modelBinding = await bindPolicyOffering(owner, input.offeringId ?? null, auth);
 
   // Pre-check the partial unique indexes on (partner_id, kind) and (org_id,
-  // kind) WHERE disabled_at IS NULL. Letting the insert trip 23505 is not an
-  // option here: the whole request runs inside one withDbAccessContext
-  // transaction, so an in-statement error poisons it and the COMMIT 500s
-  // (same reason routes/discovery.ts pre-checks its provenance key). This is
-  // advisory, not the boundary — the indexes still settle a concurrent race,
-  // which then surfaces as a 500 rather than a wrong row.
+  // kind) WHERE disabled_at IS NULL. This is advisory, not the boundary: the
+  // indexes settle a concurrent race, and the insert below runs in a savepoint
+  // so the caller can answer that as the same conflict.
   const [conflict] = await db
     .select({ id: aiAgents.id })
     .from(aiAgents)
@@ -788,7 +808,7 @@ export async function createAgent(
     .limit(1);
   if (conflict) throw new AgentKindConflictError(input.kind);
 
-  const [row] = await db
+  const [row] = await withDbTransactionIfHeld(() => db
     .insert(aiAgents)
     .values({
       orgId: owner.orgId,
@@ -801,7 +821,7 @@ export async function createAgent(
       lastUpdatedBy: auth.user.id,
       updatedAt: new Date(),
     })
-    .returning();
+    .returning());
   if (!row) throw new AgentInvariantError('Agent not created');
 
   // Seed before the audit: this whole request is one withDbAccessContext
@@ -891,6 +911,7 @@ export async function updateAgent(
 
     const stored = normalizeAgentPolicy(existing);
     const owner: AgentOwner = { orgId: existing.orgId, partnerId: existing.partnerId };
+    if (input.toolAllowlist !== undefined) assertAddedEntriesGrantSomething(stored.toolAllowlist, input.toolAllowlist);
 
     // Validate the MERGED recipients — the exact object updatePolicyColumns
     // persists ({ ...stored, ...patch }), so what is checked is what is stored.

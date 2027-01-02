@@ -8,7 +8,9 @@ import { showToast } from '../shared/Toast';
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG_ID = '22222222-2222-4222-8222-222222222222';
 
-const authUser: { canManagePartnerWide?: boolean } = {};
+const authUser: { canManagePartnerWide?: boolean; permissions: Array<{ resource: string; action: string }> } = {
+  permissions: [{ resource: 'alerts', action: 'write' }],
+};
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),
@@ -53,6 +55,7 @@ describe('LifecycleDefaultsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete authUser.canManagePartnerWide;
+    authUser.permissions = [{ resource: 'alerts', action: 'write' }];
     orgScope = orgSelected();
   });
 
@@ -215,6 +218,15 @@ describe('LifecycleDefaultsCard', () => {
     expect(screen.getByTestId('lifecycle-cooldown')).toBeDisabled();
     expect(screen.queryByTestId('lifecycle-save')).toBeNull();
     expect(screen.getByText('You do not have permission to change the partner default.')).toBeInTheDocument();
+  });
+
+  it('is read-only at every level without alerts:write', async () => {
+    authUser.permissions = [{ resource: 'alerts', action: 'read' }];
+    install();
+    render(<LifecycleDefaultsCard />);
+    expect(await screen.findByTestId('lifecycle-auto-resolve')).toBeDisabled();
+    expect(screen.queryByTestId('lifecycle-save')).toBeNull();
+    expect(screen.getByText('You do not have permission to change these defaults.')).toBeInTheDocument();
   });
 
   it('after_delay reveals minutes', async () => {

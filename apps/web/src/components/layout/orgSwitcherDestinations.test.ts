@@ -43,6 +43,10 @@ describe('destinationTarget', () => {
     expect(destinationTarget('sites', 'org-1')).toBe('/organizations/org-1#sites');
     expect(destinationTarget('billing', 'org-1')).toBe('/organizations/org-1#billing');
   });
+
+  it('keeps an odd id inside its part of the path', () => {
+    expect(destinationTarget('sites', '../x?y#z')).toBe('/organizations/..%2Fx%3Fy%23z#sites');
+  });
 });
 
 describe('visibleDestinations', () => {

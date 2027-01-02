@@ -3,8 +3,9 @@
  * of a new grant within minutes, but the first thing the user used to hear was
  * the next morning's brief: the home kept saying "I'm looking around", with no
  * sign of whether it had finished. When the batch has settled, this writes one
- * `first_look` thread post through `notifyUser` (no push): orgs looked at and
- * still queued, open concerns by severity, what Wisp cannot watch.
+ * `first_look` thread post through `notifyUser` (no push): what stood out, then
+ * orgs looked at and still queued, open concerns by severity, what Wisp cannot
+ * watch.
  *
  * Two callers: `finishRun` (runLoop.ts) after every assessment's final status is
  * committed, and the grant reconciler's sweep, which picks up what that misses:
@@ -26,17 +27,25 @@
  * first day, because the user was told one was coming.
  *
  * Exactly one post of each per grant: the dedupe key is the post's (thread_id,
- * dedupe_key) unique key, so concurrent runs and the sweep land on one row. The
- * body is built from counts and fixed labels only: no org or device names, and
- * no text that came from a device, a model or a provider. An `error_code` picks a
- * category and is never shown.
+ * dedupe_key) unique key, so concurrent runs and the sweep land on one row.
+ *
+ * What the text may carry: the first look opens with up to three concern lines
+ * (concernLine.ts). A line is the concern's summary, which is Wisp's own wording
+ * and so can be model text, led by the name of its device or organization. The
+ * concerns and the names are both read under the grant's LIVE ceiling, so the
+ * post tells the grantor nothing the grant does not reach; a ticket, quote or
+ * alert subject is never named. This is the rule the morning brief has followed since #11428,
+ * and the first look is stricter in one way: it never goes to a phone
+ * (`push: false`). Everything after those lines, and the whole couldn't-look
+ * post, is counts and fixed labels: no text from a device, a model or a
+ * provider. An `error_code` picks a category and is never shown.
  *
  * Reads run under short system contexts of their own (the callers hold none).
  * A grant that should not post returns `{ posted: false, reason }`; a real
  * failure (DB, notifyUser) throws and the callers report it.
  */
 import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
-import { CONCERN_SEVERITIES, type ConcernSeverity, type WatchKind } from '@breeze/shared';
+import { CONCERN_SEVERITIES, foldedUnderRollup, type Concern, type ConcernSeverity, type WatchKind } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { ASSESSMENT_BUDGET_CENTS_PER_RUN } from '../aiAgents/assessmentProfile';
@@ -47,6 +56,7 @@ import { captureException } from '../sentry';
 import { assessableOrgIds } from './assessableOrgs';
 import type { OrgReadiness } from './assessmentTypes';
 import { chargeableUnderGrant, utcDayWindow } from './budget';
+import { byUrgency, concernLine, concernSubjectNames } from './concernLine';
 import { listConcernsForCeiling } from './concerns';
 import { GrantInactiveError, resolveGrantCeiling, type GrantCeiling } from './grantAuthority';
 import { firstLookDedupeKey, notifyUser } from './notifyUser';
@@ -78,6 +88,9 @@ export type FirstLookSkip =
   | 'couldnt_look_posted';
 
 export type FirstLookResult = { posted: true; variant: 'first_look' | 'couldnt_look' } | { posted: false; reason: FirstLookSkip };
+
+/** How many concerns the post opens with. */
+const FOUND_MAX = 3;
 
 /** `evidence.reason` on the no-agent readiness concern (assessment.ts raiseNoAgentReadiness). */
 const NO_AGENT_EVIDENCE_REASON = 'no_effective_agent';
@@ -127,6 +140,21 @@ export function summarizeWatchGaps(inventory: OrgReadiness[]): WatchGap[] {
     .sort((a, b) => (b.orgCount - a.orgCount) || (a.label < b.label ? -1 : 1));
 }
 
+/**
+ * The concerns the post opens with, worst first: open, high or medium, and not
+ * Wisp's own readiness note. One problem on several devices is its rollup
+ * parent, as in the brief.
+ *
+ * @param live every open and snoozed concern the ceiling may read (a parent folds only what is in the list).
+ */
+export function firstLookFindings(live: Concern[]): Concern[] {
+  const folded = foldedUnderRollup(live);
+  return live
+    .filter((c) => c.status === 'open' && c.subject.kind !== 'readiness' && (c.severity === 'high' || c.severity === 'medium') && !folded.has(c.id))
+    .sort(byUrgency)
+    .slice(0, FOUND_MAX);
+}
+
 const orgs = (n: number) => `${n} ${n === 1 ? 'organization' : 'organizations'}`;
 
 export function renderFirstLookPost(input: {
@@ -137,10 +165,13 @@ export function renderFirstLookPost(input: {
   /** In the ceiling but reached only through some sites: never assessed (assessableOrgIds). */
   restrictedOrgs: number;
   concerns: Record<ConcernSeverity, number>;
+  /** Concern lines, worst first; the first three open the post. Empty: nothing stood out. */
+  found: string[];
   /** null = the readiness inventory could not be read: unknown, which must not read as "no gaps". */
   watchGaps: WatchGap[] | null;
 }): { title: string; body: string } {
   const { totalOrgs, lookedAtOrgs, unfinishedOrgs, stillQueuedOrgs, restrictedOrgs, concerns, watchGaps } = input;
+  const found = input.found.slice(0, FOUND_MAX);
 
   const coverage = [
     lookedAtOrgs === totalOrgs
@@ -154,12 +185,13 @@ export function renderFirstLookPost(input: {
 
   // CONCERN_SEVERITIES runs low → high; the post reads worst first.
   const open = [...CONCERN_SEVERITIES].reverse().filter((s) => concerns[s] > 0).map((s) => `${concerns[s]} ${s}`);
-  const concernLine = open.length > 0 ? `Open concerns: ${open.join(', ')}.` : 'No open concerns so far.';
+  const counts = open.length > 0 ? `Open concerns: ${open.join(', ')}.` : 'No open concerns so far.';
 
   const cannotWatch = (watchGaps ?? []).map((g) => `${g.label} in ${orgs(g.orgCount)}`);
   if (restrictedOrgs > 0) cannotWatch.push(`${orgs(restrictedOrgs)} you reach only through some of their sites`);
 
-  const paragraphs = [coverage.join(' '), concernLine];
+  const paragraphs = [coverage.join(' '), counts];
+  if (found.length > 0) paragraphs.unshift(['What stood out:', ...found.map((line) => `• ${line}`)].join('\n'));
   if (watchGaps === null) {
     const known = cannotWatch.length > 0 ? ` I do know I can't watch ${cannotWatch.join('; ')}.` : '';
     paragraphs.push(`I couldn't check what I can't watch yet.${known}`);
@@ -167,7 +199,9 @@ export function renderFirstLookPost(input: {
     paragraphs.push(`What I can't watch yet: ${cannotWatch.join('; ')}.`);
   }
   return {
-    title: `First look done: ${lookedAtOrgs} of ${orgs(totalOrgs)}`,
+    title: found.length > 0
+      ? `First look: ${found.length} ${found.length === 1 ? 'thing' : 'things'} stood out`
+      : `First look done: ${lookedAtOrgs} of ${orgs(totalOrgs)}`,
     body: paragraphs.join('\n\n'),
   };
 }
@@ -451,7 +485,10 @@ export async function postFirstLookIfDone(grantId: string, now: Date = new Date(
   }
 
   const concerns: Record<ConcernSeverity, number> = { high: 0, medium: 0, low: 0, info: 0 };
-  for (const c of await liveConcerns()) concerns[c.severity] += 1;
+  const live = await liveConcerns();
+  for (const c of live) concerns[c.severity] += 1;
+  const findings = firstLookFindings(live);
+  const names = await concernSubjectNames(ceiling, findings, 'wisp_first_look');
 
   const unfinishedOrgs = settled.size - lookedAt.size;
   const { title, body } = renderFirstLookPost({
@@ -461,6 +498,7 @@ export async function postFirstLookIfDone(grantId: string, now: Date = new Date(
     stillQueuedOrgs: liveOrgIds.length - settled.size,
     restrictedOrgs: ceiling.orgIds.size - assessable.size,
     concerns,
+    found: findings.map((c) => concernLine(c, names.get(c.id))),
     watchGaps: await loadWatchGaps(grant.id, ceiling, liveOrgIds),
   });
 

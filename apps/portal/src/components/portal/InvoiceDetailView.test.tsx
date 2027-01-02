@@ -148,6 +148,19 @@ describe('InvoiceDetailView worked-vs-billed note (#6467)', () => {
   });
 });
 
+describe('InvoiceDetailView — void invoice', () => {
+  it('says nothing is owed in the payment panel and in the document', () => {
+    const d = detail([line()]);
+    d.invoice.status = 'void';
+    d.invoice.displayStatus = 'void';
+    render(<InvoiceDetailView detail={d} />);
+    expect(screen.getByTestId('invoice-panel-amount')).toHaveTextContent('$0.00');
+    expect(screen.getByTestId('invoice-document')).toBeInTheDocument();
+    expect(screen.queryByText('Balance due')).toBeNull();
+    expect(screen.queryByTestId('invoice-pay-button')).toBeNull();
+  });
+});
+
 describe('InvoiceDetailView — shared document (#9414 W1c)', () => {
   it('uses the invoice document theme (D14)', () => {
     const d = detail([line()]);

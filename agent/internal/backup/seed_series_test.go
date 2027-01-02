@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -14,18 +15,32 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
 // Each dispatch gets a fresh writer and manager. Only the object store,
 // private staging tree and the server's promoted base survive a restart.
 type seriesServer struct {
 	limits                    manifestLimits
+	segments                  bool // the session offers manifest_segments_v1
+	plain                     bool // no seed block, whatever the mode
+	losePart                  int  // lose the acknowledgement of this manifest part
+	onPart                    func(context.Context, int) error
+	onRoot                    func() error
+	ctx                       context.Context // nil uses the test's
 	seedNow                   func() time.Time
-	mountStat                 func(string) (os.FileInfo, error)
+	mountStat, nameStat       func(string) (os.FileInfo, error)
+	readDir                   func(*os.File, int) ([]os.DirEntry, error)
 	root, stage, base         string
 	defaultState              bool
+	autoEnabled               bool
+	overlap                   bool // selected folders overlap, so names repeat
+	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
+	storage                   func(map[string]string) (map[string]vss.ShadowStorage, error)
+	progress                  ProgressFn
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -35,6 +50,7 @@ type seriesServer struct {
 	promoted                  map[int]string
 	baseCount                 int64
 	writes                    map[string]int
+	partWrites                map[string]int
 }
 
 func newSeriesServer(t *testing.T, n int) *seriesServer {
@@ -47,7 +63,7 @@ func newSeriesServer(t *testing.T, n int) *seriesServer {
 	id := "0b7f3c2e-5a1d-4c8e-9f60-000000000001"
 	return &seriesServer{
 		root: root, stage: privateStreamStage(t, t.TempDir()), store: newMockProvider(),
-		promoted: map[int]string{}, writes: map[string]int{},
+		promoted: map[int]string{}, writes: map[string]int{}, partWrites: map[string]int{},
 		next: SeedBlock{ProtocolVersion: 1, SeriesID: &id, Ordinal: 1, SliceKind: "seed",
 			LayoutFingerprint: "layout", FilterFingerprint: "filter",
 			SliceMaxSeconds: 3600, StopPublishSeconds: 900, LowWaterFraction: 0.1, ReserveSeconds: 7200},
@@ -64,6 +80,8 @@ type seriesWriter struct {
 	timed        bool
 	deadline     bool
 	pace         time.Duration
+	part         func(context.Context, int) error
+	parts        int
 }
 
 type seriesReceiptKey struct{}
@@ -80,6 +98,14 @@ func (p *seriesWriter) CheckDigests(_ context.Context, keys []string, expected f
 		matches[k] = ok && int64(len(data)) == size && tier == "A" && digestBytes(data).SHA256 == hash
 	}
 	return matches, nil
+}
+
+// Only manifest parts may be read back whole. Files are proved by HEAD.
+func (p *seriesWriter) StoredObjectDigest(ctx context.Context, key string) (providers.UploadDigest, error) {
+	if strings.Contains(key, "/manifest-parts/") {
+		return p.fakeIssuer.StoredObjectDigest(ctx, key)
+	}
+	return p.checkpointSession.StoredObjectDigest(ctx, key)
 }
 
 func (p *seriesWriter) TimeUntilDeadline() time.Duration { return time.Until(p.until) }
@@ -119,6 +145,12 @@ func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) 
 	if fn, ok := ctx.Value(seriesReceiptKey{}).(func(string, string)); ok && err == nil {
 		fn("A", d.SHA256)
 	}
+	if err == nil && strings.Contains(key, "/manifest-parts/") && p.part != nil {
+		p.parts++
+		if err := p.part(ctx, p.parts); err != nil {
+			return providers.UploadDigest{}, err
+		}
+	}
 	if err == nil && p.capture != nil && path.Base(key) == snapshotManifestKey {
 		if err := p.capture(); err != nil {
 			return d, err
@@ -140,11 +172,23 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	s.attempts++
 	id := fmt.Sprintf("snapshot-20261128T101500Z-%024x", s.attempts)
 	issuer := newFakeIssuer(id)
-	issuer.backing = s.store
+	issuer.backing, issuer.segments = s.store, s.segments
 	p := &seriesWriter{checkpointSession: &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: issuer, t: t, identity: "series-store", single: "A"}}, until: time.Now().Add(24 * time.Hour)}
 	p.remaining.Store(limit)
+	p.part, p.capture = s.onPart, s.onRoot
+	if s.losePart > 0 {
+		p.part = func(_ context.Context, n int) error {
+			if n == s.losePart {
+				return errTestSessionGone
+			}
+			return nil
+		}
+	}
 	b := s.next
 	ctx := t.Context()
+	if s.ctx != nil {
+		ctx = s.ctx
+	}
 	switch mode {
 	case "deadline":
 		p.deadline = true
@@ -174,7 +218,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 				return fmt.Errorf("missed stop")
 			}
 		}
-	case "object":
+	case "object", "takeover-object":
+		if mode == "takeover-object" {
+			p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeTakeover, nil }
+		}
 		s.issued = time.Now()
 		capture := s.crashImage(t, true)
 		p.interrupt = func(context.Context) error {
@@ -198,7 +245,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			}
 			return providers.ResumeTakeover, nil
 		}
-	case "resume", "adopt":
+	case "resume", "adopt", "redelivery":
 		p.resume = func(string) (providers.ResumeMode, error) {
 			if mode == "adopt" {
 				return providers.ResumeReadOnlyCompletion, nil
@@ -210,18 +257,25 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.defaultState {
 		m.seedJournalForTest = ""
 	}
-	if mode == "takeover" || mode == "redispatch" {
+	if mode == "takeover" || mode == "redispatch" || mode == "takeover-object" || mode == "redelivery" {
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+		if s.storage != nil {
+			m.config.VSSProvider = &storageVSSProvider{fakeVSSProvider: s.vss, storage: s.storage}
+		}
+	}
+	m.SetProgressFn(s.progress)
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
 	m.config.Seed = &SeedConfig{ConfigID: "cfg", Block: &b}
-	if mode == "ordinary" {
+	if mode == "ordinary" || s.plain {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
@@ -232,6 +286,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		}
 		if path.Base(key) == snapshotManifestKey {
 			s.writes[key]++
+		}
+		if strings.Contains(key, "/manifest-parts/") {
+			s.partWrites[key]++
 		}
 	}
 	return job, err
@@ -273,7 +330,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	assertObjectsMatchStorage(t, s.store, statement)
 	att := attestationOfStored(t, s.store, id)
 	var wire Snapshot
-	if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
+	if err := json.Unmarshal(storedLogical(t, s.store, id), &wire); err != nil {
 		t.Fatal(err)
 	}
 	if len(wire.Files) == 0 || wire.BaseSnapshotID != s.base || wire.ID != id || wire.CoverageKind != kind || wire.Coverage == nil ||
@@ -289,7 +346,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	seen := map[string]bool{}
 	var size int64
 	for _, f := range wire.Files {
-		if seen[f.SourcePath] {
+		if seen[f.SourcePath] && !s.overlap {
 			t.Fatalf("duplicate %q", f.SourcePath)
 		}
 		seen[f.SourcePath] = true
@@ -359,7 +416,7 @@ func (s *seriesServer) once(t *testing.T, n int) {
 			continue
 		}
 		var snapshot Snapshot
-		if err := json.Unmarshal(s.store.files[k], &snapshot); err != nil || snapshot.Coverage == nil {
+		if err := json.Unmarshal(storedLogical(t, s.store, path.Base(path.Dir(k))), &snapshot); err != nil || snapshot.Coverage == nil {
 			t.Fatalf("missing checkpoint %s: %v", k, err)
 		}
 		ordinal := snapshot.Coverage.Ordinal
@@ -502,6 +559,46 @@ func TestSeedSeriesTakeover(t *testing.T) {
 				}
 				s.once(t, 3)
 			})
+		})
+	}
+}
+
+func TestFileBackupExcludedFolder(t *testing.T) {
+	for _, pattern := range []string{"g19/d1999/**", "d1999"} {
+		t.Run(pattern, func(t *testing.T) {
+			s := newSeriesServer(t, 4)
+			dir := filepath.Join(s.root, "g19", "d1999")
+			child := createTempFileIn(t, dir, "data", "old")
+			if err := os.Chmod(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			first := s.slice(t, 20, "", "inventory_exhausted")
+			check := func(snap *Snapshot, want bool) {
+				t.Helper()
+				found := map[string]bool{}
+				for _, f := range snap.Files {
+					found[f.SourcePath] = true
+				}
+				if found[child] != want || (!want && found[dir]) {
+					t.Errorf("paths %v, want subtree present %v", found, want)
+				}
+			}
+			check(first, true)
+			s.next.FilterFingerprint = "exclude-folder"
+			s.excludes = []string{pattern}
+			check(s.slice(t, 20, "", ""), false)
+			s.next.SliceKind = "reconcile"
+			check(s.slice(t, 20, "", ""), false)
+			j, err := s.run(t, 20, "ordinary")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire Snapshot
+			att := attestationOfStored(t, s.store, j.Snapshot.ID)
+			if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
+				t.Fatal(err)
+			}
+			check(&wire, false)
 		})
 	}
 }

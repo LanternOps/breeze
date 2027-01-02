@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, notExists, or, sql, type SQL } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
 import {
   ticketChecklistItems,
   ticketChecklistTemplates,
@@ -530,7 +530,7 @@ export async function updateChecklistTemplate(
   const existing = await loadChecklistTemplateOr404(templateId, actor);
   requireWritable(existing, actor);
   try {
-    const [row] = (await db
+    const [row] = (await withDbTransactionIfHeld(() => db
       .update(ticketChecklistTemplates)
       .set({
         ...(patch.name !== undefined ? { name: patch.name } : {}),
@@ -540,7 +540,7 @@ export async function updateChecklistTemplate(
         updatedAt: new Date(),
       })
       .where(eq(ticketChecklistTemplates.id, existing.id))
-      .returning()) as TicketChecklistTemplateRow[];
+      .returning())) as TicketChecklistTemplateRow[];
     if (!row) throw notFound();
     return hydrate(row);
   } catch (err) {
@@ -579,7 +579,7 @@ export async function addChecklistTemplateItem(
   const template = await loadChecklistTemplateOr404(templateId, actor);
   requireWritable(template, actor);
   try {
-    const [row] = (await db
+    const [row] = (await withDbTransactionIfHeld(() => db
       .insert(ticketChecklistTemplateItems)
       .values({
         templateId: template.id,
@@ -590,7 +590,7 @@ export async function addChecklistTemplateItem(
         detail: input.detail ?? null,
         sortOrder: input.sortOrder,
       })
-      .returning()) as TicketChecklistTemplateItemRow[];
+      .returning())) as TicketChecklistTemplateItemRow[];
     if (!row) {
       throw new ChecklistTemplateServiceError('Insert returned no row', 500, 'INSERT_FAILED');
     }
@@ -625,7 +625,7 @@ export async function updateChecklistTemplateItem(
   const { template } = await loadItemOr404(itemId, actor);
   requireWritable(template, actor);
   try {
-    const [row] = (await db
+    const [row] = (await withDbTransactionIfHeld(() => db
       .update(ticketChecklistTemplateItems)
       .set({
         ...(patch.label !== undefined ? { label: patch.label } : {}),
@@ -634,7 +634,7 @@ export async function updateChecklistTemplateItem(
         updatedAt: new Date(),
       })
       .where(eq(ticketChecklistTemplateItems.id, itemId))
-      .returning()) as TicketChecklistTemplateItemRow[];
+      .returning())) as TicketChecklistTemplateItemRow[];
     if (!row) throw notFound();
     return itemView(row);
   } catch (err) {

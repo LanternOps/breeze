@@ -17,6 +17,7 @@ export const DIGEST_CONDITION_LABELS: Readonly<Record<string, string>> = {
   error: 'Error',
   mailbox_error: 'Mailbox error',
   poll_failing: 'Polling failing',
+  rebaseline_required: 'Re-baseline required',
   needs_consent: 'Consent needed',
   degraded: 'Degraded',
   suspended: 'Suspended',
@@ -33,6 +34,7 @@ export const DIGEST_CONDITION_LABELS: Readonly<Record<string, string>> = {
   verification_failed: 'Verification failed',
   destination_access_denied: 'Destination refused access',
   destination_not_found: 'Destination not found',
+  destination_refusing: 'Destination refused access or not found',
   destination_failing: 'Destination failing',
 };
 

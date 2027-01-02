@@ -857,7 +857,7 @@ describe('B-W04: Tier-3 tools/call files an approval intent (MCP_TIER3_INTENTS_E
     const tools = (await (await listTools()).json()).result.tools;
     const ec = tools.find((t: any) => t.name === 'execute_command');
     // #10027: the read-only commandTypes run directly, and the description says so.
-    expect(ec.description).toBe('Execute a system command. (Requires approval in the Breeze mobile or web app: the call returns a pending action — use get_action_status. Read-only commandType values "event_logs_list", "file_list", "list_processes" run directly without approval.)');
+    expect(ec.description).toBe('Execute a system command. (Requires approval in the Breeze mobile or web app: the call returns a pending action — use get_action_status. Read-only commandType values "event_logs_list", "file_list", "list_processes", "list_services" run directly without approval.)');
 
     await pendingBody(await callTool('execute_command', { deviceId: 'd1', command: 'whoami' }));
     expect(mocks.executeTool).not.toHaveBeenCalled();
@@ -1046,7 +1046,7 @@ describe('#10027: only a read-only action below Tier 3 on a flat Tier-3 tool run
   const READ_COMMAND_TYPES = TIER2_ACTIONS.execute_command ?? [];
 
   it('the read-only commandTypes under test are exactly the tier-2 execute_command entries', () => {
-    expect([...READ_COMMAND_TYPES].sort()).toEqual(['event_logs_list', 'file_list', 'list_processes']);
+    expect([...READ_COMMAND_TYPES].sort()).toEqual(['event_logs_list', 'file_list', 'list_processes', 'list_services']);
   });
 
   it.each(READ_COMMAND_TYPES)('execute_command %s runs directly (no intent, Tier-3 ledger kept)', async (commandType) => {
@@ -1104,7 +1104,7 @@ describe('#10027: only a read-only action below Tier 3 on a flat Tier-3 tool run
 
   it.each([
     'kill_process', 'start_service', 'stop_service', 'restart_service',
-    'file_read', 'list_services', 'event_logs_query', 'not_a_real_command',
+    'file_read', 'event_logs_query', 'not_a_real_command',
   ])('mutating / privileged execute_command %s still files an approval intent and never executes', async (commandType) => {
     const input = { deviceId: 'd1', commandType };
     expect(checkGuardrails('execute_command', input).tier).toBe(3);

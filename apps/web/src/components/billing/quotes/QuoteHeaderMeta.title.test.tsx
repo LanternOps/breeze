@@ -8,6 +8,7 @@ import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QuoteHeaderMeta } from './QuoteHeaderMeta';
+import { UnsavedDraft } from '../shared/draftWork';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { fetchWithAuth } from '../../../stores/auth';
 
@@ -115,24 +116,24 @@ describe('QuoteHeaderMeta — title save reporting', () => {
     let fail = true;
     fetchMock.mockImplementation(async () => (fail ? json({ error: 'no' }, false, 500) : json({ data: {} })));
     const onPending = vi.fn();
-    const onUnsaved = vi.fn();
-
     render(
-      <QuoteHeaderMeta detail={detail()} onChanged={vi.fn()} onPendingChange={onPending} onUnsavedChange={onUnsaved} />,
+      <UnsavedDraft question="Leave?">
+        {({ refused }) => <><output data-testid="refused">{refused?.name}</output><QuoteHeaderMeta detail={detail()} onChanged={vi.fn()} onPendingChange={onPending} /></>}
+      </UnsavedDraft>,
     );
 
     const input = screen.getByTestId('quote-title');
     fireEvent.change(input, { target: { value: 'Renewal' } });
     fireEvent.blur(input);
 
-    await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith('Quote title'));
+    await waitFor(() => expect(screen.getByTestId('refused')).toHaveTextContent('Quote title'));
     expect(onPending).toHaveBeenLastCalledWith(false);
 
     // A successful retry lifts the block.
     fail = false;
     fireEvent.change(input, { target: { value: 'Renewal v2' } });
     fireEvent.blur(input);
-    await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(screen.getByTestId('refused')).toBeEmptyDOMElement());
   });
 
   it('a FAILED title save bumps the workspace failure nonce (onSaveFailure); a success does not', async () => {
@@ -199,11 +200,11 @@ describe('QuoteHeaderMeta — title save reporting', () => {
     expect(input.value).toBe('Original title — draft in progress');
   });
 
-  // #4937 — the slot is a flex child of DocumentWorkspace's title cluster, and
+  // #4937 — the slot is a flex child of the record header's title row, and
   // `min-w-0` let the header row shrink it below its own content: at a 1280px
   // viewport the input measured 102px against 208px of text. jsdom has no
   // layout engine, so this pins the flex contract (a real min-width floor, not
-  // `min-w-0`) that makes the cluster wrap the status pill instead of starving
+  // `min-w-0`) that makes the row wrap the status pill instead of starving
   // the title.
   it('keeps a width floor on the title slot so the header row cannot collapse it (#4937)', () => {
     render(<QuoteHeaderMeta detail={detail()} onChanged={vi.fn()} />);

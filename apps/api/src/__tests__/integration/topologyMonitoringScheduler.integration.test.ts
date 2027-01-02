@@ -65,6 +65,18 @@ describe('recurring policy scheduler (M3 Task 7)', () => {
     expect((await f.policy()).alertState.entries[0]!.lastClaimedScheduledFor).not.toBeNull();
   });
 
+  it('disarms a policy whose stored interval is no number of seconds', async () => {
+    for (const intervalSeconds of [{ every: 60 }, 'often', null, 0, 1e300]) {
+      const f = await seedScheduledMonitoringFixture();
+      await f.makeDue();
+      await system(() => db.execute(sql`UPDATE topology_monitoring_policies
+        SET definition = jsonb_set(definition, '{intervalSeconds}', ${JSON.stringify(intervalSeconds)}::jsonb) WHERE id = ${f.policyId}::uuid`));
+      expect(await dispatchDueTopologyPolicies({ repository: f.repository })).toMatchObject({ scheduled: 0, disarmed: 1 });
+      expect((await f.policy()).enabled).toBe(false);
+      expect(await f.runs()).toHaveLength(0);
+    }
+  });
+
   it('disarms on a revoked arming actor and schedules nothing', async () => {
     const f = await seedScheduledMonitoringFixture();
     await f.makeDue();

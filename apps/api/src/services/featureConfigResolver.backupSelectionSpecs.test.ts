@@ -140,3 +140,25 @@ describe('hypervStagingDirFromSettings (#13128)', () => {
     warn.mockRestore();
   });
 });
+
+describe('backupSelectionSpecs — skip application caches (#14580)', () => {
+  const selections = {
+    file: { enabled: true, paths: ['C:\\Users'], excludes: ['*.tmp'] },
+    system_image: { enabled: true },
+  };
+
+  it('carries an explicit off onto the file spec only', () => {
+    const specs = backupSelectionSpecs(selections, { profileId: 'p1', skipAppCaches: false });
+    const file = specs?.find((s) => s.backupMode === 'file');
+    const image = specs?.find((s) => s.backupMode === 'system_image');
+    expect(file?.targets).toEqual({ paths: ['C:\\Users'], excludes: ['*.tmp'], skipAppCaches: false });
+    expect(image?.targets).not.toHaveProperty('skipAppCaches');
+  });
+
+  it('leaves the key absent (= on) when on or not given', () => {
+    for (const context of [{ profileId: 'p1' }, { profileId: 'p1', skipAppCaches: true }]) {
+      const file = backupSelectionSpecs(selections, context)?.find((s) => s.backupMode === 'file');
+      expect(file?.targets).toEqual({ paths: ['C:\\Users'], excludes: ['*.tmp'] });
+    }
+  });
+});

@@ -136,12 +136,17 @@ func (d *darwinDetector) WatchSessions(ctx context.Context) <-chan SessionEvent 
 				}
 
 				if currentUser != lastUser {
+					nextUser := ""
+					if currentUser != "loginwindow" {
+						nextUser = currentUser
+					}
 					if lastUser != "" && lastUser != "loginwindow" {
 						ch <- SessionEvent{
-							Type:     SessionLogout,
-							UID:      lastUID,
-							Username: lastUser,
-							Session:  "console",
+							Type:         SessionLogout,
+							UID:          lastUID,
+							Username:     lastUser,
+							Session:      "console",
+							NextUsername: nextUser,
 						}
 					}
 					if currentUser != "" && currentUser != "loginwindow" {

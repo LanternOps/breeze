@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db';
 import { quotes, quoteLines, quoteBlocks, quoteImages, quoteRecipients } from '../db/schema/quotes';
@@ -23,6 +23,8 @@ import {
   isSupersedable,
   type QuoteActor,
 } from './quoteTypes';
+import { quoteAccessConditions, quoteListConditions, quoteListSort } from './quoteListQuery';
+import { afterCursor, cursorSelection, listOrderBy } from './billingListSql';
 import { allocateQuoteCounter, formatQuoteNumber } from './quoteNumbers';
 import { readOrgStampingDefaults, OrgCurrencyServiceError, type DbExecutor as OrgLockExecutor } from './orgCurrencyCore';
 
@@ -1210,22 +1212,14 @@ export async function getQuote(id: string, actor: QuoteActor) {
 }
 
 export async function listQuotes(query: ListQuotesQuery, actor: QuoteActor) {
-  const conds = [] as Array<ReturnType<typeof eq>>;
-  if (query.orgId) { assertOrg(actor, query.orgId); conds.push(eq(quotes.orgId, query.orgId)); }
-  if (query.status) conds.push(eq(quotes.status, query.status as never));
-  // Site-restricted callers only see quotes assigned to a site in their allowlist.
-  // `siteId IN (...)` is false for NULL, so null-site (org-level) quotes are
-  // excluded — consistent with assertSite denying a restricted caller a null site.
-  if (actor.allowedSiteIds) conds.push(inArray(quotes.siteId, actor.allowedSiteIds) as ReturnType<typeof eq>);
-  // Deterministic keyset: order by (createdAt, id) desc; cursor is the last row's id.
+  const conds = quoteListConditions(query, actor);
+  const sort = quoteListSort(query);
+  // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
+  // row's id; its position is read back, and only when this caller may see it.
   if (query.cursor) {
-    const [c] = await db.select({ createdAt: quotes.createdAt }).from(quotes).where(eq(quotes.id, query.cursor)).limit(1);
-    if (c) {
-      conds.push(or(
-        lt(quotes.createdAt, c.createdAt),
-        and(eq(quotes.createdAt, c.createdAt), lt(quotes.id, query.cursor))
-      ) as ReturnType<typeof eq>);
-    }
+    const [at] = await db.select(cursorSelection(quotes, sort)).from(quotes)
+      .where(and(...quoteAccessConditions(query, actor), eq(quotes.id, query.cursor))).limit(1);
+    if (at) conds.push(afterCursor(quotes, sort, query.cursor, at));
   }
   // Left-join the converted invoice so the list badge can reflect the invoice's
   // money state (deposit paid/unpaid). The join is null for unconverted quotes;
@@ -1237,7 +1231,7 @@ export async function listQuotes(query: ListQuotesQuery, actor: QuoteActor) {
   }).from(quotes)
     .leftJoin(invoices, eq(invoices.id, quotes.convertedInvoiceId))
     .where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(quotes.createdAt), desc(quotes.id))
+    .orderBy(...listOrderBy(quotes, sort))
     .limit(query.limit);
   return rows.map((r) => ({ ...r.quote, invoiceDepositDue: r.invoiceDepositDue, invoiceAmountPaid: r.invoiceAmountPaid }));
 }

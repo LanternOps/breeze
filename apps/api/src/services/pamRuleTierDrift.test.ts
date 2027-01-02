@@ -5,6 +5,7 @@ import {
   reachableRiskTiersForAnyTool,
   reachableRiskTiersForTool,
 } from './pamRuleTierDrift';
+import { refusedToolAction } from './aiToolRefusedActions';
 import {
   checkGuardrails,
   TIER1_ACTIONS,
@@ -177,7 +178,8 @@ describe('reachable-tier contract with checkGuardrails', () => {
           ...(TIER2_ACTIONS[toolName] ?? []),
           ...(TIER3_ACTIONS[toolName] ?? []),
         ]),
-      ];
+        // Refused before a rule is asked, so no rule can match it.
+      ].filter((a) => !refusedToolAction(toolName, a));
       for (const probe of [{}, ...actions.map((a) => ({ [actionKey]: a }))]) {
         const tier = checkGuardrails(toolName, probe).tier;
         if (!reachable.includes(tier)) {

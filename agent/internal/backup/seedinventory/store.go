@@ -41,6 +41,8 @@ type Coverage func(done []byte, scan func(add func(string, int) error) error) er
 type Options struct {
 	Coverage  Coverage
 	JoinRoots []string
+	// BeforeReset sees the saved list before it is made again.
+	BeforeReset func() error
 
 	// StateRoot is borrowed from the layout lock holder. Dir remains the
 	// display name and exclusion path when this handle is supplied.
@@ -50,8 +52,14 @@ type Options struct {
 	EnterWalk                                 func() func()
 	Exclude                                   func(relative string) bool
 	Skip                                      func(path string, info os.FileInfo) bool
+	Never                                     func(livePath string) bool // left out of new and saved lists, no part of the selection
 	Done                                      func(snapshotPath string) bool
 	Progress                                  func(Progress)
+	// SourceGone reports that the roots can no longer be read at all. It is
+	// asked before entries that could not be read are committed as skipped.
+	SourceGone func() error
+
+	FreeSpaceForTest extsort.FreeSpace
 
 	segmentSize  int
 	directoryTag func(*os.File, os.FileInfo) (uint32, error)
@@ -90,6 +98,8 @@ type store struct {
 	batch                []item
 	pathBytes            int
 	reported             int64
+	accepted             int64    // skipped entries that are no sign of a lost source
+	dropped              Progress // files of a saved list that Never leaves out
 }
 
 // Run requires exclusive ownership of the checked state files until visit
@@ -131,6 +141,9 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	}
 	if checked != nil && !os.SameFile(checked, got) {
 		return errors.New("inventory directory changed during open")
+	}
+	if o.FreeSpaceForTest != nil {
+		o.free = o.FreeSpaceForTest
 	}
 	if o.free == nil {
 		o.free = func(string) (uint64, uint64, error) { return available(base) }
@@ -220,6 +233,7 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	if err := s.restore(); err != nil {
 		return err
 	}
+	s.accepted = s.Skipped
 	if !s.SeedInventoryComplete {
 		if err := s.walk(); err != nil {
 			return err
@@ -241,6 +255,8 @@ func (s *store) report() {
 	if s.Options.Progress != nil {
 		p := s.cursor.Progress
 		p.UnknownSubtrees = s.Skipped
+		p.SeedFilesInventoried -= s.dropped.SeedFilesInventoried
+		p.SeedBytesInventoried -= s.dropped.SeedBytesInventoried
 		s.Options.Progress(p)
 	}
 }
@@ -263,6 +279,14 @@ type cursor struct {
 }
 
 func (s *store) commit() error {
+	// The inventory is not made again once it is complete. If the source went
+	// away, keep the state before that: the next run lists the rest.
+	if s.Skipped != s.accepted && s.SourceGone != nil {
+		if err := s.SourceGone(); err != nil {
+			return err
+		}
+		s.accepted = s.Skipped
+	}
 	if err := s.flush(); err != nil {
 		return err
 	}

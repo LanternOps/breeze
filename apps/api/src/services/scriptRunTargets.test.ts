@@ -136,6 +136,7 @@ describe('resolveScriptRunTargets', () => {
       warnings: [],
       resolvedGroups: [{ id: G1, orgId: O1, memberCount: 2, refused: false }],
       resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O1 },
+      outsideSites: 0,
     });
     expect(resolveDeploymentTargetsWithWarnings).toHaveBeenCalledWith({
       orgId: O1,
@@ -334,6 +335,18 @@ describe('resolveScriptRunTargets', () => {
     expect(r.deviceIds).toEqual([id(1)]);
     expect(r.resolvedGroups[0]?.memberCount).toBe(1);
     expect(r.warnings.some((w) => /1 device/.test(w) && /site/.test(w))).toBe(true);
+    expect(r.outsideSites).toBe(1);
+  });
+
+  it('above the cap, says how many devices the site allowlist dropped', async () => {
+    const inSite = Array.from({ length: MAX_SCRIPT_RUN_TARGETS + 1 }, (_, i) => id(i));
+    const all = [...inSite, id(9001), id(9002)];
+    queueSelects([{ id: G1, orgId: O1, siteId: S1 }], present(G1), inSite.map((deviceId) => ({ id: deviceId })));
+    mockResolvePerOrg({ [O1]: { deviceIds: all, members: { [G1]: all } } });
+
+    const r = await resolveScriptRunTargets({ auth: authAll, permissions: { allowedSiteIds: [S1] } as never, target: target(G1) });
+
+    expect(r).toMatchObject({ ok: false, code: 'TOO_MANY_TARGETS', count: 501, outsideSites: 2 });
   });
 
   it("leaves a device the caller's site allowlist removed out of resolvedDeviceOrgIds", async () => {
@@ -471,6 +484,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 2, refused: false }],
       resolvedDeviceOrgIds: { [id(1)]: O1, [id(2)]: O2 },
+      outsideSites: 0,
       byOrg: {
         [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
         [O2]: { deviceIds: [id(2)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] },
@@ -502,6 +516,7 @@ describe('resolveScriptRunTargets with partner groups (route caller only)', () =
       warnings: [],
       resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }],
       resolvedDeviceOrgIds: { [id(1)]: O1 },
+      outsideSites: 0,
       byOrg: { [O1]: { deviceIds: [id(1)], resolvedGroups: [{ id: PG1, orgId: null, memberCount: 1, refused: false }] } },
     });
   });

@@ -15,15 +15,34 @@ import { sql } from 'drizzle-orm';
 import { withSubjectLocks, type Tx } from './locks';
 
 export async function revokeWorkstationGrantsForMove(tx: Tx, sourceOrgId: string, deviceId: string): Promise<void> {
-  const rows = await tx.execute(sql`SELECT requester_binding_id, target_binding_id FROM caller_verifications
-    WHERE org_id=${sourceOrgId}::uuid AND workstation_device_ref=${deviceId}::uuid
-    AND method='workstation' AND status IN ('pending','verified')`);
-  const ids = (rows as unknown as Array<{ requester_binding_id: string | null; target_binding_id: string | null }>)
-    .flatMap((r) => [r.requester_binding_id, r.target_binding_id]);
-  await withSubjectLocks(tx, ids, async () => {
+  await withWorkstationSubjectLocks(tx, sourceOrgId, deviceId, async () => {
     await tx.execute(sql`UPDATE caller_verifications
       SET status=CASE WHEN status='pending' THEN 'expired'::caller_verification_status ELSE 'revoked'::caller_verification_status END
       WHERE org_id=${sourceOrgId}::uuid AND workstation_device_ref=${deviceId}::uuid
       AND method='workstation' AND status IN ('pending','verified') AND consumed_at IS NULL`);
   });
+}
+
+/**
+ * Lock the device's open verifications without changing them, for a transaction
+ * that ends the device's commands before it revokes them (the install boundary).
+ * The order is that of whoever withdraws a command: subject locks, verification,
+ * then its command.
+ */
+export async function lockWorkstationVerifications(tx: Tx, orgId: string, deviceId: string): Promise<void> {
+  await withWorkstationSubjectLocks(tx, orgId, deviceId, async () => {
+    await tx.execute(sql`SELECT id FROM caller_verifications
+      WHERE org_id=${orgId}::uuid AND workstation_device_ref=${deviceId}::uuid
+      AND method='workstation' AND status IN ('pending','verified') AND consumed_at IS NULL
+      ORDER BY id FOR UPDATE`);
+  });
+}
+
+async function withWorkstationSubjectLocks(tx: Tx, orgId: string, deviceId: string, fn: () => Promise<void>): Promise<void> {
+  const rows = await tx.execute(sql`SELECT requester_binding_id, target_binding_id FROM caller_verifications
+    WHERE org_id=${orgId}::uuid AND workstation_device_ref=${deviceId}::uuid
+    AND method='workstation' AND status IN ('pending','verified')`);
+  const ids = (rows as unknown as Array<{ requester_binding_id: string | null; target_binding_id: string | null }>)
+    .flatMap((r) => [r.requester_binding_id, r.target_binding_id]);
+  await withSubjectLocks(tx, ids, fn);
 }

@@ -1,0 +1,22 @@
+{
+  // Service tests, first letters p to z.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-services-3.tsbuildinfo" },
+  "include": [
+    "src/services/p*.test.ts", "src/services/p*/**/*.test.ts",
+    "src/services/q*.test.ts", "src/services/q*/**/*.test.ts",
+    "src/services/r*.test.ts", "src/services/r*/**/*.test.ts",
+    "src/services/s*.test.ts", "src/services/s*/**/*.test.ts",
+    "src/services/t*.test.ts", "src/services/t*/**/*.test.ts",
+    "src/services/u*.test.ts", "src/services/u*/**/*.test.ts",
+    "src/services/v*.test.ts", "src/services/v*/**/*.test.ts",
+    "src/services/w*.test.ts", "src/services/w*/**/*.test.ts",
+    "src/services/x*.test.ts", "src/services/x*/**/*.test.ts",
+    "src/services/y*.test.ts", "src/services/y*/**/*.test.ts",
+    "src/services/z*.test.ts", "src/services/z*/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

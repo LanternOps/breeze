@@ -34,6 +34,7 @@ vi.mock('../../filters/DeviceTargetSelector', () => ({
 
 import { useOrgStore } from '@/stores/orgStore';
 import SweepDialog from './SweepDialog';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -96,8 +97,9 @@ async function walkToConfirm() {
   await click('sweep-dialog-next'); // preview -> confirm
 }
 
+const onClose = vi.fn();
 const renderDialog = (over: Partial<React.ComponentProps<typeof SweepDialog>['prefill']> = {}) =>
-  render(<SweepDialog prefill={{ ruleSetIds: ['set-1'], ruleSetNames: ['EICAR set'], ...over }} onClose={vi.fn()} />);
+  render(<SweepDialog prefill={{ ruleSetIds: ['set-1'], ruleSetNames: ['EICAR set'], ...over }} onClose={onClose} />);
 
 describe('SweepDialog', () => {
   beforeEach(() => {
@@ -236,6 +238,7 @@ describe('SweepDialog', () => {
   });
 
   it('SWEEP_ALREADY_RUNNING links to the running group', async () => {
+    onClose.mockClear();
     createResponse = json(409, {
       error: 'running',
       code: 'SWEEP_ALREADY_RUNNING',
@@ -249,6 +252,9 @@ describe('SweepDialog', () => {
     expect(link.getAttribute('href')).toBe('/security/scans#sweeps&group=grp-9');
     expect(screen.getByTestId('sweep-dialog-error').textContent).toMatch(/already running/i);
     expect(navigateTo).not.toHaveBeenCalled();
+    // On the scans page the group opens behind the dialog, so the dialog closes.
+    await expectSamePageClick(link);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('MFA_REQUIRED shows the inline copy with the device count and threshold', async () => {

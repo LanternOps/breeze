@@ -28,13 +28,14 @@
  * not_running > missing > service_unverified > compliant (a stopped service
  * proves an install; a fresh absence outranks a telemetry gap).
  *
- * "No inventory" is read from the presence of the rule's own `missing`
- * violation. A rule with neither a `missing` violation nor an inventory match
- * is left alone. Only catalog ids present in `serviceNamesByCatalogId`
- * participate, so the caller narrows that map to the rules applicable to the
- * device (#6960 managed applicability, #10126) and filters the result
- * afterwards: a not-applicable rule's `missing` is never turned into a
- * service violation here.
+ * Inventory is asked per rule: whether it matched this very rule. A running
+ * service proves that the software is there, not its version, so a looser rule
+ * of the same name and catalog item settles nothing for a stricter one. A rule
+ * with neither an inventory match nor its own `missing` violation is left alone.
+ * Only catalog ids present in `serviceNamesByCatalogId` participate, so the
+ * caller narrows that map to the rules applicable to the device (#6960 managed
+ * applicability, #10126) and filters the result afterwards: a not-applicable
+ * rule's `missing` is never turned into a service violation here.
  *
  * Pure: no database, no clock (the caller passes `now`).
  */
@@ -67,7 +68,14 @@ export function serviceObservationKey(name: string): string {
   return `service:${name.toLowerCase()}`;
 }
 
-type ServiceRule = { name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string };
+type ServiceRule = {
+  name: string;
+  catalogId?: string;
+  vendor?: string;
+  minVersion?: string;
+  maxVersion?: string;
+  permittedOnly?: boolean;
+};
 
 /**
  * The `service_running` names a catalog version declares for a device OS.
@@ -119,12 +127,36 @@ function outcomeFor(obs: EffectiveObservation, inventoryMatched: boolean, constr
   return 'service_unverified';
 }
 
-export function applyServiceRules(input: {
+type NamedRule = Pick<ServiceRule, 'name' | 'catalogId' | 'minVersion' | 'maxVersion'>;
+
+/** Whether a finding names this rule. It does not say the vendor. */
+const isNamed = (rule: ServiceRule, named: NamedRule | undefined): boolean =>
+  rule.name === named?.name && rule.catalogId === named.catalogId
+  && rule.minVersion === named.minVersion && rule.maxVersion === named.maxVersion;
+
+/**
+ * Whether inventory matched the required rule that a finding names. Asked per
+ * rule and not per name: a permitted rule of the same name, or a required one
+ * with other versions, does not prove that this one is installed. A finding
+ * does not name the vendor, so of required rules that differ in it alone all
+ * must be matched.
+ */
+export function requiredRuleMatched<R extends ServiceRule>(
+  rules: readonly R[],
+  matched: ReadonlySet<R>,
+  named: NamedRule | undefined,
+): boolean {
+  const required = rules.filter((rule) => rule.permittedOnly !== true && isNamed(rule, named));
+  return required.length > 0 && required.every((rule) => matched.has(rule));
+}
+
+export function applyServiceRules<R extends ServiceRule>(input: {
   mode: 'allowlist' | 'blocklist' | 'audit';
   /** From evaluateSoftwareInventory. */
   violations: SoftwarePolicyViolation[];
-  rules: ServiceRule[];
-  inventoryMatchedRuleNames: Set<string>;
+  rules: readonly R[];
+  /** The entries of `rules` that some inventory row matched, from evaluateSoftwareInventoryDetailed. */
+  inventoryMatchedRules: ReadonlySet<R>;
   /** OS-filtered `service_running` names per catalog id, for the rules applicable to this device. */
   serviceNamesByCatalogId: Map<string, string[]>;
   /** ONE device's observations, keyed by serviceObservationKey(name). */
@@ -133,6 +165,8 @@ export function applyServiceRules(input: {
 }): SoftwarePolicyViolation[] {
   if (input.mode !== 'allowlist') return input.violations;
 
+  // Findings that already belong to a rule: rules that differ by vendor alone name the same one.
+  const taken = new Set<number>();
   const removed = new Set<number>();
   const added: SoftwarePolicyViolation[] = [];
   const replaced = new Map<number, SoftwarePolicyViolation>();
@@ -140,14 +174,16 @@ export function applyServiceRules(input: {
 
   for (const rule of input.rules) {
     if (!rule.catalogId) continue;
+    // #7947: a permitted title is not required, so its service is not either.
+    if (rule.permittedOnly === true) continue;
     const names = input.serviceNamesByCatalogId.get(rule.catalogId) ?? [];
     if (names.length === 0) continue;
 
-    const missingIndex = input.violations.findIndex((v, i) =>
-      !removed.has(i) && !replaced.has(i)
-      && v.type === 'missing' && v.rule?.name === rule.name && v.rule?.catalogId === rule.catalogId);
-    const inventoryMatched = missingIndex === -1;
-    if (inventoryMatched && !input.inventoryMatchedRuleNames.has(rule.name)) continue;
+    const inventoryMatched = input.inventoryMatchedRules.has(rule);
+    const missingIndex = inventoryMatched ? -1 : input.violations.findIndex((v, i) =>
+      !taken.has(i) && v.type === 'missing' && isNamed(rule, v.rule));
+    if (!inventoryMatched && missingIndex === -1) continue;
+    taken.add(missingIndex);
 
     const constrained = Boolean(rule.vendor || rule.minVersion || rule.maxVersion);
     let worst: { outcome: Outcome; name: string; obs: EffectiveObservation } | null = null;

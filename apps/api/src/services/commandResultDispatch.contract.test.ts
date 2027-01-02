@@ -39,7 +39,7 @@ const ROOTS = ['routes/agents/commands.ts#commandsRoutes', 'routes/agentWs.ts#pr
  */
 const DISPATCHES: ReadonlySet<string> = new Set([
   'sendCommandToAgent', 'sendCommandToAgentOnce', 'writeCommandToLocalSocket', 'sendCommandToAgentAwaitResult',
-  'dispatchCommandToAgent', 'dispatch', 'sendIfConnected', 'deliverAgentStop',
+  'dispatchCommandToAgent', 'dispatch', 'sendIfConnected', 'deliverAgentStop', 'deliverAgentStopUntilTaken',
   'dispatchDeviceCommand', 'dispatchDeviceCommandWithSystemPrecheck', 'dispatchScriptToDevice',
   'queueCommandForExecution', 'queueCommandForExecutionWithSystemPrecheck', 'queueBackupStopCommand',
   'executeCommand', 'executeCommandWithSystemPrecheck', 'executeCommandWithCallerPrecheck', 'executeReboot',
@@ -78,14 +78,17 @@ const REVIEWED: Record<string, { how: 'deferred' | 'escapes' | 'by review'; why:
   'services/patchJobFinalizer.ts#finalizePatchJobDevice -> executeReboot': {
     how: 'by review', why: 'reached through the cancel of an install command; only a terminal of kind `result` owes a restart',
   },
+  'services/patchOutcomes/resultHandlers.ts#queueInterruptedVerify -> queueCommandForExecution': {
+    how: 'deferred', why: 'the verify_packages an interrupted winget install owes, so the agent settles its snapshot (#14129)',
+  },
   'services/commandResultFollowUp.ts#followUpAfterCommit -> deliver()': {
-    how: 'escapes', why: 'the delivery of the three above, in the task started after the result commits',
+    how: 'escapes', why: 'the delivery of the four above, in the task started after the result commits',
   },
   'services/oemUpdates/results.ts#applyOemUpdateResult -> scheduleRebootWhenFinished': {
     how: 'escapes', why: 'the restart a vendor update run owes; it commits its row before the push',
   },
-  'routes/agentWs.ts#processOrphanedCommandResult -> deliverAgentStop': {
-    how: 'by review', why: 'leaves the context itself; the late stop of a tunnel that has ended, where nothing was recorded',
+  'routes/agentWs.ts#processOrphanedCommandResult -> deliverAgentStopUntilTaken': {
+    how: 'by review', why: 'leaves the context itself, and offers a stop not taken again from a timer; the late stop of a tunnel that has ended, where nothing was recorded',
   },
   'services/agentStopDelivery.ts#send -> dispatch': {
     how: 'by review', why: 'a refused stop is repeated from a timer set outside any context',

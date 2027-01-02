@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,11 @@ type hookedDownloadProvider struct {
 	mu     sync.Mutex
 	counts map[string]int
 	before func(remotePath string) error
+}
+
+// Keep the fixture's download hooks on the context-aware restore path.
+func (p *hookedDownloadProvider) DownloadContext(_ context.Context, remote, local string) error {
+	return p.Download(remote, local)
 }
 
 func (p *hookedDownloadProvider) Download(remotePath, localPath string) error {
@@ -527,5 +533,37 @@ func TestResumeTracker_JournalUnavailableStillCompactsOnClose(t *testing.T) {
 	st, err := LoadResumeState(dir)
 	if err != nil || st == nil || !st.CompletedFiles["a"] || !st.CompletedFiles["b"] || st.BytesRestored != 3 {
 		t.Fatalf("snapshot after close = %+v (err %v), want a,b / 3", st, err)
+	}
+}
+
+func TestResumeTracker_LargeJournalAndSnapshotStayBounded(t *testing.T) {
+	dir := t.TempDir()
+	const n = 12000
+	var journal strings.Builder
+	for i := range n {
+		journal.WriteString(journalLine(fmt.Sprint(i), 1))
+	}
+	writeJournalLines(t, dir, journal.String())
+	for pass := range 2 {
+		tr := openResumeTracker(dir, "s")
+		if len(tr.state.CompletedFiles) > 4096 {
+			t.Errorf("pass %d retained %d paths in memory", pass, len(tr.state.CompletedFiles))
+		}
+		if !tr.completed("11999") || !tr.completed("0") || tr.state.BytesRestored != n {
+			t.Errorf("missing completions in pass %d", pass)
+		}
+		if pass == 0 {
+			tr.forget("6000")
+			tr.markCompleted("new", 0)
+		}
+		tr.close()
+	}
+	state, err := LoadResumeState(dir)
+	if err != nil || state == nil || !state.CompletedFiles["new"] || state.CompletedFiles["6000"] || len(state.CompletedFiles) != n {
+		t.Fatalf("compaction lost changes: %v", err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("unexpected files after close: %v %v", files, err)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
 )
 
 type routeStats struct {
@@ -34,6 +36,17 @@ type Recorder struct {
 
 	wsConnectLatency *Histogram
 
+	// Command reconcile; all but the histogram are under mu.
+	recFrames                 map[string]uint64
+	recAnswers                map[agentws.ReconcileState]uint64
+	resendsRun, resendsNotRun uint64
+	resultReplays             uint64
+	unresolved, failFast      uint64
+	store                     StoreReport
+	reconnectResolution       *Histogram
+
+	ledger *Ledger
+
 	// timeline is nil unless a storm or --timeline asked for it; every hook
 	// checks. lastOK is each agent's last successful heartbeat (under mu).
 	timeline *Timeline
@@ -57,10 +70,14 @@ func NewRecorder(runID string, start, windowOpen, windowClose time.Time) *Record
 	return &Recorder{
 		RunID: runID, Start: start, WindowOpen: windowOpen, WindowClose: windowClose,
 		routes: map[string]*routeStats{}, spans: map[int]*span{}, frames: map[string]uint64{},
-		cmdVia: map[string]uint64{}, resVia: map[string]uint64{}, wsConnectLatency: NewHistogram(),
+		cmdVia: map[string]uint64{}, resVia: map[string]uint64{}, wsConnectLatency: NewHistogram(), ledger: NewLedger(),
 		phases: map[string]*Histogram{}, phaseTransport: map[string]uint64{},
+		recFrames: map[string]uint64{}, recAnswers: map[agentws.ReconcileState]uint64{}, reconnectResolution: NewHistogram(),
 	}
 }
+
+// Ledger is the run's execution ledger.
+func (r *Recorder) Ledger() *Ledger { return r.ledger }
 
 func phaseKey(event, phase string) string { return event + "/" + phase }
 
@@ -361,3 +378,83 @@ func (r *Recorder) Enrolled()     { r.enrolled.Add(1) }
 func (r *Recorder) EnrollReused() { r.reused.Add(1) }
 func (r *Recorder) Reenrolled()   { r.reenrolled.Add(1) }
 func (r *Recorder) EnrollFailed() { r.enrollFailed.Add(1) }
+
+// ReconcileFrame counts one reconcile frame on the socket: "hello", "request", "answer" or "resend".
+func (r *Recorder) ReconcileFrame(kind string) {
+	r.mu.Lock()
+	r.recFrames[kind]++
+	r.mu.Unlock()
+	if t := r.tl(); t != nil {
+		t.ReconcileFrame(time.Now())
+	}
+}
+
+// ReconcileAnswered counts the answer given for one command id.
+func (r *Recorder) ReconcileAnswered(state agentws.ReconcileState) {
+	r.mu.Lock()
+	r.recAnswers[state]++
+	r.mu.Unlock()
+}
+
+// ResendHandled counts one received re-send: run, or not (ignored, a duplicate,
+// or refused by a full queue).
+func (r *Recorder) ResendHandled(run bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if run {
+		r.resendsRun++
+		return
+	}
+	r.resendsNotRun++
+}
+
+// ResultReplayed counts one stored result sent again.
+func (r *Recorder) ResultReplayed() {
+	r.mu.Lock()
+	r.resultReplays++
+	r.mu.Unlock()
+	if t := r.tl(); t != nil {
+		t.ResultReplay(time.Now())
+	}
+}
+
+// ReconnectResolved records the time from a reconnect to the server's
+// acknowledgement of a command that was open at it.
+func (r *Recorder) ReconnectResolved(d time.Duration) { r.reconnectResolution.Observe(d) }
+
+// ReconnectUnresolved counts commands open at a reconnect and still
+// unacknowledged when the run ended.
+func (r *Recorder) ReconnectUnresolved(n int) {
+	if n <= 0 {
+		return // a negative count would wrap
+	}
+	r.mu.Lock()
+	r.unresolved += uint64(n)
+	r.mu.Unlock()
+}
+
+// setFailFast records how many rows the server ended as not_received.
+func (r *Recorder) setFailFast(n uint64) {
+	r.mu.Lock()
+	r.failFast = n
+	r.mu.Unlock()
+}
+
+// StoreUse is what one agent's command store would have used on disk.
+type StoreUse struct {
+	LogBytes, ResultBytes int64  // the largest during the run
+	Fsyncs, Commands      uint64 // whole run
+	OpenFsyncs            uint64 // of Fsyncs, those that opened a store
+}
+
+// CommandStore adds one agent's store when its run ends.
+func (r *Recorder) CommandStore(u StoreUse) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.store.Agents++
+	r.store.Commands += u.Commands
+	r.store.Fsyncs += u.Fsyncs
+	r.store.OpenFsyncs += u.OpenFsyncs
+	r.store.MaxLogBytes = max(r.store.MaxLogBytes, u.LogBytes)
+	r.store.MaxResultBytes = max(r.store.MaxResultBytes, u.ResultBytes)
+}

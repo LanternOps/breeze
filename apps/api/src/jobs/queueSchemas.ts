@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { verifiedNetworkSchema } from '@breeze/shared';
-import { seedResultShape } from '../services/backupSeedResultSchema';
+import { seedResultShape, seedSnapshotShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -40,6 +40,7 @@ export const backupSnapshotFileSchema = z
   });
 
 export const backupSnapshotSummarySchema = z.object({
+  ...seedSnapshotShape,
   id: z.string().min(1),
   timestamp: z.string().min(1).optional(),
   size: z.number().nonnegative().optional(),
@@ -64,6 +65,7 @@ export const backupProcessResultSchema = z.object({
   snapshotId: z.string().min(1).optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().optional(),
+  uploadedBytes: z.number().int().nonnegative().optional(),
   warning: z.string().min(1).optional(),
   errorCount: z.number().int().nonnegative().optional(),
   referencedFiles: z.number().int().nonnegative().optional(),
@@ -152,6 +154,14 @@ export const backupQueueJobDataSchema = z.discriminatedUnion('type', [
     catchUpDispatch: z.literal(true).optional(),
     meta: queueActorMetaSchema.optional(),
   }).strict(),
+  // Only the id, for a stored result that does not fit `process-results`.
+  z.object({
+    type: z.literal('record-backup-result'),
+    jobId: z.string().min(1),
+    meta: queueActorMetaSchema.optional(),
+  }).strict(),
+  // The whole result. The version before this one reads and writes the same entry,
+  // so a change here has to be one that version accepts.
   z.object({
     type: z.literal('process-results'),
     jobId: z.string().min(1),
@@ -509,6 +519,10 @@ export type SecurityScanQueueJobData = z.infer<typeof securityScanQueueJobDataSc
 export const drExecutionQueueJobDataSchema = z.object({
   type: z.literal('reconcile-execution'),
   executionId: z.string().min(1),
+  // On every entry since the time limits of a run exist (services/drRunDispatch.ts).
+  // v0.134.0 has none of them, and its strict schema refuses an entry with this
+  // key: the run then waits for a worker that keeps to the limits.
+  limits: z.literal(1).optional(),
   meta: queueActorMetaSchema.optional(),
 }).strict();
 
@@ -522,6 +536,9 @@ export const vulnSourceSyncSchema = z.object({
   source: z.enum(['msrc', 'nvd', 'sofa', 'kev_epss']),
   month: z.string().optional(),
 }).strict();
+
+/** `nvd-reimport` tick on the vuln-source-sync queue (#14475): no payload. */
+export const nvdReimportJobSchema = z.object({}).strict();
 
 /**
  * Wave 3.5c dispatch queue (#4085): the envelope for a `BreezeEvent` as it
@@ -626,6 +643,7 @@ export type FixWatchQueueJobData = z.infer<typeof fixWatchQueueJobDataSchema>;
 export type DrExecutionQueueJobData = z.infer<typeof drExecutionQueueJobDataSchema>;
 export type RecoveryMediaQueueJobData = z.infer<typeof recoveryMediaQueueJobDataSchema>;
 export type VulnSourceSyncJobData = z.infer<typeof vulnSourceSyncSchema>;
+export type NvdReimportJobData = z.infer<typeof nvdReimportJobSchema>;
 export type ScriptReviewQueueJobData = z.infer<typeof scriptReviewQueueJobDataSchema>;
 // W03 (#5612): `script-verify` queue — the dequeue-boundary parse of
 // services/scriptProposals/verify.ts's `ScriptVerifyJobData`.

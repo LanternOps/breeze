@@ -7,9 +7,13 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }))
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
-  return { ...actual, fetchWithAuth: fetchWithAuthMock };
+  return { ...actual, registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchWithAuthMock };
 });
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+import { openDetails, rowIds } from '../scripts/runListKit';
 
 const { default: DeviceScriptHistory } = await import('./DeviceScriptHistory');
 
@@ -38,14 +42,15 @@ const rows = [
 
 function mockHistory(data: Array<Record<string, unknown>> = rows) {
   fetchWithAuthMock.mockImplementation(async (input: string) => {
-    if (String(input) === `/devices/${DEVICE_ID}/scripts`) return jsonResponse({ data });
-    return jsonResponse({}, 404);
+    if (String(input) === `/devices/${DEVICE_ID}/scripts?output=excerpt`) return jsonResponse({ data });
+    const opened = data.find((row) => String(input) === `/scripts/executions/${row.id}`);
+    return opened ? jsonResponse(opened) : jsonResponse({}, 404);
   });
 }
 
 async function renderTab(props: { highlightExecutionId?: string } = {}) {
-  render(<DeviceScriptHistory deviceId={DEVICE_ID} timezone="UTC" {...props} />);
-  await waitFor(() => expect(screen.queryByText(/Loading script history/i)).toBeNull());
+  render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceName="Front Desk" timezone="UTC" {...props} />);
+  await waitFor(() => expect(screen.queryByTestId('device-script-runs-state-loading')).toBeNull());
 }
 
 describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
@@ -61,17 +66,31 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
   it('defaults to one row per script showing its newest status and output excerpt', async () => {
     await renderTab();
 
-    const inv = screen.getByTestId('device-script-latest-row-script-inv');
+    const inv = screen.getByTestId('device-script-runs-table-row-inv-new');
     expect(within(inv).getByText('Collect Inventory')).toBeTruthy();
-    expect(within(inv).getByTestId('device-script-latest-status-script-inv').textContent).toMatch(/failed/i);
-    expect(screen.getByTestId('device-script-latest-excerpt-script-inv').textContent).toBe('step 2 failed: disk offline');
+    expect(within(inv).getByTestId('execution-status-inv-new').textContent).toMatch(/failed/i);
+    expect(screen.getByTestId('device-script-runs-table-row-inv-new')).toHaveTextContent('step 2 failed: disk offline');
 
-    const onb = screen.getByTestId('device-script-latest-row-script-onb');
-    expect(within(onb).getByTestId('device-script-latest-status-script-onb').textContent).toMatch(/completed/i);
+    const onb = screen.getByTestId('device-script-runs-table-row-onb-1');
+    expect(within(onb).getByTestId('execution-status-onb-1').textContent).toMatch(/completed/i);
 
     // one row per script, not per execution
-    expect(screen.getAllByTestId(/^device-script-latest-row-/)).toHaveLength(2);
-    expect(screen.queryByTestId('device-script-history-row-inv-old')).toBeNull();
+    expect(rowIds()).toEqual(['inv-new', 'onb-1']);
+  });
+
+  it('links a script to its record, and names one that was deleted as text', async () => {
+    mockHistory([{ ...rows[0]!, scriptIsSystem: false }, { ...rows[1]!, scriptIsSystem: null }]);
+    await renderTab();
+    expect(screen.getByRole('link', { name: 'Collect Inventory' })).toHaveAttribute('href', '/scripts/script-inv');
+    expect(screen.queryByRole('link', { name: 'Onboarding' })).toBeNull();
+    fireEvent.click(screen.getByTestId('device-scripts-view-all'));
+    expect(screen.getByRole('link', { name: 'Collect Inventory' })).toHaveAttribute('href', '/scripts/script-inv');
+  });
+
+  it('says that older runs are left out when the server sent all it sends', async () => {
+    mockHistory(Array.from({ length: 50 }, (_, i) => ({ ...rows[0]!, id: `run-${i}` })));
+    await renderTab();
+    expect(screen.getByText('The newest 50 script runs are shown; older runs are not listed here.')).toBeInTheDocument();
   });
 
   it('expands a script into its full run history and opens a run from it', async () => {
@@ -79,15 +98,15 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
 
     fireEvent.click(screen.getByTestId('device-script-latest-toggle-script-inv'));
 
-    expect(screen.getByTestId('device-script-history-row-inv-new')).toBeTruthy();
-    expect(screen.getByTestId('device-script-history-row-inv-old')).toBeTruthy();
-    expect(screen.queryByTestId('device-script-history-row-onb-1')).toBeNull();
+    // Its older runs follow it, above the next script.
+    expect(rowIds()).toEqual(['inv-new', 'inv-old', 'onb-1']);
 
-    fireEvent.click(screen.getByTestId('device-script-history-row-inv-old'));
-    expect(await screen.findByText('old run ok')).toBeTruthy();
+    await openDetails('inv-old');
+    expect(within(await screen.findByRole('dialog')).getByText('old run ok')).toBeTruthy();
+    fireEvent.click(screen.getByText('Close'));
 
     fireEvent.click(screen.getByTestId('device-script-latest-toggle-script-inv'));
-    expect(screen.queryByTestId('device-script-history-row-inv-new')).toBeNull();
+    expect(rowIds()).toEqual(['inv-new', 'onb-1']);
   });
 
   it('keeps the chronological view as a second view, toggled through the hash', async () => {
@@ -96,33 +115,33 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
     fireEvent.click(screen.getByTestId('device-scripts-view-all'));
 
     await waitFor(() => expect(window.location.hash).toBe('#scripts/view=all'));
-    expect(screen.queryByTestId(/^device-script-latest-row-/)).toBeNull();
-    expect(screen.getByTestId('device-execution-status-inv-new')).toBeTruthy();
-    expect(screen.getByTestId('device-execution-status-onb-1')).toBeTruthy();
-    expect(screen.getByTestId('device-execution-status-inv-old')).toBeTruthy();
+    expect(rowIds()).toEqual(['inv-new', 'onb-1', 'inv-old']);
+    expect(screen.getByTestId('execution-status-inv-new')).toBeTruthy();
+    expect(screen.getByTestId('execution-status-onb-1')).toBeTruthy();
+    expect(screen.getByTestId('execution-status-inv-old')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('device-scripts-view-latest'));
     await waitFor(() => expect(window.location.hash).toBe('#scripts/view=latest'));
-    expect(screen.getAllByTestId(/^device-script-latest-row-/)).toHaveLength(2);
+    expect(rowIds()).toHaveLength(2);
   });
 
   it('opens straight into the chronological view for #scripts/view=all', async () => {
     window.location.hash = '#scripts/view=all';
     await renderTab();
-    expect(screen.queryByTestId(/^device-script-latest-row-/)).toBeNull();
-    expect(screen.getByTestId('device-execution-status-inv-old')).toBeTruthy();
+    expect(rowIds()).toEqual(['inv-new', 'onb-1', 'inv-old']);
+    expect(screen.getByTestId('execution-status-inv-old')).toBeTruthy();
   });
 
   it('shows the chronological view when a post-run redirect highlights an execution', async () => {
     await renderTab({ highlightExecutionId: 'inv-old' });
-    expect(screen.getByTestId('device-execution-status-inv-old')).toBeTruthy();
+    expect(screen.getByTestId('execution-status-inv-old')).toBeTruthy();
   });
 
   it('shows the empty state when there is no history', async () => {
     mockHistory([]);
     await renderTab();
     expect(screen.getByText(/No script executions reported/i)).toBeTruthy();
-    expect(screen.queryAllByTestId(/^device-script-latest-row-/)).toHaveLength(0);
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('keeps a script expanded and updates its latest result after a refresh', async () => {
@@ -135,10 +154,9 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
 
-    await waitFor(() => expect(screen.getByTestId('device-script-latest-excerpt-script-inv').textContent).toBe('recovered'));
-    expect(screen.getByTestId('device-script-latest-status-script-inv').textContent).toMatch(/completed/i);
-    expect(screen.getByTestId('device-script-history-row-inv-newest')).toBeTruthy();
-    expect(screen.getByTestId('device-script-history-row-inv-old')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('device-script-runs-table-row-inv-newest')).toHaveTextContent('recovered'));
+    expect(screen.getByTestId('execution-status-inv-newest').textContent).toMatch(/completed/i);
+    expect(rowIds()).toEqual(['inv-newest', 'inv-new', 'inv-old', 'onb-1']);
   });
 
   it('does not merge unnamed runs without a script identity', async () => {
@@ -147,7 +165,7 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
       { id: 'u2', status: 'failed', stdout: 'two', startedAt: '2026-02-01T00:00:00.000Z' },
     ]);
     await renderTab();
-    expect(screen.getAllByTestId(/^device-script-latest-row-/)).toHaveLength(2);
+    expect(rowIds()).toHaveLength(2);
   });
 
   it('groups runs without a scriptId by script name', async () => {
@@ -156,8 +174,8 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
       { id: 'b', scriptName: 'Adhoc', status: 'completed', stdout: 'second', startedAt: '2026-02-02T00:00:00.000Z' },
     ]);
     await renderTab();
-    expect(screen.getAllByTestId(/^device-script-latest-row-/)).toHaveLength(1);
-    expect(screen.getByTestId(/^device-script-latest-excerpt-/).textContent).toBe('second');
+    expect(rowIds()).toHaveLength(1);
+    expect(screen.getByTestId('device-script-runs-table-row-b')).toHaveTextContent('second');
   });
 });
 
@@ -200,10 +218,10 @@ describe('DeviceScriptHistory script source badge (#9935)', () => {
 
   it('badges each per-script row with its source in the latest view', async () => {
     await renderTab();
-    expect(screen.getByTestId('device-script-latest-source-script-sys').textContent).toBe('System');
-    expect(screen.getByTestId('device-script-latest-source-script-org').textContent).toBe('Organization');
-    expect(screen.getByTestId('device-script-latest-source-script-ptn').textContent).toBe('Partner-wide');
-    expect(screen.queryByTestId('device-script-latest-source-script-gone')).toBeNull();
+    expect(screen.getByTestId('script-run-source-run-sys').textContent).toBe('System');
+    expect(screen.getByTestId('script-run-source-run-org').textContent).toBe('Organization');
+    expect(screen.getByTestId('script-run-source-run-ptn').textContent).toBe('Partner-wide');
+    expect(screen.queryByTestId('script-run-source-run-gone')).toBeNull();
   });
 
   it('does not repeat the badge on the runs nested under an expanded script', async () => {
@@ -213,20 +231,19 @@ describe('DeviceScriptHistory script source badge (#9935)', () => {
     ]);
     await renderTab();
     fireEvent.click(screen.getByTestId('device-script-latest-toggle-script-sys'));
-    await screen.findByTestId('device-script-history-row-run-sys-old');
+    await screen.findByTestId('device-script-runs-table-row-run-sys-old');
 
-    expect(screen.getByTestId('device-script-latest-source-script-sys').textContent).toBe('System');
-    expect(screen.queryByTestId('device-script-source-run-sys-new')).toBeNull();
-    expect(screen.queryByTestId('device-script-source-run-sys-old')).toBeNull();
+    expect(screen.getByTestId('script-run-source-run-sys-new').textContent).toBe('System');
+    expect(screen.queryByTestId('script-run-source-run-sys-old')).toBeNull();
     expect(screen.getAllByText('System')).toHaveLength(1);
   });
 
   it('badges each execution row with its source in the all-runs view', async () => {
     window.location.hash = '#scripts/view=all';
     await renderTab();
-    expect(screen.getByTestId('device-script-source-run-sys').textContent).toBe('System');
-    expect(screen.getByTestId('device-script-source-run-org').textContent).toBe('Organization');
-    expect(screen.getByTestId('device-script-source-run-ptn').textContent).toBe('Partner-wide');
-    expect(screen.queryByTestId('device-script-source-run-gone')).toBeNull();
+    expect(screen.getByTestId('script-run-source-run-sys').textContent).toBe('System');
+    expect(screen.getByTestId('script-run-source-run-org').textContent).toBe('Organization');
+    expect(screen.getByTestId('script-run-source-run-ptn').textContent).toBe('Partner-wide');
+    expect(screen.queryByTestId('script-run-source-run-gone')).toBeNull();
   });
 });

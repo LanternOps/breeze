@@ -62,6 +62,22 @@ describe('buildGroupSQLForClass', () => {
     expect(render(buildGroupSQLForClass(group, 'manual')).sql).toBe('(FALSE)');
   });
 
+  // #8957: site exclusion reaches network and manual assets on their own site column.
+  it('network and manual asset branches compile siteId notEquals and notIn', () => {
+    const A = '33333333-3333-4333-8333-333333333333';
+    const B = '44444444-4444-4444-8444-444444444444';
+    const notEquals: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notEquals', value: A }] };
+    const notIn: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notIn', value: [A, B] }] };
+    for (const [cls, table] of [['network', 'discovered_assets'], ['manual', 'manual_assets']] as const) {
+      const ne = render(buildGroupSQLForClass(notEquals, cls));
+      expect(ne.sql, cls).toBe(`(coalesce("${table}"."site_id" != $1, false))`);
+      expect(ne.params).toEqual([A]);
+      const ni = render(buildGroupSQLForClass(notIn, cls));
+      expect(ni.sql, cls).toBe(`(coalesce("${table}"."site_id" NOT IN ($1, $2), false))`);
+      expect(ni.params).toEqual([A, B]);
+    }
+  });
+
   it('nested groups compile per class and an empty group is TRUE', () => {
     const group: FilterConditionGroup = {
       operator: 'AND',

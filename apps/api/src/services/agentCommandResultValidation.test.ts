@@ -168,6 +168,17 @@ describe('agentCommandResultValidation — restore stopped by a lost storage ses
     });
   });
 
+  it('accepts filesClashed, a part of filesFailed', () => {
+    const validated = validateCriticalCommandResult('backup_restore', {
+      commandId: 'cmd-restore-1',
+      status: 'failed',
+      stderr: 'restore completed partially',
+      stdout: JSON.stringify({ snapshotId: 'snap-1', status: 'partial', filesRestored: 3, filesFailed: 2, filesClashed: 1 }),
+    });
+    expect(validated?.structuredResult).toMatchObject({ filesFailed: 2, filesClashed: 1 });
+    expect(restoreStructuredResultSchema.safeParse({ status: 'partial', filesClashed: -1 }).success).toBe(false);
+  });
+
   it('rejects a negative or fractional filesNotAttempted', () => {
     expect(restoreStructuredResultSchema.safeParse({ status: 'partial', filesNotAttempted: -1 }).success).toBe(false);
     expect(restoreStructuredResultSchema.safeParse({ status: 'partial', filesNotAttempted: 1.5 }).success).toBe(false);

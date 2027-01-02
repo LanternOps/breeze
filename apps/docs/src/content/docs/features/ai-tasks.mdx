@@ -25,9 +25,20 @@ A **recipe** is a task template. The **Library** is where recipes live. Each rec
 
 With the feature on, a **Start an AI task** button appears on the device page and on alert detail. Choose it, name the service that needs recovering, confirm, and Breeze opens the task's own page and starts work. Starting one needs **`ai_agents:write`** and a multi-factor confirmation, the same bar as moving an agent to Act mode.
 
+## Finding a task
+
+**AI Tasks** lists the tasks you can see, newest first. Above the list you can:
+
+- **search** the objective and the name of the target (a device or a person). Upper and lower case are the same.
+- choose a **state**.
+- choose what a task is **waiting for**. **Waiting for a person** finds every task that needs an approval or an answer; the other choices are one reason each, and **Information** also covers a task whose own agent run is still at work. Only unfinished tasks are found.
+- choose an **organization**, while all organizations are in view.
+
+The choices are kept in the address of the page, so a reload and a copied link show the same tasks.
+
 ## What the task page shows
 
-The task page is the record of the whole hand-off: the task's current state and phase, what it is waiting on if it is waiting, each operation it has performed, its final outcome, **Handled by** (the agent doing the work), and links to the underlying agent runs so you can read the detail of any single step. The device page also carries an **AI Tasks** feed so you can see task activity in the device's own timeline.
+The task page is the record of the whole hand-off: the task's current state and phase, what it is waiting for if it is waiting, each operation it has performed, its final outcome, **Handled by** (the agent doing the work), and links to the underlying agent runs so you can read the detail of any single step. The device page also carries an **AI Tasks** feed so you can see task activity in the device's own timeline.
 
 Reading tasks needs **`ai_agents:read`**. A task belonging to an organization or site you cannot see is reported as not found rather than as forbidden, so the route never confirms that someone else's task exists.
 

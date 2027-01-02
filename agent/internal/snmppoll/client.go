@@ -1,11 +1,14 @@
 package snmppoll
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -53,11 +56,32 @@ type SNMPClientConfig struct {
 	Timeout        time.Duration
 	Retries        int
 	MaxRepetitions uint32
+
+	// The fields below bind the client to one network (#12374). Unset,
+	// the system chooses the interface and the source address.
+
+	// LocalAddr is the source, "a.b.c.d:port"; port 0 takes any.
+	LocalAddr string
+	// Control runs on the socket before it is used (net.Dialer.Control).
+	Control func(network, address string, c syscall.RawConn) error
+	// Context ends the client: once it is done nothing more is sent, and a
+	// request that waits for its answer returns.
+	Context context.Context
+	// BeforeSend runs before every packet, the repeats included. It may wait:
+	// the time for the answer starts after it. Its error keeps the packet back.
+	BeforeSend func() error
+	// MaySend is the last look, directly before the write; it does not wait.
+	// After false, BeforeSend runs again. Unset, BeforeSend decides alone.
+	MaySend func() bool
+	// NoPacketLog keeps the exchange out of the debug log.
+	NoPacketLog bool
 }
 
 // SNMPClient wraps gosnmp with helper methods.
 type SNMPClient struct {
 	client *gosnmp.GoSNMP
+	// release detaches the client from its config's Context; nil without one.
+	release func() bool
 }
 
 // NewClient creates and connects an SNMP client for v1, v2c or v3.
@@ -79,9 +103,15 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		Timeout:        config.Timeout,
 		Retries:        config.Retries,
 		MaxRepetitions: config.MaxRepetitions,
+		// Never UseUnconnectedUDPSocket: gosnmp skips Control on that path.
+		LocalAddr: config.LocalAddr,
+		Control:   config.Control,
+		Context:   config.Context,
 	}
 
-	gs.Logger = gosnmp.NewLogger(snmpDebugLogger{})
+	if !config.NoPacketLog {
+		gs.Logger = gosnmp.NewLogger(snmpDebugLogger{})
+	}
 
 	switch config.Version {
 	case Version3:
@@ -105,13 +135,55 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		return nil, fmt.Errorf("SNMP connect failed: %w", err)
 	}
 
-	return &SNMPClient{client: gs}, nil
+	if config.BeforeSend != nil {
+		gs.Conn = &gatedConn{Conn: gs.Conn, before: config.BeforeSend, may: config.MaySend}
+	}
+	c := &SNMPClient{client: gs}
+	if config.Context != nil {
+		conn := gs.Conn // gosnmp looks at the context only between requests
+		c.release = context.AfterFunc(config.Context, func() { _ = conn.Close() })
+	}
+	return c, nil
+}
+
+// gatedConn asks before every packet. gosnmp sets the deadline of a request
+// before it sends, so the time spent on asking is added to it.
+type gatedConn struct {
+	net.Conn
+	before   func() error
+	may      func() bool // nil: always
+	deadline time.Time
+}
+
+func (c *gatedConn) SetDeadline(t time.Time) error {
+	c.deadline = t
+	return c.Conn.SetDeadline(t)
+}
+
+func (c *gatedConn) Write(p []byte) (int, error) {
+	asked := time.Now()
+	for {
+		if err := c.before(); err != nil {
+			return 0, err
+		}
+		if !c.deadline.IsZero() {
+			if err := c.Conn.SetDeadline(c.deadline.Add(time.Since(asked))); err != nil {
+				return 0, err
+			}
+		}
+		if c.may == nil || c.may() {
+			return c.Conn.Write(p)
+		}
+	}
 }
 
 // Close releases the underlying connection.
 func (c *SNMPClient) Close() {
 	if c == nil || c.client == nil || c.client.Conn == nil {
 		return
+	}
+	if c.release != nil {
+		c.release()
 	}
 	_ = c.client.Conn.Close()
 }

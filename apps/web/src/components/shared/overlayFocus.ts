@@ -19,10 +19,14 @@ export function modalAbove(panel: HTMLElement, anyOther: boolean): boolean {
   );
 }
 
-/** Focus is nowhere: on the page body, as when the focused control unmounted. */
-function focusLost(): boolean {
+/**
+ * Focus is nowhere: on the page body, as when the focused control unmounted, or
+ * still named on a control that was just disabled. That one gets no key any
+ * more; a browser moves the focus to the body only at its next rendering step.
+ */
+export function focusLost(): boolean {
   const active = document.activeElement;
-  return !active || active === document.body || active === document.documentElement;
+  return !active || active === document.body || active === document.documentElement || active.matches(':disabled');
 }
 
 /**

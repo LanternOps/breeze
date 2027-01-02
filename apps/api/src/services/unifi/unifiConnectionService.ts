@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { unifiIntegrationKeys, unifiIntegrations } from '../../db/schema';
 import { sealUnifiKey, unifiKeyLast4 } from './unifiKeyService';
 
@@ -99,18 +99,13 @@ export async function upsertConnection(
       if (keys.length > 1) throw new UnifiMultiKeyError();
     }
 
-    // Same AAD the legacy column has always used: columnAad(UNIFI_KEY_COLUMN_SPEC)
-    // is 'unifi_integrations.api_key_encrypted', so one ciphertext serves both.
     const apiKeyEncrypted = sealUnifiKey(fields.apiKey);
     const keyLast4 = unifiKeyLast4(fields.apiKey);
-    // The legacy column is still written (until W4), so a rollback to pre-W1
-    // code reads the current key (plan D12).
     const inserted = await tx
       .insert(unifiIntegrations)
       .values({
         partnerId,
         baseUrl: fields.baseUrl,
-        apiKeyEncrypted,
         accountLabel: fields.accountLabel ?? null,
         createdBy: fields.createdBy ?? null,
         isActive: true,
@@ -118,11 +113,12 @@ export async function upsertConnection(
       })
       .onConflictDoUpdate({
         target: unifiIntegrations.partnerId,
-        targetWhere: eq(unifiIntegrations.isActive, true),
+        // Literal, like the predicate of unifi_integrations_partner_active_idx: a
+        // bound value is unknown in the generic plan of a prepared statement.
+        targetWhere: sql`${unifiIntegrations.isActive}`,
         set: {
           connectionType: 'cloud',
           baseUrl: fields.baseUrl,
-          apiKeyEncrypted,
           accountLabel: fields.accountLabel ?? null,
           status: 'connected',
           lastSyncError: null,
@@ -187,7 +183,6 @@ export async function createSelfHostedIntegration(
       .values({
         partnerId,
         connectionType: 'self_hosted',
-        apiKeyEncrypted: null,
         accountLabel: fields.accountLabel ?? null,
         createdBy: fields.createdBy ?? null,
         status: 'connected',
@@ -195,7 +190,9 @@ export async function createSelfHostedIntegration(
       })
       .onConflictDoUpdate({
         target: unifiIntegrations.partnerId,
-        targetWhere: eq(unifiIntegrations.isActive, true),
+        // Literal, like the predicate of unifi_integrations_partner_active_idx: a
+        // bound value is unknown in the generic plan of a prepared statement.
+        targetWhere: sql`${unifiIntegrations.isActive}`,
         set: {
           connectionType: 'self_hosted',
           accountLabel: fields.accountLabel ?? null,

@@ -7,7 +7,7 @@
  * sites they lack access to. These helpers close that gap two ways:
  *
  *  - LIST/enumeration tools narrow their device set via
- *    `resolveSiteAllowedDeviceIds` (mirrors aiToolsBrowser.ts) — return rows
+ *    `resolveSiteAllowedDeviceIds` — return rows
  *    only for in-scope devices instead of denying outright.
  *  - Per-deviceId tools that resolve a device indirectly (via a VM record,
  *    snapshot, alert, etc.) check the resolved device's `siteId` with

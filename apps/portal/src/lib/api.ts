@@ -428,6 +428,8 @@ export function portalAttachmentContentPath(ticketId: string, attachmentId: stri
 export interface TicketDetails extends TicketSummary {
   description: string;
   startedBy?: { name: string } | null;
+  /** Plain text. Set only on a resolved or closed ticket whose note is for the requester. */
+  resolutionNote?: string | null;
   comments: TicketComment[];
 }
 

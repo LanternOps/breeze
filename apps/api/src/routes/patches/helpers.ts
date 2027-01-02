@@ -1,10 +1,12 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuditResult } from '@breeze/shared';
 import { db } from '../../db';
+import { uuidIsOneOf } from '../../db/sqlValues';
 import { organizations, patchApprovals, patchPolicies } from '../../db/schema';
 import { writeRouteAudit, type AuthContext } from '../../services/auditEvents';
 import type { AuthContext as MiddlewareAuthContext } from '../../middleware/auth';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from '../../services/partnerWideAccess';
+import { schedulePatchComplianceMarks } from '../../services/patchCompliance/marks';
 
 // Max rows a patches list endpoint will return in a single page. Raised from
 // 100 to 200 so the web patches table's "200" page-size option is actually
@@ -77,8 +79,6 @@ export function writePatchAuditForOrgIds(
   }
 }
 
-export const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
 export async function upsertPatchApproval(values: {
   partnerId: string;
   patchId: string;
@@ -94,6 +94,8 @@ export async function upsertPatchApproval(values: {
   }
 
   // Use raw SQL for upsert because the unique index uses COALESCE expression.
+  // Its nil UUID stays literal in ON CONFLICT: a bound value is unknown in the
+  // generic plan of a prepared statement, which then finds no index (42P10).
   // Dates must be serialized to ISO strings before binding. postgres-js's
   // template-literal driver path (db.execute(sql`...`)) doesn't auto-coerce
   // Date instances and throws `TypeError: ... Received an instance of Date`
@@ -106,11 +108,22 @@ export async function upsertPatchApproval(values: {
       gen_random_uuid(), ${values.partnerId}, ${values.patchId}, ${values.ringId}, ${values.status},
       ${values.approvedBy ?? null}, ${approvedAtIso}, ${deferUntilIso}, ${values.notes ?? null}, NOW(), NOW()
     )
-    ON CONFLICT (partner_id, patch_id, COALESCE(ring_id, ${NIL_UUID}::uuid))
+    ON CONFLICT (partner_id, patch_id, COALESCE(ring_id, '00000000-0000-0000-0000-000000000000'::uuid))
     DO UPDATE SET
       status = EXCLUDED.status, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at,
-      defer_until = EXCLUDED.defer_until, notes = EXCLUDED.notes, updated_at = NOW()
+      -- An approval keeps the end of the deferral it replaces: the chosen date, or now
+      -- when that comes first or there is none. Patch compliance counts the deadline
+      -- from it (#15191). Decisions read the date on deferred rows only.
+      defer_until = CASE
+        WHEN EXCLUDED.status = 'approved' AND patch_approvals.status = 'deferred'
+          THEN LEAST(patch_approvals.defer_until, NOW() AT TIME ZONE 'UTC')
+        WHEN EXCLUDED.status = 'approved' AND patch_approvals.status = 'approved'
+          THEN patch_approvals.defer_until
+        ELSE EXCLUDED.defer_until
+      END,
+      notes = EXCLUDED.notes, updated_at = NOW()
   `);
+  schedulePatchComplianceMarks({ kind: 'decision', partnerId: values.partnerId, patchId: values.patchId });
 }
 
 // Declines a patch across EVERY ring approval row for the partner, not just
@@ -211,6 +224,16 @@ export async function resolvePartnerIdForOrg(orgId: string): Promise<string | nu
     .where(eq(organizations.id, orgId))
     .limit(1);
   return row?.partnerId ?? null;
+}
+
+/** `resolvePartnerIdForOrg` for many orgs in one statement. An org the caller cannot see has no entry. */
+export async function resolvePartnerIdsForOrgs(orgIds: string[]): Promise<Map<string, string>> {
+  if (orgIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(uuidIsOneOf(organizations.id, orgIds));
+  return new Map(rows.map((r) => [r.id, r.partnerId]));
 }
 
 export function resolvePatchReportOrgId(

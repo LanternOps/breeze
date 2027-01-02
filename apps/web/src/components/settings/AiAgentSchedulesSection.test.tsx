@@ -1182,20 +1182,14 @@ describe('AiAgentSchedulesSection act mode (#4442 W04)', () => {
     expect(note.textContent?.toLowerCase()).toContain('restart');
   });
 
-  it('disables the Act mode toggle with an explanatory description when the caller cannot manage partner-wide policies', async () => {
+  it('offers no baseline to change to a person who may not change what holds for all organizations', async () => {
     currentUser = { canManagePartnerWide: false };
     mockList([BASELINE]);
     render(<AiAgentSchedulesSection {...partnerProps} />);
 
-    fireEvent.click(await screen.findByTestId('ai-agent-schedule-edit-s-1'));
-    const toggle = screen.getByTestId('ai-agent-schedule-act-mode');
-    expect(toggle).toBeDisabled();
-
-    const describedBy = toggle.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    const hint = screen.getByTestId('ai-agent-schedule-act-mode-disabled-hint');
-    expect(hint.id).toBe(describedBy);
-    expect(hint.textContent).toBeTruthy();
+    await screen.findByTestId('ai-agent-schedules-list');
+    expect(screen.queryByTestId('ai-agent-schedule-edit-s-1')).toBeNull();
+    expect(screen.queryByTestId('ai-agent-schedule-add')).toBeNull();
   });
 
   it('leaves the Act mode toggle enabled when canManagePartnerWide is absent (pre-field session)', async () => {

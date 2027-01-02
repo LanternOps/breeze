@@ -33,14 +33,17 @@ import {
 import type { QuoteBlockInput, CoverPage, QuoteDeviceSetType } from '@breeze/shared';
 import { computeQuoteTotals, computeQuoteProfit, priceFromMarkup, toQuoteDepositConfig, type QuoteLineForMath, type QuoteProfit, type QuoteTotals, type QuoteDepositType, type QuoteDepositConfig } from '@breeze/shared';
 import { listCatalog, createCatalogItem, type CatalogItem } from '../../../lib/api/catalog';
+import { usePartnerDefaultMarkup } from '../../../lib/usePartnerDefaultMarkup';
 import { ecExpressStatus, ecExpressImport, type EcProduct, type EcStatus, pax8Status, pax8Import, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
 import type { DeviceRole } from '@/lib/deviceRoles';
 import { useToastRailOffset } from '../../shared/toastRailOffset';
 import RichTextEditor from '../../common/RichTextEditor';
 import PolishButton from '../../catalog/PolishButton';
 import { BlockCard, QuoteImagePreview } from './QuoteBlockCard';
+import { moneyError } from './QuoteLineRows';
 import { blockContentLabel, nearestHeadingAbove } from './quoteOutlineLabels';
 import { ContractAutoVariableList } from './QuoteContractBlockEditor';
 import {
@@ -58,6 +61,9 @@ import { UnassignedLines } from './QuoteUnassignedLines';
 import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
+import { useHeldEdits } from '../shared/useHeldEdits';
+import { hasText, useShownField, useUnsavedForm, type RefusedField } from '../shared/draftWork';
+import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { UnsavedBadge, RecurringBillingNote, MarginPanel } from '../billingUi';
 import { feedCurrencyCode } from '../../settings/marginMath';
@@ -149,10 +155,6 @@ interface Props {
    *  restores its rows, both of which read as "quiet" — QuoteActions cancels a
    *  queued Send on this rather than opening a composer for a stale total. */
   onSaveFailure?: () => void;
-  /** Reports a field whose save failed and is still dirty (translated label), or
-   *  null. Waiting cannot clear it, so Send names the field instead of showing
-   *  "Saving changes…" about a save that is never coming. */
-  onUnsavedEditsChange?: (unsavedFieldLabel: string | null) => void;
   /** Hands the workspace an imperative "flush deferred deletions now" hook
    *  (called with null on unmount). QuoteActions invokes it when Send is
    *  clicked during the undo grace window, so the held Send fires as soon as
@@ -167,7 +169,7 @@ interface Props {
 }
 
 
-export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onUnsavedEditsChange, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
+export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -335,7 +337,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   // Distinguishes "catalog genuinely empty" from "catalog failed to load" so the
   // picker's empty state never tells a tech to re-create items they already have.
-  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [ecActive, setEcActive] = useState(false);
   const [pax8Active, setPax8Active] = useState(false);
   // Drafts re-seed from the server during render and keep text typed while a
@@ -370,9 +372,15 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // "Saving changes…" up over a save that had already given up.
   const hasPendingEdits = pending.size > 0
     || pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+  // A read that `refresh` has put off: the edit is saved, and the totals on the
+  // page do not have it yet. Only Send waits for it; no field is held by it.
+  const [readDue, setReadDue] = useState(false);
   // Unsaved input blocks the g/c chords and queue keys (see useRegisterDirtyForm).
   useRegisterDirtyForm(hasPendingEdits || termsDirty || footerDirty || expiryDirty || introDirty);
-  useEffect(() => { onPendingEditsChange?.(hasPendingEdits); }, [hasPendingEdits, onPendingEditsChange]);
+  // What gets the focus stays clear of the bar at the lower edge.
+  const barRef = useRef<HTMLDivElement>(null);
+  useBarScrollPadding(barRef);
+  useEffect(() => { onPendingEditsChange?.(hasPendingEdits || readDue); }, [hasPendingEdits, readDue, onPendingEditsChange]);
   // Clear on unmount so a stale `true` can't lock Send after the editor is gone
   // (e.g. the quote was just issued and the tab switched).
   useEffect(() => () => onPendingEditsChange?.(false), [onPendingEditsChange]);
@@ -446,13 +454,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // `contractVarErrors` holds inline "required"/send-blocked errors keyed by
   // variable name.
   const [contractTemplates, setContractTemplates] = useState<ContractTemplateWithLatest[]>([]);
-  const [contractTemplatesLoaded, setContractTemplatesLoaded] = useState(false);
+  const [contractTemplatesStatus, setContractTemplatesStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [contractTemplateId, setContractTemplateId] = useState('');
   const [contractVersion, setContractVersion] = useState<TemplateVersionSummary | null>(null);
   const [contractNoPublished, setContractNoPublished] = useState(false);
   const [contractVarValues, setContractVarValues] = useState<Record<string, string>>({});
   const [contractVarErrors, setContractVarErrors] = useState<Record<string, string>>({});
   const [contractLabel, setContractLabel] = useState('');
+
+  // Fields that compare with the server's value: the cover page and the deposit percent.
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
 
   // ---- deposit controls ----------------------------------------------------
   // Local mirrors of the persisted deposit config so the type select + percent
@@ -466,6 +477,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // reverts itself. Cleared on the next keystroke. Server-side DEPOSIT_*
   // rejections (business rules the client can't know) still toast + resync.
   const [depositPctError, setDepositPctError] = useState<string | null>(null);
+  const [depositSaved, flashDepositSaved] = useSavedFlash();
   // Declared here (before the resync effect below) — see the staged
   // selected_lines block further down for the rationale.
   const stagedSelectedLines = useRef(false);
@@ -515,6 +527,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     if (refreshTimer.current) {
       // Inside the cooldown window — remember to fire once more when it closes.
       refreshTrailing.current = true;
+      setReadDue(true);
       return;
     }
     void resync(); // leading edge: refetch now
@@ -523,7 +536,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         refreshTimer.current = null;
         if (refreshTrailing.current) {
           refreshTrailing.current = false;
-          void resync();
+          void resync(); // the parent counts it from here on
+          setReadDue(false);
           openWindow(); // reopen so a fresh burst keeps coalescing
         }
       }, 300);
@@ -674,55 +688,58 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       // entry; an out-of-range leftover surfaces its inline error instead).
       const { pct, error } = parseDepositPercent(depositPercentDraft);
       setDepositPctError(error);
+      if (error) refuse('deposit-percent');
       if (pct != null) {
+        release('deposit-percent');
         void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (!ok) revertDepositMirrors(); });
       }
     } else {
       void saveDeposit({ depositType: next }).then((ok) => { if (!ok) revertDepositMirrors(); });
     }
-  }, [depositPercentDraft, parseDepositPercent, saveDeposit, revertDepositMirrors]);
+  }, [depositPercentDraft, parseDepositPercent, saveDeposit, refuse, release, revertDepositMirrors]);
 
+  const isHeldPercent = isHeld('deposit-percent');
   const onDepositPercentBlur = useCallback(() => {
     if (depositType !== 'percent') return;
     const { pct, error } = parseDepositPercent(depositPercentDraft);
     setDepositPctError(error);
-    if (pct == null) return; // empty (defer) or invalid (inline error shown, input kept)
+    if (pct == null) { // empty (defer) or invalid (inline error shown, input kept)
+      if (isHeldPercent) refuse('deposit-percent');
+      return;
+    }
     // Only fire when it actually differs from the persisted value (avoids a
     // redundant PATCH on a focus-through).
     if (quote.depositType === 'percent' && quote.depositPercent != null && Number(quote.depositPercent) === pct) return;
-    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (!ok) revertDepositMirrors(); });
-  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, revertDepositMirrors]);
+    // Refused, the typed percent stays, marked as unsaved: leaving the field again sends it again.
+    release('deposit-percent');
+    void saveDeposit({ depositType: 'percent', depositPercent: pct }).then((ok) => { if (ok) flashDepositSaved(); else refuse('deposit-percent'); });
+  }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, isHeldPercent, refuse, release, flashDepositSaved]);
+  // Only the percent field says so; out of range it has its own message.
+  const depositPercentUnsaved = depositType === 'percent' && isHeld('deposit-percent')
+    && (quote.depositType === 'percent'
+      ? depositPercentDraft.trim() === '' || Number(depositPercentDraft) !== Number(quote.depositPercent)
+      : depositPercentDraft.trim() !== '');
 
   const loadCatalog = useCallback(async () => {
-    const res = await listCatalog({ isActive: true, limit: 200 });
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) { setCatalogLoadFailed(true); return; } // don't block the editor, but remember it failed
-    const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-    if (!body) { setCatalogLoadFailed(true); return; }
-    setCatalogLoadFailed(false);
-    setCatalog((body.data ?? []).filter((i) => !i.isBundle));
+    try {
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
+      if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      setCatalog(body.data.filter((i) => !i.isBundle));
+      setCatalogStatus('ready');
+    } catch {
+      setCatalogStatus('error'); // don't block the editor, but remember it failed
+    }
   }, []);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   // Partner default markup % (billing settings) — lets "Auto-fill from web"
-  // pre-price a manual line at cost × (1 + default markup). Optional context:
-  // org-scoped tokens or a failed fetch leave it null, and auto-fill then fills
-  // the cost but leaves pricing to the user.
-  const [defaultMarkupPct, setDefaultMarkupPct] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetchWithAuth('/orgs/partners/me');
-        if (!res.ok) return; // optional context; never block the editor
-        const body = (await res.json().catch(() => null)) as { defaultMarkupPercent?: string | number | null } | null;
-        const n = body?.defaultMarkupPercent == null ? NaN : Number(body.defaultMarkupPercent);
-        if (!cancelled && Number.isFinite(n) && n >= 0) setDefaultMarkupPct(n);
-      } catch { /* optional context — auto-fill simply won't pre-price */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+  // pre-price a manual line, and the distributor lookups their results, at
+  // cost × (1 + default markup). Without it auto-fill leaves the price to the
+  // user, and the lookups start from the list price and say so if it failed.
+  const { markupPct: defaultMarkupPct, failed: markupFailed } = usePartnerDefaultMarkup(true);
 
   const loadEcStatus = useCallback(async () => {
     if (!canCatalogWrite) { setEcActive(false); return; }
@@ -798,26 +815,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       return { ...m, [id]: draft };
     });
   }, []);
-  // A field whose save failed AND which still diverges from the server. Both
-  // halves are required: failure alone keeps blocking after the user reverts by
-  // hand (the commit path short-circuits on an unchanged value, so nothing
-  // clears the flag), and divergence alone fires during the round-trip between
-  // a successful save and its refetch. `lineDrafts` is the per-line divergence
-  // signal the rail already maintains, including its own unmount cleanup.
-  const unsavedFieldLabel = useMemo(() => {
-    if (pending.size > 0) return null;
-    if (failedKeys.has('terms') && termsDirty) return t('quotes.editor.terms.title');
-    if (failedKeys.has('footer') && footerDirty) return t('quotes.editor.footer.title');
-    if (failedKeys.has('expiry') && expiryDirty) return t('quotes.editor.intro.expiryLabel');
-    if (failedKeys.has('intro') && introDirty) return t('quotes.editor.intro.notesLabel');
-    for (const id of Object.keys(lineDrafts)) {
-      if (failedKeys.has(pendingKey.line(id))) return t('quotes.editor.unsavedField.lines');
-    }
-    return null;
-  }, [pending.size, failedKeys, termsDirty, footerDirty, expiryDirty, introDirty, lineDrafts, t]);
-  useEffect(() => { onUnsavedEditsChange?.(unsavedFieldLabel); }, [unsavedFieldLabel, onUnsavedEditsChange]);
-  useEffect(() => () => onUnsavedEditsChange?.(null), [onUnsavedEditsChange]);
-
   // Drop drafts for lines that no longer exist (removed) so a stale draft can't
   // skew the rail after a delete.
   useEffect(() => {
@@ -882,14 +879,20 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     }),
     [lines, lineDrafts],
   );
+  // Out of range or empty it is no deposit at all, and has its own message.
+  const depositRefused = depositPercentUnsaved && isRefused('deposit-percent') && parseDepositPercent(depositPercentDraft).pct != null;
   const depositConfig = useMemo<QuoteDepositConfig>(
     // A blank percent draft normalizes to NaN, which computeQuoteTotals treats
     // as "no deposit" — the live rail simply shows no deposit row mid-edit.
     // An OUT-OF-RANGE draft (kept in the field with its inline error) is fed
     // through as blank too, so the rail never computes a deposit from a value
     // that can't be saved (e.g. 150% showing 1.5× the due figure).
-    () => toQuoteDepositConfig(depositType, parseDepositPercent(depositPercentDraft).pct != null ? depositPercentDraft.trim() : ''),
-    [depositType, depositPercentDraft, parseDepositPercent],
+    // A REFUSED percent stays in its field, marked as unsaved; the customer would get the
+    // stored deposit, so that is the one the totals show.
+    () => (depositRefused
+      ? toQuoteDepositConfig(quote.depositType ?? 'none', quote.depositPercent ?? '')
+      : toQuoteDepositConfig(depositType, parseDepositPercent(depositPercentDraft).pct != null ? depositPercentDraft.trim() : '')),
+    [depositRefused, quote.depositType, quote.depositPercent, depositType, depositPercentDraft, parseDepositPercent],
   );
   const liveDepositTotals = useMemo(
     () => computeQuoteTotals(mergedLines, effectiveRate, depositConfig, quote.currencyCode),
@@ -1197,20 +1200,30 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // ---- add contract block --------------------------------------------------
   // Lazy-load the template library the first time the Contract add type opens,
   // so the picker never fires a request for quotes the tech never attaches a
-  // contract to. Failure surfaces via runAction's toast; the picker then just
-  // shows "no templates".
-  useEffect(() => {
-    if (addType !== 'contract' || contractTemplatesLoaded) return;
-    setContractTemplatesLoaded(true);
+  // contract to. A failed read is said at the picker, with Retry, and opening the
+  // type again reads again; it never counts as "no templates".
+  const loadContractTemplates = useCallback(() => {
+    setContractTemplatesStatus('loading');
     void runAction<ContractTemplateWithLatest[]>({
       request: () => listContractTemplates(),
       errorFallback: stableT('quotes.editor.errors.loadContractTemplates'),
       onUnauthorized: UNAUTHORIZED,
       parseSuccess: (d) => (d as { data: ContractTemplateWithLatest[] }).data,
     })
-      .then((list) => setContractTemplates(list))
-      .catch(() => { /* toast already shown; keep the empty picker */ });
-  }, [addType, contractTemplatesLoaded, stableT]);
+      .then((list) => {
+        if (!Array.isArray(list)) throw new Error('malformed contract template response');
+        setContractTemplates(list);
+        setContractTemplatesStatus('ready');
+      })
+      .catch(() => setContractTemplatesStatus('error'));
+  }, [stableT]);
+  useEffect(() => {
+    if (addType !== 'contract') return;
+    setContractTemplatesStatus((cur) => (cur === 'error' ? 'idle' : cur));
+  }, [addType]);
+  useEffect(() => {
+    if (addType === 'contract' && contractTemplatesStatus === 'idle') loadContractTemplates();
+  }, [addType, contractTemplatesStatus, loadContractTemplates]);
 
   // Pick a template → resolve its latest PUBLISHED version (fetch the detail so a
   // newer unpublished draft never gets pinned) and seed the manual variable form.
@@ -1262,6 +1275,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Only carried when on, so existing cover saves keep their exact payload.
     ...(cp?.showContents ? { showContents: true } : {}),
   }), []);
+  const [coverSaved, flashCoverSaved] = useSavedFlash();
   const [cover, setCover] = useState<CoverPage>(() => coverFromQuote(quote.coverPage));
   // Guard the resync exactly like the ContractBlockEditor / heading / rich-text
   // mirrors: only overwrite the local draft from the server when the user hasn't
@@ -1294,6 +1308,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Carried on every cover save (the row is replaced wholesale), so editing
     // the cover title can't silently switch the contents list off.
     if (next.showContents) body.showContents = true;
+    release('cover');
+    // Leaving a field saves the page also when nothing changed: nothing to say then.
+    const changed = JSON.stringify(next) !== lastSyncedCover.current;
     void runScoped('cover-page', async () => {
       await runAction({
         request: () => updateQuote(quote.id, { coverPage: body }),
@@ -1301,8 +1318,53 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         onUnauthorized: UNAUTHORIZED,
       });
       refresh();
-    }, t('quotes.editor.errors.saveCoverPage'));
-  }, [quote.id, refresh, runScoped, t]);
+    }, t('quotes.editor.errors.saveCoverPage')).then((ok) => { if (!ok) refuse('cover'); else if (changed) flashCoverSaved(); });
+  }, [quote.id, refresh, runScoped, refuse, release, flashCoverSaved, t]);
+  const coverUnsaved = (key: 'title' | 'preparedForName') => isHeld('cover') && (cover[key]?.trim() ?? '') !== (quote.coverPage?.[key]?.trim() ?? '');
+  const coverTitleUnsaved = coverUnsaved('title');
+  const coverForUnsaved = coverUnsaved('preparedForName');
+  // A refused switch or picture: shown as chosen, and the quote still has the other one.
+  const stored = coverFromQuote(quote.coverPage);
+  const coverChoice: RefusedField | null = !isHeld('cover') || isPending('cover-page') ? null
+    : cover.enabled !== stored.enabled ? { name: t('quotes.editor.coverPage.enable'), fieldId: 'quote-cover-page-enabled' }
+      : cover.showContents !== stored.showContents ? { name: t('quotes.editor.coverPage.showContents'), fieldId: 'quote-contents-enabled' }
+        : cover.showPreparedBy !== stored.showPreparedBy ? { name: t('quotes.editor.coverPage.showPreparedBy'), fieldId: 'quote-cover-page-show-prepared-by' }
+          : (cover.coverImageId ?? null) !== (stored.coverImageId ?? null) ? { name: t('quotes.editor.coverPage.imageLabel'), fieldId: 'quote-cover-page-image' }
+            : null;
+  const coverChoiceUnsaved = coverChoice !== null;
+
+  // What the page would lose if it were left now (the header's title, each section and
+  // each line say it for themselves). A field whose save is on its way is not lost, and
+  // neither is a deletion in its undo time: `pagehide` sends that one.
+  //
+  // Refused AND still different: that holds Send too. Both halves are required. Failure
+  // alone keeps blocking after the person types the old value back in, and a difference
+  // alone fires between a save that went well and the read after it.
+  const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
+  useUnsavedForm(typed('expiry', expiryDirty, expiry, (quote.expiryDate ?? '').slice(0, 10)),
+    failedKeys.has('expiry') && { name: t('quotes.editor.intro.expiryLabel'), fieldId: 'quote-expiry-date' });
+  useUnsavedForm(typed('intro', introDirty, introNotes, quote.introNotes ?? ''),
+    failedKeys.has('intro') && { name: t('quotes.editor.intro.notesLabel'), fieldId: 'quote-intro-notes' });
+  useUnsavedForm(typed('terms', termsDirty, terms, quote.termsAndConditions ?? ''),
+    failedKeys.has('terms') && { name: t('quotes.editor.terms.title'), fieldId: 'quote-terms' });
+  useUnsavedForm(typed('footer', footerDirty, footer, quote.terms ?? ''),
+    failedKeys.has('footer') && { name: t('quotes.editor.footer.title'), fieldId: 'quote-footer' });
+  useUnsavedForm(coverTitleUnsaved || coverForUnsaved || coverChoiceUnsaved, isRefused('cover') && (coverChoice
+    ?? (coverTitleUnsaved ? { name: t('quotes.editor.coverPage.titleLabel'), fieldId: 'quote-cover-page-title' }
+      : { name: t('quotes.editor.coverPage.preparedForLabel'), fieldId: 'quote-cover-page-prepared-for' })));
+  // A refused cost, SKU or part number while the costs are hidden.
+  useShownField((fieldId) => {
+    if (!showInternal && document.getElementById(fieldId)?.closest('[data-testid^="quote-line-internal-"]')) toggleShowInternal();
+  });
+  useUnsavedForm(depositPercentUnsaved,
+    isRefused('deposit-percent') && { name: t('quotes.editor.deposit.percent'), fieldId: 'quote-deposit-percent' });
+  // A new section counts from its first typed character or chosen picture, whichever kind
+  // is shown: the other kinds keep what was typed. A kind, a place or a style alone does not.
+  useUnsavedForm(!isPending('add-block') && (imageFile !== null || hasText(
+    headingText, richText, tableLabel, imageCaption, imageUrl, contractLabel, ...Object.values(contractVarValues),
+    calloutFormState.title, calloutFormState.html, tableFormState.caption,
+    ...tableFormState.columns.map((column) => column.label), ...tableFormState.rows.flatMap((row) => row.cells),
+  )));
 
   const uploadCoverImage = useCallback((file: File) => {
     if (file.size > 5 * 1024 * 1024) {
@@ -1632,7 +1694,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const resolveCatalogBySku = useCallback(async (sku: string): Promise<CatalogItem | null> => {
     const fromState = catalog.find((i) => i.sku === sku);
     if (fromState) return fromState;
-    const res = await listCatalog({ search: sku, isActive: true, limit: 200 });
+    const res = await listCatalog({ search: sku, order: 'relevance', isActive: true, limit: 200 });
     // A failed lookup must NOT be treated as "not in catalog" — that would
     // re-import and could strand the line. Throw a plain Error so the caller's
     // handleActionError surfaces it (a manual ActionError would be assumed
@@ -1733,8 +1795,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Guard the unit price too (parity with the inline edit path's commitPrice):
     // a negative/NaN price shouldn't depend on the server to reject it.
     const priceNum = Number(form.unitPrice);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      handleActionError(new Error('invalid price'), t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const tooManyDecimals = t('quotes.editor.errors.atMostTwoDecimals');
+    const priceProblem = moneyError(form.unitPrice, t('quotes.editor.errors.unitPriceZeroOrMore'), tooManyDecimals);
+    if (priceProblem) {
+      handleActionError(new Error('invalid price'), priceProblem);
       return Promise.resolve(false);
     }
     // Cost is optional, but a non-empty entry must be valid — reject it the same way
@@ -1742,8 +1806,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // would drop the user's cost and understate the margin with no feedback).
     const costEmpty = form.cost.trim() === '';
     const costNum = Number(form.cost);
-    if (!costEmpty && (!Number.isFinite(costNum) || costNum < 0)) {
-      handleActionError(new Error('invalid cost'), t('quotes.editor.errors.costZeroOrMore'));
+    const costProblem = moneyError(form.cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
+    if (costProblem) {
+      handleActionError(new Error('invalid cost'), costProblem);
       return Promise.resolve(false);
     }
     return runScoped(pendingKey.addLine(blockId), async () => {
@@ -2420,6 +2485,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     id="quote-block-contract-template"
                     value={contractTemplateId}
                     onChange={(e) => pickContractTemplate(e.target.value)}
+                    disabled={contractTemplatesStatus !== 'ready'}
                     data-testid="quote-block-contract-template"
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
@@ -2428,7 +2494,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                       <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
                     ))}
                   </select>
-                  {contractTemplatesLoaded && contractTemplates.length === 0 && (
+                  {contractTemplatesStatus === 'error' && (
+                    <ReadFailed
+                      testId="quote-block-contract-templates-error"
+                      message={t('quotes.editor.contract.templatesUnread')}
+                      onRetry={loadContractTemplates}
+                    />
+                  )}
+                  {contractTemplatesStatus === 'ready' && contractTemplates.length === 0 && (
                     <p className="mt-1 text-xs text-muted-foreground" data-testid="quote-block-contract-no-templates">
                       {/* The href is a literal, never a locale value: a translated
                           route breaks the feature in one language only, at runtime,
@@ -2587,6 +2660,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-cover-page">
             <input
+              id="quote-cover-page-enabled"
               type="checkbox"
               checked={cover.enabled}
               onChange={(e) => saveCover({ ...cover, enabled: e.target.checked })}
@@ -2597,9 +2671,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             {t('quotes.editor.coverPage.enable')}
           </label>
         )}
+        {canWrite && <UnsavedBadge show={coverChoiceUnsaved} testId="quote-cover-page-unsaved" />}
         {canWrite && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground" data-testid="quote-contents">
             <input
+              id="quote-contents-enabled"
               type="checkbox"
               checked={cover.showContents === true}
               onChange={(e) => {
@@ -2634,39 +2710,49 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         <div className="max-w-3xl rounded-lg border bg-card p-4 shadow-xs" data-testid="quote-cover-page-fields">
           {cover.enabled && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <SrSaved show={coverSaved} testId="quote-cover-page-saved" />
               <div className="sm:col-span-2">
-                <label htmlFor="quote-cover-page-title" className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.titleLabel')}</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="quote-cover-page-title" className="text-xs text-muted-foreground">{t('quotes.editor.coverPage.titleLabel')}</label>
+                  <span id="quote-cover-page-title-unsaved"><UnsavedBadge show={coverTitleUnsaved} testId="quote-cover-page-title-unsaved" /></span>
+                </div>
                 <input
                   id="quote-cover-page-title"
                   type="text"
                   value={cover.title ?? ''}
                   maxLength={200}
                   placeholder={t('quotes.editor.coverPage.titlePlaceholder')}
-                  onChange={(e) => setCover((c) => ({ ...c, title: e.target.value }))}
+                  onChange={(e) => { setCover((c) => ({ ...c, title: e.target.value })); hold('cover'); }}
                   onBlur={() => saveCover(cover)}
                   disabled={isPending('cover-page')}
+                  aria-describedby={coverTitleUnsaved ? 'quote-cover-page-title-unsaved' : undefined}
                   data-testid="quote-cover-page-title"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                  className={`h-9 w-full rounded-md border bg-background px-3 text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(coverTitleUnsaved, coverSaved)}`}
                 />
               </div>
               <div>
-                <label htmlFor="quote-cover-page-prepared-for" className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.preparedForLabel')}</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="quote-cover-page-prepared-for" className="text-xs text-muted-foreground">{t('quotes.editor.coverPage.preparedForLabel')}</label>
+                  <span id="quote-cover-page-prepared-for-unsaved"><UnsavedBadge show={coverForUnsaved} testId="quote-cover-page-prepared-for-unsaved" /></span>
+                </div>
                 <input
                   id="quote-cover-page-prepared-for"
                   type="text"
                   value={cover.preparedForName ?? ''}
                   maxLength={255}
                   placeholder={t('quotes.editor.coverPage.preparedForPlaceholder')}
-                  onChange={(e) => setCover((c) => ({ ...c, preparedForName: e.target.value }))}
+                  onChange={(e) => { setCover((c) => ({ ...c, preparedForName: e.target.value })); hold('cover'); }}
                   onBlur={() => saveCover(cover)}
                   disabled={isPending('cover-page')}
+                  aria-describedby={coverForUnsaved ? 'quote-cover-page-prepared-for-unsaved' : undefined}
                   data-testid="quote-cover-page-prepared-for"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                  className={`h-9 w-full rounded-md border bg-background px-3 text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(coverForUnsaved, coverSaved)}`}
                 />
               </div>
               <div className="flex items-end">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
                   <input
+                    id="quote-cover-page-show-prepared-by"
                     type="checkbox"
                     checked={cover.showPreparedBy}
                     onChange={(e) => saveCover({ ...cover, showPreparedBy: e.target.checked })}
@@ -2677,7 +2763,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   {t('quotes.editor.coverPage.showPreparedBy')}
                 </label>
               </div>
-              <div className="sm:col-span-2">
+              <div id="quote-cover-page-image" className="sm:col-span-2">
                 <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.coverPage.imageLabel')}</span>
                 {cover.coverImageId ? (
                   <div className="flex items-center gap-3">
@@ -2879,15 +2965,18 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 currency={currency}
                 taxRate={quote.taxRate}
                 catalog={catalog}
-                catalogLoadFailed={catalogLoadFailed}
+                catalogStatus={catalogStatus}
+                onRetryCatalog={() => void loadCatalog()}
                 isPending={isPending}
                 canWrite={canWrite}
+                canCatalogWrite={canCatalogWrite}
                 showInternal={showInternal}
                 mixedCadence={mixedCadence}
                 depositSelectMode={depositSelectMode}
                 ecActive={ecActive}
                 pax8Active={pax8Active}
                 defaultMarkupPct={defaultMarkupPct}
+                markupFailed={markupFailed}
                 onAddCatalog={addCatalog}
                 onImportAddDistributor={importAndAddDistributor}
                 onImportAddPax8={importAndAddPax8}
@@ -3070,17 +3159,21 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                           id="quote-deposit-percent"
                           type="number" min={0.01} max={99.99} step={0.01}
                           value={depositPercentDraft}
-                          onChange={(e) => { setDepositPercentDraft(e.target.value); setDepositPctError(null); }}
+                          onChange={(e) => { setDepositPercentDraft(e.target.value); setDepositPctError(null); hold('deposit-percent'); }}
                           onBlur={onDepositPercentBlur}
                           disabled={isPending('deposit')}
                           aria-invalid={depositPctError ? true : undefined}
-                          aria-describedby={depositPctError ? 'quote-deposit-percent-error' : undefined}
+                          aria-describedby={depositPctError ? 'quote-deposit-percent-error' : depositPercentUnsaved ? 'quote-deposit-percent-unsaved' : undefined}
                           data-testid="deposit-percent-input"
-                          className={`h-9 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${depositPctError ? 'border-destructive ring-1 ring-destructive' : ''}`}
+                          className={`h-9 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${depositPctError ? 'border-destructive ring-1 ring-destructive' : fieldRing(depositPercentUnsaved, depositSaved)}`}
                         />
                         <span className="text-sm text-muted-foreground">{t('quotes.editor.symbols.percent')}</span>
                       </div>
                     </div>
+                    <SrSaved show={depositSaved} testId="quote-deposit-percent-saved" />
+                    {depositPercentUnsaved && !depositPctError && (
+                      <p id="quote-deposit-percent-unsaved" className="text-right"><UnsavedBadge show testId="quote-deposit-percent-unsaved" /></p>
+                    )}
                     {depositPctError && (
                       <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
                         {depositPctError}
@@ -3180,6 +3273,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               {t('quotes.editor.terms.helper')}
             </p>
             <textarea
+              id="quote-terms"
               value={terms}
               onChange={(e) => editTerms(e.target.value)}
               onBlur={() => { if (canWrite) void saveTerms(); }}
@@ -3236,7 +3330,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
           totals summary (below xl only). Stacking them in a single sticky
           wrapper is what keeps them from colliding: two independent sticky
           siblings would both pin to the same bottom offset and overlap. */}
-      <div className="sticky bottom-2 z-10 space-y-2">
+      <div ref={barRef} className={`sticky bottom-2 z-10 space-y-2 ${BAR_CONTROLS}`}>
         {canWrite && selectionActive && (
           <QuoteBulkBar
             count={selectedLineIds.size}

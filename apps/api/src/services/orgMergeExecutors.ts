@@ -48,6 +48,37 @@ export function buildKeepSurvivor(table: string, loser: string, survivor: string
   ];
 }
 
+/**
+ * Configuration policies, the settings rows that repeat their owner, and every
+ * org-owned row a policy's feature link can name.
+ *
+ * Statement triggers check at the end of each statement that a policy, its
+ * settings and what it names have one owner. Moved table by table they never
+ * do, whatever the order, and those triggers cannot be deferred (SET
+ * CONSTRAINTS does not reach a statement trigger). `patch_policies` is absent:
+ * update rings belong to the partner and do not move.
+ */
+export const LINKED_POLICY_TABLES = [
+  'configuration_policies',
+  'config_policy_backup_settings', 'config_policy_onedrive_settings', 'config_policy_onedrive_libraries',
+  'alert_rules', 'automation_policies', 'backup_configs', 'backup_profiles', 'maintenance_windows',
+  'peripheral_policies', 'security_policies', 'sensitive_data_policies', 'software_policies',
+] as const;
+
+/**
+ * Repoint LINKED_POLICY_TABLES in ONE statement. PostgreSQL runs the AFTER
+ * triggers of every part once the whole statement is done, so each check runs
+ * in full and sees the final owners. Returns one row per table: name, moved.
+ */
+export function buildLinkedPolicyRepoint(loser: string, survivor: string): SQL {
+  const part = (table: string) => sql.identifier(`moved_${table}`);
+  return sql`WITH ${sql.join(
+    LINKED_POLICY_TABLES.map((table) => sql`${part(table)} AS (${buildRepoint(table, loser, survivor)} RETURNING 1)`), sql`, `,
+  )} ${sql.join(
+    LINKED_POLICY_TABLES.map((table) => sql`SELECT ${table}::text AS name, count(*)::int AS moved FROM ${part(table)}`), sql` UNION ALL `,
+  )}`;
+}
+
 export function buildRepointDedupe(
   table: string,
   key: readonly string[],

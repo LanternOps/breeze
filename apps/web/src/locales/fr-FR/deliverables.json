@@ -10,7 +10,11 @@
     "nextDue": "Prochaine échéance",
     "lastDelivered": "Dernière livraison",
     "status": "Statut",
-    "portal": "Portail"
+    "portal": "Portail",
+    "object": "livrables de service",
+    "search": "Rechercher par nom ou description",
+    "searchWithContract": "Rechercher par nom, description ou contrat",
+    "oneStatus": "Cette liste accepte un seul statut à la fois."
   },
   "cadence": {
     "monthly": "Mensuel",
@@ -56,6 +60,7 @@
     "contract": "Contrat",
     "noContract": "Non rattaché à un contrat",
     "contractsUnavailable": "Impossible de charger les contrats de cette organisation. Rechargez la page avant d'enregistrer.",
+    "contractsCut": "Affichage de {{shown}} contrats sur {{total}}. Pour un autre, ajoutez le livrable sur la page de ce contrat.",
     "cadence": "Périodicité",
     "anchorDueDate": "Première échéance",
     "effectiveFrom": "En vigueur à partir du",
@@ -72,6 +77,11 @@
     "autoEvidenceNone": "Aucun",
     "autoEvidenceHelp": "Le justificatif est généré le jour d'échéance et devient visible pour le client lorsque l'occurrence est livrée.",
     "autoEvidenceEmpty": "Aucun type de rapport de justificatif géré n'est encore disponible.",
+    "autoEvidenceTypes": "Types de rapport",
+    "autoEvidenceOwnReports": "Rapports de cette organisation",
+    "autoEvidenceTarget": "Exécute « {{name}} », que cette organisation possède déjà.",
+    "autoEvidenceTargetNew": "Cette organisation n'a pas encore de rapport de ce type. Il est créé à l'enregistrement.",
+    "autoEvidenceLoadFailed": "Impossible de charger les rapports de cette organisation. Vous pouvez tout de même choisir un type de rapport.",
     "owner": "Responsable",
     "ticketCategory": "Catégorie de ticket",
     "portalVisible": "Afficher dans le portail client",
@@ -201,9 +211,20 @@
       "addItem": "Ajouter un livrable",
       "apply": "Appliquer l'ensemble de modèles",
       "edit": "Modifier",
+      "editSet": "Modifier l’ensemble de modèles",
       "delete": "Supprimer",
       "save": "Enregistrer",
       "cancel": "Annuler"
+    },
+    "deleteSet": {
+      "title": "Supprimer « {{name}} » ?",
+      "message_one": "L’ensemble de modèles et son {{count}} livrable sont supprimés. Les livrables que les organisations ont déjà ne changent pas.",
+      "message_other": "L’ensemble de modèles et ses {{count}} livrables sont supprimés. Les livrables que les organisations ont déjà ne changent pas."
+    },
+    "removeItem": {
+      "title": "Retirer « {{name}} » ?",
+      "message": "Il est retiré de l’ensemble de modèles « {{set}} » avec ses paramètres et ses instructions. Les livrables que les organisations ont déjà ne changent pas.",
+      "confirm": "Retirer le livrable"
     },
     "form": {
       "name": "Nom de l'ensemble",
@@ -212,7 +233,6 @@
       "cadence": "Fréquence",
       "leadDays": "Ouvrir ce nombre de jours avant l'échéance",
       "graceDays": "Marquer comme manqué ce nombre de jours après l'échéance",
-      "artifactRequired": "Justificatif requis",
       "completionMode": "Achèvement",
       "autoEvidenceReportType": "Type de rapport de justificatif"
     },
@@ -243,6 +263,7 @@
       "collision": "Ces livrables existent déjà sur la cible : {{names}}",
       "duplicateSetName": "Un ensemble de modèles portant ce nom existe déjà.",
       "duplicateItemName": "Un élément portant ce nom existe déjà dans l'ensemble.",
+      "daysRange": "Saisissez un nombre entier de jours de 0 à 365.",
       "partnerWideDenied": "La gestion des modèles valables pour tout le partenaire nécessite un accès complet à l'organisation partenaire.",
       "loadFailed": "Impossible de charger les ensembles de modèles.",
       "saveFailed": "Impossible d'enregistrer l'ensemble de modèles.",
@@ -274,12 +295,10 @@
     "collision": "Rien n'a été déplacé. Ces noms existent déjà dans le contrat cible : {{names}}"
   },
   "bulk": {
-    "select": "Sélectionner {{name}}",
-    "selectAll": "Sélectionner tous les livrables",
-    "count_one": "{{count}} sélectionné",
-    "count_other": "{{count}} sélectionnés",
     "reschedule": "Reporter la sélection",
-    "clear": "Effacer",
+    "dialogTitle": "Reporter des livrables",
+    "explain_one": "La plus ancienne occurrence ouverte de ce livrable reçoit la nouvelle date d’échéance :",
+    "explain_other": "La plus ancienne occurrence ouverte de chacun de ces {{count}} livrables reçoit la nouvelle date d’échéance :",
     "newDate": "Nouvelle date d’échéance",
     "done_one": "{{count}} occurrence reportée",
     "done_other": "{{count}} occurrences reportées",

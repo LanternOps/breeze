@@ -51,6 +51,16 @@ describe('RowActions', () => {
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peel', 'open']);
   });
 
+  it('the inline button takes a longer accessible name only when the action gives one', () => {
+    const { unmount } = renderActions([action({ id: 'eat', label: 'Eat', primary: true })]);
+    expect(screen.getByTestId('fruit-inline-eat-f1')).toHaveAccessibleName('Eat');
+    expect(screen.getByTestId('fruit-inline-eat-f1').hasAttribute('aria-label')).toBe(false);
+    unmount();
+    renderActions([action({ id: 'eat', label: 'Eat', primary: true, accessibleName: (fruit) => `Eat ${fruit.name}` })]);
+    expect(screen.getByTestId('fruit-inline-eat-f1')).toHaveAccessibleName('Eat Fig');
+    expect(screen.getByTestId('fruit-inline-eat-f1').textContent).toBe('Eat');
+  });
+
   it('an action without its permission is absent', async () => {
     const user = userEvent.setup();
     renderActions([action({ id: 'peel', permission: 'fruit:peel' }), action({ id: 'eat', permission: 'fruit:eat' })], ['fruit:eat']);
@@ -169,6 +179,13 @@ describe('RowActions: visibleFor', () => {
     expect(inline.map((el) => el.textContent)).toEqual(['view']);
     await user.click(screen.getByTestId('fruit-menu-f1'));
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peel']);
+  });
+
+  it('the inline button keeps a long label on one line and never gives up its width (#14506)', () => {
+    // jsdom does no layout, so the classes are what this can check.
+    renderActions([action({ id: 'connect', label: 'Fernwartungssitzung starten', primary: true })]);
+    const inline = screen.getByTestId('fruit-inline-connect-f1');
+    expect(inline).toHaveClass('whitespace-nowrap', 'shrink-0');
   });
 
   it('an omitted primary leaves no inline button', () => {

@@ -63,7 +63,7 @@ function has(container: HTMLElement, href: string): boolean {
   return container.querySelector(`a[href="${href}"]`) !== null;
 }
 
-// A collapsible section header is a <button> whose first <span> is the label.
+// An area header is a <button> whose first <span> is the label.
 function hasSectionHeader(container: HTMLElement, label: string): boolean {
   return [...container.querySelectorAll('button')].some(
     (b) => b.querySelector('span')?.textContent === label,
@@ -117,17 +117,17 @@ describe('Sidebar — permission-aware nav for billing vs technician vs admin', 
     // #1629 follow-up: a section whose items are ALL permission-filtered out
     // must hide its header entirely — no empty "Monitoring/Security/Backup/
     // Reporting" group that expands to nothing.
-    expect(hasSectionHeader(container, 'Fleet Management')).toBe(false);
+    expect(hasSectionHeader(container, 'Fleet')).toBe(false);
     expect(hasSectionHeader(container, 'Security')).toBe(false);
     expect(hasSectionHeader(container, 'Backup')).toBe(false);
-    expect(hasSectionHeader(container, 'Reporting')).toBe(false);
+    expect(hasSectionHeader(container, 'Reports')).toBe(false);
     expect(hasSectionHeader(container, 'Administration')).toBe(false);
     // #10135: every AI entry is now permission- or flag-gated (Findings, the old
     // ungated Fleet Orchestration landing item, needs ai_agents:read), so a
     // billing-only role with AI for Office off sees no AI header either.
     expect(hasSectionHeader(container, 'AI')).toBe(false);
     // Sections that still have at least one visible item keep their header.
-    expect(hasSectionHeader(container, 'Billing')).toBe(true);
+    expect(hasSectionHeader(container, 'Service & Billing')).toBe(true);
   });
 
   it('Partner Technician sees fleet/ops items but no billing and no user/role admin', async () => {
@@ -163,9 +163,8 @@ describe('Sidebar — permission-aware nav for billing vs technician vs admin', 
 
     expect(has(container, '/devices')).toBe(true);
     expect(has(container, '/billing/invoices')).toBe(true);
-    expect(has(container, '/settings/users')).toBe(true);
-    // Roles moved to the /settings catalogue (#6220); the sidebar keeps the
-    // daily-use items plus a More settings entry.
+    // Settings pages are on /settings; the menu has the one entry for them.
+    expect(has(container, '/settings/users')).toBe(false);
     expect(has(container, '/settings/roles')).toBe(false);
     expect(has(container, '/settings')).toBe(true);
     expect(has(container, '/security')).toBe(true);
@@ -173,11 +172,11 @@ describe('Sidebar — permission-aware nav for billing vs technician vs admin', 
     expect(has(container, '/backup')).toBe(true);
 
     // Admin sees every non-platform-admin section header (nothing filtered out).
-    expect(hasSectionHeader(container, 'Fleet Management')).toBe(true);
-    expect(hasSectionHeader(container, 'Billing')).toBe(true);
+    expect(hasSectionHeader(container, 'Fleet')).toBe(true);
+    expect(hasSectionHeader(container, 'Service & Billing')).toBe(true);
     expect(hasSectionHeader(container, 'Security')).toBe(true);
     expect(hasSectionHeader(container, 'Backup')).toBe(true);
-    expect(hasSectionHeader(container, 'Reporting')).toBe(true);
+    expect(hasSectionHeader(container, 'Reports')).toBe(true);
   });
 
   it('Dashboard stays visible regardless of permissions (ungated landing page)', async () => {
@@ -189,24 +188,22 @@ describe('Sidebar — permission-aware nav for billing vs technician vs admin', 
 });
 
 describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
-  it('keeps the sidebar to daily-use identity items; SSO/Access Reviews live on /settings (#6220)', async () => {
+  it('has one Settings entry, open to every role, and no settings page beside it', async () => {
     state.user.permissions = [
       { resource: 'users', action: 'read' },
       { resource: 'sso', action: 'admin' },
     ];
     const { container } = render(<Sidebar currentPath="/settings/users" />);
-    await waitFor(() => expect(has(container, '/settings/users')).toBe(true));
-    expect(has(container, '/settings/sso')).toBe(false);
-    expect(has(container, '/settings/access-reviews')).toBe(false);
-    // The catalogue entry point is ungated so every role can reach the rest.
-    expect(has(container, '/settings')).toBe(true);
+    await waitFor(() => expect(has(container, '/settings')).toBe(true));
+    for (const href of ['/settings/users', '/settings/sso', '/settings/access-reviews']) expect(has(container, href), href).toBe(false);
+    expect(container.querySelector('a[href="/settings"]')).toHaveAttribute('aria-current', 'page');
   });
 
   it('hides all platformAdminOnly items from a non-platform-admin even with wildcard permissions', async () => {
     state.user.isPlatformAdmin = false;
     state.user.permissions = ADMIN;
     const { container } = render(<Sidebar currentPath="/fleet" />);
-    await waitFor(() => expect(has(container, '/settings/users')).toBe(true));
+    await waitFor(() => expect(has(container, '/devices')).toBe(true));
 
     expect(has(container, '/admin/account-deletion-requests')).toBe(false);
     expect(has(container, '/admin/quarantined')).toBe(false);

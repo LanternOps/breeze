@@ -1,12 +1,37 @@
-import { clearAuthData } from './auth';
+import * as Sentry from '@sentry/react-native';
+import { clearAuthData, readNativeAuthBinding } from './auth';
 import {
   advanceSessionGeneration,
   commitIfCurrent,
 } from './sessionGeneration';
 
+/** A keychain that never answers must not keep the wipe from running. */
+const BINDING_READ_TIMEOUT_MS = 2_000;
+
 export interface SessionInvalidation {
   generation: number;
+  /**
+   * The ended session's signed binding, read before the wipe deletes it. The
+   * server sign-out presents it. Never rejects; null when there is none.
+   */
+  nativeBinding: Promise<string | null>;
   cleanup: Promise<void | undefined>;
+}
+
+function readBindingWithinLimit(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      Sentry.captureMessage('native binding read timed out at sign-out', {
+        level: 'warning',
+        tags: { area: 'auth-logout-api' },
+      });
+      resolve(null);
+    }, BINDING_READ_TIMEOUT_MS);
+    void readNativeAuthBinding().then((binding) => {
+      clearTimeout(timer);
+      resolve(binding);
+    });
+  });
 }
 
 /**
@@ -22,8 +47,13 @@ export function beginSessionInvalidation(
   options: Readonly<{ deliberate?: boolean }> = {}
 ): SessionInvalidation {
   const generation = advanceSessionGeneration();
+  const nativeBinding = readBindingWithinLimit();
   return {
     generation,
-    cleanup: commitIfCurrent(generation, () => clearAuthData(options)),
+    nativeBinding,
+    cleanup: commitIfCurrent(generation, async () => {
+      await nativeBinding;
+      await clearAuthData(options);
+    }),
   };
 }

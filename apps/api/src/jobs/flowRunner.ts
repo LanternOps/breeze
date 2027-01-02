@@ -26,6 +26,7 @@ import { DelayedError, type Job, Worker } from 'bullmq';
 import { FLOW_RUN_LIMITS } from '@breeze/shared';
 import { parseQueueJobData } from '../services/bullmqValidation';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { runFlowSlice } from '../services/flows/runSlice';
 import { closeFlowRunQueue, FLOW_RUNS_QUEUE } from './flowRunQueue';
 import { flowRunJobDataSchema, type FlowRunJobData } from './queueSchemas';
@@ -60,6 +61,7 @@ export function createFlowRunWorker(): Worker<FlowRunJobData> {
     async (job: Job<FlowRunJobData>, token?: string) => processFlowRunJob(job, token),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: FLOW_RUNNER_CONCURRENCY,
       lockDuration: 300_000,
       stalledInterval: 60_000,

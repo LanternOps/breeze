@@ -123,6 +123,7 @@ vi.mock('./commandDispatch', () => ({
 }));
 vi.mock('./agentRouting', () => ({
   isOnline: vi.fn(async () => true),
+  isConnectedHere: vi.fn(() => true),
   otherSocketOwnersKnown: vi.fn(() => false),
   sendIfConnected: vi.fn(async () => 'delivered'),
 }));
@@ -135,7 +136,7 @@ import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY, type WakeAvai
 import { openOrJoinWakeAttempt, applyWakeRelayResult, recordWakeRefusal } from './wakeAttempts';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { dispatchWake } from './wakeOnLan';
-import { isOnline, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
+import { isConnectedHere, isOnline, otherSocketOwnersKnown, sendIfConnected } from './agentRouting';
 import { deviceStatusEnum } from '../db/schema/devices';
 
 function chain(rows: unknown[]) {
@@ -225,7 +226,8 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     expect(answered).toMatchObject(result);
     expect(answered).not.toHaveProperty('delivery');
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(attemptFailed);
-    if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false);
+    // Its own command (still claimed) is not one that keeps the attempt open (#14332 item 2).
+    if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false, expect.any(String));
     expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(claimReleased);
   });
 
@@ -292,7 +294,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
       ({ deviceId: id, agentId: `${id}-agent`, hostname: id, ip: `${net}.9`, mask: '255.255.255.0', lastSeen });
     const joined = (rows: unknown[]) => ({ from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: async () => rows }) }) }) });
 
-    async function select(peers: unknown[], here: string[], others: boolean) {
+    async function select(peers: unknown[], here: string[], others: boolean, connectedHere?: (id: string) => boolean) {
       selectMock
         .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: null }]))
         .mockReturnValueOnce(chain([networkMac]))
@@ -300,11 +302,13 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
         .mockReturnValueOnce(chain([FIRST, SECOND].map(net => ({ ip: `${net}.20`, mask: '255.255.255.0', lastSeen: new Date() }))))
         .mockReturnValue(joined(peers));
       vi.mocked(isOnline).mockImplementation(async id => here.includes(id));
+      vi.mocked(isConnectedHere).mockImplementation(connectedHere ?? (id => here.includes(id)));
       vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
       return dispatchWake('target', 'user');
     }
     afterEach(() => {
       vi.mocked(isOnline).mockImplementation(async () => true);
+      vi.mocked(isConnectedHere).mockImplementation(() => true);
       vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
     });
 
@@ -318,6 +322,28 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
       expect(await select(peers, [], true)).toMatchObject({ ok: true, relayDeviceId: 'first', network: '192.0.2.0' });
       selectMock.mockReset();
       expect(await select(peers, [], false)).toMatchObject({ ok: false, code: 'NO_RELAY' });
+    });
+
+    // #14332 item 4: the scan reads this process's socket map in one tick, as
+    // main did, never yielding between candidates (inside the caller's
+    // transaction `isOnline` answered from the same map, a tick later each).
+    it.each([false, true])('reads this process\'s sockets synchronously, with no await per candidate (another process known: %s)', async others => {
+      // A microtask queued at the first check runs at the first yield: any
+      // candidate checked after it was checked in a later tick.
+      let yielded = false;
+      let armed = false;
+      const checkedAfterAYield: string[] = [];
+      const connectedHere = (id: string) => {
+        if (!armed) { armed = true; queueMicrotask(() => { yielded = true; }); }
+        if (yielded) checkedAfterAYield.push(id);
+        return id === 'c-agent';
+      };
+      // Three candidates on the first subnet, none connected here; one connected on the second.
+      const result = await select([peer('a', FIRST), peer('b', FIRST), peer('d', FIRST), peer('c', SECOND)], [], others, connectedHere);
+      expect(result).toMatchObject({ ok: true, relayDeviceId: 'c' });
+      // The second subnet's scan follows its own query, a yield; within each subnet, none.
+      expect(checkedAfterAYield).toEqual(['c-agent']);
+      expect(isOnline).not.toHaveBeenCalled();
     });
 
     it('with one API process the choice is main\'s: first subnet with a connected relay, newest address there', async () => {
@@ -338,12 +364,14 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
   ] as const)('an override relay not connected here: %s', async (_label, others, expected) => {
     seedWake('offline', [networkMac]);
     vi.mocked(isOnline).mockResolvedValue(false);
+    vi.mocked(isConnectedHere).mockReturnValue(false);
     vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
     try {
       expect(await wake()).toMatchObject(expected);
       expect(sendIfConnected).toHaveBeenCalledTimes(others ? 1 : 0);
     } finally {
       vi.mocked(isOnline).mockResolvedValue(true);
+      vi.mocked(isConnectedHere).mockReturnValue(true);
       vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
     }
   });

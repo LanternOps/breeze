@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 /**
  * Safe binding of JS values into hand-written Drizzle `sql` templates.
@@ -132,4 +132,13 @@ export function sqlTextArray(values: readonly unknown[]): SQL<unknown> {
         values.map((value) => sql`${sqlValue(value)}::text`),
         sql`, `,
       )}]::text[]`;
+}
+
+/**
+ * `column = ANY($1::uuid[])`: the whole list is ONE bind parameter. For lists
+ * that grow with the fleet, where `inArray` and {@link sqlUuidArray} bind one
+ * parameter per id and Postgres allows 65,535 per statement.
+ */
+export function uuidIsOneOf(column: SQLWrapper, ids: readonly string[]): SQL<unknown> {
+  return sql`${column} = ANY(${sql.param(ids)}::uuid[])`;
 }

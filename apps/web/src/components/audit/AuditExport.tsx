@@ -23,6 +23,7 @@ type AuditExportColumn =
   | 'resourceName'
   | 'category'
   | 'result'
+  | 'correction'
   | 'ipAddress'
   | 'userAgent'
   | 'details';
@@ -35,7 +36,7 @@ type ColumnOption = {
 const columnOptions = [
   { id: 'timestamp', apiColumns: ['timestamp'] },
   { id: 'user', apiColumns: ['actorName', 'actorEmail'] },
-  { id: 'action', apiColumns: ['action', 'category', 'result'] },
+  { id: 'action', apiColumns: ['action', 'category', 'result', 'correction'] },
   { id: 'resource', apiColumns: ['resourceType', 'resourceId', 'resourceName'] },
   { id: 'details', apiColumns: ['details'] },
   { id: 'ipAddress', apiColumns: ['ipAddress'] }

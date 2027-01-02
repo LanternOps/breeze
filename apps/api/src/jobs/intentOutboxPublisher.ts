@@ -2,9 +2,11 @@ import { Job, Queue, Worker } from 'bullmq';
 import { inArray, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db } from '../db';
-import { intentOutbox } from '../db/schema/actionIntents';
+import { actionIntents, intentOutbox } from '../db/schema/actionIntents';
 import { getBullMQConnection } from '../services/redis';
+import { ACTION_INTENTS_QUEUE_NAME } from './actionIntentsQueue';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
+import { enqueueOrReplaceStale, isReusableState } from '../services/bullmqUtils';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { linkCallerIntentTerminal } from '../services/callerVerification/incidentLinks';
@@ -64,7 +66,6 @@ const INTENT_TERMINAL_EVENTS: ReadonlySet<string> = new Set([
  */
 
 const REAPER_QUEUE_NAME = 'intent-outbox-publisher';
-const ACTION_INTENTS_QUEUE_NAME = 'action-intents';
 const PAM_ACTUATION_QUEUE_NAME = 'pam-actuation';
 const PUBLISH_INTERVAL_MS = 5 * 1000; // every 5s
 const MAX_PUBLISH_PER_RUN = 200;
@@ -143,6 +144,38 @@ function getPamActuationQueue(): Queue {
     pamActuationQueue = createInstrumentedQueue(PAM_ACTUATION_QUEUE_NAME);
   }
   return pamActuationQueue;
+}
+
+const ACTION_INTENT_JOB_OPTIONS = {
+  attempts: ACTION_INTENT_JOB_ATTEMPTS,
+  backoff: { type: 'exponential', delay: ACTION_INTENT_JOB_BACKOFF_MS },
+  removeOnComplete: { count: 500 },
+  removeOnFail: { count: 500 },
+} as const;
+const PAM_ACTUATION_JOB_OPTIONS = ACTION_INTENT_JOB_OPTIONS;
+
+function actionIntentJobId(eventType: string, intentId: string): string {
+  return `intent-${eventType}-${intentId}`;
+}
+
+function pamActuationJobId(actuationId: string, generation: number): string {
+  return `pam-${actuationId}-${generation}`;
+}
+
+/**
+ * Queue an open actuation again (jobs/pamActuationSweep.ts). Same job id as the
+ * outbox row's, so a job that is still live is kept and a spent one is
+ * replaced. The worker decides under the row lock whether there is work.
+ */
+export async function enqueueOpenPamActuation(actuationId: string, generation: number): Promise<void> {
+  await enqueueOrReplaceStale(
+    getPamActuationQueue(),
+    'pam.desired_state_changed',
+    pamActuationJobId(actuationId, generation),
+    { actuationId, generation },
+    PAM_ACTUATION_JOB_OPTIONS,
+    '[PamActuationSweep]',
+  );
 }
 
 // `type` (not `interface`) so TS's implicit index signature for object type
@@ -245,11 +278,7 @@ async function enqueueClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
         await getPamActuationQueue().add(
           row.event_type,
           { actuationId: row.pam_actuation_id, generation },
-          {
-            jobId: `pam-${row.pam_actuation_id}-${generation}`,
-            removeOnComplete: { count: 500 },
-            removeOnFail: { count: 500 },
-          },
+          { jobId: pamActuationJobId(row.pam_actuation_id, Number(generation)), ...PAM_ACTUATION_JOB_OPTIONS },
         );
       } else if (row.intent_id) {
         // Caller verification W05 (#6354): reflect a terminal outcome on any
@@ -273,13 +302,7 @@ async function enqueueClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
         await getActionIntentsQueue().add(
           row.event_type,
           { intentId: row.intent_id, eventType: row.event_type },
-          {
-            jobId: `intent-${row.event_type}-${row.intent_id}`,
-            attempts: ACTION_INTENT_JOB_ATTEMPTS,
-            backoff: { type: 'exponential', delay: ACTION_INTENT_JOB_BACKOFF_MS },
-            removeOnComplete: { count: 500 },
-            removeOnFail: { count: 500 },
-          },
+          { jobId: actionIntentJobId(row.event_type, row.intent_id), ...ACTION_INTENT_JOB_OPTIONS },
         );
       } else {
         throw new Error(`Outbox row ${row.id} has no parent`);
@@ -344,33 +367,117 @@ export async function publishOutboxRows(): Promise<PublishOutboxResult> {
   return { published: publishedIds.length, skipped: stuckRows.length };
 }
 
+/** An approval is normally released within seconds; look again only after this. */
+const APPROVED_REQUEUE_AFTER_SECONDS = 60;
+let nextApprovedRequeueAt = 0;
+
+/**
+ * Queue an approved intent again while it is still `approved` inside its
+ * release lease (`release_by`, minutes after the decision). A published outbox
+ * row says the job was accepted once, not that it ran, so this reads the intent
+ * itself. The release claims `approved -> executing` once, which is what keeps
+ * a repeated job from acting twice; an intent a release paused is simply tried
+ * again. Past the lease nothing is started: the expiry reaper closes the row.
+ * An intent without a lease (approved before the column existed) is left out,
+ * since its fallback deadline can be a day away.
+ */
+export async function requeueApprovedIntents(): Promise<number> {
+  let queued = 0;
+  // Every one of them, a page at a time: an intent whose job still waits stays
+  // in the result, and must not hide the ones without a job.
+  for (let after: ApprovedIntent | null = null; ;) {
+    const page = await readApprovedIntents(after);
+    queued += await runOutsideDbContext(() => queueApprovedIntents(page));
+    if (page.length < MAX_PUBLISH_PER_RUN) return queued;
+    after = page[page.length - 1]!;
+  }
+}
+
+type ApprovedIntent = { id: string; page_at: string };
+
+/** Not by id alone: the planner would then walk the primary key, which is every intent there ever was. */
+async function readApprovedIntents(after: ApprovedIntent | null): Promise<ApprovedIntent[]> {
+  return runWithSystemDbAccess(async () => extractRows<ApprovedIntent>(await db.execute<ApprovedIntent>(sql`
+    SELECT id, decided_at::text AS page_at
+    FROM ${actionIntents}
+    WHERE ${actionIntents.status} = 'approved'
+      AND ${actionIntents.decidedAt} < now() - ${APPROVED_REQUEUE_AFTER_SECONDS} * interval '1 second'
+      AND ${actionIntents.releaseBy} > now()
+      ${after === null ? sql`` : sql`AND (${actionIntents.decidedAt}, ${actionIntents.id}) > (${after.page_at}::timestamptz, ${after.id}::uuid)`}
+    ORDER BY ${actionIntents.decidedAt}, ${actionIntents.id}
+    LIMIT ${MAX_PUBLISH_PER_RUN}
+  `)));
+}
+
+async function queueApprovedIntents(intents: Array<{ id: string }>): Promise<number> {
+  let queued = 0;
+  for (const { id } of intents) {
+    try {
+      const jobId = actionIntentJobId('intent_approved', id);
+      const waiting = await getActionIntentsQueue().getJob(jobId);
+      if (waiting && isReusableState(await waiting.getState())) continue;
+      await enqueueOrReplaceStale(
+        getActionIntentsQueue(),
+        'intent_approved',
+        jobId,
+        { intentId: id, eventType: 'intent_approved' },
+        ACTION_INTENT_JOB_OPTIONS,
+        '[IntentOutboxPublisher]',
+      );
+      queued += 1;
+    } catch (err) {
+      console.error(`[IntentOutboxPublisher] Failed to queue approved intent ${id} again:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+  return queued;
+}
+
+/** The publisher ticks every 5 seconds; this pass takes one tick a minute, and its failure never fails the tick. */
+async function requeueApprovedIntentsWhenDue(): Promise<void> {
+  if (Date.now() < nextApprovedRequeueAt) return;
+  nextApprovedRequeueAt = Date.now() + APPROVED_REQUEUE_AFTER_SECONDS * 1000;
+  try {
+    const queued = await requeueApprovedIntents();
+    if (queued > 0) console.warn(`[IntentOutboxPublisher] Queued ${queued} approved intent(s) again`);
+  } catch (err) {
+    console.error('[IntentOutboxPublisher] Pass over approved intents failed:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
 function createWorker(): Worker<PublisherJobData> {
   return new Worker<PublisherJobData>(
     REAPER_QUEUE_NAME,
-    async (_job: Job<PublisherJobData>) => {
-      try {
-        // publishOutboxRows manages its own DB-context boundaries internally
-        // (claim → enqueue → mark-published) — it must NOT be wrapped in an
-        // outer withSystemDbAccessContext here, or the enqueue loop would run
-        // inside a held transaction (#1105).
-        const { published, skipped } = await publishOutboxRows();
-        if (published > 0 || skipped > 0) {
-          console.log(
-            `[IntentOutboxPublisher] Published ${published} outbox row(s), ${skipped} stuck`,
-          );
-        }
-        return { published, skipped };
-      } catch (err) {
-        console.error('[IntentOutboxPublisher] Run failed:', err);
-        captureException(err instanceof Error ? err : new Error(String(err)));
-        throw err;
-      }
-    },
+    async (_job: Job<PublisherJobData>) => runPublisherTick(),
     {
       connection: getBullMQConnection(),
       concurrency: 1,
     },
   );
+}
+
+/** One tick: the outbox, then, once a minute, the approved intents, also when the outbox failed. */
+export async function runPublisherTick(): Promise<PublishOutboxResult> {
+  try {
+    // publishOutboxRows manages its own DB-context boundaries internally
+    // (claim → enqueue → mark-published) — it must NOT be wrapped in an
+    // outer withSystemDbAccessContext here, or the enqueue loop would run
+    // inside a held transaction (#1105).
+    const { published, skipped } = await publishOutboxRows();
+    if (published > 0 || skipped > 0) {
+      console.log(
+        `[IntentOutboxPublisher] Published ${published} outbox row(s), ${skipped} stuck`,
+      );
+    }
+    return { published, skipped };
+  } catch (err) {
+    console.error('[IntentOutboxPublisher] Run failed:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  } finally {
+    await requeueApprovedIntentsWhenDue();
+  }
 }
 
 async function scheduleRepeatableJob(): Promise<void> {

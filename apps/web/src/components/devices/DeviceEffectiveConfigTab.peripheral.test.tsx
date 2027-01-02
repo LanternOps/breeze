@@ -10,7 +10,9 @@ import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
 
 const m = vi.hoisted(() => ({ body: {} as unknown }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => m.body })),
 }));
 
@@ -51,6 +53,24 @@ const CLASSES = [
 
 describe('DeviceEffectiveConfigTab peripheral control restriction (#14069)', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('lists the classes directly under their heading, with the admission and no-rule notes after the list', async () => {
+    m.body = {
+      deviceId: 'dev-1',
+      features: { peripheral_control: WINNER },
+      inheritanceChain: CHAIN,
+      restrictions: { peripheral_control: { ...RESTRICTION, appliesAfterAdmission: true, peripheralClasses: CLASSES, peripheralClassesUnreadable: true } },
+    };
+    render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
+    const notice = await screen.findByTestId('effective-config-restriction-peripheral_control');
+    const heading = Array.from(notice.querySelectorAll('p')).find((p) => p.textContent?.includes("The device's rule per class"))!;
+    const list = notice.querySelector('ul')!;
+    const after = within(notice).getByTestId('effective-config-restriction-peripheral_control-after-admission');
+    const unreadable = within(notice).getByTestId('effective-config-restriction-peripheral_control-unreadable');
+    expect(heading.nextElementSibling).toBe(list);
+    expect(list.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.compareDocumentPosition(unreadable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 
   it('inside the winning card: names the group\'s policy, says it applies after admission, and lists the rule per class', async () => {
     m.body = {

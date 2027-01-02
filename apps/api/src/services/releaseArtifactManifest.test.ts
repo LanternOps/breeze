@@ -1,5 +1,8 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 const { safeFetchFollowingRedirectsMock } = vi.hoisted(() => ({
   safeFetchFollowingRedirectsMock: vi.fn(),
@@ -12,7 +15,7 @@ vi.mock("./urlSafety", () => ({
 import {
   fetchVerifiedGithubReleaseArtifact,
   releaseArtifactDownloadDeadlineMs,
-  verifyGithubReleaseArtifactBuffer,
+  verifyGithubReleaseArtifactFile,
   verifyReleaseArtifactManifestAsset,
   verifyReleaseArtifactBuffer,
   verifyReleaseArtifactManifestIntegrity,
@@ -24,6 +27,16 @@ import {
   FIRST_RELEASE_WITH_MIN_OS,
 } from "./releaseArtifactManifest";
 import { requiredPlatformTrustFor } from "./releaseAssetTrust";
+
+const assetDir = mkdtempSync(join(tmpdir(), "breeze-manifest-test-"));
+afterAll(() => rmSync(assetDir, { recursive: true, force: true }));
+
+/** The path of a file with these bytes. */
+function assetFile(bytes: Buffer | string): string {
+  const path = join(assetDir, "asset");
+  writeFileSync(path, bytes);
+  return path;
+}
 
 function makeSignedManifest(args: {
   assetName: string;
@@ -295,9 +308,9 @@ describe("releaseArtifactManifest", () => {
     process.env.NODE_ENV = "test";
 
     await expect(
-      verifyGithubReleaseArtifactBuffer({
+      verifyGithubReleaseArtifactFile({
         assetName: "breeze-agent.msi",
-        assetBuffer: Buffer.from("asset"),
+        assetPath: assetFile("asset"),
         manifestUrl: "https://example.com/release-artifact-manifest.json",
         signatureUrl:
           "https://example.com/release-artifact-manifest.json.ed25519",
@@ -310,15 +323,43 @@ describe("releaseArtifactManifest", () => {
     process.env.NODE_ENV = "production";
 
     await expect(
-      verifyGithubReleaseArtifactBuffer({
+      verifyGithubReleaseArtifactFile({
         assetName: "breeze-agent.msi",
-        assetBuffer: Buffer.from("asset"),
+        assetPath: assetFile("asset"),
         manifestUrl: "https://example.com/release-artifact-manifest.json",
         signatureUrl:
           "https://example.com/release-artifact-manifest.json.ed25519",
       }),
     ).rejects.toThrow("public key is required");
     expect(safeFetchFollowingRedirectsMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file whose content or size is not the signed one, or that was not signed", async () => {
+    // Larger than one read chunk, so the digest comes from several.
+    const asset = Buffer.alloc(200_000, "a");
+    const signed = makeSignedManifest({ assetName: "breeze-backup-linux-amd64", assetBuffer: asset });
+    process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+    let signature = signed.signature;
+    safeFetchFollowingRedirectsMock.mockImplementation(async (url: string) =>
+      new Response(url.endsWith(".ed25519") ? signature : signed.manifest));
+    const verify = (bytes: Buffer) =>
+      verifyGithubReleaseArtifactFile({
+        assetName: "breeze-backup-linux-amd64",
+        assetPath: assetFile(bytes),
+        manifestUrl: "https://example.com/m.json",
+        signatureUrl: "https://example.com/m.json.ed25519",
+      });
+
+    await expect(verify(asset)).resolves.toEqual(expect.objectContaining({
+      size: asset.length,
+      sha256: createHash("sha256").update(asset).digest("hex"),
+    }));
+    const changed = Buffer.from(asset);
+    changed[changed.length - 1] = 0;
+    await expect(verify(changed)).rejects.toThrow("digest mismatch");
+    await expect(verify(asset.subarray(1))).rejects.toThrow("size mismatch");
+    signature = Buffer.from(Buffer.alloc(64).toString("base64"));
+    await expect(verify(asset)).rejects.toThrow(/signature/i);
   });
 
   it("fetches and verifies GitHub manifest assets when a trust root is configured", async () => {
@@ -339,9 +380,9 @@ describe("releaseArtifactManifest", () => {
       "https://example.com/release-artifact-manifest.json.ed25519";
 
     await expect(
-      verifyGithubReleaseArtifactBuffer({
+      verifyGithubReleaseArtifactFile({
         assetName: "breeze-agent.msi",
-        assetBuffer: asset,
+        assetPath: assetFile(asset),
         manifestUrl,
         signatureUrl,
         expectedRepository: "lanternops/breeze",

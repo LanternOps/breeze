@@ -16,12 +16,15 @@ import (
 
 const tornTestIdentity = "identity-torn"
 
+// One value for the whole run: two calls must agree across a second boundary.
+var tornTestModTime = time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
 func tornTestEntry(name string) SnapshotFile {
 	return SnapshotFile{
 		SourcePath: "/" + name,
 		BackupPath: "snapshots/x/files/" + name + ".gz",
 		Size:       3,
-		ModTime:    time.Now().Add(-time.Hour).UTC().Truncate(time.Second),
+		ModTime:    tornTestModTime,
 		Checksum:   strings.Repeat("a", 64),
 	}
 }

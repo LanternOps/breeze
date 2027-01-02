@@ -9,8 +9,8 @@ const read = (rel: string) => readFileSync(join(__dirname, '..', '..', 'componen
 describe('feature maturity placements (backup, security and device features)', () => {
   it('PeripheralPage labels the page heading with the peripheral_control badge', () => {
     const src = read('peripherals/PeripheralPage.tsx');
-    const h1 = src.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? '';
-    expect(h1).toContain('<MaturityBadge feature="peripheral_control"');
+    const header = src.match(/<PageHeader.*$/m)?.[0] ?? '';
+    expect(header).toContain('badge={<MaturityBadge feature="peripheral_control"');
   });
 
   it('DevicePlaybookHistory labels the heading with the playbooks badge', () => {

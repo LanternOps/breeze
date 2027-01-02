@@ -30,6 +30,7 @@ import {
   buildCatalogIndex,
   loadCuratedDictionary,
   loadCpeDictionary,
+  NONE,
   parseCpe,
   isWellFormedCpe,
   resolve,
@@ -141,6 +142,7 @@ describe('buildCatalogIndex', () => {
       cpeProduct: null,
       catalogVendor: 'acme software',
       productTokens: new Set(['internal', 'tool']),
+      allWords: new Set(['internal', 'tool', 'acme', 'software']),
     });
     expect(idx.wordIndex.get('acme')).toEqual(new Set(['p-internal']));
   });
@@ -176,6 +178,60 @@ describe('resolve - Layer A', () => {
       confidence: 'none',
       matchedVia: 'dictionary',
     });
+  });
+
+  describe('products that share one vendor:product in MSRC data', () => {
+    const product = (id: string, qualifiers: string): CatalogProduct => ({
+      id,
+      normalizedName: id,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${qualifiers}`,
+    });
+    const windows = product('OneDrive for Windows', 'onedrive:-:*:*:*:*:windows:*:*');
+    const oneDrive = [windows, product('OneDrive for Android', 'onedrive:-:*:*:*:*:android:*:*')];
+    const teams = [
+      product('Microsoft Teams for Desktop', 'teams:*:*:*:*:*:*:*:*'),
+      product('Microsoft Teams for Android', 'teams:-:*:*:*:*:android:*:*'),
+      product('Teams Panels', 'teams:*:*:*:*:*:*:*:*'),
+    ];
+
+    it.each([
+      ['Microsoft OneDrive', 'OneDrive for Windows', oneDrive],
+      ['Microsoft Teams', 'Microsoft Teams for Desktop', teams],
+    ])('%s resolves to %s in any catalog order', (name, expected, products) => {
+      for (const catalog of [products, [...products].reverse()]) {
+        expect(resolve(name, 'Microsoft Corporation', buildCatalogIndex(catalog), curated)).toMatchObject({
+          productId: expected,
+          confidence: 'curated',
+        });
+      }
+    });
+
+    it('does not use the mobile product when the desktop one is missing', () => {
+      const index = buildCatalogIndex(oneDrive.filter((p) => p !== windows));
+      expect(resolve('Microsoft OneDrive', 'Microsoft Corporation', index, curated).productId).toBeNull();
+    });
+  });
+
+  // #15316: MSRC lists the mobile apps as microsoft:edge. Desktop Edge is
+  // microsoft:edge_chromium, a CPE that the Extended Stable product shares.
+  it('resolves desktop Edge to the desktop product, whatever the catalog order', () => {
+    const edge = (id: string, normalizedName: string, cpe: string): CatalogProduct => ({
+      id,
+      normalizedName,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${cpe}`,
+    });
+    const products = [
+      edge('p-edge', 'Microsoft Edge (Chromium-based)', 'edge_chromium:*:*:*:*:*:*:*:*'),
+      edge('p-edge-extended', 'Microsoft Edge (Chromium-based) Extended Stable', 'edge_chromium:*:*:*:*:extended_stable:*:*:*'),
+      edge('p-edge-ios', 'Microsoft Edge for iOS', 'edge:*:*:*:*:*:iphone_os:*:*'),
+      edge('p-edge-android', 'Microsoft Edge for Android', 'edge:-:*:*:*:*:android:*:*'),
+    ];
+    for (const catalog of [products, [...products].reverse()]) {
+      expect(resolve('Microsoft Edge', 'Microsoft Corporation', buildCatalogIndex(catalog), curated))
+        .toMatchObject({ productId: 'p-edge', confidence: 'exact', matchedVia: 'catalog_exact' });
+    }
   });
 
   it('does not trust curated entries when the supplied vendor disagrees', () => {
@@ -344,6 +400,22 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r).toMatchObject({ productId: 'p-acrobat', confidence: 'fuzzy', matchedVia: 'token' });
   });
 
+  // Vendor names are compared as text.
+  it.each(['constructor', '__proto__', 'Constructor Inc'])('compares the vendor name %s like any other', (vendor) => {
+    const own = buildCatalogIndex([
+      {
+        id: 'p-own',
+        normalizedName: 'toolbox',
+        normalizedVendor: vendor,
+        cpe: null,
+      },
+    ]);
+
+    expect(resolve('Chrome Toolbox', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Google Chrome', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
+    expect(resolve('Toolbox Beta', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
+  });
+
   it('GUARDRAIL: tied token winners withhold', () => {
     const idxWithTie = buildCatalogIndex([
       {
@@ -363,6 +435,148 @@ describe('resolve - Layer B (token) + guardrails', () => {
     expect(r.confidence).toBe('none');
   });
 
+  describe('GUARDRAIL: the installed name must have at least half of the product name (#14493)', () => {
+    const msrcProduct = (name: string): CatalogProduct => ({
+      id: name,
+      normalizedName: name,
+      normalizedVendor: 'microsoft',
+      cpe: null,
+    });
+    const msrc = buildCatalogIndex(
+      ['Xbox Gaming Services', 'Windows Notepad', 'Minecraft Bedrock Dedicated Server'].map(msrcProduct),
+    );
+
+    it.each(['Xbox Service', 'Minecraft Launcher'])('withholds %s, which shares one word', (name) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: null,
+        confidence: 'none',
+      });
+    });
+
+    it.each([
+      ['Gaming Services', 'Xbox Gaming Services'],
+      ['Notepad', 'Windows Notepad'],
+    ])('still matches %s to %s', (name, product) => {
+      expect(resolve(name, 'Microsoft Corporation', msrc, curated)).toMatchObject({
+        productId: product,
+        confidence: 'fuzzy',
+      });
+    });
+
+    it('does not count vendor words as shared', () => {
+      const index = buildCatalogIndex([msrcProduct('Microsoft Remote Help Viewer')]);
+      expect(resolve('Microsoft Help', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('does not let a weaker candidate win when the best one is rejected', () => {
+      const index = buildCatalogIndex([
+        msrcProduct('Alpha Beta One Two Three Four Five'),
+        msrcProduct('Alpha'),
+      ]);
+      expect(resolve('Alpha Beta', 'Microsoft', index, curated).productId).toBeNull();
+    });
+
+    it('still matches VLC, a short name with one of three words', () => {
+      const index = buildCatalogIndex([
+        {
+          id: 'p-vlc',
+          normalizedName: 'vlc media player',
+          normalizedVendor: 'videolan',
+          cpe: 'cpe:2.3:a:videolan:vlc_media_player',
+        },
+      ]);
+      expect(resolve('VLC', 'VideoLAN', index, curated).productId).toBe('p-vlc');
+    });
+  });
+
+  describe('GUARDRAIL: an extra distinctive word means another program (#15622)', () => {
+    const product = (name: string, vendor: string, cpe: string | null = null): CatalogProduct => ({
+      id: name,
+      normalizedName: name,
+      normalizedVendor: vendor,
+      cpe,
+    });
+    const index = buildCatalogIndex([
+      product('google chrome', 'google', 'cpe:2.3:a:google:chrome'),
+      product('zoom', 'zoom', 'cpe:2.3:a:zoom:zoom'),
+      product('Xbox Gaming Services', 'microsoft'),
+      product('Windows Driver Kit (WDK)', 'microsoft'),
+      product('Azure Storage Explorer', 'microsoft'),
+      product('Visual C++ Redistributable Installer', 'microsoft'),
+    ]);
+
+    it.each([
+      ['Chrome Remote Desktop Host', 'Google LLC'],
+      ['Google Chrome OS Readiness Tool Bundle', 'Google LLC'],
+      ['Zoom Outlook Plugin', 'Zoom'],
+      ['Zoom Rooms', 'Zoom'],
+      ['Gaming Services Repair Tool for PC', 'Microsoft Corporation'],
+      ['Windows Software Development Kit - Windows 10.0.26100.1742', 'Microsoft Corporation'],
+    ])('withholds %s', (name, vendor) => {
+      expect(resolve(name, vendor, index, curated)).toEqual(NONE);
+    });
+
+    it.each([
+      ['Google Chrome', 'Google LLC', 'google chrome', 'curated'],
+      ['Zoom Workplace (64-bit)', 'Zoom', 'zoom', 'curated'],
+      ['Google Chrome Beta', 'Google LLC', 'google chrome', 'fuzzy'],
+      ['Microsoft Azure Storage Explorer', 'Microsoft Corporation', 'Azure Storage Explorer', 'fuzzy'],
+      [
+        'Microsoft Visual C++ 2013 Redistributable (x64) - 12.0.40664',
+        'Microsoft Corporation',
+        'Visual C++ Redistributable Installer',
+        'fuzzy',
+      ],
+    ])('still matches %s', (name, vendor, productId, confidence) => {
+      expect(resolve(name, vendor, index, curated)).toMatchObject({ productId, confidence });
+    });
+  });
+
+  describe('PowerShell and version numbers (#15623)', () => {
+    const msrc = (name: string): CatalogProduct => ({ id: name, normalizedName: name, normalizedVendor: 'microsoft', cpe: null });
+    const catalog = [
+      'PowerShell 7.7',
+      'PowerShell 7.10',
+      'PowerShell 7.6',
+      'PowerShell 7.5 installed on Windows',
+      'azl4 libvirt 11.6.0-7.azl4 on Azure Linux 4.0',
+      'azl4 explorer 1.0 on Azure Linux 4.0',
+      'Azure Storage Explorer',
+      'Contoso 7.6',
+    ].map(msrc);
+    const index = buildCatalogIndex(catalog);
+
+    it.each(['PowerShell 7-x64', 'PowerShell 7.6.11.0-x64', 'PowerShell 7-preview-x64', 'PowerShell'])(
+      'recognises %s and leaves the minor version to the installed version',
+      (name) => {
+        expect(resolve(name, 'Microsoft Corporation', index, curated)).toMatchObject({
+          productId: 'PowerShell 7.10',
+          matchedVia: 'version_line',
+        });
+      },
+    );
+
+    it.each([
+      ['Windows PowerShell 2.0 SDK', 'Microsoft Corporation'],
+      ['PowerShell Universal', 'Ironman Software'],
+      ['PowerShell 7-x64', 'Acme'],
+    ])('does not take %s of %s for PowerShell', (name, vendor) => {
+      expect(resolve(name, vendor, index, curated)).toEqual(NONE);
+    });
+
+    it('has no match when the catalog has no PowerShell', () => {
+      expect(resolve('PowerShell 7-x64', 'Microsoft Corporation', buildCatalogIndex([msrc('Contoso 7.6')]), curated)).toEqual(NONE);
+    });
+
+    it('never matches on digits alone', () => {
+      expect(resolve('Service 7.6 Client', 'Microsoft Corporation', index, curated)).toEqual(NONE);
+    });
+
+    it('does not let an Azure Linux package compete with a program', () => {
+      expect(resolve('Azure Explorer', 'Microsoft Corporation', index, curated).productId).toBe('Azure Storage Explorer');
+    });
+  });
+
   it('GUARDRAIL: malformed winning CPE withholds', () => {
     const malformed = buildCatalogIndex([
       {
@@ -378,5 +592,42 @@ describe('resolve - Layer B (token) + guardrails', () => {
     });
     const r = resolve('Acme Console', 'Acme', malformed, new Map());
     expect(r.confidence).toBe('none');
+  });
+});
+
+describe('resolve - installed names without a catalog product (#14492)', () => {
+  const product = (id: string, name: string, cpeProduct: string): CatalogProduct => ({
+    id,
+    normalizedName: name,
+    normalizedVendor: 'microsoft',
+    cpe: `cpe:2.3:a:microsoft:${cpeProduct}:*:*:*:*:*:*:*:*`,
+  });
+  const idx = buildCatalogIndex([
+    product('p-photos', 'Microsoft Photos', 'photos'),
+    product('p-onedrive', 'Microsoft OneDrive', 'onedrive'),
+  ]);
+  const curated = loadCuratedDictionary();
+
+  it.each(['Microsoft Corporation', 'Microsoft', 'microsoft corporation'])(
+    '"Photos" by %s is not the Store app Microsoft Photos',
+    (vendor) => {
+      expect(resolve('Photos', vendor, idx, curated)).toEqual(NONE);
+    },
+  );
+
+  it('also stays without a product when the catalog has a product named exactly "photos"', () => {
+    const exact = buildCatalogIndex([product('p-photos', 'photos', 'photos')]);
+    expect(resolve('Photos', 'Microsoft Corporation', exact, curated)).toEqual(NONE);
+  });
+
+  it('still matches the full name "Microsoft Photos"', () => {
+    expect(resolve('Microsoft Photos', 'Microsoft Corporation', idx, curated).productId).toBe('p-photos');
+  });
+
+  it('applies to the listed vendor only', () => {
+    const acme = buildCatalogIndex([
+      { id: 'p-acme', normalizedName: 'photos', normalizedVendor: 'acme', cpe: 'cpe:2.3:a:acme:photos:*:*:*:*:*:*:*:*' },
+    ]);
+    expect(resolve('Photos', 'Acme', acme, curated).productId).toBe('p-acme');
   });
 });

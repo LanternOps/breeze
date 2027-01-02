@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -84,6 +85,7 @@ const backupStopDrainTimeout = backupipc.BackupStopDrainTimeout
 type activeCommandCanceller struct {
 	*commandTracking
 	runResult *runDelivery
+	stopped   *bool // set for one run once a backup_stop has reached it
 }
 
 type commandTracking struct {
@@ -95,13 +97,16 @@ type commandTracking struct {
 	// reporting "stopped" while VSS teardown or an upload is still in flight.
 	done      map[string]chan struct{}
 	seedStops map[chan struct{}]func()
+	// stopAsked holds the commands that a backup_stop reached, by done.
+	stopAsked map[chan struct{}]bool
 }
 
 func newActiveCommandCanceller() *activeCommandCanceller {
 	return &activeCommandCanceller{commandTracking: &commandTracking{
-		cancels:  make(map[string]context.CancelFunc),
-		contexts: make(map[string]context.Context),
-		done:     make(map[string]chan struct{}),
+		cancels:   make(map[string]context.CancelFunc),
+		contexts:  make(map[string]context.Context),
+		done:      make(map[string]chan struct{}),
+		stopAsked: make(map[chan struct{}]bool),
 	}}
 }
 
@@ -114,7 +119,23 @@ func (c *activeCommandCanceller) track(commandID string) (context.Context, func(
 	if c.runResult != nil {
 		ctx = context.WithValue(ctx, runResultKey{}, c.runResult)
 	}
-	return ctx, cleanup
+	if c.stopped == nil {
+		return ctx, cleanup
+	}
+	return ctx, func() {
+		c.noteStop(commandID)
+		cleanup()
+	}
+}
+
+// noteStop keeps for the run whether a backup_stop reached commandID. The
+// tracking forgets it with the command.
+func (c *activeCommandCanceller) noteStop(commandID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopAsked[c.done[commandID]] {
+		*c.stopped = true
+	}
 }
 
 func (c *commandTracking) track(commandID string) (context.Context, func()) {
@@ -135,6 +156,7 @@ func (c *commandTracking) track(commandID string) (context.Context, func()) {
 		delete(c.cancels, commandID)
 		delete(c.contexts, commandID)
 		delete(c.done, commandID)
+		delete(c.stopAsked, done)
 		c.mu.Unlock()
 		cancel()
 		close(done)
@@ -165,6 +187,9 @@ func (c *activeCommandCanceller) stopCommand(commandID string, checkpoint bool) 
 	c.mu.Lock()
 	request := c.seedStops[c.done[commandID]]
 	cancel := c.cancels[commandID]
+	if cancel != nil {
+		c.stopAsked[c.done[commandID]] = true
+	}
 	c.mu.Unlock()
 	if checkpoint && request != nil {
 		request()
@@ -213,6 +238,9 @@ func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 	var draining []chan struct{}
 	cancels := make([]context.CancelFunc, 0, len(c.cancels))
 	for id, cancel := range c.cancels {
+		if checkpoint {
+			c.stopAsked[c.done[id]] = true
+		}
 		if request := c.seedStops[c.done[id]]; checkpoint && request != nil {
 			cancel = request
 		} else if request != nil {
@@ -282,16 +310,19 @@ func initLogging(cfg *config.Config) func() {
 	}
 	logging.Init(cfg.LogFormat, cfg.LogLevel, output)
 
-	// Go runtime panics write to fd 2, which bypasses slog entirely and would
-	// otherwise go to NUL under the service. Point stderr at its own plain
-	// file rather than the rotating writer: rotation renames the file out from
-	// under any handle we hand off, and a panic trace split across a rotation
-	// boundary is worse than useless. Panics are rare, so this stays tiny.
+	// Go runtime panics bypass slog and would otherwise go to NUL under
+	// the service. Keep a separate plain file: rotation could split the
+	// trace. SetCrashOutput duplicates the handle for crashes only, leaving
+	// ordinary stderr diagnostics out of the panic log.
 	if pf, err := os.OpenFile(
 		filepath.Join(logDir, "backup-panic.log"),
 		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600,
 	); err == nil {
-		redirectStderr(pf)
+		err = debug.SetCrashOutput(pf, debug.CrashOptions{})
+		_ = pf.Close()
+		if err != nil {
+			slog.Warn("Could not enable the backup crash log. Backup will continue without it.", "error", err)
+		}
 	}
 
 	// We are spawned by the agent service and run as SYSTEM/root, so the full
@@ -317,6 +348,7 @@ func initLogging(cfg *config.Config) func() {
 }
 
 func runBackupHelper() {
+	agentHelper = true
 	if socketPath == "" {
 		socketPath = ipc.DefaultSocketPath()
 	}
@@ -344,6 +376,7 @@ func runBackupHelper() {
 	if err := procspawn.EnableInAgentCgroup(); err != nil {
 		log.Error("cannot place backup child processes outside the agent cgroup", "error", err.Error())
 	}
+	backup.CleanupRestoreScratch(backupRestoreWorkRoot())
 	helperStagingDir = resolveBackupStagingDir(cfg.BackupStagingDir)
 	// #5460: a helper killed mid-export never ran its deferred cleanup; reclaim
 	// those VM-sized dirs from every place they could have been staged.
@@ -548,10 +581,8 @@ func initBackupManager(cfg *config.Config) *backup.BackupManager {
 		Retention:          retention,
 		VSSEnabled:         cfg.BackupVSSEnabled,
 		SystemStateEnabled: cfg.BackupSystemStateEnabled,
-		// W06: paths are always set here (guard above), so system state ON is
-		// the whole-machine shape — capture NTFS security descriptors exactly
-		// as managerFromBackupRunPayload does for a wholeMachine run.
-		CaptureSecurityDescriptors: cfg.BackupSystemStateEnabled,
+		// Capture NTFS permissions for both file and whole-machine backups.
+		CaptureSecurityDescriptors: true,
 		StagingDir:                 stagingDir,
 		AgentID:                    cfg.AgentID,
 		AgentVersion:               version,
@@ -762,7 +793,13 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 
 	var delivery runDelivery
 	start := time.Now()
-	run := func() backupipc.BackupCommandResult {
+	run := func() (result backupipc.BackupCommandResult) {
+		stopped := false
+		commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, stopped: &stopped}
+		defer func() {
+			commandCanceller.noteStop(req.CommandID)
+			logUnfinishedRun(req, result, stopped, delivery.job, time.Since(start))
+		}()
 		if req.QueueAsync {
 			sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 		}
@@ -823,7 +860,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		if req.CommandType == "backup_run" {
 			// Direct and brokered managers both obtain their context through
 			// track. Share cancellation state, but scope delivery to this call.
-			commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, runResult: &delivery}
+			commandCanceller.runResult = &delivery
 		}
 		return executeCommand(req, mgr, vaultState, conn, commandCanceller)
 	}
@@ -1196,7 +1233,7 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 		autoSyncToVault(id, vaultState, conn, source)
 	})
 	if out, ok := ctx.Value(runResultKey{}).(*runDelivery); ok {
-		out.built = &built
+		out.built, out.job = &built, job
 	}
 	return built.result
 }
@@ -1220,28 +1257,49 @@ func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(
 		// Today's run, an in-memory fallback, or an early error.
 		return c.builder.finishBackupRun(job, err, syncVault)
 	}
-	if c.built.result.Success && job != nil && job.Snapshot != nil && job.Snapshot.ID != "" && syncVault != nil {
-		go syncVault(job.Snapshot.ID)
-	}
+	c.built.startVaultSync(job, syncVault)
 	return *c.built
 }
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.
 func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.BackupProgress {
+	var covered *int64
+	switch p.SeedPhase {
+	case "inventorying", "seeding", "reconciling", "publishing":
+		covered = &p.SeedBytesCovered
+	}
+	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
+		covered = &p.SeedBytesCovered
+	}
+	var filesOnly, inventoried *int64
+	if p.SeedFilesInventoried != 0 || p.SeedEntriesInventoried != 0 {
+		inventoried = &p.SeedFilesInventoried
+	}
+	if covered != nil {
+		filesOnly = &p.SeedFilesCoveredOnly
+	}
+	phase := "uploading"
+	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
+		phase = p.SeedPhase
+	}
+	current, processed := p.BytesDone, int64(0)
+	if p.UploadedBytes != nil {
+		current, processed = *p.UploadedBytes, p.BytesDone
+	}
 	return backupipc.BackupProgress{
-		CommandID: commandID, Phase: "uploading",
-		Current: p.BytesDone, Total: p.BytesTotal,
-		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
+		CommandID: commandID, Phase: phase, Activity: p.Phase, WriterWaitUntil: p.WriterWaitUntil,
+		Current: current, BytesProcessed: processed, Total: p.BytesTotal,
+		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal, PhaseFiles: p.PhaseFiles,
 		// The resume/dedupe check counters (#11014): the server counts their
 		// movement as progress, so a long check pass is not reaped as wedged.
 		VerifiedFiles: p.VerifiedFiles, VerifiedBytes: p.VerifiedBytes,
 		// Forwarded so the server records backup_jobs.snapshot_id mid-run
 		// (#3006). Empty on pre-snapshot keepalives.
 		SnapshotID: p.SnapshotID,
-		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
+		SeedPhase:  p.SeedPhase, SeedFilesInventoried: inventoried, SeedEntriesInventoried: p.SeedEntriesInventoried,
 		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
-		SeedFilesCovered: p.SeedFilesCovered,
-		SeedBytesCovered: p.SeedBytesCovered,
+		SeedFilesCovered: p.SeedFilesCovered, SeedFilesCoveredOnly: filesOnly,
+		SeedBytesCovered: covered, SeedBytesCoveredCumulative: p.SeedBytesCoveredCumulative,
 		SliceSecondsLeft: p.SliceSecondsLeft,
 		SliceCallsLeft:   p.SliceCallsLeft,
 		SliceObjectsLeft: p.SliceObjectsLeft,
@@ -1261,7 +1319,7 @@ func fail(msg string) backupipc.BackupCommandResult {
 
 // marshalRunSummary only sees jobs without an inline file list.
 func marshalRunSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
-	job = withoutSecurityDescriptorTable(job)
+	job = withoutManifestTables(job)
 	if err == nil {
 		return marshalResult(job, nil)
 	}

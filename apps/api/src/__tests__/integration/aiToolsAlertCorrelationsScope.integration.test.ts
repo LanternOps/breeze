@@ -24,21 +24,26 @@
  *                    visible group IS written (control).
  *   reads            a restricted caller sees one alert of the mixed group,
  *                    never the all-out-of-site group, never another org's.
+ *   derived groups   with no persisted group, groups built from alert links follow
+ *                    the same axes, also above the driver's parameter limit.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 
 import { withDbAccessContext, type DbAccessContext } from '../../db';
-import { alertCorrelationGroups, alertCorrelationMembers, alerts, devices, mlFeedbackEvents } from '../../db/schema';
+import { alertCorrelationGroups, alertCorrelationMembers, alertCorrelations, alerts, devices, mlFeedbackEvents } from '../../db/schema';
 import { registerAlertCorrelationTools } from '../../services/aiToolsAlertCorrelations';
+import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { clearPermissionCache } from '../../services/permissions';
 import type { AuthContext } from '../../middleware/auth';
 import type { AiTool } from '../../services/aiTools';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
+
+vi.mock('../../services/mlFeedbackEmitters', { spy: true });
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -249,4 +254,66 @@ describe('get_alert_correlations — reads honour org and site', () => {
     expect(await read('orgAll', { action: 'by_alert', alertId: f.aO2 })).toMatchObject({ code: 'NOT_FOUND' });
     expect(await read('restricted', { action: 'by_alert', alertId: f.aIn })).toMatchObject({ alert: { id: f.aIn } });
   });
+});
+
+describe('groups derived from alert links when none is persisted', () => {
+  let f: Fixture;
+  let inSite: string;
+  beforeEach(async () => {
+    await clearPermissionCache();
+    f = await seedFixture();
+    await db().delete(alertCorrelationGroups);
+    const [seen] = await db().select().from(alerts).where(eq(alerts.id, f.aIn));
+    inSite = await seedAlert(f.o1, seen!.deviceId!, 'second in-site alert');
+    await db().insert(alertCorrelations).values([
+      { parentAlertId: f.aIn, childAlertId: inSite, correlationType: 'temporal', confidence: '0.90' },
+      { parentAlertId: inSite, childAlertId: f.aOut, correlationType: 'temporal', confidence: '0.50' },
+      { parentAlertId: f.aIn, childAlertId: f.aO2, correlationType: 'temporal', confidence: '0.10' },
+      { parentAlertId: f.aO2, childAlertId: f.aOut, correlationType: 'temporal', confidence: '0.10' },
+    ]);
+  });
+  const groupsFor = async (who: Who) => {
+    const res = await run(f, who, 'get_alert_correlations', { action: 'groups', limit: 50 });
+    return (res.groups as Array<{ correlationScore: number; alerts: Array<{ id: string }> }>)
+      .map((group) => ({ score: group.correlationScore, alertIds: group.alerts.map((alert) => alert.id).sort() }));
+  };
+
+  runDb('a restricted caller gets in-site alerts only, an org caller gets no other org', async () => {
+    expect(await groupsFor('restricted')).toEqual([{ score: 0.9, alertIds: [f.aIn, inSite].sort() }]);
+    expect(await groupsFor('orgAll')).toEqual([{ score: 0.7, alertIds: [f.aIn, inSite, f.aOut].sort() }]);
+  });
+
+  runDb('an organization with more alerts than the driver can bind still gets its groups', async () => {
+    await db().execute(sql`
+      INSERT INTO alerts (org_id, device_id, severity, title, status)
+      SELECT org_id, device_id, 'low', 'unlinked', 'active' FROM alerts, generate_series(1, 33000) WHERE id = ${f.aIn}`);
+
+    expect(await groupsFor('orgAll')).toEqual([{ score: 0.7, alertIds: [f.aIn, inSite, f.aOut].sort() }]);
+    expect(await run(f, 'orgAll', 'get_alert_correlations', { action: 'evaluation' }))
+      .toMatchObject({ evaluation: { groupsCreated: 1, totalGroupedAlerts: 3 } });
+    expect(await run(f, 'orgAll', 'manage_alert_correlations', { action: 'acknowledge_group', groupId: randomUUID() }))
+      .toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  runDb('a group with more alerts than the driver can bind is acknowledged, then resolved', async () => {
+    // One savepoint and insert per alert: minutes at this size, and not what is tested here.
+    const label = vi.mocked(emitAlertStateFeedback).mockResolvedValue();
+    onTestFinished(() => { label.mockReset(); });
+    await db().execute(sql`
+      WITH linked AS (
+        INSERT INTO alerts (org_id, device_id, severity, title, status)
+        SELECT org_id, device_id, 'low', 'linked', 'active' FROM alerts, generate_series(1, 65600) WHERE id = ${f.aIn}
+        RETURNING id)
+      INSERT INTO alert_correlations (parent_alert_id, child_alert_id, correlation_type, confidence)
+      SELECT id, ${f.aOut}, 'temporal', '0.90' FROM linked`);
+    const statuses = async () => db().select({ status: alerts.status, count: sql<number>`count(*)::int` })
+      .from(alerts).where(eq(alerts.orgId, f.o1)).groupBy(alerts.status);
+
+    for (const [action, status] of [['acknowledge_group', 'acknowledged'], ['resolve_group', 'resolved']]) {
+      expect(await run(f, 'orgAll', 'manage_alert_correlations', { action, groupId: f.aOut }))
+        .toMatchObject({ action, updated: 65603, skipped: 0 });
+      expect(await statuses()).toEqual([{ status, count: 65603 }]);
+    }
+    expect(await alertStatus(f.aO2)).toBe('active');
+  }, 300_000);
 });

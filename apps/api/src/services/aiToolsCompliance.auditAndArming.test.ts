@@ -42,6 +42,15 @@ vi.mock('./auditEvents', () => ({
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
 }));
 
+// Arming automatic uninstall needs devices.execute and MFA from the person
+// behind the session (softwarePolicyAuthorization.ts); this person has both.
+vi.mock('./permissions', async (orig) => ({
+  ...(await orig<typeof import('./permissions')>()),
+  getUserPermissions: vi.fn(async () => ({
+    permissions: [{ resource: 'devices', action: 'execute' }], scope: 'organization', orgId: 'org-1', partnerId: null, roleId: 'role-1',
+  })),
+}));
+
 import { db } from '../db';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
@@ -70,7 +79,7 @@ function handlerFor(name: string): AiTool['handler'] {
 function makeAuth(): AuthContext {
   return {
     user: { id: USER_ID, email: 'ai@example.com', name: 'AI', isPlatformAdmin: false },
-    token: {} as any,
+    token: { mfa: true } as any,
     partnerId: null,
     orgId: ORG_ID,
     scope: 'organization',

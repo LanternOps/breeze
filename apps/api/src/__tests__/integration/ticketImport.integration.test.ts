@@ -240,6 +240,7 @@ describe('ticket import mode (real Postgres, as breeze_app)', () => {
       closedAt: minutes(260),
       closedBy: null,
       resolutionNote: 'Replaced the fuser.',
+      resolutionNotePortalVisible: false,
       // §4.3: no SLA, and the restamp can never give it one.
       responseSlaMinutes: null,
       resolutionSlaMinutes: null,

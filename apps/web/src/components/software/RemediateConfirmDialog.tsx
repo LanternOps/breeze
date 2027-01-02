@@ -1,17 +1,24 @@
 import { useEffect, useState } from "react";
+import { softwarePolicyDisplayName } from "./softwarePolicyName";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import {
+  TypedCountConfirm,
+  typedCountMatches,
+} from "../shared/TypedCountConfirm";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
-import { extractApiError } from "@/lib/apiError";
+import {
+  LoadErrorState,
+  LoadingState,
+  StateRegion,
+  loadErrorFromStatus,
+  loadErrorFromThrown,
+  type LoadError,
+} from "../shared/states";
 
-/**
- * At or above this many target devices the operator must type the count, the
- * same gate BulkPurgeDialog uses for bulk permanent delete. Below it a click is
- * enough — the count, policy and software are still stated in the dialog.
- */
-export const TYPED_CONFIRM_THRESHOLD = 10;
+export { TYPED_CONFIRM_THRESHOLD } from "../shared/TypedCountConfirm";
 
 type PolicyRef = {
   id: string;
@@ -33,6 +40,24 @@ type RemediationPreview = {
   totalTargetDevices: number;
   capped: boolean;
   maxDevices: number;
+  /** Every device with every title it would lose. An older server sends none. */
+  targets?: Array<{
+    deviceId: string;
+    titles: Array<{ name: string; vendor: string | null; version: string | null }>;
+  }>;
+  /** There are more titles than one order may name, and `targets` is empty. */
+  targetsCapped?: boolean;
+  /** Findings that Breeze itself manages, so they stay: the shape of `targets`.
+   *  They are in no count above. An older server sends none. */
+  managedByBreeze?: unknown;
+};
+
+type RemediationAnswer = {
+  queued?: number;
+  /** Confirmed titles that are no finding of their device now, counted for each device. */
+  droppedTitles?: number;
+  /** Devices that got no order, because nothing was left to remove there. */
+  withoutTitles?: number;
 };
 
 // Every settled state carries the policy it was loaded for. The dialog stays
@@ -42,7 +67,8 @@ type RemediationPreview = {
 // policy's deviceIds can never be confirmed against this one.
 type PreviewState =
   | { status: "loading" }
-  | { status: "error"; policyId: string; reason: string | null }
+  // A null `error`: the session ended, and the auth redirect takes over.
+  | { status: "error"; policyId: string; error: LoadError | null }
   | { status: "ready"; policyId: string; preview: RemediationPreview };
 
 export interface RemediateConfirmDialogProps {
@@ -64,6 +90,31 @@ function isPreview(value: unknown): value is RemediationPreview {
   );
 }
 
+/** The titles to confirm, or null where the order can only name devices. */
+function titlesToConfirm(preview: RemediationPreview): RemediationPreview["targets"] | null {
+  const { targets, targetsCapped } = preview;
+  return Array.isArray(targets) && targets.length > 0 && !targetsCapped ? targets : null;
+}
+
+/** The managed titles by name, with the number of devices, grouped as the server groups `software`. */
+function readManagedTitles(preview: RemediationPreview): Array<{ name: string; deviceCount: number }> {
+  if (!Array.isArray(preview.managedByBreeze)) return [];
+  const byName = new Map<string, { name: string; devices: Set<string> }>();
+  for (const device of preview.managedByBreeze as Array<{ deviceId?: unknown; titles?: unknown } | null>) {
+    if (typeof device?.deviceId !== "string" || !Array.isArray(device.titles)) continue;
+    for (const title of device.titles as Array<{ name?: unknown } | null>) {
+      const name = typeof title?.name === "string" ? title.name.trim() : "";
+      if (!name) continue;
+      const entry = byName.get(name.toLowerCase()) ?? { name, devices: new Set<string>() };
+      entry.devices.add(device.deviceId);
+      byName.set(name.toLowerCase(), entry);
+    }
+  }
+  return [...byName.values()]
+    .map(({ name, devices }) => ({ name, deviceCount: devices.size }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.name.localeCompare(b.name));
+}
+
 /**
  * Confirmation for software-policy Remediate (#3616, incident #3381).
  *
@@ -73,8 +124,10 @@ function isPreview(value: unknown): value is RemediationPreview {
  * shown. This dialog asks the server for the target set first
  * (GET /:id/remediate/preview), states the blast radius — device count,
  * policy name and mode, the software that will be removed, and a sample of
- * devices — and confirms by POSTing exactly the previewed `deviceIds`, so the
- * set that runs is the set that was shown.
+ * devices — and confirms by POSTing exactly the previewed `targets` (devices
+ * with their titles, #15440), so the set that runs is the set that was shown.
+ * `deviceIds` go beside them for an older server. Where the preview gives no
+ * titles, the order covers whatever is found then, and the dialog says so.
  *
  * Deliberately says nothing about `enforceMode` / auto-uninstall: those govern
  * unattended remediation and are not what authorizes this operator action.
@@ -89,6 +142,7 @@ export default function RemediateConfirmDialog({
   const [state, setState] = useState<PreviewState>({ status: "loading" });
   const [typedCount, setTypedCount] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const policyId = policy?.id;
 
   useEffect(() => {
@@ -111,23 +165,25 @@ export default function RemediateConfirmDialog({
             res.status,
             data,
           );
-          // Surface the server's reason (audit-only policy, not found, …)
-          // when it gave one; the generic line covers the rest.
-          const reason = res.ok ? null : extractApiError(data, "") || null;
-          setState({ status: "error", policyId, reason });
+          // The error carries the server's reason (audit-only policy, not
+          // found, …) when it gave one.
+          setState({
+            status: "error",
+            policyId,
+            error: res.ok ? { kind: "error", retryable: true } : loadErrorFromStatus(res.status, data),
+          });
           return;
         }
         setState({ status: "ready", policyId, preview: data });
       } catch (err) {
         if (cancelled) return;
-        console.error("[RemediateConfirmDialog] remediation preview failed", err);
-        setState({ status: "error", policyId, reason: null });
+        setState({ status: "error", policyId, error: loadErrorFromThrown(err) });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, policyId]);
+  }, [open, policyId, attempt]);
 
   if (!policy) return null;
 
@@ -137,8 +193,9 @@ export default function RemediateConfirmDialog({
       : state;
   const preview = current.status === "ready" ? current.preview : null;
   const count = preview?.deviceCount ?? 0;
-  const needsTypedCount = count >= TYPED_CONFIRM_THRESHOLD;
-  const typedOk = !needsTypedCount || typedCount.trim() === String(count);
+  const targets = preview && titlesToConfirm(preview);
+  const managedTitles = preview ? readManagedTitles(preview) : [];
+  const typedOk = typedCountMatches(count, typedCount);
   const modeLabel =
     policy.mode === "allowlist"
       ? t("software.remediateConfirm.modeAllowlist")
@@ -149,11 +206,14 @@ export default function RemediateConfirmDialog({
     setSubmitting(true);
     const requested = preview.deviceIds.length;
     try {
-      const data = await runAction<{ queued?: number } | undefined>({
+      const data = await runAction<RemediationAnswer | undefined>({
         request: () =>
           fetchWithAuth(`/software-policies/${policy.id}/remediate`, {
             method: "POST",
-            body: JSON.stringify({ deviceIds: preview.deviceIds }),
+            body: JSON.stringify({
+              ...(targets ? { targets } : {}),
+              deviceIds: preview.deviceIds,
+            }),
           }),
         errorFallback: t("software.remediateConfirm.failed"),
       });
@@ -162,17 +222,28 @@ export default function RemediateConfirmDialog({
       // route answers those with `queued: 0` (or fewer than requested). Never
       // report that as a plain success.
       const queued = typeof data?.queued === "number" ? data.queued : 0;
+      const dropped = data?.droppedTitles ?? 0;
+      const without = data?.withoutTitles ?? 0;
+      const detail =
+        [
+          dropped > 0 && t("software.remediateConfirm.droppedTitles", { count: dropped }),
+          without > 0 && t("software.remediateConfirm.withoutTitles", { count: without }),
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined;
       if (queued === 0) {
-        showToast({ type: "warning", message: t("software.remediateConfirm.queuedNone") });
+        showToast({ type: "warning", message: t("software.remediateConfirm.queuedNone"), detail });
       } else if (queued < requested) {
         showToast({
           type: "warning",
           message: t("software.remediateConfirm.queuedPartial", { queued, requested }),
+          detail,
         });
       } else {
         showToast({
           type: "success",
           message: t("software.remediateConfirm.queued", { count: queued }),
+          detail,
         });
       }
       onQueued?.();
@@ -191,16 +262,14 @@ export default function RemediateConfirmDialog({
   if (current.status === "loading") {
     message = t("software.remediateConfirm.loading");
   } else if (current.status === "error") {
-    message = current.reason
-      ? t("software.remediateConfirm.previewFailedWithReason", { reason: current.reason })
-      : t("software.remediateConfirm.previewFailed");
+    message = t("software.remediateConfirm.nothingQueued");
   } else if (count === 0) {
     message = t("software.remediateConfirm.nothingToRemove");
   } else {
     message = t("software.remediateConfirm.message", {
       count,
       uninstallCount: preview!.uninstallCount,
-      name: policy.name,
+      name: softwarePolicyDisplayName(policy.name),
       mode: modeLabel,
     });
   }
@@ -210,12 +279,28 @@ export default function RemediateConfirmDialog({
     : 0;
   const moreDevices = preview ? count - preview.sampleDevices.length : 0;
 
+  const managedNote = managedTitles.length > 0 && (
+    <div data-testid="software-remediate-managed" className="space-y-1 text-sm">
+      <p>{t("software.remediateConfirm.managed")}</p>
+      <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+        {managedTitles.map((title) => (
+          <li key={title.name} className="flex justify-between gap-2">
+            <span className="truncate">{title.name}</span>
+            <span className="shrink-0 text-muted-foreground">
+              {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
   return (
     <ConfirmDialog
       open={open}
       onClose={onClose}
       onConfirm={() => void handleConfirm()}
-      title={t("software.remediateConfirm.title", { name: policy.name })}
+      title={t("software.remediateConfirm.title", { name: softwarePolicyDisplayName(policy.name) })}
       message={message}
       confirmLabel={t("software.remediateConfirm.confirm", { count })}
       variant="destructive"
@@ -223,23 +308,35 @@ export default function RemediateConfirmDialog({
       confirmDisabled={current.status !== "ready" || count === 0 || !typedOk}
       confirmTestId="confirm-software-remediate"
       dialogTestId="software-remediate-dialog"
+      scrollBody
     >
-      {current.status === "error" && (
-        <p data-testid="software-remediate-preview-error" className="text-sm text-destructive">
-          {t("software.remediateConfirm.nothingQueued")}
-        </p>
+      <StateRegion label={t("software.remediateConfirm.devicesHeading")}>
+      {current.status === "error" && current.error && (
+        <LoadErrorState
+          error={current.error}
+          onRetry={() => setAttempt((n) => n + 1)}
+          title={t("software.remediateConfirm.previewFailed")}
+          size="sm"
+          testId="software-remediate-preview-error"
+        />
+      )}
+      {current.status === "loading" && (
+        <LoadingState layout="block" label={t("software.remediateConfirm.loading")} testId="software-remediate-loading" />
       )}
       {preview && count === 0 && (
-        <p data-testid="software-remediate-empty" className="text-sm text-muted-foreground">
-          {t("software.remediateConfirm.nothingQueued")}
-        </p>
+        <div className="space-y-3">
+          <p data-testid="software-remediate-empty" className="text-sm text-muted-foreground">
+            {t("software.remediateConfirm.nothingQueued")}
+          </p>
+          {managedNote}
+        </div>
       )}
       {preview && count > 0 && (
         <div data-testid="software-remediate-preview" className="space-y-3 text-sm">
           <p className="font-medium text-foreground">
             {t("software.remediateConfirm.summary", {
               count,
-              name: policy.name,
+              name: softwarePolicyDisplayName(policy.name),
               mode: modeLabel,
             })}
           </p>
@@ -250,6 +347,12 @@ export default function RemediateConfirmDialog({
                 total: preview.totalTargetDevices,
                 max: preview.maxDevices,
               })}
+            </p>
+          )}
+
+          {!targets && (
+            <p data-testid="software-remediate-everything" className="text-warning-ink">
+              {t("software.remediateConfirm.everything")}
             </p>
           )}
 
@@ -298,25 +401,18 @@ export default function RemediateConfirmDialog({
             </ul>
           </div>
 
-          {needsTypedCount && (
-            <label className="block">
-              <span className="text-muted-foreground">
-                {t("software.remediateConfirm.typeCount", { count })}
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                value={typedCount}
-                onChange={(e) => setTypedCount(e.target.value)}
-                data-testid="software-remediate-count"
-                aria-label={t("software.remediateConfirm.typeCount", { count })}
-                className="mt-1 w-24 rounded-md border bg-background px-2 py-1 text-sm"
-              />
-            </label>
-          )}
+          {managedNote}
+
+          <TypedCountConfirm
+            count={count}
+            value={typedCount}
+            onChange={setTypedCount}
+            label={t("software.remediateConfirm.typeCount", { count })}
+            testId="software-remediate-count"
+          />
         </div>
       )}
+      </StateRegion>
     </ConfirmDialog>
   );
 }

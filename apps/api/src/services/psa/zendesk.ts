@@ -10,6 +10,7 @@ import {
   PSA_COMPANY_LIST_CAP
 } from './types';
 import { psaFetch } from './http';
+import { psaApiError, readPsaJson } from './httpError';
 import { PSA_COMPANY_PAGE_SIZE, collectPaginated, companyPage, pinCursorToBase, toCompanyList, type RawCompanyRecord } from './pagination';
 
 export interface ZendeskCredentials {
@@ -73,10 +74,11 @@ export class ZendeskProvider implements PSAProvider {
    * raw upstream-supplied URL here would leak them off-origin.
    */
   private async requestUrl<T>(method: string, url: string, body?: unknown): Promise<T> {
+    const authHeaders = { 'Authorization': this.getAuthHeader() };
     const response = await psaFetch(url, {
       method,
       headers: {
-        'Authorization': this.getAuthHeader(),
+        ...authHeaders,
         'Accept': 'application/json',
         'Content-Type': 'application/json'
       },
@@ -84,15 +86,14 @@ export class ZendeskProvider implements PSAProvider {
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Zendesk API error (${response.status}): ${error}`);
+      throw await psaApiError('Zendesk', response, { credentials: this.credentials, authHeaders });
     }
 
     if (response.status === 204) {
       return undefined as T;
     }
 
-    return response.json();
+    return readPsaJson<T>('Zendesk', response);
   }
 
   private toTicket(ticket: ZendeskTicket): PSATicket {

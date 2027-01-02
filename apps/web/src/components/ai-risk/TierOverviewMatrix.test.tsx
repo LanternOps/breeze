@@ -3,6 +3,7 @@ import { render } from '@testing-library/react';
 import { TierOverviewMatrix } from './TierOverviewMatrix';
 import { TIER_DEFINITIONS } from './tierConfig';
 import { formatToolName } from '../../lib/utils';
+import { i18n, loadLocale } from '../../lib/i18n';
 
 // Acronyms as a naive title-case renders them (#10197).
 const NAIVE_ACRONYM = /\b(Edr|Dns|Ai|Dr|Ioc|Iocs|Sla|Vm|Vms|Psa|Cis|Pam|Hyperv|Snmp|Ip|Rca|Mssql|Unifi)\b/;
@@ -16,6 +17,22 @@ describe('TierOverviewMatrix — tier names from the catalogue (#10134)', () => 
     }
     expect(text).not.toContain('Auto-Execute');
     expect(text).not.toContain('Requires Approval');
+  });
+});
+
+describe('TierOverviewMatrix — translated tier texts', () => {
+  it('shows the tier explanations and the category names in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const text = render(<TierOverviewMatrix />).container.textContent ?? '';
+      expect(text).toContain('Zerstörerische oder verändernde Vorgänge');
+      expect(text).toContain('Geräte und Hardware');
+      expect(text).not.toMatch(/Read-only operations|Low-risk mutations|require explicit user approval|never allowed/);
+      expect(text).not.toContain('Devices & Hardware');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 

@@ -36,8 +36,10 @@ import { disableFlow, enableFlow } from '../services/flows/versions';
 import { createOrRotateWebhookSecret } from '../services/flows/webhook/secret';
 import { listWebhookDeliveries } from '../services/flows/webhook/deliveries';
 import { runBodiesRestricted } from '../services/flows/runBodyAccess';
+import { decodeFlowRunsCursor } from '../services/flows/runsCursor';
 import { registerFlowLimitsRoutes } from './flowLimits';
 import { flowConversionRoutes } from './flowConversions';
+import { registerFlowBulkRoutes } from './flowsBulk';
 
 export const flowsRoutes = new Hono();
 
@@ -58,6 +60,10 @@ registerFlowLimitsRoutes(flowsRoutes);
 // W06 (#5221): legacy Job → flow conversions. Mounted before `/:id` for the
 // same reason; inherits the auth, kill switch and automations.read above.
 flowsRoutes.route('/conversions', flowConversionRoutes);
+
+// #7947 W6a: POST /bulk (enable, disable, delete draft on many flows). A
+// literal path, registered before every `/:id` route for the same reason.
+registerFlowBulkRoutes(flowsRoutes);
 
 // ── Flows completion W01b (#12435): REST drafts ────────────────────────────
 // POST / and PUT /:id over the same `saveDraftFlow` the draft_flow tool calls;
@@ -181,12 +187,21 @@ flowsRoutes.delete(
 const requireAutomationWrite = [requirePermission('automations', 'write'), requireMfa()] as const;
 const runIdParamSchema = z.object({ runId: z.string().uuid() });
 const stepParamSchema = z.object({ runId: z.string().uuid(), stepRowId: z.string().uuid() });
+// `cursor` (a page's `startCursor` / `nextCursor`) pages by a stable key; `offset` still works, alone.
 const runsQuerySchema = z.object({
   status: z.enum(FLOW_RUN_STATUSES).optional(),
   orgId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
-});
+  cursor: z.string().transform((token, ctx) => {
+    const cursor = decodeFlowRunsCursor(token);
+    if (cursor) return cursor;
+    ctx.addIssue({ code: 'custom', message: 'Invalid cursor' });
+    return z.NEVER;
+  }).optional(),
+  /** `true` leaves the count out: `total` and `newer` are then null. */
+  skipCount: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+}).refine((q) => q.cursor === undefined || q.offset === undefined, { message: 'Use cursor or offset, not both', path: ['offset'] });
 
 type Status = 403 | 404 | 409 | 422 | 429;
 
@@ -210,7 +225,8 @@ const ENABLE_STATUS: Record<string, Status> = {
   // W06 (#5221) B3: a shadow conversion's draft goes live only through POST /conversions/:id/switch.
   flow_conversion_not_switched: 409,
 };
-const DISABLE_STATUS: Record<string, Status> = { flow_not_found: 404, not_enabled: 409, partner_wide_forbidden: 403 };
+const DISABLE_STATUS: Record<string, Status> = { flow_not_found: 404, not_enabled: 409, partner_wide_forbidden: 403, delegation_scope_restricted: 403 };
+const CANCEL_STATUS: Record<string, Status> = { run_not_found: 404, already_terminal: 409, delegation_scope_restricted: 403 };
 const RUN_STATUS: Record<string, Status> = {
   flow_not_found: 404,
   not_enabled: 409,
@@ -252,14 +268,14 @@ flowsRoutes.get('/runs/:runId/steps/:stepRowId', zValidator('param', stepParamSc
 flowsRoutes.post('/runs/:runId/cancel', ...requireAutomationWrite, zValidator('param', runIdParamSchema), async (c) => {
   const { runId } = c.req.valid('param');
   const result = await cancelFlowRun(c.get('auth'), runId);
-  if (!result.ok) return c.json({ error: result.error }, result.error === 'run_not_found' ? 404 : 409);
+  if (!result.ok) return failure(c, CANCEL_STATUS, result);
   return c.json({ status: result.status });
 });
 
 flowsRoutes.get('/:id/runs', zValidator('param', idParamSchema), zValidator('query', runsQuerySchema), async (c) => {
   const { id } = c.req.valid('param');
   const q = c.req.valid('query');
-  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset }));
+  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset, cursor: q.cursor, ...(q.skipCount ? { skipCount: true } : {}) }));
 });
 
 flowsRoutes.post(

@@ -738,12 +738,7 @@ export function HomeScreen() {
           <ConversationList
             messages={messages}
             inFlightTool={inFlightTool}
-            onRetry={(id) => {
-              const msg = messages.find((m) => m.id === id);
-              if (msg && msg.role === 'assistant' && msg.failed) {
-                handleRetry();
-              }
-            }}
+            onRetry={handleRetry}
             onPlanDecide={handlePlanDecide}
             onPlanStop={handlePlanStop}
           />

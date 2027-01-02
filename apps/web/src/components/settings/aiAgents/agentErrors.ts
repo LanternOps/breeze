@@ -42,6 +42,8 @@ export const AGENT_ERROR_COPY: Record<string, ((t: TranslateFn) => string) | und
   // partner baseline does not list, or the row does not allow run_script —
   // the per-id detail is rendered by `agentSaveIssuesFromError` below.
   invalid_script_ids: (t) => t('settings:aiAgentsPage.errors.invalidScriptIds'),
+  // #13197: the entries themselves are named by `agentSaveIssuesFromError`.
+  unknown_tool_allowlist_entry: (t) => t('settings:aiAgentsPage.errors.unknownAllowlistEntry'),
 };
 
 const SCRIPT_REJECT_REASONS = new Set(['not_found', 'not_in_partner_baseline', 'run_script_not_allowed']);
@@ -157,6 +159,12 @@ export function agentSaveIssuesFromError(
       : [];
     return rejected.map((entry) =>
       t('settings:aiAgentsPage.errors.supervisedKeyRejected', { key: entry.key, reason: entry.reason }));
+  }
+
+  if (err.code === 'unknown_tool_allowlist_entry') {
+    const unknown = (err.body as { unknown?: unknown } | undefined)?.unknown;
+    const entries = Array.isArray(unknown) ? unknown.filter((entry): entry is string => typeof entry === 'string') : [];
+    return entries.map((entry) => t('settings:aiAgentsPage.errors.allowlistEntryRejected', { entry }));
   }
 
   // #5065: one entry per rejected script id with a translated reason.

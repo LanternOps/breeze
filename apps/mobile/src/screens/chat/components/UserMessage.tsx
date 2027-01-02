@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -9,7 +10,7 @@ interface Props {
 
 // User messages: subtle Surface-2 pill, right-aligned. Asymmetric with the
 // AI canvas treatment by design (DESIGN.md "AI is canvas, user is bubble").
-export function UserMessage({ content }: Props) {
+export const UserMessage = memo(function UserMessage({ content }: Props) {
   const theme = useApprovalTheme('dark');
   return (
     <Animated.View
@@ -33,4 +34,4 @@ export function UserMessage({ content }: Props) {
       </View>
     </Animated.View>
   );
-}
+});

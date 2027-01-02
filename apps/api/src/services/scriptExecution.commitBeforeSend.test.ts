@@ -20,6 +20,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // `open`: transactions opened by the runner / system context and not yet
 // committed. The send must observe 0.
 const txState = vi.hoisted(() => ({ open: 0 }));
+const preparedWhileOpen = vi.hoisted(() => [] as number[]);
 const events = vi.hoisted(() => [] as Array<{ kind: 'create' | 'send'; deviceId: string; open: number }>);
 
 // #13624 — the requester-authority gate reads the database in its own context.
@@ -48,8 +49,8 @@ vi.mock('../db', () => ({
   }),
 }));
 
-vi.mock('./featureConfigResolver', () => ({
-  checkDeviceMaintenanceWindow: vi.fn().mockResolvedValue({ active: false, suppressScripts: false }),
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
 vi.mock('./tenantVariableResolution', () => ({
@@ -57,6 +58,15 @@ vi.mock('./tenantVariableResolution', () => ({
 }));
 
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+
+// #15416: the reads dispatch needs before the creation phase. Covered in
+// scriptDispatchPreparation.test.ts; here only the hand-over matters.
+vi.mock('./scriptDispatchPreparation', () => ({
+  prepareScriptDispatches: vi.fn(async (_run: unknown, devices: ReadonlyArray<{ id: string }>) => {
+    preparedWhileOpen.push(txState.open);
+    return new Map(devices.map((device) => [device.id, { ok: true, facts: { device } }]));
+  }),
+}));
 
 vi.mock('./scriptDispatch', () => ({
   dispatchScriptToDevice: vi.fn(),
@@ -279,6 +289,37 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     expect(updateSets.some((set) => 'devicesFailed' in set)).toBe(true);
   });
 
+  it('sends to at most four devices at once, each with its own outcome and in the requested order', async () => {
+    const ids = Array.from({ length: 11 }, (_, n) => `d${n}`);
+    selectDevices(ids);
+    stubDispatch((id) => (id === 'd1' ? 'throw' : id === 'd2' ? 'secret_gate_unavailable' : id === 'd3' ? 'no_agent' : 'sent'));
+    const create = vi.mocked(dispatchScriptToDevice).getMockImplementation()!;
+    let open = 0;
+    let most = 0;
+    vi.mocked(dispatchScriptToDevice).mockImplementation(async (input: any) => {
+      const made = await create(input) as any;
+      const ignoredParameters = [`unused-${input.device.id}`];
+      return { ...made, ignoredParameters, deliver: async () => {
+        most = Math.max(most, ++open);
+        // Later devices answer first.
+        await new Promise((resolve) => setTimeout(resolve, 12 - Number(input.device.id.slice(1))));
+        try { return { ...await made.deliver(), ignoredParameters }; } finally { open -= 1; }
+      } };
+    });
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ids, auth, runInDbContext });
+
+    expect(most).toBe(4);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ignoredParameters).toEqual(ids.filter((id) => id !== 'd2').map((id) => `unused-${id}`));
+    expect(result.admission.targets.map((t) => [t.requestedDeviceId, t.delivery ?? t.reasonCode])).toEqual(ids.map((id) => [
+      id, id === 'd2' ? 'secret_gate_unavailable' : id === 'd1' || id === 'd3' ? 'queued_offline' : 'delivered',
+    ]));
+    expect(insertedValues.filter((v) => v.status === 'failed').map((v) => v.deviceId)).toEqual(['d2']);
+    expect(updateSets.filter((set) => 'devicesFailed' in set)).toHaveLength(1);
+  });
+
   it('without a runner (in-transaction callers) keeps the immediate send', async () => {
     selectDevices(['d1']);
     stubDispatch();
@@ -390,5 +431,19 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     ]);
     expect(error).toHaveBeenCalledWith('[scriptExecution] failed to record a delivery outcome', expect.anything());
     error.mockRestore();
+  });
+
+  // #15416: the creation phase holds locks on every device it has written a row for.
+  it('prepares every dispatch with no transaction open, and hands each device its own preparation', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelectChain([script]) as any)
+      .mockReturnValueOnce(devicesSelectChain([device('d1'), device('d2')]) as any);
+    preparedWhileOpen.length = 0;
+    await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['d1', 'd2'], auth, runInDbContext });
+    expect(preparedWhileOpen).toEqual([0]);
+    for (const [input] of vi.mocked(dispatchScriptToDevice).mock.calls) {
+      expect(input.preparation).toMatchObject({ ok: true, facts: { device: { id: input.device.id } } });
+    }
+    expect(vi.mocked(dispatchScriptToDevice).mock.calls.map(([input]) => input.device.id)).toEqual(['d1', 'd2']);
   });
 });

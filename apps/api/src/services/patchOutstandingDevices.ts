@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devicePatches, devices, OUTSTANDING_DEVICE_PATCH_STATUSES } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
@@ -86,7 +86,17 @@ function callerOrgCondition(
   return auth.orgCondition(column);
 }
 
-const outstanding = () => inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]);
+/**
+ * The device still needs the patch: an outstanding row of a device that was not
+ * removed. The number leads to the device list filtered by `patch.missing`
+ * (services/deviceListQuery/projections/patch.ts), which shows no removed
+ * device either; the two are the same devices
+ * (deviceListPatchMissing.integration.test.ts).
+ */
+export const outstandingDeviceRow = (): SQL => and(
+  inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+  ne(devices.status, 'decommissioned'),
+)!;
 
 /**
  * Outstanding device count per patch id, for one page of the list. One grouped
@@ -104,7 +114,7 @@ export async function loadOutstandingDeviceCounts(
     .select({ patchId: devicePatches.patchId, count: sql<number>`count(*)::int` })
     .from(devicePatches)
     .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
-    .where(and(inArray(devicePatches.patchId, [...patchIds]), outstanding(), ...scope))
+    .where(and(inArray(devicePatches.patchId, [...patchIds]), outstandingDeviceRow(), ...scope))
     .groupBy(devicePatches.patchId);
   return new Map(rows.map((row) => [row.patchId, Number(row.count)]));
 }
@@ -122,7 +132,7 @@ export async function listOutstandingDevices(
   scope: OutstandingDeviceScope,
   page: { limit: number; offset: number },
 ): Promise<{ visible: boolean; devices: OutstandingDevice[]; total: number }> {
-  const where = and(eq(devicePatches.patchId, patchId), outstanding(), ...scope);
+  const where = and(eq(devicePatches.patchId, patchId), outstandingDeviceRow(), ...scope);
 
   const [countRow] = await db
     .select({ count: sql<number>`count(*)::int` })

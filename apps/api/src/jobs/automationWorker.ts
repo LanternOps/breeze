@@ -45,11 +45,14 @@ import {
   isCronDue,
   normalizeAutomationTrigger,
   resolveAutomationTargetDeviceIds,
+  resolveAutomationTargetsDetailed,
 } from '../services/automationRuntime';
+import { devicesInPlaceSince, isLateSlot } from '../services/scheduleLookback';
 import {
   scanScheduledAutomations,
   resolveAutomationsForDevice,
   resolveAutomationsForDeviceWithPolicy,
+  resolveAutomationsForDevicesWithPolicy,
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
   type ScheduledAutomationWithTarget,
@@ -66,6 +69,7 @@ import {
   claimAutomationDevices,
   configPolicyRunIdFor,
   countTriggerOutcome,
+  releaseAutomationRunDevices,
   takeAutomationEventRunSlot,
 } from '../services/automationQuietPeriod';
 import { isReusableState } from '../services/bullmqUtils';
@@ -82,13 +86,24 @@ import {
   isConfigPolicyOccurrenceOf,
   legacyConfigPolicyScheduleOccurrence,
 } from './configPolicyAutomationJobShapes';
+import { closeAutomationRunComingTooLate, RUN_ITEM_REPLACED_REASON, sweepUnfinishedAutomationRuns } from './automationRunSweep';
+import { closeRemediationOutOfReach } from './policyRemediationRunSweep';
+import { noteSlotDecided, queueMissedScheduleSlots, type LookbackAutomation, type MissedSlotScan } from './automationScheduleLookback';
 import { attachWorkerObservability } from './workerObservability';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
 import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
 import { recordEpisodeResponse } from '../services/monitors/episodeService';
 import { admitSubjectResponse, drainSubjectResponseOutbox } from '../services/subjectResponseOutbox';
 import { loadOpenTriggerAlert } from '../services/automationTriggerAlert';
-import { claimConfigPolicyRunExecution, closeUnexecutedConfigPolicyRun } from '../services/automationRunExecutionClaim';
+import {
+  AUTOMATION_LATEST_START_MINUTES,
+  claimConfigPolicyRunExecution,
+  closeUnexecutedConfigPolicyRun,
+  leaveOutRunDevicesInMaintenance,
+} from '../services/automationRunExecutionClaim';
+import { reconcileAutomationRun } from '../services/automationActionResults';
+import { checkDeviceMaintenanceWindows, resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import { getUserPermissions, canAccessSite } from '../services/permissions';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
 import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
@@ -140,6 +155,9 @@ const runOutsideDbAccess = <T>(fn: () => T): T => {
   const outside = dbModule.runOutsideDbContext;
   return typeof outside === 'function' ? outside(fn) : fn();
 };
+
+/** Devices per bulk read of maintenance settings. */
+const MAINTENANCE_READ_CHUNK = 500;
 
 /** Check if a Drizzle/Postgres error is "relation does not exist" (42P01). */
 function isRelationNotFoundError(error: unknown): boolean {
@@ -297,6 +315,7 @@ async function executeRunInline(
   targetDeviceIds?: string[],
   triggerContext?: AutomationTriggerContext,
 ): Promise<void> {
+  if (await closeRemediationOutOfReach(runId)) return;
   await runWithSystemDbAccess(async () => {
     await executeAutomationRun(runId, targetDeviceIds, triggerContext);
   });
@@ -368,7 +387,40 @@ export async function enqueueAutomationRun(
   }
 }
 
-async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
+type ScheduleScan = { due: number; missedSlots: MissedSlotScan };
+
+async function processScanSchedules(scanAt: string): Promise<{ due: number }> {
+  return { due: (await scanSchedules(scanAt)).due };
+}
+
+/**
+ * The minute tick: queue what is due now, then what the last minutes missed,
+ * then finish the runs no job will finish. The last ones are recovery: they
+ * never delay or fail the first or each other, they run also when the first has
+ * failed, and each opens its own short contexts.
+ */
+async function processScheduleTick(scanAt: string): Promise<{ due: number }> {
+  const recover = async (what: string, fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await runOutsideDbAccess(fn);
+    } catch (error) {
+      console.error(`[AutomationWorker] ${what} failed:`, error);
+      captureException(error);
+    }
+  };
+  let scan: ScheduleScan | undefined;
+  try {
+    scan = await runWithSystemDbAccess(() => scanSchedules(scanAt));
+    return { due: scan.due };
+  } finally {
+    const missedSlots = scan?.missedSlots;
+    if (missedSlots) await recover('Look-back for missed schedule slots', () => queueMissedScheduleSlots(missedSlots, getAutomationQueue()));
+    await recover('Dispatch of monitor responses', drainCommittedSubjectResponses);
+    await recover('Sweep of unfinished runs', () => sweepUnfinishedAutomationRuns(getAutomationQueue()));
+  }
+}
+
+async function scanSchedules(_scanAt: string): Promise<ScheduleScan> {
   const scanDate = new Date();
 
   const queue = getAutomationQueue();
@@ -386,21 +438,35 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
   const slotInstant = new Date(Math.floor(scanDate.getTime() / 60_000) * 60_000);
 
   let due = 0;
+  const lookback: LookbackAutomation[] = [];
 
   const entries: Array<{ automation: typeof candidates[number]; switched: ConversionStateView | null }> = [
     ...candidates.map((automation) => ({ automation, switched: null })),
     ...switchedRows.map(({ automation, conversion }) => ({ automation, switched: conversion })),
   ];
   for (const { automation, switched } of entries) {
+    const row = { kind: 'automation', id: automation.id } as const;
     let trigger;
     try {
       trigger = normalizeAutomationTrigger(automation.trigger);
     } catch {
+      if (isPlainRecord(automation.trigger) && automation.trigger.type === 'schedule') {
+        reportUnevaluableSchedule(row, 'malformed_trigger');
+      }
       continue;
     }
 
     if (trigger.type !== 'schedule') {
       continue;
+    }
+
+    if (!scheduleIsEvaluable(row, trigger.cronExpression, trigger.timezone)) {
+      continue;
+    }
+
+    // A switched row is left out: its flow has a look-back of its own.
+    if (!switched) {
+      lookback.push({ id: automation.id, updatedAt: automation.updatedAt, cron: trigger.cronExpression, timezone: trigger.timezone });
     }
 
     if (!shouldTriggerScheduleAutomation(trigger, scanDate)) {
@@ -431,8 +497,9 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
   }
 
   // ---- Config policy automations scan ----
+  let configPolicyCandidates: ScheduledAutomationWithTarget[] = [];
   try {
-    const configPolicyCandidates = await scanScheduledAutomations();
+    configPolicyCandidates = await scanScheduledAutomations();
     const dueConfigPolicyDispatches = collectDueConfigPolicyScheduleDispatches(configPolicyCandidates, scanDate);
 
     for (const dispatch of dueConfigPolicyDispatches) {
@@ -456,7 +523,7 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
     }
   }
 
-  return { due };
+  return { due, missedSlots: { scanDate, automations: lookback, configPolicyCandidates } };
 }
 
 /**
@@ -495,7 +562,7 @@ type TriggerResult = { runId?: string; skipped?: string; claimedBy?: ClaimExisti
  * dropped (the next scan schedules the next slot); a scan time ahead of now is
  * never legitimate beyond clock skew.
  */
-const SCHEDULE_SLOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const SCHEDULE_SLOT_MAX_AGE_MS = AUTOMATION_LATEST_START_MINUTES * 60 * 1000;
 const SCHEDULE_SLOT_MAX_LEAD_MS = 5 * 60 * 1000;
 const COMPACT_SLOT_KEY_RE = /^[0-9]{12}$/;
 
@@ -782,6 +849,21 @@ async function admitTriggerSchedule(
           return { skipped: 'schedule_targets_all_outside_site_ceiling' };
         }
       }
+    }
+  }
+
+  // Made up for after its minute: a device that came to its place since is not
+  // one that the schedule was for.
+  if (isLateSlot(scanDate, new Date())) {
+    if (!boundDeviceIds) {
+      const { deviceIds, warnings, problems } = await resolveAutomationTargetsDetailed(automation);
+      boundDeviceIds = deviceIds;
+      boundTargetDiagnostics = { warnings, problems };
+    }
+    const targeted = boundDeviceIds.length;
+    boundDeviceIds = await devicesInPlaceSince(boundDeviceIds, scanDate);
+    if (targeted > 0 && boundDeviceIds.length === 0 && !boundTargetDiagnostics?.problems.length) {
+      return { skipped: 'schedule_targets_all_moved_since' };
     }
   }
 
@@ -1087,7 +1169,7 @@ async function admitTriggerEvent(
 
     // The automation's own device target applies to the event's device: it
     // runs only when a scheduled run of the same automation would include
-    // that device now. A target with problems (a refused or missing group)
+    // that device now. A target with problems (a refused or missing group, a refused filter)
     // includes no device. The device id is the stored one, whatever case the
     // event payload used.
     const target = await checkEventDeviceTarget(automation, { deviceId: device.id, orgId: device.orgId });
@@ -1102,7 +1184,7 @@ async function admitTriggerEvent(
       const reason = target.problems.length > 0 ? 'event_automation_target_unresolvable' : 'event_device_outside_automation_target';
       // The resolver's reasons (codes, group ids, field names): a refused
       // target reads differently from an ordinary non-match.
-      const reasons = [...target.problems, ...target.warnings, ...target.targetNotes];
+      const reasons = [...target.problems, ...target.warnings];
       const why = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
       console.warn(`[AutomationWorker] Skipping automation ${automation.id}: ${reason} (device ${device.id})${why}`);
       return { skipped: reason };
@@ -1226,7 +1308,13 @@ async function admitTriggerEvent(
   };
 }
 
-async function processExecuteRun(data: ExecuteRunJobData): Promise<{ runId: string }> {
+async function processExecuteRun(
+  data: ExecuteRunJobData,
+  jobId = `automation-run-${data.runId}`,
+): Promise<{ runId: string; skipped?: string }> {
+  // After an outage the queue brings its jobs before the minute's sweep has looked.
+  if (await closeAutomationRunComingTooLate(data.runId, jobId)) return { runId: data.runId, skipped: 'run_too_late' };
+  if (await closeRemediationOutOfReach(data.runId)) return { runId: data.runId, skipped: 'policy_not_for_device' };
   await executeAutomationRun(data.runId, data.targetDeviceIds, data.triggerContext);
   return { runId: data.runId };
 }
@@ -1457,24 +1545,15 @@ async function devicesWonByPolicyAutomation(
   let unresolved = 0;
   // The resolver judges each device's candidate groups whole, as the group
   // assignment's own run does; with one scan each group is read once for the set.
-  const scan = createExecutionTargetScan();
-  const WINNER_BATCH_SIZE = 50;
-  for (let i = 0; i < deviceIds.length; i += WINNER_BATCH_SIZE) {
-    const batch = deviceIds.slice(i, i + WINNER_BATCH_SIZE);
-    const resolvedBatch = await Promise.all(
-      batch.map(async (deviceId) => ({
-        deviceId,
-        // A device whose automations cannot be resolved is skipped, not assumed
-        // to win: an unresolvable device is a denial, not an absence of
-        // constraint.
-        resolved: await resolveAutomationsForDeviceWithPolicy(deviceId, db, { scan }),
-      })),
-    );
-    for (const { deviceId, resolved } of resolvedBatch) {
-      if (!resolved) unresolved++;
-      if (!resolved || resolved.configPolicyId !== policyId) continue;
-      if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
-    }
+  const resolvedByDevice = await resolveAutomationsForDevicesWithPolicy(deviceIds, { scan: createExecutionTargetScan() });
+  for (const deviceId of deviceIds) {
+    // A device whose automations cannot be resolved is skipped, not assumed
+    // to win: an unresolvable device is a denial, not an absence of
+    // constraint.
+    const resolved = resolvedByDevice.get(deviceId);
+    if (!resolved) unresolved++;
+    if (!resolved || resolved.configPolicyId !== policyId) continue;
+    if (resolved.automations.some((a) => a.id === cpAutomationId)) winners.push(deviceId);
   }
   return { winners, unresolved };
 }
@@ -1482,12 +1561,23 @@ async function devicesWonByPolicyAutomation(
 /** How many covering run ids a skipped slot's record names. */
 const COVERED_BY_LISTED = 20;
 
+/** Closes a recorded run that did not run and gives its devices back: it covers nothing. False when it closed nothing. */
+async function closeUnexecutedRun(input: Parameters<typeof closeUnexecutedConfigPolicyRun>[0]): Promise<boolean> {
+  const closed = await closeUnexecutedConfigPolicyRun(input);
+  if (!closed) return false;
+  const itemKey = closed.itemKey ?? input.itemKey;
+  if (itemKey) {
+    await releaseAutomationRunDevices({ configPolicyId: input.configPolicyId, itemKey, runId: input.runId, deviceIds: closed.deviceIds });
+  }
+  return true;
+}
+
 /**
  * #13838 — closes, as failed, a recorded run nothing is going to execute (its
  * execute job could not be queued, or the job naming it was refused). Never
  * throws: the caller's own outcome (a rethrown error, a skip) is what it
- * reports; a close that fails is logged, and the run then holds no device
- * (only a claimed run does, `runningItemRunsHolding`).
+ * reports; a close that fails is logged, and the run sweep closes the run
+ * later (jobs/automationRunSweep.ts).
  */
 async function closeRunNobodyExecutes(input: {
   runId: string;
@@ -1497,7 +1587,7 @@ async function closeRunNobodyExecutes(input: {
   reason: string;
 }): Promise<void> {
   try {
-    const closed = await closeUnexecutedConfigPolicyRun({
+    const closed = await closeUnexecutedRun({
       runId: input.runId,
       jobId: input.jobId,
       configPolicyAutomationId: input.cpAutomation.id,
@@ -1759,7 +1849,7 @@ async function processTriggerConfigPolicySchedule(
       allDeviceIdSet.add(id);
     }
   }
-  const resolvedDeviceIds = Array.from(allDeviceIdSet);
+  let resolvedDeviceIds = Array.from(allDeviceIdSet);
   // Set on every record of a slot that resolved a reviewed group; null otherwise.
   const devicesNotAdmitted = reviewed.groups > 0 ? reviewed.notAdmitted : null;
 
@@ -1785,6 +1875,23 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'no_target_devices' };
   }
 
+  // Made up for after its minute: a device that came to its place since is not
+  // one that the slot was for.
+  const slotAt = new Date(data.scanAt);
+  if (isLateSlot(slotAt, new Date())) {
+    const devicesConsidered = resolvedDeviceIds.length;
+    resolvedDeviceIds = await devicesInPlaceSince(resolvedDeviceIds, slotAt);
+    if (resolvedDeviceIds.length === 0) {
+      await recordSlotNotRun(
+        'Skipped: the slot was made up for late, and every target device was moved or changed since its time',
+        { assignmentTargets, devicesConsidered },
+        { status: 'skipped', skipReason: 'no_target_devices' },
+        devicesNotAdmitted,
+      );
+      return { skipped: 'no_target_devices' };
+    }
+  }
+
   // A partner-owned policy acts only on the devices of active organizations
   // (one read for the set); with none left, the occurrence is skipped.
   let allDeviceIds: string[];
@@ -1796,24 +1903,43 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'tenant_inactive' };
   }
 
-  // Filter out devices in maintenance windows that suppress automations
+  // Filter out devices in maintenance windows that suppress automations, now
+  // or at the slot's own time: a slot that is processed late (the look-back, a
+  // slow queue) must not run on a device that was in one when it was due.
+  const maintenanceInstants = [new Date(), new Date(data.scanAt)];
   const eligibleDeviceIds: string[] = [];
   let maintenanceCheckErrors = 0;
-  for (const deviceId of allDeviceIds) {
-    try {
-      const maintenanceSettings = await resolveMaintenanceConfigForDevice(deviceId);
-      if (maintenanceSettings) {
-        const windowStatus = isInMaintenanceWindow(maintenanceSettings);
-        if (windowStatus.active && windowStatus.suppressAutomations) {
-          continue;
+  for (let i = 0; i < allDeviceIds.length; i += MAINTENANCE_READ_CHUNK) {
+    const chunk = allDeviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
+    // A chunk that cannot be read in bulk is read device by device below. A
+    // device whose settings cannot be resolved is then left out on its own; an
+    // SQL error in a single read still ends the job.
+    const settingsByDevice = await runInSavepoint(() => resolveMaintenanceSettingsForDevices(chunk)).catch((err: unknown) => {
+      console.warn(`[AutomationWorker] Bulk maintenance read failed for ${chunk.length} devices, reading them one by one:`, err);
+      captureException(err);
+      return null;
+    });
+    for (const deviceId of chunk) {
+      try {
+        const maintenanceSettings = settingsByDevice
+          ? settingsByDevice.get(deviceId)
+          : await resolveMaintenanceConfigForDevice(deviceId);
+        if (maintenanceSettings) {
+          const suppressed = maintenanceInstants.some((at) => {
+            const windowStatus = isInMaintenanceWindow(maintenanceSettings, at);
+            return windowStatus.active && windowStatus.suppressAutomations;
+          });
+          if (suppressed) {
+            continue;
+          }
         }
+        eligibleDeviceIds.push(deviceId);
+      } catch (err) {
+        // If maintenance check fails, exclude the device (fail-closed) to avoid
+        // running automations during an active maintenance window we can't verify.
+        maintenanceCheckErrors++;
+        console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
       }
-      eligibleDeviceIds.push(deviceId);
-    } catch (err) {
-      // If maintenance check fails, exclude the device (fail-closed) to avoid
-      // running automations during an active maintenance window we can't verify.
-      maintenanceCheckErrors++;
-      console.warn(`[AutomationWorker] Maintenance check failed for device ${deviceId}, excluding from run:`, err);
     }
   }
 
@@ -1824,7 +1950,7 @@ async function processTriggerConfigPolicySchedule(
     await recordSlotNotRun(
       allChecksFailed
         ? 'Failed: the maintenance status of every target device could not be checked, so none was run'
-        : 'Skipped: every target device is in a maintenance window that suppresses automations, or its maintenance status could not be checked',
+        : 'Skipped: every target device is in a maintenance window that suppresses automations, or was in one at the time of the slot, or its maintenance status could not be checked',
       { devicesConsidered: allDeviceIds.length, maintenanceCheckErrors },
       allChecksFailed ? { status: 'failed' } : { status: 'skipped', skipReason: 'all_devices_in_maintenance' },
     );
@@ -1838,12 +1964,8 @@ async function processTriggerConfigPolicySchedule(
   // WINNING automation assignment — by the same hierarchy resolution the rest of
   // the product uses — is this dispatch's policy, so exactly one of them runs it.
   //
-  // Batched rather than a bare sequential `for await`: this runs on top of the
-  // per-device maintenance loop above, so a naive loop would DOUBLE the
-  // sequential round trips on a path a partner-wide automation can point at a
-  // whole MSP fleet, every minute. Same shape as
-  // `resolveAllVulnerabilityEnabledDevices`, which solves the same
-  // "verify each candidate through a full hierarchy resolution" problem.
+  // Resolved in bulk: a partner-wide automation can point this path at a whole
+  // MSP fleet, every minute.
   const { winners, unresolved: unresolvedDevices } = await devicesWonByPolicyAutomation(
     eligibleDeviceIds,
     assignedPolicyId,
@@ -1979,7 +2101,7 @@ async function processExecuteConfigPolicyRun(
   // The run the trigger stage recorded for this job is closed as cancelled.
   if (!cpAutomation || cpAutomation.enabled !== true || cpAutomation.retiredAt) {
     if (data.runId && data.configPolicyId) {
-      await closeUnexecutedConfigPolicyRun({
+      await closeUnexecutedRun({
         runId: data.runId,
         jobId,
         configPolicyAutomationId: data.configPolicyAutomationId,
@@ -2029,8 +2151,13 @@ async function processExecuteConfigPolicyRun(
     if ('skipped' in legacy) return legacy;
     runId = legacy.runId;
   }
-  const closeUnexecuted = (status: 'completed' | 'failed', reason: string) => closeUnexecutedConfigPolicyRun({
+  const closeUnexecuted = (
+    status: 'completed' | 'failed' | 'skipped',
+    reason: string,
+    skipReason?: AutomationRunSkipReason,
+  ) => closeUnexecutedRun({
     runId, jobId, configPolicyAutomationId: cpAutomation.id, itemKey: cpAutomation.itemKey, configPolicyId, status, reason,
+    ...(skipReason ? { skipReason } : {}),
   });
   const [run] = await runWithSystemDbAccess(() => db
     .select({
@@ -2042,6 +2169,8 @@ async function processExecuteConfigPolicyRun(
       targetDeviceIds: automationRuns.targetDeviceIds,
       triggerKind: automationRuns.triggerKind,
       triggerKey: automationRuns.triggerKey,
+      // The row that the run was recorded for. A save writes the item as a new row under its key.
+      itemRowId: sql<string | null>`${automationRuns.logs}->0->'details'->>'configPolicyAutomationId'`,
     })
     .from(automationRuns)
     .where(eq(automationRuns.id, runId))
@@ -2069,23 +2198,57 @@ async function processExecuteConfigPolicyRun(
     return { skipped: 'run_record_mismatch' };
   }
 
+  // An event or a slot that comes again names the item as it is now. The run was
+  // recorded for what the item was then, and does not run as something else.
+  if (run.itemRowId !== cpAutomation.id) {
+    await closeRunNobodyExecutes({ runId, jobId, cpAutomation, configPolicyId, reason: RUN_ITEM_REPLACED_REASON });
+    return { skipped: 'run_item_replaced' };
+  }
+
+  if (await closeAutomationRunComingTooLate(runId, jobId)) return { skipped: 'run_too_late' };
+
   // One job executes a recorded run. The claim commits before anything runs;
   // a second job naming the same run (a replayed or concurrent job) is
   // refused. A re-run of the claiming job itself (BullMQ stalled-job
   // recovery) resumes the run from its ledger, within the claim window.
   if (!await claimConfigPolicyRunExecution(runId, jobId)) {
-    console.warn(`[AutomationWorker] Config-policy run ${runId} is held by another job; refusing job ${jobId}`);
+    console.warn(`[AutomationWorker] Config-policy run ${runId} is held by another job or was closed before it started; refusing job ${jobId}`);
     return { skipped: 'run_execution_claimed' };
   }
 
   // The recorded devices only narrow further: each must still resolve to
   // this policy's automation (the test the trigger stage applied). The
   // runtime then clamps to the policy's owner as before.
-  const { winners: admittedDeviceIds } = await runWithSystemDbAccess(() =>
+  const { winners } = await runWithSystemDbAccess(() =>
     devicesWonByPolicyAutomation([...new Set(run.targetDeviceIds)].sort(), configPolicyId, cpAutomation.id));
-  if (admittedDeviceIds.length === 0) {
+  if (winners.length === 0) {
     await closeUnexecuted('completed', 'No recorded device still resolves to this configuration policy automation; nothing was run');
     return { skipped: 'no_winning_devices' };
+  }
+
+  // A window can have opened since the trigger stage looked (a slow queue, a
+  // run that was queued again). A check that fails throws: the run stays as it
+  // is, and the run sweep queues this job again.
+  const windows = await runWithSystemDbAccess(() => checkDeviceMaintenanceWindows(winners, new Date()));
+  const inWindow = winners.filter((id) => {
+    const window = windows.get(id);
+    return window !== undefined && window.active && window.suppressAutomations;
+  });
+  if (inWindow.length === winners.length && await closeUnexecuted(
+    'skipped', 'Skipped: every target device is in a maintenance window that suppresses automations', 'all_devices_in_maintenance',
+  )) {
+    return { skipped: 'all_devices_in_maintenance' };
+  }
+  const leftOut = await leaveOutRunDevicesInMaintenance(runId, inWindow);
+  if (leftOut.size > 0) {
+    await releaseAutomationRunDevices({ configPolicyId, itemKey: cpAutomation.itemKey, runId, deviceIds: [...leftOut] });
+  }
+  const admittedDeviceIds = winners.filter((id) => !leftOut.has(id));
+  // An earlier attempt had started the run, and nothing is left for this one:
+  // its outcome follows from what is recorded.
+  if (admittedDeviceIds.length === 0) {
+    await runWithSystemDbAccess(() => reconcileAutomationRun(runId));
+    return { skipped: 'all_devices_in_maintenance' };
   }
 
   // Re-admitting the recorded occurrence returns the recorded run (and a
@@ -2257,19 +2420,17 @@ export function createAutomationWorker(): Worker<AutomationJobData> {
       }
       if (data.type === 'trigger-schedule') {
         assertQueueJobName(AUTOMATION_QUEUE, job, 'trigger-schedule');
-        return runOutsideDbAccess(() => processTriggerSchedule(data));
+        const result = await runOutsideDbAccess(() => processTriggerSchedule(data));
+        await noteSlotDecided(job.id);
+        return result;
       }
-      const result = await runWithSystemDbAccess(async () => {
-        switch (data.type) {
-          case 'scan-schedules':
-            assertQueueJobName(AUTOMATION_QUEUE, job, 'scan-schedules');
-            return processScanSchedules(data.scanAt);
-          case 'trigger-config-policy-schedule':
-            assertQueueJobName(AUTOMATION_QUEUE, job, 'trigger-config-policy-schedule');
-            return processTriggerConfigPolicySchedule(data);
-        }
-      });
-      if (data.type === 'scan-schedules') await drainCommittedSubjectResponses();
+      if (data.type === 'scan-schedules') {
+        assertQueueJobName(AUTOMATION_QUEUE, job, 'scan-schedules');
+        return processScheduleTick(data.scanAt);
+      }
+      assertQueueJobName(AUTOMATION_QUEUE, job, 'trigger-config-policy-schedule');
+      const result = await runWithSystemDbAccess(() => processTriggerConfigPolicySchedule(data));
+      await noteSlotDecided(job.id);
       return result;
     },
     {
@@ -2500,7 +2661,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
     const resolved = deviceId ? await resolveAutomationsForDeviceWithPolicy(deviceId) : null;
 
     if (deviceId && resolved) {
-      const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
+      const { configPolicyId: cpAssignedPolicyId, deviceOrgId, automations: cpAutomations } = resolved;
 
       let alertReach: AlertRuleGroupReach | undefined;
       // #13838 (C10) — every trigger of the item: the item's event trigger
@@ -2567,9 +2728,11 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           continue;
         }
 
-        // #13838 (C10) — the quiet period, then the event rate limit. A
-        // covered or dropped event is a counter of its trigger, not a run
-        // row, so a flapping device does not flood run history.
+        // #13838 (C10) — the quiet period, then the event rate limit,
+        // counted in the organization the device is in now (the event names
+        // the one it was in when it was published). A covered or dropped
+        // event is a counter of its trigger, not a run row, so a flapping
+        // device does not flood run history.
         const runId = configPolicyRunIdFor(cpAssignedPolicyId, occurrence);
         const claim = await claimAutomationDevices({
           configPolicyId: cpAssignedPolicyId,
@@ -2586,7 +2749,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
         // A delivery that already holds the device's claim (an earlier one of
         // this event stopped between its claim and its run row) was counted
         // against the limit then; a refusal now would also strand that claim.
-        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
+        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey, deviceOrgId)) {
           await claim.release();
           await countTriggerOutcome(eventTrigger.id, 'dropped');
           continue;
@@ -2626,9 +2789,9 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
         } catch (err) {
           // Unlike a slot job, the event is delivered again (the event
           // dispatcher retries a failed handler), and that delivery queues
-          // this recorded run (above). So the run is left open for it, and
-          // its devices are given back: until a job claims it, it covers
-          // nothing.
+          // this recorded run (above); the run sweep queues it otherwise. So
+          // the run is left open and its claim given back: the run row covers
+          // its device for as long as the run can still start.
           await claim.release();
           throw err;
         }
@@ -2742,6 +2905,7 @@ export async function shutdownAutomationWorker(): Promise<void> {
 export const __testOnly = {
   resolveDeviceIdsForAssignment,
   processScanSchedules,
+  processScheduleTick,
   processTriggerConfigPolicySchedule,
   processTriggerEvent,
   processTriggerSchedule,

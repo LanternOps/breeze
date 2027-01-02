@@ -37,7 +37,7 @@ import { markRequestAuditWritten } from './auditRequestTracking';
 import { reviewableGroupIds } from './executionGroupMembers';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { createRuleAloneScan } from './executionTargetGating';
-import { evaluateFilter, type FilterConditionGroup } from './filterEngine';
+import { evaluateFilter, FilterQueryTimeoutError, FilterValueError, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
 /**
@@ -345,6 +345,18 @@ const COUNT_KEY: Record<GroupAdmissionState, keyof GroupAdmissionCounts> = {
   admitted: 'admitted', proposed: 'proposed', removal_proposed: 'removalProposed', dismissed: 'dismissed', pinned_unmatched: 'pinnedUnmatched',
 };
 
+/** A membership `m` a person pinned or added: only such a row is compared with the group's rule. */
+const MEMBER_BY_HAND = sql`COALESCE(m.added_by::text <> 'dynamic_rule' OR m.is_pinned, false)`;
+
+/** A device's state from its row, given the hand-held members the rule matches ({@link ruleMatchingDevices}). */
+function classifyReviewRow(
+  row: Pick<ReviewRow, 'device_id' | 'is_member' | 'by_hand' | 'state' | 'kept'>,
+  matches: ReadonlySet<string>,
+): { state: GroupAdmissionState | null; ruleMatches: boolean } {
+  const ruleMatches = row.is_member && (!row.by_hand || matches.has(row.device_id.toLowerCase()));
+  return { state: admissionStateOf(row, ruleMatches), ruleMatches };
+}
+
 /**
  * The devices of a pinned or hand-added membership (or an admitted device the
  * group holds that way) that the group's rule matches now, as the group's
@@ -420,7 +432,7 @@ export async function listGroupAdmissions(
     WITH r AS (
       SELECT COALESCE(m.device_id, a.device_id) AS device_id,
              (m.device_id IS NOT NULL) AS is_member,
-             COALESCE(m.added_by::text <> 'dynamic_rule' OR m.is_pinned, false) AS by_hand,
+             ${MEMBER_BY_HAND} AS by_hand,
              a.state::text AS state,
              (a.kept_at IS NOT NULL) AS kept
         FROM (SELECT device_id, added_by, is_pinned FROM device_group_memberships WHERE group_id = ${group.id}::uuid) m
@@ -440,8 +452,7 @@ export async function listGroupAdmissions(
   const byOrg = new Map<string, GroupAdmissionCounts>();
   const classified: Array<{ deviceId: string; state: GroupAdmissionState; ruleMatches: boolean }> = [];
   for (const row of rows) {
-    const ruleMatches = row.is_member && (!row.by_hand || matches.has(row.device_id.toLowerCase()));
-    const state = admissionStateOf(row, ruleMatches);
+    const { state, ruleMatches } = classifyReviewRow(row, matches);
     if (!state) continue;
     counts[COUNT_KEY[state]] += 1;
     if (group.orgId === null) {
@@ -464,6 +475,50 @@ export async function listGroupAdmissions(
     counts,
     ...(group.orgId === null ? { orgCounts: await nameOrgCounts(byOrg) } : {}),
   };
+}
+
+/**
+ * One device's state in a reviewed group's review list, as
+ * {@link listGroupAdmissions} gives it; null when the list does not hold the
+ * device. The caller checks that the viewer may see the device and the group's
+ * review, and that the group is reviewed ({@link isReviewableGroup}).
+ *
+ * A stored rule with a value its field cannot take matches nothing, as in the
+ * Devices list's `admission` projection. A rule that runs into the filter time
+ * limit gives null: whether it matches is not known.
+ */
+export async function deviceAdmissionState(group: AdmissionGroup, deviceId: string): Promise<GroupAdmissionState | null> {
+  const [row] = Array.from(await db.execute<Omit<ReviewRow, 'site_id'>>(sql`
+    SELECT d.id AS device_id, d.org_id, (m.device_id IS NOT NULL) AS is_member, ${MEMBER_BY_HAND} AS by_hand,
+           a.state::text AS state, (a.kept_at IS NOT NULL) AS kept
+      FROM devices d
+      LEFT JOIN device_group_memberships m ON m.group_id = ${group.id}::uuid AND m.device_id = d.id
+      LEFT JOIN device_group_admissions a ON a.group_id = ${group.id}::uuid AND a.device_id = d.id
+     WHERE d.id = ${deviceId}::uuid AND d.status <> 'decommissioned'
+  `));
+  if (!row) return null;
+  let matches: ReadonlySet<string> = new Set();
+  try {
+    matches = await ruleMatchingDevices(group, row.is_member && row.by_hand ? [row] : []);
+  } catch (error) {
+    if (error instanceof FilterQueryTimeoutError) {
+      // The cancelled statement ran in evaluateFilter's own savepoint, so the caller's transaction goes on.
+      console.warn('[groups] a reviewed group\'s rule ran into the time limit for a device\'s state', { groupId: group.id });
+      return null;
+    }
+    // Thrown while the condition is built, before any query runs.
+    if (!(error instanceof FilterValueError)) throw error;
+    console.warn('[groups] a reviewed group\'s stored rule could not be read for a device\'s state', { groupId: group.id });
+  }
+  return classifyReviewRow(row, matches).state;
+}
+
+/** The groups (lower-case ids) that hold a decision about this device, whatever it says and whether it is in effect. */
+export async function decidedGroupIdsForDevice(deviceId: string): Promise<Set<string>> {
+  const rows = Array.from(await db.execute<{ group_id: string }>(sql`
+    SELECT group_id FROM device_group_admissions WHERE device_id = ${deviceId}::uuid
+  `));
+  return new Set(rows.map((row) => row.group_id.toLowerCase()));
 }
 
 /** The counts per organization with each organization's name, by name. */

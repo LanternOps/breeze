@@ -1,4 +1,6 @@
-import type { RefObject } from 'react';
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { phaseWithWait, translateSeedLog } from './backupJobProgress';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -8,9 +10,20 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
+import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
+import { OverdueDeviceRow } from './OverdueDeviceRow';
+import { OverdueDevicesDialog } from './OverdueDevicesDialog';
+import type { OverdueRun } from './useOverdueRun';
+import { ErrorState } from '../shared/states/ErrorState';
+import { TabIntro } from '../shared/TabIntro';
+import BackupRunResult, { type BackupRunOutcome, groupDevices, NotStartedList, type RunAllPreview } from './BackupRunResult';
 import {
   type AttentionItem,
   type BackupJob,
@@ -23,10 +36,12 @@ import {
   attentionIconMap,
   buildLinePath,
   formatBytes,
+  formatTime,
   localizeIsoTimestamps,
   resolveJobConfig,
   resolveJobDevice,
   resolveJobDuration,
+  laterPartLabel,
   resolveJobSize,
   resolveJobStarted,
   resolveProviderColor,
@@ -36,7 +51,13 @@ import {
 } from './backupDashboardHelpers';
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
+import { usePermissions } from '@/lib/permissions';
+import { mayReadTab } from './backupTabAccess';
+import { DeviceNameLink } from './DeviceNameLink';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '../../lib/i18n';
 
 function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
@@ -130,6 +151,28 @@ function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
   );
 }
 
+const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate', 'devices_covered', 'storage_used'];
+
+function NothingBackedUp({ firstUnfinished }: { firstUnfinished: boolean }) {
+  const { t } = useTranslation('backup');
+  const { permissions, can } = usePermissions();
+  const maySetUp = !permissions || can('backup', 'write');
+  return (
+    <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
+      <p>{firstUnfinished ? t('backupOverviewContent.firstBackupUnfinished') : t('backupOverviewContent.nothingBackedUpYet')}</p>
+      {maySetUp && !firstUnfinished && (
+        <a
+          href="/backup#profiles"
+          onClick={(event) => claimSamePageHashClick(event, '/backup#profiles')}
+          className="mt-1 inline-block font-medium text-primary hover:underline"
+        >
+          {t('backupOverviewContent.setUpBackup')}
+        </a>
+      )}
+    </div>
+  );
+}
+
 export type BackupOverviewContentProps = {
   stats: BackupStat[];
   recentJobs: BackupJob[];
@@ -138,19 +181,25 @@ export type BackupOverviewContentProps = {
   usageHistory: UsageHistoryPoint[];
   usageHistoryError?: string;
   attentionItems: AttentionItem[];
+  /** The list could not be worked out, so an empty one says nothing. */
+  overdueUnknown: boolean;
+  attentionUnknown: boolean;
+  /** Known to have no complete restore point, so an empty list is no all-clear; `firstUnfinished`: there is a part of a first backup. */
+  nothingBackedUp: 'nothing' | 'firstUnfinished' | null;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
+  /** Called with the card of the full list once that list was read and has its height. */
+  onJobsFirstRead: (card: HTMLElement) => void;
   error?: string;
-  runAllResult?: string;
+  runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
-  runAllPreview: { deviceCount: number; alreadyRunning: number; offline: number } | null;
-  runOverdueResult?: string;
-  runOverdueLoading: boolean;
-  runAllDialogRef: RefObject<HTMLDialogElement | null>;
+  runAllPreview: RunAllPreview | null;
+  overdueRun: OverdueRun;
   handleRunAllClick: () => void;
   handleRunAllConfirm: () => void;
   handleRunAllCancel: () => void;
-  handleRunOverdueClick: () => void;
+  overdueTotal: number;
+  attentionTotal: { count: number; atLeast: boolean };
   resolveChangeType: (stat: BackupStat) => StatChangeType;
   resolveStatIcon: (stat: BackupStat) => typeof Database;
   resolveJobStatus: (status?: string) => string;
@@ -158,57 +207,121 @@ export type BackupOverviewContentProps = {
   fetchOverview: () => void;
   /** Org for the unified health view, or null in all-organizations mode. */
   healthOrgId: string | null;
+  /** Goes up with each read of the overview: the lists that read for themselves then read again too. */
+  readAgain: number;
 };
+
+/** A failing device in the language of the person; null for another item and for an older API. */
+function backupFailingText(item: AttentionItem, t: TFunction<'backup'>): { title: string; description: string } | null {
+  if (item.kind !== 'backup_failing' || !item.problem || !item.at) return null;
+  const count = item.failures ?? 1;
+  const problem = {
+    failed: () => t('deviceBackupTab.lastBackupFailed'),
+    partial: () => t('backupOverviewContent.failing.partial'),
+    file_errors: () => t('backupOverviewContent.failing.fileErrors'),
+    failures: () => t('backupOverviewContent.failing.failures', { count }),
+    unsuccessful: () => t('backupOverviewContent.failing.unsuccessful', { count }),
+  }[item.problem]?.();
+  if (!problem) return null;
+  const date = formatTime(item.at);
+  const when = item.problem === 'file_errors'
+    ? t('backupOverviewContent.failing.completedAt', { date })
+    : t('backupOverviewContent.failing.lastUnsuccessful', { date });
+  return { title: `${item.deviceName}: ${problem}`, description: [item.reason, when].filter(Boolean).join(' · ') };
+}
+
+/** The title of an entry; the name of its device, with which the title begins, opens the device. */
+function AttentionTitle({ item, children }: { item: AttentionItem; children: string }) {
+  const { deviceId, deviceName } = item;
+  const named = Boolean(deviceId && deviceName) && children.startsWith(`${deviceName}: `);
+  return (
+    <span data-attention-title className="min-w-0 break-words">
+      {named && <DeviceNameLink id={deviceId!} name={deviceName!} />}
+      {named ? children.slice(deviceName!.length) : children}
+    </span>
+  );
+}
 
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, showAllJobs, setShowAllJobs, error,
-    runAllResult, runAllLoading, runAllPreview, runOverdueResult, runOverdueLoading, runAllDialogRef,
-    handleRunAllClick, handleRunAllConfirm, handleRunAllCancel, handleRunOverdueClick,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, onJobsFirstRead, error,
+    runAllResult, runAllLoading, runAllPreview, overdueRun,
+    handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
-    fetchOverview, healthOrgId
+    fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
+  // POST /backup/jobs/run/:deviceId and /backup/jobs/run-all ask for this one.
+  const { permissions, can } = usePermissions();
+  const canRun = can('devices', 'execute');
+  const maySeeSnapshots = !permissions || mayReadTab('snapshots', can);
+  const jobsCard = useRef<HTMLDivElement>(null);
+  const [showAllOverdue, setShowAllOverdue] = useState(false);
+  const { question } = overdueRun;
+  const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
+    <div className="mt-3 text-sm text-muted-foreground" data-testid="backup-run-all-left-out">
+      <p>{t('backupOverviewContent.run.leftOutHeading')}</p>
+      <NotStartedList groups={groupDevices(runAllPreview.leftOut)} />
+    </div>
+  );
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">{t('backupOverviewContent.backupOverview')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')} </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <TabIntro actions={canRun && (
+        <button
+          type="button"
+          onClick={handleRunAllClick}
+          disabled={runAllLoading}
+          className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
+        >
+          {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+          {t('backupOverviewContent.runAllBackups')}
+        </button>
+      )}>
+        {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')}
+      </TabIntro>
+
+      {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
+
+      {overdueRun.progress && (
+        <div
+          data-testid="backup-run-overdue-progress"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            {t('backupOverviewContent.run.progress', {
+              done: formatNumber(overdueRun.progress.done), total: formatNumber(overdueRun.progress.total),
+            })}{' '}
+            {t('backupOverviewContent.run.keepOpen')}
+          </span>
           <button
             type="button"
-            onClick={handleRunAllClick}
-            disabled={runAllLoading}
-            className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
+            data-testid="backup-run-overdue-stop"
+            onClick={overdueRun.stop}
+            disabled={overdueRun.progress.stopping}
+            className="h-9 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
-            {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('backupOverviewContent.runAllBackups')} </button>
-        </div>
-      </div>
-
-      {runAllResult && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
-          {runAllResult}
+            {overdueRun.progress.stopping ? t('backupOverviewContent.run.stopping') : t('backupOverviewContent.run.stop')}
+          </button>
         </div>
       )}
-
-      {runOverdueResult && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
-          {runOverdueResult}
-        </div>
+      {overdueRun.result && <BackupRunResult outcome={overdueRun.result} testId="backup-run-overdue-result" />}
+      {overdueRun.unread && (
+        <ErrorState
+          testId="backup-run-overdue-unread"
+          title={t('backupOverviewContent.runOverdueUnread')}
+          onRetry={overdueRun.press}
+        />
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
 
-      <BackupHealthOverview orgId={healthOrgId} />
+      <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.length === 0 ? (
@@ -221,20 +334,34 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             return (
               <div
                 key={`${stat.id ?? stat.name ?? 'stat'}-${index}`}
+                data-testid={`backup-stat-${stat.id ?? index}`}
                 className="rounded-lg border bg-card px-5 py-4"
               >
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <StatIcon className="h-4 w-4" />
-                  {stat.name ?? 'Metric'}
+                  {STAT_IDS.includes(stat.id ?? '') ? t(/* i18n-dynamic */ `stats.${stat.id}`) : stat.name}
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-2xl font-semibold text-foreground">
-                    {stat.value ?? '--'}
-                  </span>
+                  {/* The tiles whose number a list shows row by row: every job, every snapshot. */}
+                  {stat.value != null && (stat.id === 'total_backups' || (stat.id === 'snapshots' && maySeeSnapshots)) ? (
+                    <HashLink
+                      hash={stat.id === 'snapshots' ? 'snapshots' : 'overview&page=1'}
+                      aria-label={stat.id === 'snapshots'
+                        ? t('backupOverviewContent.openSnapshots', { count: Number(stat.value) })
+                        : t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
+                      className="text-2xl font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                    >
+                      {stat.value}
+                    </HashLink>
+                  ) : (
+                    <span className="text-2xl font-semibold text-foreground">
+                      {stat.value ?? '--'}
+                    </span>
+                  )}
                   <span
                     className={cn(
                       'text-xs font-medium',
-                      changeType === 'positive' && 'text-success',
+                      changeType === 'positive' && 'text-success-ink',
                       changeType === 'negative' && 'text-destructive',
                       changeType === 'neutral' && 'text-muted-foreground'
                     )}
@@ -249,7 +376,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
+        {/* The full list has eight columns and takes the whole row. */}
+        <div
+          ref={jobsCard}
+          data-testid="backup-jobs-card"
+          className={cn('min-w-0 rounded-lg border bg-card p-5 shadow-xs', showAllJobs ? 'lg:col-span-3' : 'lg:col-span-2')}
+        >
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.recentJobs')}</h3>
@@ -259,12 +391,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               onClick={() => setShowAllJobs(!showAllJobs)}
               className="text-sm font-medium text-primary hover:text-primary/80"
             >
-              {showAllJobs ? 'Show recent' : 'View all'}
+              {showAllJobs ? t('backupOverviewContent.showRecent') : t('backupOverviewContent.viewAll')}
             </button>
           </div>
           {showAllJobs ? (
             <div className="mt-4">
-              <BackupJobList />
+              <BackupJobList
+                readAgain={readAgain}
+                onFirstRead={() => { if (jobsCard.current) onJobsFirstRead(jobsCard.current); }}
+              />
             </div>
           ) : (
           <div className="mt-4 space-y-3">
@@ -284,9 +419,22 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   // the row would otherwise render as an anonymous "Warning".
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
-                const status = mapped ?? statusConfig.warning;
+                const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
+                const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
+                const known = mapped ?? statusConfig.warning;
+                const interrupted = isInterruptedBackup(job);
+                const status = partLabel
+                  ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
+                  : interrupted
+                    ? { ...known, label: t('backupJobList.interrupted'), className: INTERRUPTED_STATUS_CLASS }
+                    : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
                 const StatusIcon = status.icon;
-                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+                const rawLog = job.errorLog ? stripInternalTagPrefix(job.errorLog) : job.warning;
+                const skipped = isSkippedBackupMessage(job.status, rawLog);
+                const diagnostic = skipped && rawLog
+                  ? formatSkipReason(rawLog, formatTime)
+                  : translateSeedLog(rawLog, t, job.autoRefusal);
+                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(diagnostic).warning).diagnostic;
                 return (
                   <div
                     key={job.id}
@@ -300,8 +448,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           <StatusIcon className="h-4 w-4" />
                         </span>
                         <div>
-                          <p className="text-sm font-semibold text-foreground">{resolveJobDevice(job)}</p>
+                          <p className="text-sm font-semibold text-foreground">{job.deviceId ? <EntityLink kind="device" id={job.deviceId} name={resolveJobDevice(job)} /> : resolveJobDevice(job)}</p>
                           <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
+                          {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -316,12 +465,19 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     {/* #9543: skipped reparse points are informational and
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
-                      <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      <div data-testid="backup-recent-job-reason" className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+                        job.status === 'cancelled' || interrupted
+                          ? 'text-muted-foreground'
+                          : job.warning || job.status === 'completed'
+                          ? 'border-warning/20 bg-warning/5 text-warning-ink'
+                          : 'border-destructive/20 bg-destructive/5 text-destructive-ink'
+                      )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} />
+                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={skipped} />
                         <span className="line-clamp-2">{jobDiagnostic}</span>
                       </div>
                     ) : null}
+                    <BackupErrorDetail detail={job.errorDetail} />
                   </div>
                 );
               })
@@ -330,7 +486,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           )}
         </div>
 
-        <div className="rounded-lg border bg-card p-5 shadow-xs">
+        <div className={cn('rounded-lg border bg-card p-5 shadow-xs', showAllJobs && 'lg:col-span-3')}>
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.storageByProvider')}</h3>
@@ -373,7 +529,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               })
             )}
             {usageHistoryError ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-ink">
                 {usageHistoryError}
               </div>
             ) : usageHistory.length === 0 ? (
@@ -392,43 +548,46 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.devicesNeedingBackup')}</h3>
               <p className="text-sm text-muted-foreground">{t('backupOverviewContent.overdueBasedOnSchedule')}</p>
+              {overdueTotal > overdueDevices.length && (
+                <p data-testid="backup-overdue-shown" className="mt-1 text-sm font-medium text-foreground">
+                  {t('backupOverviewContent.overdueShown', { shown: overdueDevices.length, total: overdueTotal })}{' '}
+                  <button
+                    type="button"
+                    data-testid="backup-overdue-all"
+                    onClick={() => setShowAllOverdue(true)}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {t('backupOverviewContent.overdueSeeAll')}
+                  </button>
+                </p>
+              )}
             </div>
             <AlertTriangle className="h-5 w-5 text-warning" />
           </div>
           <div className="mt-4 space-y-3">
-            {overdueDevices.length === 0 ? (
+            {overdueUnknown && (
+              <ErrorState
+                testId="backup-overdue-unknown"
+                title={t('backupOverviewContent.overdueUnknown')}
+                onRetry={fetchOverview}
+              />
+            )}
+            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
-              overdueDevices.map((device) => (
-                <div
-                  key={device.id ?? device.name}
-                  className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{device.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {device.owner ?? 'Unassigned'} {device.schedule ? `- ${device.schedule}` : ''}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">{t('backupOverviewContent.lastBackup')}</p>
-                    <p className="text-sm font-medium text-destructive">
-                      {device.lastBackup ?? '--'}
-                    </p>
-                  </div>
-                </div>
-              ))
+              overdueDevices.map((device) => <OverdueDeviceRow key={device.id ?? device.name} device={device} />)
             )}
           </div>
-          <button
+          {canRun && <button
             type="button"
-            onClick={handleRunOverdueClick}
-            disabled={runOverdueLoading || overdueDevices.length === 0}
+            data-testid="backup-run-overdue"
+            onClick={overdueRun.press}
+            disabled={overdueRun.busy || overdueDevices.length === 0}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
           >
-            {runOverdueLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('backupOverviewContent.runOverdueBackups')} </button>
+            {overdueRun.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+            {t('backupOverviewContent.runOverdueBackups')} </button>}
         </div>
 
         <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
@@ -437,10 +596,28 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.attentionNeeded')}</h3>
               <p className="text-sm text-muted-foreground">
                 {t('backupOverviewContent.alertsForBackupPerformanceAndCoverage')} </p>
+              {(attentionTotal.count > attentionItems.length || (attentionTotal.atLeast && attentionItems.length > 0)) && (
+                <p data-testid="backup-attention-shown" className="mt-1 text-sm font-medium text-foreground">
+                  {attentionTotal.atLeast
+                    ? t('backupOverviewContent.attentionShownAtLeast', { shown: attentionItems.length, total: attentionTotal.count })
+                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}
+                </p>
+              )}
             </div>
           </div>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? (
+          {attentionUnknown && (
+            <div className="mt-4">
+              <ErrorState
+                testId={attentionItems.length === 0 ? 'backup-attention-unknown' : 'backup-attention-partial'}
+                title={attentionItems.length === 0
+                  ? t('backupOverviewContent.attentionUnknown')
+                  : t('backupOverviewContent.attentionPartial')}
+                onRetry={fetchOverview}
+              />
+            </div>
+          )}
+          <div data-testid="backup-attention-list" className="mt-4 grid gap-3 md:grid-cols-2">
+            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (
@@ -462,37 +639,47 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         className={cn(
                           'h-4 w-4',
                           severity === 'critical' && 'text-destructive',
-                          severity === 'warning' && 'text-warning',
+                          severity === 'warning' && 'text-warning-ink',
                           severity === 'info' && 'text-muted-foreground',
-                          severity === 'success' && 'text-success'
+                          severity === 'success' && 'text-success-ink'
                         )}
                       />
-                      {item.kind === 'destination_failing'
+                      <AttentionTitle item={item}>{item.kind === 'destination_failing'
                         ? t('failureCause.destination.title', {
                             name: item.destinationName ?? item.title,
                             failing: item.failingDevices ?? 0,
                             total: item.totalDevices ?? 0,
                           })
-                        : item.title}
+                        : item.kind === 'large_backup_in_parts'
+                          ? `${item.deviceName}: ${t('parts.title')}`
+                          : backupFailingText(item, t)?.title ?? item.title}</AttentionTitle>
                     </div>
                     {item.kind === 'destination_failing' ? (
                       <>
                         <BackupFailureCategoryHint
                           category={item.failureCategory ?? 'storage'}
                           cause={item.failureCause}
+                          hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
                           className="mt-1"
                         />
                         <a
                           href="/backup#profiles"
+                          onClick={(event) => claimSamePageHashClick(event)}
                           data-testid="backup-destination-attention-link"
                           className="mt-1 inline-block text-xs underline"
                         >
                           {t('failureCause.destination.link')}
                         </a>
                       </>
+                    ) : item.kind === 'large_backup_in_parts' ? (
+                      <p data-testid="backup-parts-attention" className="mt-1 text-xs text-muted-foreground">
+                        {item.stalled ? t('parts.stalled') : t('parts.restore')}
+                      </p>
                     ) : (
                       item.description && (
-                        <p className="mt-1 text-xs text-muted-foreground">{localizeIsoTimestamps(item.description)}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {backupFailingText(item, t)?.description ?? localizeIsoTimestamps(item.description)}
+                        </p>
                       )
                     )}
                   </div>
@@ -503,69 +690,89 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       </div>
 
-      <dialog
-        ref={runAllDialogRef}
-        className="rounded-lg border bg-card p-6 shadow-lg backdrop:bg-black/40"
-        onClose={handleRunAllCancel}
+      <ConfirmDialog
+        open={question !== null}
+        onClose={overdueRun.dismiss}
+        onConfirm={overdueRun.confirm}
+        variant="warning"
+        title={question && question.counts.ready > question.rows.length
+          ? t('backupOverviewContent.runOverdueTitleFirst', {
+            shown: formatNumber(question.rows.length), total: formatNumber(question.counts.ready),
+          })
+          : t('backupOverviewContent.runOverdueTitle', { count: question?.rows.length ?? 0 })}
+        message={t('backupOverviewContent.runOverdueMessage')}
+        confirmLabel={t('backupOverviewContent.runBackups')}
+        confirmTestId="backup-run-overdue-confirm"
+        dialogTestId="backup-run-overdue-dialog"
       >
-        <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.runAllBackups')}</h3>
-        {runAllPreview && runAllPreview.deviceCount === 0 ? (
-          <>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('backupOverviewContent.noEligibleDevicesAreReadyForAManual')} </p>
-            <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-              {runAllPreview.alreadyRunning > 0 && (
-                <p>{t('backupOverviewContent.alreadyRunningCount', { count: runAllPreview.alreadyRunning })}</p>
-              )}
-              {runAllPreview.offline > 0 && (
-                <p>{t('backupOverviewContent.offlineCount', { count: runAllPreview.offline })}</p>
-              )}
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={handleRunAllCancel}
-                className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-              >
-                {t('backupOverviewContent.close')} </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="mt-2 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">
-                {t('backupOverviewContent.runAllDescription', { count: runAllPreview?.deviceCount ?? 0 })}
-              </span>
-            </p>
-            {((runAllPreview?.alreadyRunning ?? 0) > 0 || (runAllPreview?.offline ?? 0) > 0) && (
-              <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-                {(runAllPreview?.alreadyRunning ?? 0) > 0 && (
-                  <p>{t('backupOverviewContent.alreadyRunningSkipped', { count: runAllPreview?.alreadyRunning ?? 0 })}</p>
-                )}
-                {(runAllPreview?.offline ?? 0) > 0 && (
-                  <p>{t('backupOverviewContent.offlineSkipped', { count: runAllPreview?.offline ?? 0 })}</p>
-                )}
-              </div>
-            )}
-            <div className="mt-4 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleRunAllCancel}
-                className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-              >
-                {t('backupOverviewContent.cancel')} </button>
-              <button
-                type="button"
-                onClick={handleRunAllConfirm}
-                disabled={runAllLoading}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              >
-                {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-                {t('backupOverviewContent.runBackups')} </button>
-            </div>
-          </>
+        {question?.changed && (
+          <p className="text-sm font-medium">{t('backupOverviewContent.runOverdueChanged')}</p>
         )}
-      </dialog>
+        {question && question.counts.offline + question.counts.running > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.runOverdueApart', {
+              offline: formatNumber(question.counts.offline), running: formatNumber(question.counts.running),
+            })}
+          </p>
+        )}
+        {question && question.counts.blocked > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.runOverdueBlocked', { count: question.counts.blocked })}
+          </p>
+        )}
+      </ConfirmDialog>
+      {showAllOverdue && <OverdueDevicesDialog orgId={healthOrgId ?? undefined} onClose={() => setShowAllOverdue(false)} />}
+
+      <Dialog
+        open={runAllPreview?.deviceCount === 0}
+        onClose={handleRunAllCancel}
+        title={t('backupOverviewContent.runAllBackups')}
+        className="p-6"
+      >
+        <h2 className="text-lg font-semibold">{t('backupOverviewContent.runAllBackups')}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('backupOverviewContent.noEligibleDevicesAreReadyForAManual')} </p>
+        {runAllLeftOut}
+        <div className="mt-3 space-y-1 text-sm text-muted-foreground">
+          {!runAllPreview?.leftOut && (runAllPreview?.alreadyRunning ?? 0) > 0 && (
+            <p>{t('backupOverviewContent.alreadyRunningCount', { count: runAllPreview?.alreadyRunning ?? 0 })}</p>
+          )}
+          {!runAllPreview?.leftOut && (runAllPreview?.offline ?? 0) > 0 && (
+            <p>{t('backupOverviewContent.offlineCount', { count: runAllPreview?.offline ?? 0 })}</p>
+          )}
+        </div>
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={handleRunAllCancel}
+            className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
+          >
+            {t('backupOverviewContent.close')} </button>
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={runAllPreview !== null && runAllPreview.deviceCount !== 0}
+        onClose={handleRunAllCancel}
+        onConfirm={handleRunAllConfirm}
+        variant="warning"
+        title={t('backupOverviewContent.runAllBackups')}
+        message={t('backupOverviewContent.runAllDescription', { count: runAllPreview?.deviceCount ?? 0 })}
+        confirmLabel={t('backupOverviewContent.runBackups')}
+        confirmTestId="backup-run-all-confirm"
+        dialogTestId="backup-run-all-dialog"
+      >
+        {runAllLeftOut}
+        {!runAllPreview?.leftOut && (runAllPreview?.alreadyRunning ?? 0) > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.alreadyRunningSkipped', { count: runAllPreview?.alreadyRunning ?? 0 })}
+          </p>
+        )}
+        {!runAllPreview?.leftOut && (runAllPreview?.offline ?? 0) > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.offlineSkipped', { count: runAllPreview?.offline ?? 0 })}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

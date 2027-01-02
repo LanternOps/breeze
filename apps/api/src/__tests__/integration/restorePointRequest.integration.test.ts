@@ -30,6 +30,7 @@ import {
 } from '../../db/schema';
 import { deviceRestorePointAttempts } from '../../db/schema/deviceRestorePointAttempts';
 import { dispatchScriptToDevice } from '../../services/scriptDispatch';
+import { prepareScriptDispatches } from '../../services/scriptDispatchPreparation';
 import {
   RESTORE_POINT_SUPERSEDED_MESSAGE,
   buildRestorePointRequest,
@@ -121,11 +122,11 @@ async function seedSystemProtection(
 }
 
 async function dispatchRawScript(ctx: DbAccessContext, device: typeof devices.$inferSelect) {
+  // As a manual run does it: prepared before the tenant-scoped transaction (#15416).
+  const source = { kind: 'raw', content: 'Write-Output ok', language: 'powershell', provenance: 'restore-point-it' } as const;
+  const preparation = (await prepareScriptDispatches({ source }, [device])).get(device.id);
   return withDbAccessContext(ctx, () =>
-    dispatchScriptToDevice({
-      device,
-      source: { kind: 'raw', content: 'Write-Output ok', language: 'powershell', provenance: 'restore-point-it' },
-    }),
+    dispatchScriptToDevice({ device, source, preparation }),
   );
 }
 

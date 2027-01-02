@@ -9,7 +9,7 @@ const SITE_A = '5a000000-0000-4000-8000-00000000000a';
 const h = vi.hoisted(() => ({ queue: [] as unknown[][], calls: 0 }));
 vi.mock('../../db', () => {
   const builder: Record<string, unknown> = {};
-  for (const m of ['from', 'innerJoin', 'where', 'orderBy', 'limit', 'groupBy']) builder[m] = () => builder;
+  for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy']) builder[m] = () => builder;
   builder.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => {
     h.calls += 1;
     return Promise.resolve(h.queue.shift() ?? []).then(res, rej);
@@ -17,7 +17,7 @@ vi.mock('../../db', () => {
   return { db: { select: () => builder } };
 });
 
-import { getEndpointMessageDetail, messageReachesAllowedSites } from './history';
+import { getEndpointMessageDetail, listEndpointMessages, messageReachesAllowedSites } from './history';
 
 const auth = { orgCondition: () => undefined, canAccessOrg: (id: string) => id === ORG };
 const row = {
@@ -41,6 +41,12 @@ describe('getEndpointMessageDetail site scope (#9014)', () => {
     expect(out?.deliveries).toHaveLength(1);
   });
 
+  it('each delivery carries the device display name next to the hostname (#14589)', async () => {
+    h.queue = [[row], [{ ...delivery, displayName: 'Front Desk PC' }, { ...delivery, id: 'd2', displayName: null }], []];
+    const out = await getEndpointMessageDetail({ auth, messageRowId: MSG });
+    expect(out?.deliveries.map((d) => [d.hostname, d.displayName])).toEqual([['h', 'Front Desk PC'], ['h', null]]);
+  });
+
   it('site-clamped caller with no in-scope delivery gets null (no body leak, no further reads)', async () => {
     h.queue = [[row], [] /* visibility probe: none */];
     const out = await getEndpointMessageDetail({ auth, permissions: { allowedSiteIds: [SITE_A] }, messageRowId: MSG });
@@ -60,6 +66,24 @@ describe('getEndpointMessageDetail site scope (#9014)', () => {
     const out = await getEndpointMessageDetail({ auth, permissions: { allowedSiteIds: allowed as never }, messageRowId: MSG });
     expect(out).toBeNull();
     expect(h.calls).toBe(1); // only the message-row read
+  });
+});
+
+describe('what the devices answered to a retract', () => {
+  beforeEach(() => { h.queue = []; h.calls = 0; });
+
+  it('the detail says it per delivery and counts those that are not confirmed', async () => {
+    const states = ['confirmed', 'waiting', 'failed', 'unknown'];
+    h.queue = [[row], [...states.map((retractState, i) => ({ ...delivery, id: `d${i}`, status: 'retracted', retractState })), { ...delivery, id: 'd9', retractState: null }], []];
+    const out = await getEndpointMessageDetail({ auth, messageRowId: MSG });
+    expect(out?.deliveries.map((d) => d.retractState)).toEqual([...states, null]);
+    expect(out?.retractOpen).toBe(3);
+  });
+
+  it('the list counts them per message', async () => {
+    h.queue = [[row], [{ messageId: MSG, status: 'retracted', n: 5, retractOpen: 2 }, { messageId: MSG, status: 'queued', n: 1, retractOpen: 0 }]];
+    const out = await listEndpointMessages({ auth, limit: 10 });
+    expect(out.items[0]).toMatchObject({ retractOpen: 2, statusCounts: { retracted: 5, queued: 1 } });
   });
 });
 

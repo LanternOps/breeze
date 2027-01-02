@@ -163,7 +163,9 @@ release_isolation_linux() {
 uninstall_linux() {
   local agent_service="/etc/systemd/system/breeze-agent.service"
   local watchdog_service="/etc/systemd/system/breeze-watchdog.service"
-  local user_service="/usr/lib/systemd/user/breeze-agent-user.service"
+  local user_service="/etc/systemd/user/breeze-agent-user.service"
+  local user_service_wants="/etc/systemd/user/graphical-session.target.wants/breeze-agent-user.service"
+  local legacy_user_service="/usr/lib/systemd/user/breeze-agent-user.service"
   local xdg_autostart="/etc/xdg/autostart/breeze-agent-user.desktop"
   local ipc_dir="/var/run/breeze"
 
@@ -194,7 +196,7 @@ uninstall_linux() {
 
   rm -f "$agent_service"
   rm -f "$watchdog_service"
-  rm -f "$user_service"
+  rm -f "$user_service_wants" "$user_service" "$legacy_user_service"
   rm -f "$xdg_autostart"
   rm -f "$AGENT_BINARY"
   rm -f "$WATCHDOG_BINARY"

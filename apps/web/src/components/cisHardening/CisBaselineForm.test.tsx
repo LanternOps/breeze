@@ -1,12 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnsavedFormsContext } from '../settings/unsavedForms';
 import CisBaselineForm from './CisBaselineForm';
 import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
 
+const user: { canManagePartnerWide?: boolean } = {};
+
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: typeof user }) => unknown) => selector({ user }),
+  registerOrgIdProvider: vi.fn()
 }));
 
 const orgStoreState: {
@@ -218,5 +223,177 @@ describe('CisBaselineForm ownership scope', () => {
 
     fireEvent.click(screen.getByTestId('cis-baseline-owner-org'));
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+});
+
+// F4: the save replaces the whole baseline, so what the form does not show has to travel back.
+describe('CisBaselineForm keeps what it does not show', () => {
+  const NEXT = '2099-01-05T08:00:00.000Z';
+  const viaApi: Baseline = {
+    ...existing,
+    customExclusions: ['1.1.1', '2.3.4'],
+    scanSchedule: { enabled: true, intervalHours: 48, nextScanAt: NEXT }
+  };
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+    return submittedBody();
+  };
+
+  beforeEach(() => {
+    orgStoreState.currentOrgId = 'org-1';
+    ownerScopeState.isPartnerScope = false;
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue(okResponse());
+  });
+
+  it('shows the excluded checks and sends them back', async () => {
+    render(<CisBaselineForm baseline={viaApi} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByTestId('cis-baseline-exclusions')).toHaveTextContent('1.1.1');
+    expect(screen.getByTestId('cis-baseline-exclusions')).toHaveTextContent('2.3.4');
+    expect((await save()).customExclusions).toEqual(['1.1.1', '2.3.4']);
+  });
+
+  it('keeps the time of the next scan when the schedule is not changed', async () => {
+    render(<CisBaselineForm baseline={viaApi} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Renamed' } });
+    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 48, nextScanAt: NEXT });
+  });
+
+  it('lets the server work out the next scan for another interval', async () => {
+    render(<CisBaselineForm baseline={viaApi} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Hours between scans'), { target: { value: '12' } });
+    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 12 });
+  });
+
+  describe('with a scan that is overdue', () => {
+    const DUE = '2026-01-01T00:00:00.000Z';
+    const overdue: Baseline = { ...viaApi, scanSchedule: { enabled: true, intervalHours: 48, nextScanAt: DUE } };
+    /** The server's list with this baseline as it is stored now; a save is accepted. */
+    const storedNow = (list: () => Response) => fetchWithAuthMock.mockImplementation(async (_url, init) => (init?.method === 'POST' ? okResponse() : list()));
+    const list = (scanSchedule: Baseline['scanSchedule']) => () =>
+      ({ ok: true, status: 200, json: async () => ({ data: [{ ...overdue, scanSchedule }], pagination: { total: 1 } }) }) as unknown as Response;
+    const posts = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+    const saveOverdue = async () => {
+      render(<CisBaselineForm baseline={overdue} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    it('keeps it due', async () => {
+      storedNow(list(overdue.scanSchedule));
+      await saveOverdue();
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0].scanSchedule).toEqual({ enabled: true, intervalHours: 48, nextScanAt: DUE });
+    });
+
+    it('asks for no second scan when it ran while the form was open', async () => {
+      storedNow(list({ enabled: true, intervalHours: 48, nextScanAt: NEXT }));
+      await saveOverdue();
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0].scanSchedule).toEqual({ enabled: true, intervalHours: 48, nextScanAt: NEXT });
+    });
+
+    it('saves nothing when it cannot be read whether it ran, and keeps what was typed', async () => {
+      storedNow(() => ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response);
+      await saveOverdue();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(posts()).toEqual([]);
+      expect(screen.getByLabelText(/^name/i)).toHaveValue('Renamed');
+    });
+  });
+
+  it.each([
+    ['no schedule', null],
+    ['a schedule that does not say whether it is on', { intervalHours: 24 }],
+  ])('shows %s as on, as the server runs it', async (_name, scanSchedule) => {
+    render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Enable scheduled scans')).toBeChecked();
+    expect((await save()).scanSchedule).toEqual({ enabled: true, intervalHours: 24 });
+  });
+
+  it('starts a new baseline without a schedule', () => {
+    render(<CisBaselineForm baseline={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText('Enable scheduled scans')).not.toBeChecked();
+  });
+
+  it('tells the page about typed text, so that another tab or Back asks first', () => {
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><CisBaselineForm baseline={viaApi} onClose={vi.fn()} onSaved={vi.fn()} /></UnsavedFormsContext.Provider>);
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), false);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Renamed' } });
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
+  });
+
+  it('keeps the interval of a schedule that is off', async () => {
+    render(<CisBaselineForm baseline={{ ...viaApi, scanSchedule: { enabled: false, intervalHours: 48, nextScanAt: null } }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect((await save()).scanSchedule).toEqual({ enabled: false, intervalHours: 48 });
+  });
+
+  it('sends no exclusions for a new baseline', async () => {
+    render(<CisBaselineForm baseline={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fillRequiredFields();
+    expect(await save()).not.toHaveProperty('customExclusions');
+  });
+});
+
+describe('CisBaselineForm as a drawer', () => {
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue(okResponse());
+  });
+
+  it('is a dialog named by its title, and Escape closes it when nothing was typed', () => {
+    const onClose = vi.fn();
+    render(<CisBaselineForm baseline={existing} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit Baseline' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before typed text is thrown away', () => {
+    const onClose = vi.fn();
+    render(<CisBaselineForm baseline={existing} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Half typed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open with the typed text when the save is refused', async () => {
+    fetchWithAuthMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as unknown as Response);
+    const onClose = vi.fn();
+    render(<CisBaselineForm baseline={existing} onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Half typed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Not allowed here')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^name/i)).toHaveValue('Half typed');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('CisBaselineForm while it saves', () => {
+  it('takes no text that the save would lose, and takes it again after a refusal', async () => {
+    let reply: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    render(<CisBaselineForm baseline={existing} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const fields = () => [...screen.getAllByRole('textbox'), ...screen.getAllByRole('combobox'), ...screen.getAllByRole('checkbox')];
+    await waitFor(() => fields().forEach((field) => expect(field).toBeDisabled()));
+    reply({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as unknown as Response);
+    await screen.findByText('Not allowed here');
+    fields().forEach((field) => expect(field).toBeEnabled());
+  });
+});
+
+describe('CisBaselineForm for a user who may not write for all organizations', () => {
+  it('offers no baseline for all organizations, whatever the scope of the user is', () => {
+    ownerScopeState.isPartnerScope = true;
+    ownerScopeState.defaultOwnerScope = 'partner';
+    user.canManagePartnerWide = false;
+    render(<CisBaselineForm baseline={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.queryByTestId('cis-baseline-owner-partner')).toBeNull();
+    delete user.canManagePartnerWide;
   });
 });

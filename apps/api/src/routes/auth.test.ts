@@ -9,6 +9,10 @@ import * as tokenRevocation from '../services/tokenRevocation';
 import { openApiSpec } from '../openapi';
 import { authRoutes } from './auth';
 
+// New mailed links live in Postgres; an empty store makes these routes look at
+// the Redis keys of the previous version, which the reset cases below set up.
+vi.mock('../services/mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
+
 // Mock all services
 vi.mock('../services', () => {
   const createTokenPair = vi.fn().mockResolvedValue({
@@ -270,6 +274,8 @@ vi.mock('../services/mfaStepUpGrant', () => ({
   parkedAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0a551900000000000000000000000000000000000000000000000000001'),
   parkedBulkAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0b01k000000000000000000000000000000000000000000000000000002'),
   preAssignmentEnableResourceDigest: vi.fn(() => 'sha256:9reass19ne00000000000000000000000000000000000000000000000000000003'),
+  // Technician triage (#8318 wave H): one more distinct constant, same reason.
+  holdingAreaTechnicianAccessEnableResourceDigest: vi.fn(() => 'sha256:7ec4acce55000000000000000000000000000000000000000000000000000000h1'),
   // Deploy keys (#8318 wave D-1): two more distinct constants, same reason.
   deployKeyMintResourceDigest: vi.fn(() => 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1'),
   deployKeyRotateResourceDigest: vi.fn(() => 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2'),
@@ -470,6 +476,7 @@ import {
   revokeAllUserTokens,
   revokeAllRefreshTokenFamiliesForUser,
   lookupRefreshTokenJti,
+  getRefreshFamily,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
   wasRefreshTokenJtiRecentlyRotated,
@@ -514,7 +521,7 @@ import { hashRecoveryCode, encryptMfaSecret } from './auth/helpers';
 import { finalizeSsoPendingLink } from './auth/ssoLinkCompletion';
 import * as mfaPolicyModule from '../services/mfaPolicy';
 import { enforceIpAllowlist } from '../services/ipAllowlist';
-import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest, recoveryKeyRevealResourceDigest, recoveryCredentialMintResourceDigest } from '../services/mfaStepUpGrant';
+import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest, recoveryKeyRevealResourceDigest, recoveryCredentialMintResourceDigest, holdingAreaTechnicianAccessEnableResourceDigest } from '../services/mfaStepUpGrant';
 import { checkPasskeyRemovalEligibility, verifyStepUpPasskeyAssertion } from './auth/passkeys';
 import { getTwilioService } from '../services/twilio';
 import { authMiddleware } from '../middleware/auth';
@@ -756,6 +763,7 @@ describe('auth routes', () => {
         get: vi.fn(async (key: string) => (key.startsWith('invite-user:')
           ? hashInviteToken('raw-invite-token')
           : sealedInviteGrantFor('raw-invite-token', '00000000-0000-4000-8000-0000000000a1'))),
+        ttl: vi.fn(async () => 604_800),
         del: vi.fn()
       } as any);
       vi.mocked(db.select).mockReturnValue({
@@ -2604,6 +2612,71 @@ describe('auth routes', () => {
         expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
         expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', ['refundable-member']);
         await expectStoreUnavailable(res);
+      });
+
+      // #13513: the family row still tells a token that was replaced long ago.
+      const outages: Array<[string, () => void]> = [
+        ['no store client', () => { vi.mocked(getRedis).mockReturnValueOnce(null); }],
+        ['a limiter that cannot answer', () => {
+          vi.mocked(getRedis).mockReturnValueOnce(redis);
+          vi.mocked(rateLimiter).mockImplementationOnce(async (_redis, _key, _limit, _window, _cost, options) => {
+            options!.onStoreUnavailable!(new Error('Command timed out'));
+            throw new Error('unreachable');
+          });
+        }],
+        ['a marker read that cannot answer', () => {
+          vi.mocked(getRedis).mockReturnValueOnce(redis);
+          vi.spyOn(redis, 'get').mockRejectedValue(new Error('Command timed out'));
+        }],
+      ];
+
+      const exchangedBefore = { revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000), presentedAgain: true as const };
+
+      it.each(outages)('%s: a token the family row shows as exchanged before is a reuse', async (_name, outage) => {
+        outage();
+        // Both looks: the first read and the one after a moment.
+        vi.mocked(getRefreshFamily).mockResolvedValueOnce(exchangedBefore).mockResolvedValueOnce(exchangedBefore);
+        const res = await requestRefresh();
+        expect(res.status).toBe(401);
+        expect(getRefreshFamily).toHaveBeenCalledWith('family-id-mock', expect.objectContaining({ jti: 'refresh-jti-1' }));
+        expect(revokeFamily).toHaveBeenCalledExactlyOnceWith('family-id-mock', 'reuse-detected');
+        expect(createAuditLogAsync).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          action: 'auth.refresh.reuse_detected',
+          resourceId: 'family-id-mock',
+          details: expect.objectContaining({ replayedJti: 'refresh-jti-1', detection: 'family_record' }),
+        }));
+        expect(res.headers.get('set-cookie')).toContain('breeze_refresh_token=;');
+        expect(issueUserSession).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the row cannot be read', () => {
+          vi.spyOn(console, 'error').mockImplementation(() => {});
+          vi.mocked(getRefreshFamily).mockRejectedValueOnce(new Error('database down'));
+        }],
+        ['there is no row', () => { vi.mocked(getRefreshFamily).mockResolvedValueOnce(null); }],
+      ])('stays retryable during an outage when %s', async (_name, arrange) => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        arrange();
+        await expectStoreUnavailable(await requestRefresh());
+      });
+
+      it('stays retryable during an outage when the winner of a race has updated the row meanwhile', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        vi.mocked(getRefreshFamily).mockResolvedValueOnce(exchangedBefore).mockResolvedValueOnce({ ...exchangedBefore, presentedAgain: undefined });
+        const res = await requestRefresh();
+        expect(res.status).toBe(503);
+        expect(res.headers.get('set-cookie')).toBeNull();
+        expect(revokeFamily).not.toHaveBeenCalled();
+        expect(createAuditLogAsync).not.toHaveBeenCalled();
+      });
+
+      it('an exchanged token of a family that is revoked already gets 401 without a second audit entry', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        vi.mocked(getRefreshFamily).mockResolvedValueOnce({ ...exchangedBefore, revokedAt: new Date() });
+        expect((await requestRefresh()).status).toBe(401);
+        expect(revokeFamily).not.toHaveBeenCalled();
+        expect(createAuditLogAsync).not.toHaveBeenCalled();
       });
 
       it('answers a pending JTI read at the two-second deadline', async ({ onTestFinished }) => {
@@ -6014,6 +6087,36 @@ describe('auth routes', () => {
 			});
 			expect(res.status).toBe(400);
 			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
+		it('mints a holding_area_technician_access_enable grant bound to the partner and enabled=true (#8318 wave H)', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-triage');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', enabled: true };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'holding_area_technician_access_enable', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(holdingAreaTechnicianAccessEnableResourceDigest).toHaveBeenCalledWith({ partnerId: resource.partnerId });
+			expect(preAssignmentEnableResourceDigest).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'holding_area_technician_access_enable',
+				resourceDigest: 'sha256:7ec4acce55000000000000000000000000000000000000000000000000000000h1',
+			}));
+		});
+
+		it('refuses a holding_area_technician_access_enable grant for enabled=false or without a resource', async () => {
+			for (const resource of [{ partnerId: '00000000-0000-4000-8000-000000000040', enabled: false }, undefined]) {
+				const res = await app.request('/auth/mfa/step-up', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+					body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'holding_area_technician_access_enable', resource }),
+				});
+				expect(res.status).toBe(400);
+			}
 			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 

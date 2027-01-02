@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '../../lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
 import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
@@ -11,6 +12,12 @@ import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { formSecretValue, isMaskedSecret, MASKED_SECRET } from '@/lib/redactedSecret';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import { ErrorState, StateRegion } from '../shared/states';
+import { lastPage, ListPager } from '../shared/list/ListPager';
+import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
+import { fetchAllPages } from '@/lib/fetchAllPages';
+import { webhookEventLabel } from './webhookEventLabel';
 import { IntegrationPanelHeader } from '../integrations/IntegrationPanelHeader';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -29,6 +36,9 @@ export interface WebhooksPageProps {
   embedded?: boolean;
 }
 
+/** The page size the API uses by itself. */
+const DELIVERIES_PER_PAGE = 50;
+
 const defaultEventType = webhookEventOptions[0]?.value ?? 'device.online';
 
 // #9652: the API stores bearer auth as an encrypted `Authorization: Bearer
@@ -42,6 +52,7 @@ const webhookFormAuthType = (webhook: Webhook): 'hmac' | 'bearer' =>
 // history). Without it the page shows the permission-denied state and makes no
 // request. UX only — every route re-checks server-side.
 export default function WebhooksPage({ embedded = false }: WebhooksPageProps = {}) {
+  usePageHistory();
   const { permissions, can } = usePermissions();
   if (!can('webhooks', 'read')) {
     // Grants still loading: render nothing rather than flash the denied state.
@@ -82,52 +93,49 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedWebhook, setSelectedWebhook] = useState<Webhook | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Why the open form was not saved; `error` is about the list. */
+  const [formError, setFormError] = useState<string>();
   const [activeWebhookId, setActiveWebhookId] = useState<string | null>(null);
-  const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
-  const [deliveriesLoading, setDeliveriesLoading] = useState(false);
-  const [deliveriesError, setDeliveriesError] = useState<string>();
   const [testEvent, setTestEvent] = useState<string>(defaultEventType);
 
-  const fetchWebhooks = useCallback(async () => {
+  // The newest request wins. A quiet one, after an action, keeps the list on
+  // screen with its search and status filter.
+  const listRequestRef = useRef(0);
+  // Read when a request starts: the filter may change while an action runs.
+  const ownerScopeRef = useRef(ownerScope);
+  ownerScopeRef.current = ownerScope;
+  const activeWebhookIdRef = useRef<string | null>(null);
+  activeWebhookIdRef.current = activeWebhookId;
+
+  const fetchWebhooks = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const request = ++listRequestRef.current;
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(undefined);
-      const url = ownerScope === 'all' ? '/webhooks' : `/webhooks?ownerScope=${ownerScope}`;
-      const response = await fetchWithAuth(url);
-      if (!response.ok) {
-        throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
-      }
-      const data = await response.json();
-      setWebhooks(data.data ?? data.webhooks ?? []);
+      const owner = ownerScopeRef.current;
+      const ownerQuery = owner === 'all' ? '' : `&ownerScope=${owner}`;
+      // Every page: the count, the search and the filters below cover all webhooks.
+      const rows = await fetchAllPages<Webhook>(async (page, limit) => {
+        const response = await fetchWithAuth(`/webhooks?page=${page}&limit=${limit}${ownerQuery}`);
+        if (!response.ok) {
+          throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
+        }
+        return response.json();
+      });
+      if (request !== listRequestRef.current) return;
+      // A webhook added while the pages are read moves another one to the next page as well.
+      setWebhooks([...new Map((rows ?? []).map(row => [row.id, row])).values()]);
     } catch (err) {
+      if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
     } finally {
-      setLoading(false);
-    }
-  }, [stableT, ownerScope]);
-
-  const fetchDeliveries = useCallback(async (webhookId: string) => {
-    try {
-      setDeliveriesLoading(true);
-      setDeliveriesError(undefined);
-      const response = await fetchWithAuth(`/webhooks/${webhookId}/deliveries`);
-      if (!response.ok) {
-        throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchDeliveries'));
-      }
-      const data = await response.json();
-      const rows: Record<string, unknown>[] = data.data ?? data.deliveries ?? [];
-      setDeliveries(rows.map(normalizeDelivery));
-    } catch (err) {
-      setDeliveriesError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.loadDeliveries'));
-      setDeliveries([]);
-    } finally {
-      setDeliveriesLoading(false);
+      if (request === listRequestRef.current) setLoading(false);
     }
   }, [stableT]);
 
   useEffect(() => {
     fetchWebhooks();
-  }, [fetchWebhooks]);
+  }, [fetchWebhooks, ownerScope]);
 
   useEffect(() => {
     if (!webhooks.length) {
@@ -146,22 +154,42 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     }
   }, [webhooks, activeWebhookId]);
 
+  // A page number belongs to the webhook it was chosen for; another one starts at its newest delivery.
+  const [chosenPage, setChosenPage] = useState<{ webhookId: string | null; page: number }>({ webhookId: null, page: 1 });
+  const deliveriesPage = chosenPage.webhookId === activeWebhookId ? chosenPage.page : 1;
+  const history = usePagedRead<PagedAnswer<Record<string, unknown>>>(
+    activeWebhookId && `/webhooks/${activeWebhookId}/deliveries?page=${deliveriesPage}&limit=${DELIVERIES_PER_PAGE}`,
+    { scope: activeWebhookId ?? '', parse: parsePagedAnswer },
+  );
+  const deliveries = useMemo(() => history.answer?.data.map(normalizeDelivery) ?? [], [history.answer]);
+  const reloadDeliveries = history.reload;
+  const deliveriesTotal = history.answer?.pagination.total ?? 0;
+  // The page lost its rows since it was counted: that is no empty history. It
+  // counts as loading, also while the earlier page is read.
+  const deliveriesGone = history.answer !== null && deliveries.length === 0 && deliveriesTotal > 0
+    && (deliveriesPage > 1 || history.loading);
   useEffect(() => {
-    if (activeWebhookId) {
-      fetchDeliveries(activeWebhookId);
-    }
-  }, [activeWebhookId, fetchDeliveries]);
+    if (!deliveriesGone || history.loading) return;
+    setChosenPage({
+      webhookId: activeWebhookId,
+      page: Math.min(deliveriesPage - 1, lastPage(deliveriesTotal, DELIVERIES_PER_PAGE)),
+    });
+  }, [deliveriesGone, history.loading, activeWebhookId, deliveriesPage, deliveriesTotal]);
+
+  // The server keeps the failed delivery and adds a new one, so the old row
+  // could be sent again. Retry stays off while one is sent (no `readBefore`),
+  // and then until an answer other than `readBefore` is there.
+  const [retryLocks, setRetryLocks] = useState<Record<string, { readBefore?: unknown }>>({});
+  const historyAnswerRef = useRef<unknown>(null);
+  historyAnswerRef.current = history.answer;
+  const retryLock = activeWebhookId ? retryLocks[activeWebhookId] : undefined;
+  const retryLocked = retryLock !== undefined
+    && (!('readBefore' in retryLock) || retryLock.readBefore === history.answer);
 
   const activeWebhook = useMemo(
     () => webhooks.find(webhook => webhook.id === activeWebhookId) ?? null,
     [webhooks, activeWebhookId]
   );
-
-  const labelMap = useMemo(() => {
-    const map = new Map<string, string>();
-    webhookEventOptions.forEach(option => map.set(option.value, t(/* i18n-dynamic */ option.labelKey)));
-    return map;
-  }, [t]);
 
   useEffect(() => {
     if (!activeWebhook) return;
@@ -169,17 +197,37 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     setTestEvent(prev => (activeWebhook.events?.includes(prev) ? prev : defaultEvent));
   }, [activeWebhook]);
 
+  // Counts what the user opened: a save or a deletion that finishes later must
+  // not close a form that was opened since, or write into it.
+  const openSeq = useRef(0);
+  const nextOpenSeq = () => {
+    openSeq.current += 1;
+    setSubmitting(false);
+    setFormError(undefined);
+    return openSeq.current;
+  };
+
+  // Edits still being saved, by webhook, with what the server stored.
+  const savesRef = useRef(new Map<string, Promise<Partial<Webhook> | undefined>>());
+
   const handleCreate = () => {
+    nextOpenSeq();
     setSelectedWebhook(null);
     setModalMode('create');
   };
 
-  const handleEdit = (webhook: Webhook) => {
-    setSelectedWebhook(webhook);
+  const handleEdit = async (webhook: Webhook) => {
+    const seq = nextOpenSeq();
+    // A form over the values from before a save would write them back.
+    const saving = savesRef.current.get(webhook.id);
+    const saved = saving && await saving;
+    if (seq !== openSeq.current) return;
+    setSelectedWebhook({ ...webhook, ...saved });
     setModalMode('edit');
   };
 
   const handleDelete = (webhook: Webhook) => {
+    nextOpenSeq();
     setSelectedWebhook(webhook);
     setModalMode('delete');
   };
@@ -199,9 +247,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks();
-      if (activeWebhookId === webhook.id) {
-        await fetchDeliveries(webhook.id);
+      await fetchWebhooks({ quiet: true });
+      if (activeWebhookIdRef.current === webhook.id) {
+        // The test is the newest delivery.
+        setChosenPage({ webhookId: webhook.id, page: 1 });
+        reloadDeliveries();
       }
     } catch (err) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.testFailed'));
@@ -241,6 +291,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   };
 
   const handleCloseModal = () => {
+    nextOpenSeq();
     setModalMode('closed');
     setSelectedWebhook(null);
   };
@@ -313,8 +364,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   };
 
   const handleSubmit = async (values: WebhookFormValues) => {
+    const seq = openSeq.current;
     setSubmitting(true);
-    setError(undefined);
+    setFormError(undefined);
 
     try {
       const payload = transformFormToPayload(values, modalMode === 'create' ? null : selectedWebhook);
@@ -328,7 +380,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           : currentOrgId ? { ...payload, orgId: currentOrgId } : payload
         : payload;
 
-      await runAction({
+      const save = runAction<Partial<Webhook> | undefined>({
         request: () =>
           fetchWithAuth(url, {
             method,
@@ -340,25 +392,35 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           : t('longTail.webhooks.WebhooksPage.success.updated'),
         onUnauthorized: handleSessionExpired,
       });
+      const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
+      if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
+      try {
+        const saved = await save;
+        // At once, so that the row does not show the former values until the list is read.
+        if (editedId) setWebhooks(prev => prev.map(item => (item.id === editedId ? { ...item, ...saved } : item)));
+      } finally {
+        if (editedId) savesRef.current.delete(editedId);
+      }
 
-      await fetchWebhooks();
-      handleCloseModal();
+      await fetchWebhooks({ quiet: true });
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
       if (err instanceof ActionError) {
-        if (err.status !== 401) setError(err.message);
+        if (err.status !== 401 && seq === openSeq.current) setFormError(err.message);
       } else {
         handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.saveWebhook'));
       }
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!selectedWebhook) return;
 
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       await runAction({
@@ -371,8 +433,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks();
-      handleCloseModal();
+      await fetchWebhooks({ quiet: true });
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // The page error banner is hidden while any modal is open (#3531), so
       // runAction's toast is the feedback; the delete modal stays open on a
@@ -380,19 +442,20 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // is already gone (deleted elsewhere) — retrying can't help, so close
       // the modal and refetch instead of leaving a stale row on screen (sweep A2).
       if (err instanceof ActionError && err.status === 404) {
-        await fetchWebhooks();
-        handleCloseModal();
+        await fetchWebhooks({ quiet: true });
+        if (seq === openSeq.current) handleCloseModal();
         return;
       }
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'));
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
   const handleRetryDelivery = async (delivery: WebhookDelivery) => {
-    if (!activeWebhookId) return;
+    if (!activeWebhookId || retryLocked) return;
 
+    setRetryLocks(locks => ({ ...locks, [activeWebhookId]: {} }));
     try {
       await runAction({
         request: () =>
@@ -405,10 +468,16 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchDeliveries(activeWebhookId);
+      const readBefore = historyAnswerRef.current;
+      setRetryLocks(locks => ({ ...locks, [activeWebhookId]: { readBefore } }));
+      if (activeWebhookIdRef.current === activeWebhookId) {
+        // The retry is the newest delivery.
+        setChosenPage({ webhookId: activeWebhookId, page: 1 });
+        reloadDeliveries();
+      }
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      setDeliveriesError(err instanceof Error ? err.message : t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
+      setRetryLocks(({ [activeWebhookId]: _refused, ...locks }) => locks);
+      // A message only: the history that was read is still true.
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
   };
@@ -430,7 +499,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchWebhooks}
+          onClick={() => void fetchWebhooks()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('longTail.webhooks.WebhooksPage.actions.tryAgain')}
@@ -439,6 +508,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     );
   }
 
+  const inactiveNote = activeWebhook && !isWebhookActive(activeWebhook)
+    ? t('longTail.webhooks.WebhooksPage.details.inactiveNote')
+    : undefined;
   const authSummary = activeWebhook ? webhookFormAuthType(activeWebhook) : 'hmac';
 
   const authLabel = authSummary === 'bearer' ? t('longTail.webhooks.WebhooksPage.auth.bearerToken') : t('longTail.webhooks.WebhooksPage.auth.hmacSignature');
@@ -470,13 +542,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           headingTestId="webhooks-panel-heading"
         />
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('longTail.webhooks.WebhooksPage.title')}</h1>
-            <p className="text-muted-foreground">{t('longTail.webhooks.WebhooksPage.subtitle')}</p>
-          </div>
-          {newWebhookButton}
-        </div>
+        <PageHeader
+          title={t('longTail.webhooks.WebhooksPage.title')}
+          description={t('longTail.webhooks.WebhooksPage.subtitle')}
+          actions={newWebhookButton}
+        />
       )}
 
       {error && modalMode === 'closed' && (
@@ -499,8 +569,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       />
 
       {activeWebhook ? (
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="grid gap-6 2xl:grid-cols-[1.1fr_0.9fr]" data-testid="webhook-details-and-history">
+          {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
+          <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhooksPage.details.title')}</h2>
@@ -515,23 +586,29 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 >
                   {t('longTail.webhooks.WebhooksPage.actions.editWebhook')}
                 </button>
+                <span title={inactiveNote}>
                 <button
                   type="button"
                   onClick={() => handleTest(activeWebhook, testEvent)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+                  disabled={Boolean(inactiveNote)}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {t('longTail.webhooks.WebhooksPage.actions.testWebhook')}
                 </button>
+                </span>
               </div>
               )}
             </div>
+            {canManage && inactiveNote && (
+              <p className="mt-3 text-sm text-muted-foreground" data-testid="webhook-inactive-note">{inactiveNote}</p>
+            )}
 
             <div className="mt-6">
               <div className="space-y-4">
                 <div>
                   <label className="text-sm font-medium">{t('longTail.webhooks.WebhooksPage.details.endpoint')}</label>
-                  <div className="mt-2 rounded-md border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  <div className="mt-2 rounded-md border break-words bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
                     {activeWebhook.url}
                   </div>
                 </div>
@@ -546,11 +623,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                   >
                     {testEventOptions.map(eventType => (
                       <option key={eventType} value={eventType}>
-                        {labelMap.get(eventType) ?? eventType}
+                        {webhookEventLabel(eventType, t)}
                       </option>
                     ))}
                   </select>
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid="webhook-test-event-help">
                     {t('longTail.webhooks.WebhooksPage.details.testEventHelp')}
                   </p>
                 </div>
@@ -568,28 +645,50 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             </div>
           </div>
 
-          <div>
-            {deliveriesLoading ? (
+          <div className="min-w-0">
+            <StateRegion label={t('longTail.webhooks.WebhookDeliveryHistory.title')}>
+            {history.error ? (
+              <ErrorState
+                title={t('longTail.webhooks.WebhooksPage.errors.loadDeliveries')}
+                message={history.error.message}
+                kind={history.error.kind === 'timeout' ? 'timeout' : 'error'}
+                onRetry={history.error.retryable ? reloadDeliveries : undefined}
+                testId="webhook-deliveries-error"
+              />
+            ) : !history.answer || deliveriesGone ? (
               <div className="flex items-center justify-center rounded-lg border bg-card p-6 shadow-xs">
                 <div className="text-center">
                   <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
                   <p className="mt-3 text-sm text-muted-foreground">{t('longTail.webhooks.WebhooksPage.loadingDeliveryHistory')}</p>
                 </div>
               </div>
-            ) : deliveriesError ? (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-                <p className="text-sm text-destructive">{deliveriesError}</p>
-                <button
-                  type="button"
-                  onClick={() => activeWebhookId && fetchDeliveries(activeWebhookId)}
-                  className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                >
-                  {t('longTail.webhooks.WebhooksPage.actions.tryAgain')}
-                </button>
-              </div>
             ) : (
-              <WebhookDeliveryHistory showOrganization={Boolean(activeWebhook.partnerId)} deliveries={deliveries} onRetry={canManage ? handleRetryDelivery : undefined} />
+              <WebhookDeliveryHistory
+                showOrganization={Boolean(activeWebhook.partnerId)}
+                deliveries={deliveries}
+                total={deliveriesTotal}
+                busy={history.loading}
+                retryLocked={retryLocked}
+                // Beyond the first page it stays, also over few rows: it leads back to the last page.
+                pager={(deliveriesTotal > DELIVERIES_PER_PAGE || deliveriesPage > 1) && (
+                  <ListPager
+                    page={shownPage(deliveriesPage, DELIVERIES_PER_PAGE, deliveriesTotal, history.loading)}
+                    pageSize={DELIVERIES_PER_PAGE}
+                    pageSizes={[DELIVERIES_PER_PAGE]}
+                    total={deliveriesTotal}
+                    pageRowCount={deliveries.length}
+                    onPageChange={page => setChosenPage({ webhookId: activeWebhookId, page })}
+                    onPageSizeChange={() => {}}
+                    busy={history.loading}
+                    testId="webhook-deliveries-pager"
+                  />
+                )}
+                onRetry={canManage ? handleRetryDelivery : undefined}
+                retryDisabledReason={inactiveNote}
+                hasCountedDeliveries={(activeWebhook.successCount ?? 0) + (activeWebhook.failureCount ?? 0) > 0}
+              />
             )}
+            </StateRegion>
           </div>
         </div>
       ) : (
@@ -615,9 +714,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
               {modalMode === 'create' ? t('longTail.webhooks.WebhooksPage.modal.createTitle') : t('longTail.webhooks.WebhooksPage.modal.editTitle')}
             </h2>
           </div>
-          {error && (
+          {formError && (
             <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
+              {formError}
             </div>
           )}
           <WebhookForm

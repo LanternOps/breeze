@@ -1,3 +1,5 @@
+import { formatDate } from './dateTimeFormat';
+
 const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** True for a bare calendar date (`YYYY-MM-DD`) with no time or zone. */
@@ -15,10 +17,9 @@ export function parseDateOnly(value: string): Date {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
 }
 
-/** Locale date string for an API date, safe for bare calendar dates. Returns the input when unparseable. */
+/** Date in the console's language for an API date, safe for bare calendar dates. Returns the input when unparseable. */
 export function formatDateOnly(value: string): string {
-  const date = parseDateOnly(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  return formatDate(parseDateOnly(value), { fallback: value });
 }
 
 /**

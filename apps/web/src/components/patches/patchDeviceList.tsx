@@ -15,14 +15,17 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
-import { writeHashKeys } from '@/lib/hashParams';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ListColumn } from '../shared/list/types';
 import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
-import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { PATCH_CHIP } from './patchChips';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -45,10 +48,14 @@ export function patchProjection(row: DeviceRow): DeviceListPatchProjection | nul
   return (row.projections?.patch as DeviceListPatchProjection | undefined) ?? null;
 }
 
-/** Whether the device reports a patch an install could take: an approved one, or one whose last attempt failed. */
+/**
+ * Whether a patch install would take the device: the server's own rule
+ * (`installable`, the rule of `POST /patches/install`), not the counts of the
+ * ring shown, so ticked rows and "all matching" offer Install on the same
+ * devices (#14586).
+ */
 export function hasInstallablePatches(row: DeviceRow): boolean {
-  const patch = patchProjection(row);
-  return patch !== null && patch.approved + patch.failed > 0;
+  return patchProjection(row)?.installable === true;
 }
 
 // ---------------------------------------------------------------------------
@@ -63,6 +70,8 @@ export const COMPLIANCE_STATUS_CONDITIONS: Readonly<Record<ComplianceStatusFilte
   reboot: { field: 'system.rebootRequired', operator: 'equals', value: true },
   'third-party': { field: 'patch.thirdParty', operator: 'greaterThan', value: 0 },
   compliant: { field: 'patch.compliant', operator: 'equals', value: true },
+  // The value is null on a device that never sent a patch scan.
+  'not-scanned': { field: 'patch.compliant', operator: 'isNull', value: '' },
 };
 
 /** The quick filters, with the device count of each once the summary has loaded. */
@@ -74,6 +83,7 @@ export function complianceQuickFilters(t: T, counts: ComplianceSummary['counts']
     ['reboot', t('patches:patchComplianceView.quickFilters.reboot'), counts?.reboot],
     ['third-party', t('patches:patchComplianceView.quickFilters.thirdParty'), counts?.thirdParty],
     ['compliant', t('patches:patchComplianceView.quickFilters.compliant'), counts?.compliant],
+    ['not-scanned', t('patches:patchComplianceView.quickFilters.notScanned'), counts?.notScanned],
   ];
   return entries.map(([id, label, count]) => ({ id, label, count, condition: COMPLIANCE_STATUS_CONDITIONS[id] }));
 }
@@ -82,6 +92,16 @@ const COUNT_OPERATORS: FilterOperator[] = [
   'greaterThan', 'greaterThanOrEquals', 'equals', 'notEquals', 'lessThan', 'lessThanOrEquals',
 ];
 const TIME_OPERATORS: FilterOperator[] = ['withinLast', 'notWithinLast', 'before', 'after', 'isNull', 'isNotNull'];
+
+/**
+ * The devices that still need one patch: those behind the patch's number of
+ * devices. The page sets it from the address; `patchFilterFields` does not
+ * offer it, as nobody types a patch's id.
+ */
+export const missingPatchFilter = (patchId: string): FilterConditionGroup => ({
+  operator: 'AND',
+  conditions: [{ field: 'patch.missing', operator: 'equals', value: patchId }],
+});
 
 /** The projection's filter fields (`deviceListQuery/projections/patch.ts` in the API), in the order of the columns. */
 export function patchFilterFields(t: T): FilterFieldDefinition[] {
@@ -92,7 +112,7 @@ export function patchFilterFields(t: T): FilterFieldDefinition[] {
     operators: FilterOperator[],
   ): FilterFieldDefinition => ({ key: `patch.${key}`, label, category: 'patches', type, operators });
   return [
-    field('compliant', t('patches:patchComplianceView.fields.compliant'), 'boolean', ['equals', 'notEquals']),
+    field('compliant', t('patches:patchComplianceView.fields.compliant'), 'boolean', ['equals', 'notEquals', 'isNull', 'isNotNull']),
     field('pending', t('patches:patchComplianceView.fields.pending'), 'number', COUNT_OPERATORS),
     field('approved', t('patches:patchComplianceView.fields.approved'), 'number', COUNT_OPERATORS),
     field('awaitingApproval', t('patches:patchComplianceView.fields.awaitingApproval'), 'number', COUNT_OPERATORS),
@@ -110,18 +130,27 @@ export function patchFilterFields(t: T): FilterFieldDefinition[] {
 
 /**
  * The hash with a link's `status=` turned into the list's own filter, or null
- * when the hash names no status. The link's filter replaces one the list had
- * (and its page); every other key stays.
+ * when the hash names no status (or `all`). The link's filter replaces one the
+ * list had (and its page); every other key stays. A status it does not know,
+ * and a list filter that cannot be read, stay unreadable: the list holds.
  */
 export function adoptStatusLink(hash: string): string | null {
+  const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
+  // Only a link into this tab: a hash change towards another tab is that tab's.
+  if (tab !== null && tab !== 'compliance') return null;
+  if (params.status === undefined || params.status.every((value) => value === 'all')) return null;
   const { status } = parsePatchesHash(hash);
-  if (!status) return null;
-  const filter: FilterConditionGroup = { operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] };
+  const held = heldFilterValue(hash, COMPLIANCE_LIST_HASH_PREFIX);
+  const filters =
+    params.status.length === 1 && status !== null
+      ? encodeListFilter({ operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] })
+      : // `old:` is no filter value, so the list reads it as one it cannot read (`legacyFilterKeys.ts`).
+        `old:status=${params.status.join(',')}`;
   return writeHashKeys(
     hash,
     {
       status: null,
-      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [encodeListFilter(filter)],
+      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [held ?? filters],
       [`${COMPLIANCE_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,
@@ -133,10 +162,10 @@ export function adoptStatusLink(hash: string): string | null {
 // ---------------------------------------------------------------------------
 
 const TONES = {
-  green: 'border-green-500/40 bg-green-500/10 text-green-700',
-  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-700',
-  red: 'border-red-500/40 bg-red-500/10 text-red-700',
-  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-700',
+  green: PATCH_CHIP.good,
+  orange: PATCH_CHIP.warn,
+  red: PATCH_CHIP.bad,
+  violet: PATCH_CHIP.late,
 } as const;
 
 function Pill({ tone, testId, children }: { tone: keyof typeof TONES; testId?: string; children: ReactNode }) {
@@ -150,12 +179,20 @@ function Pill({ tone, testId, children }: { tone: keyof typeof TONES; testId?: s
   );
 }
 
-const dash = <span className="text-muted-foreground">-</span>;
+/** A network or manual row takes no patches. */
+const NOT_APPLICABLE = <MissingValue reason="notApplicable" />;
+const NOT_REPORTED = <MissingValue reason="notReported" />;
+const UNKNOWN = <MissingValue reason="unknown" />;
+
+const isReadable = (iso: string) => !Number.isNaN(Date.parse(iso));
 
 function statusCell(row: DeviceRow, t: T): ReactNode {
   const patch = patchProjection(row);
-  if (!patch) return dash;
+  if (!patch) return NOT_APPLICABLE;
   const testId = `compliance-${row.id}-status`;
+  if (patch.compliant === null) {
+    return <span className="text-xs text-muted-foreground" data-testid={testId}>{t('patches:patchComplianceView.status.notScanned')}</span>;
+  }
   if (patch.compliant) return <Pill tone="green" testId={testId}>{t('patches:patchComplianceView.status.ok')}</Pill>;
   return (
     <Pill tone={patch.critical > 0 ? 'red' : 'orange'} testId={testId}>
@@ -168,7 +205,11 @@ function statusCell(row: DeviceRow, t: T): ReactNode {
 }
 
 function rebootCell(row: DeviceRow, t: T): ReactNode {
-  if (!row.pendingReboot) return dash;
+  if (row.class !== 'agent') return NOT_APPLICABLE;
+  if (!row.pendingReboot) {
+    // The agent has no signal on a Mac and sends false (`reboot_detect_other.go`).
+    return row.pendingReboot === false && row.os !== 'macos' ? <MissingValue reason="none" /> : NOT_REPORTED;
+  }
   if (row.status !== 'offline') {
     return (
       <Pill tone="orange" testId={`compliance-${row.id}-pending-reboot`}>
@@ -186,15 +227,47 @@ function rebootCell(row: DeviceRow, t: T): ReactNode {
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
     >
       <RotateCcw className="h-3 w-3" aria-hidden="true" />
-      {row.lastSeenAt
+      {row.lastSeenAt && isReadable(row.lastSeenAt)
         ? t('patches:patchComplianceView.reboot.yesAsOf', { time: formatPatchRelativeTime(row.lastSeenAt, t) })
         : t('patches:patchComplianceView.reboot.yes')}
     </span>
   );
 }
 
+/**
+ * No patch data at all: never scanned, or known only for a stale container
+ * image, which makes a device non-compliant without a patch scan.
+ */
+function hasNoPatchData(patch: DeviceListPatchProjection): boolean {
+  if (patch.lastInstalledAt !== null || patch.lastScannedAt !== null || patch.pending > 0) return false;
+  return patch.compliant !== true;
+}
+
+function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
+  const patch = patchProjection(row);
+  if (!patch) return NOT_APPLICABLE;
+  if (hasNoPatchData(patch)) return NOT_REPORTED;
+  const installed = patch.lastInstalledAt;
+  if (installed !== null && !isReadable(installed)) return UNKNOWN;
+  return (
+    <span
+      className="whitespace-nowrap text-xs text-muted-foreground"
+      // The value covers dated installs only: not every source records a date.
+      title={installed === null ? t('patches:patchComplianceView.activity.neverHint') : formatDateTime(installed)}
+      data-testid={`compliance-${row.id}-last-installed`}
+    >
+      {installed === null ? t('patches:patchComplianceView.activity.never') : formatPatchRelativeTime(installed, t)}
+    </span>
+  );
+}
+
 type CountKey = 'approved' | 'awaitingApproval' | 'failed' | 'os' | 'thirdParty' | 'critical';
 
+/**
+ * `patchLastInstalled` is offered in the column picker only: these columns are
+ * already wider than the list on a 1280 px screen, and a new default column
+ * would also appear for users who saved their own choice (`useListPreferences`).
+ */
 export const PATCH_COMPLIANCE_DEFAULT_COLUMNS: readonly string[] = [
   'hostname',
   'os',
@@ -221,9 +294,14 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
     exportProjection: { projection: 'patch', field: key },
     exportValue: (row) => patchProjection(row)?.[key] ?? null,
     cell: (row) => {
-      const value = patchProjection(row)?.[key] ?? 0;
-      if (value === 0) return dash;
+      const patch = patchProjection(row);
+      if (!patch) return NOT_APPLICABLE;
+      const value = patch[key] ?? 0;
+      if (value === 0 && patch.compliant === null) return NOT_REPORTED;
+      // Open for an old container image alone: the answer does not say whether a patch scan measured this 0.
+      if (value === 0 && hasNoPatchData(patch)) return UNKNOWN;
       const testId = `compliance-${row.id}-${key}`;
+      if (value === 0) return <span className="tabular-nums text-muted-foreground" data-testid={testId}>{value}</span>;
       return tone
         ? <Pill tone={tone} testId={testId}><span className="tabular-nums">{value}</span></Pill>
         : <span className="tabular-nums" data-testid={testId}>{value}</span>;
@@ -239,7 +317,11 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       testId: 'device-col-patchStatus',
       cell: (row) => statusCell(row, t),
       exportProjection: { projection: 'patch', field: 'pending' },
-      exportValue: (row) => patchProjection(row)?.pending ?? null,
+      // A device that was never scanned has no count, as in the cell.
+      exportValue: (row) => {
+        const patch = patchProjection(row);
+        return !patch || patch.compliant === null ? null : patch.pending;
+      },
     },
     count('patchApproved', 'approved', t('patches:patchComplianceView.table.approved'), 'green'),
     count('patchAwaitingApproval', 'awaitingApproval', t('patches:patchComplianceView.table.pendingApproval'), 'orange'),
@@ -257,7 +339,13 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       exportValue: (row) => patchProjection(row)?.lastActivity ?? null,
       cell: (row) => {
         const patch = patchProjection(row);
-        if (!patch) return dash;
+        if (!patch) return NOT_APPLICABLE;
+        const times = [patch.lastInstalledAt, patch.lastScannedAt].filter((at): at is string => Boolean(at));
+        if (times.length === 0) {
+          return <MissingValue reason="notReported" hint={t('patches:patchComplianceView.activity.noActivity')} />;
+        }
+        // One time it cannot read leaves the order of the two unknown.
+        if (!times.every(isReadable)) return UNKNOWN;
         const activity = formatLastActivity(patch.lastInstalledAt, patch.lastScannedAt, t);
         return (
           <span className="whitespace-nowrap text-xs text-muted-foreground" title={activity.tooltip} data-testid={`compliance-${row.id}-activity`}>
@@ -265,6 +353,16 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
           </span>
         );
       },
+    },
+    {
+      id: 'patchLastInstalled',
+      label: t('patches:patchComplianceView.table.lastInstalled'),
+      sortKey: 'patch.lastInstalledAt',
+      card: 'field',
+      testId: 'device-col-patchLastInstalled',
+      exportProjection: { projection: 'patch', field: 'lastInstalledAt' },
+      exportValue: (row) => patchProjection(row)?.lastInstalledAt ?? null,
+      cell: (row) => lastInstalledCell(row, t),
     },
     {
       // Takes the place of the standard Pending Reboot column.

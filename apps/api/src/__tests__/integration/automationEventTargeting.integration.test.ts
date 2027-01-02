@@ -465,7 +465,7 @@ describe('event-triggered automation — a target that cannot be resolved runs n
     expect(await admit(triggerJob(automation.id, f.a2))).toEqual({ skipped: OUTSIDE });
   });
 
-  it('a filter that references a refused group leaves the device outside the target', async () => {
+  it('a filter that references a refused group cannot be resolved: no run, and the log line names the group', async () => {
     const automation = await insertAutomation({
       orgId: f.orgA,
       conditions: {
@@ -474,13 +474,13 @@ describe('event-triggered automation — a target that cannot be resolved runs n
       },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
     expect(await runsOf(automation.id)).toHaveLength(0);
     // The log line says why, so this reads differently from an ordinary non-match.
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${OUTSIDE}.*refused.*${f.gRefused}`)));
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused.*${f.gRefused}`)));
   });
 
-  it('an inline filter on a field the device reports about itself leaves the device outside, and the log line names the field', async () => {
+  it('an inline filter on a field the device reports about itself cannot be resolved: no run, and the log line names the field', async () => {
     const automation = await insertAutomation({
       orgId: f.orgA,
       conditions: {
@@ -489,8 +489,9 @@ describe('event-triggered automation — a target that cannot be resolved runs n
       },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${OUTSIDE}.*refused.*\\(hostname\\)`)));
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
+    expect(await runsOf(automation.id)).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${UNRESOLVABLE}.*refused.*\\(hostname\\)`)));
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining("'host'"));
   });
 });
@@ -782,7 +783,7 @@ describe('event-triggered automation — refused inline filters and other caller
     });
 
     for (const deviceId of [f.a1, f.a2, f.b1, f.a3]) {
-      expect(await admit(triggerJob(automation.id, deviceId))).toEqual({ skipped: OUTSIDE });
+      expect(await admit(triggerJob(automation.id, deviceId))).toEqual({ skipped: UNRESOLVABLE });
     }
 
     await vi.waitFor(async () => {
@@ -819,7 +820,7 @@ describe('event-triggered automation — refused inline filters and other caller
       conditions: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'host' }] } },
     });
 
-    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: OUTSIDE });
+    expect(await admit(triggerJob(automation.id, f.a1))).toEqual({ skipped: UNRESOLVABLE });
     await system(() => runtime.resolveAutomationTargetDeviceIds(automation));
     await system(() => runtime.resolveAutomationTargetDeviceIds(automation));
 

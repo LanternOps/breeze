@@ -13,7 +13,11 @@ import { fetchWithAuth } from '../../stores/auth';
 import * as api from '../../lib/api/contracts';
 import type { CatalogItem, ResolvedCatalogPrice } from '../../lib/api/catalog';
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) =>

@@ -1,17 +1,20 @@
 // The pricing-table rows: GhostRow (fast manual entry), EditableLineRow,
 // ReadonlyLineRow, and the per-line thumbnails. Split from QuoteEditor.tsx —
 // see quoteEditorShared.tsx for the shared save-language plumbing.
+import type { TFunction } from 'i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { useDeviceSetOptions } from './useDeviceSetOptions';
+import ReadFailed from '../../shared/ReadFailed';
 import { runAction, handleActionError } from '../../../lib/runAction';
-import { formatPercent } from '@/lib/i18n/format';
+import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { uploadQuoteImage, addQuoteImageFromUrl, quoteImageUrl } from '../../../lib/api/quotes';
 import { catalogItemImagePath } from '../../../lib/api/catalog';
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { computeLineTotal, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, fromCents, type QuoteLineForMath } from '@breeze/shared';
 import PolishButton from '../../catalog/PolishButton';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -26,6 +29,8 @@ import {
   lineBlurb,
 } from './quoteTypes';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, seamless, unsavedHintId, UnsavedFieldHint } from './quoteEditorShared';
+import { useHeldEdits } from '../shared/useHeldEdits';
+import { hasText, isTyped, useUnsavedForm } from '../shared/draftWork';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel } from '@/lib/deviceRoles';
 
 /** A line's reveal-on-demand target for the rail's actionable "missing cost"
@@ -51,35 +56,43 @@ function describedByIds(...ids: (string | null | undefined | false)[]): string |
 // committing off the RAW decimal string (unchanged commit* functions below);
 // only the rendered `value` and the onChange filter live here.
 
-// Keystroke filter: keep digits and at most one decimal point. These fields are
-// all min=0 (price/cost never go negative), so stripping everything else means
-// a garbage/non-numeric commit is structurally impossible from typing — no "."-
-// only edge case aside, which the existing commit-time Number.isFinite guard
-// already rejects without losing the user's entry.
+// Which sign of this amount is the decimal one. Two different signs say it
+// themselves ("1.234,56", "1,234.56"), and one comma before one or two digits is
+// no thousands sign; else the language of the person decides.
+function commaIsDecimal(raw: string): boolean {
+  const beforeDecimals = /\d([.,])\d{3}(?!\1)([.,])/.exec(raw)?.[2];
+  if (beforeDecimals) return beforeDecimals === ',';
+  return /^[^.,]*,\d{1,2}[^\d.,]*$/.test(raw) || formatNumber(1.5).includes(',');
+}
+
+// Keystroke filter: keep digits, at most one decimal sign (as a point) and a
+// leading '-'. Letters can never be committed. The sign stays although price/cost
+// never go negative: dropping it turned a typed "-4" into a saved 4, so the commit
+// has to see it and refuse it (`moneyError`).
 export function filterMoneyChars(raw: string): string {
+  const comma = commaIsDecimal(raw);
+  // The other sign groups thousands: always for a comma, for a point only before the decimal comma.
+  const pointGroups = comma && /\d\.\d{3}[.,]/.test(raw);
   let out = '';
-  let seenDot = false;
+  let seenDecimal = false;
   for (const ch of raw) {
-    if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
+    if (ch === '-' && out === '') out += ch;
+    else if (ch >= '0' && ch <= '9') out += ch;
+    else if (!seenDecimal && ((ch === ',' && comma) || (ch === '.' && !pointGroups))) { out += '.'; seenDecimal = true; }
   }
   return out;
 }
 
-// Percent-only sibling of filterMoneyChars: markup is derived from price/cost
-// and CAN legitimately go negative (a line priced below cost is a real loss,
-// not a typo), so — unlike the money fields above — a single leading '-' is
-// let through before the digits/decimal point.
-export function filterPercentChars(raw: string): string {
-  let out = '';
-  let seenDot = false;
-  for (const ch of raw) {
-    if (ch === '-' && out === '') out += ch;
-    else if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
-  }
-  return out;
+/** What is wrong with a typed amount, as the server judges it, or null. */
+export function moneyError(raw: string, belowZero: string, tooManyDecimals: string): string | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return belowZero;
+  return hasAtMostTwoDecimals(n) ? null : tooManyDecimals;
 }
+
+// The same characters for markup, which is derived from price/cost and CAN
+// legitimately be negative (a line priced below cost is a real loss, not a typo).
+export const filterPercentChars = filterMoneyChars;
 
 // Horizontal chrome (padding + border, both sides) of the two input shapes the
 // money/percent fields use. `box-sizing: border-box` (Tailwind preflight) makes
@@ -262,6 +275,12 @@ function ClampedBlurb({ lineId, text }: { lineId: string; text: string }) {
 
 type LiveDeviceSetCount = { lineId: string; counted: number; billed: number; error?: string };
 
+/** A field of a line in the person's words: which line, and the label at the field. */
+function lineFieldName(t: TFunction, line: Pick<QuoteLine, 'name' | 'description'>, field: string): string {
+  const title = lineTitle(line);
+  return title ? t('quotes.editor.unsavedField.line', { line: title, field }) : t('quotes.editor.unsavedField.lines');
+}
+
 function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   line: QuoteLine;
   quoteId: string;
@@ -271,13 +290,26 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   const { t } = useTranslation('billing');
   const [live, setLive] = useState<LiveDeviceSetCount | null>(null);
   const [estimateFailed, setEstimateFailed] = useState(false);
-  const [groups, setGroups] = useState<Array<{ id: string; name: string; type: string }>>([]);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [pickerLoadFailed, setPickerLoadFailed] = useState(false);
+  const { groups, sites } = useDeviceSetOptions(line.orgId, editable);
   const [allowanceOn, setAllowanceOn] = useState(line.includedQuantity != null);
   const [included, setIncluded] = useState(line.includedQuantity == null ? '' : String(Number(line.includedQuantity)));
   const [mode, setMode] = useState<'bill' | 'flag'>(line.overageMode ?? 'bill');
   const [overagePrice, setOveragePrice] = useState(line.overageUnitPrice ?? '');
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
+  const allowanceValid = /^[1-9]\d*$/.test(included) && (mode !== 'bill' || /^\d+(\.\d{1,2})?$/.test(overagePrice));
+  const differs = (typed: string, stored: string | null | undefined) => (typed.trim() === '' || stored == null ? typed.trim() !== (stored ?? '') : Number(typed) !== Number(stored));
+  const allowanceDirty = allowanceOn !== (line.includedQuantity != null)
+    || (allowanceOn && (differs(included, line.includedQuantity) || mode !== (line.overageMode ?? 'bill')
+      || (mode === 'bill' && differs(overagePrice, line.overageUnitPrice))));
+  useUnsavedForm(editable && isHeld('allowance') && allowanceDirty, isRefused('allowance') && {
+    name: lineFieldName(t, line, t('quotes.editor.deviceSet.allowanceGroupLabel')), fieldId: `quote-line-device-set-allowance-${line.id}`,
+  });
+  // Out of range it cannot be saved, and it stands on the screen.
+  const leaveAllowance = () => { if (isHeld('allowance') && !allowanceValid) refuse('allowance'); };
+  const saveAllowance = async (body: LineUpdate) => {
+    release('allowance');
+    if (await onEdit?.(body, 'allowance') === false) refuse('allowance');
+  };
   useEffect(() => {
     setAllowanceOn(line.includedQuantity != null);
     setIncluded(line.includedQuantity == null ? '' : String(Number(line.includedQuantity)));
@@ -302,23 +334,10 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
     }
   }, [quoteId, line.id]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!editable) return;
-    let alive = true;
-    setPickerLoadFailed(false);
-    void Promise.all([
-      Promise.resolve(fetchWithAuth(`/device-groups?orgId=${line.orgId}&limit=200`)).then(async (r) => {
-        if (!r?.ok) throw new Error('device-group picker load failed');
-        return (await r.json()).data ?? [];
-      }),
-      fetchAllSites(`/orgs/sites?organizationId=${line.orgId}`),
-    ]).then(([nextGroups, nextSites]) => {
-      if (alive) { setGroups(nextGroups); setSites(nextSites); }
-    }).catch(() => {
-      if (alive) setPickerLoadFailed(true);
-    });
-    return () => { alive = false; };
-  }, [editable, line.orgId]);
+  // A choice that needs an unread list stays locked: with no sites on offer, the
+  // only thing to pick would be "All sites".
+  const pickerList = line.contractLineType === 'per_device_group' ? groups
+    : line.contractLineType === 'per_seat' ? null : sites;
   const stored = Number(line.quantity);
   const drifted = live && !live.error && live.billed !== stored;
   let noun = t('quotes.document.deviceSet.setDevices');
@@ -350,14 +369,22 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
         {(drifted || estimateFailed) && editable && <button type="button" onClick={() => void refreshCounts()} className="font-medium text-primary hover:underline" data-testid={`quote-line-device-set-refresh-${line.id}`}>{t('quotes.editor.deviceSet.refresh')}</button>}
       </div>
       {estimateFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
-      {pickerLoadFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-picker-error-${line.id}`}>{t('quotes.editor.deviceSet.pickerError')}</p>}
+      {editable && pickerList?.status === 'error' && (
+        <ReadFailed
+          testId={`quote-line-device-set-picker-error-${line.id}`}
+          message={line.contractLineType === 'per_device_group' ? t('quotes.editor.deviceSet.groupsUnread') : t('quotes.editor.deviceSet.sitesUnread')}
+          onRetry={pickerList.retry}
+        />
+      )}
       {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
       {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
       <p>{t('quotes.editor.deviceSet.typeLocked')}</p>
       {editable && line.contractLineType === 'per_device_group' && (
         <label className="block">{t('quotes.editor.deviceSet.groupLabel')}
-          <select value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
-            <option value="" />{groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}
+          <select disabled={groups.status !== 'ready'} value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
+            <option value="" />
+            {line.deviceGroupId && !groups.items.some((g) => g.id === line.deviceGroupId) && <option value={line.deviceGroupId}>{line.deviceGroupName ?? t('common:states.unknown')}</option>}
+            {groups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}
           </select>
         </label>
       )}
@@ -374,22 +401,25 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
       )}
       {editable && (line.contractLineType === 'per_device' || line.contractLineType === 'per_device_role') && (
         <label className="block">{t('quotes.editor.deviceSet.siteLabel')}
-          <select value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
-            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <select disabled={sites.status !== 'ready'} value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
+            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>
+            {/* The stored site stays readable when it is not in the list. */}
+            {line.siteId && !sites.items.some((s) => s.id === line.siteId) && <option value={line.siteId}>{line.siteName ?? t('common:states.unknown')}</option>}
+            {sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}
       {editable && (
-        <fieldset className="space-y-1 rounded border border-border/60 p-2" data-testid={`quote-line-device-set-allowance-${line.id}`}>
+        <fieldset id={`quote-line-device-set-allowance-${line.id}`} className="space-y-1 rounded border border-border/60 p-2" data-testid={`quote-line-device-set-allowance-${line.id}`}>
           {/* Group / action / field get three distinct strings — see the same
               block in QuoteBlockCard's create form (#4937). */}
           <legend className="sr-only">{t('quotes.editor.deviceSet.allowanceGroupLabel')}</legend>
           <label className="flex items-center gap-1"><input type="checkbox" checked={allowanceOn} onChange={(e) => {
             const next = e.target.checked; setAllowanceOn(next);
-            if (!next) void onEdit?.({ includedQuantity: null, overageMode: null, overageUnitPrice: null }, 'allowance');
+            if (!next) void saveAllowance({ includedQuantity: null, overageMode: null, overageUnitPrice: null });
           }} />{t('quotes.editor.deviceSet.allowanceToggle')}</label>
           {allowanceOn && <div className="flex flex-wrap items-end gap-2">
-            <label>{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={included} onChange={(e) => setIncluded(e.target.value)} className="ml-1 h-7 w-20 rounded border bg-background px-1 text-foreground" /></label>
+            <label>{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={included} onChange={(e) => { setIncluded(e.target.value); hold('allowance'); }} onBlur={leaveAllowance} className="ml-1 h-7 w-20 rounded border bg-background px-1 text-foreground" /></label>
             <fieldset className="space-y-1">
               <legend>{t('quotes.editor.deviceSet.overageModeLabel')}</legend>
               <div className="flex flex-wrap gap-3 text-foreground">
@@ -397,8 +427,8 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
                 <label className="inline-flex items-center gap-1"><input type="radio" name={`quote-line-overage-mode-${line.id}`} checked={mode === 'flag'} onChange={() => setMode('flag')} />{t('quotes.editor.deviceSet.overageFlag')}</label>
               </div>
             </fieldset>
-            {mode === 'bill' && <label>{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overagePrice} onChange={(e) => setOveragePrice(e.target.value)} className="ml-1 h-7 w-24 rounded border bg-background px-1 text-foreground" /></label>}
-            <button type="button" disabled={!/^[1-9]\d*$/.test(included) || (mode === 'bill' && !/^\d+(\.\d{1,2})?$/.test(overagePrice))} onClick={() => void onEdit?.({ includedQuantity: Number(included), overageMode: mode, overageUnitPrice: mode === 'bill' ? Number(overagePrice) : null }, 'allowance')} className="h-7 rounded border px-2 font-medium disabled:opacity-50">{t('common:actions.save')}</button>
+            {mode === 'bill' && <label>{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overagePrice} onChange={(e) => { setOveragePrice(e.target.value); hold('allowance'); }} onBlur={leaveAllowance} className="ml-1 h-7 w-24 rounded border bg-background px-1 text-foreground" /></label>}
+            <button type="button" disabled={!allowanceValid} onClick={() => void saveAllowance({ includedQuantity: Number(included), overageMode: mode, overageUnitPrice: mode === 'bill' ? Number(overagePrice) : null })} className="h-7 rounded border px-2 font-medium disabled:opacity-50">{t('common:actions.save')}</button>
           </div>}
         </fieldset>
       )}
@@ -427,6 +457,7 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   const [rec, setRec] = useState<QuoteLineRecurrence>('one_time');
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  useUnsavedForm(!busy && (hasText(name) || isTyped(qty, 1) || isTyped(price, 0)));
 
   const commit = async () => {
     if (!name.trim()) return; // nothing typed — Enter is a no-op, not an error
@@ -435,9 +466,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
       setError(t('quotes.editor.errors.quantityWholeGreaterThanZero'));
       return;
     }
-    const priceNum = price.trim() === '' ? 0 : Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      setError(t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (priceProblem) {
+      setError(priceProblem);
       return;
     }
     setError(null);
@@ -473,7 +504,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   // Width is sized off whichever string is actually on screen — the formatted
   // display ("$1,234.56") is longer than the raw decimal, so basing width on
   // the raw value alone would clip the currency symbol/separators once unfocused.
-  const ghostPriceDisplay = priceFocused || price.trim() === '' ? price : formatMoney(price, currency);
+  // A price that cannot be saved stays as typed: formatted, 10.005 would read $10.01.
+  const ghostPriceValid = moneyError(price, 'invalid', 'invalid') === null;
+  const ghostPriceDisplay = priceFocused || price.trim() === '' || !ghostPriceValid ? price : formatMoney(price, currency);
 
   return (
     <>
@@ -882,6 +915,13 @@ export function EditableLineRow({
     if (ok) flashSaved();
     return ok;
   }, [onEdit, line.id, flashSaved]);
+  // The same for what was typed: until it is saved, leaving the page would lose it.
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
+  const editTyped = async (body: LineUpdate, field: string, typed: string[] = [field]) => {
+    typed.forEach(release);
+    const ok = await edit(body, field);
+    if (!ok) typed.forEach(refuse);
+  };
 
   // Per-line product image: resolve an imageId from an uploaded file OR a pasted
   // URL (the server copies the bytes in — not a hotlink), then PATCH the line's
@@ -959,13 +999,12 @@ export function EditableLineRow({
   const priceDirty = Number(price) !== Number(line.unitPrice);
 
   // Effective qty/price for the optimistic Total/Tax and the rail draft. A blank
-  // or non-positive qty / negative price isn't an optimism input — it would flash
-  // the line to $0 while the user is mid-retype (and `commitQty` rejects qty ≤ 0
-  // anyway), so fall back to the persisted value until the field holds a real one.
+  // qty/price or one that cannot be saved (the commit functions refuse it) isn't an
+  // optimism input: the total stays the persisted one until the field holds a real one.
   const qtyNum = Number(qty);
-  const priceNum = Number(price);
-  const qtyValid = qty.trim() !== '' && Number.isFinite(qtyNum) && qtyNum > 0;
-  const priceValid = price.trim() !== '' && Number.isFinite(priceNum) && priceNum >= 0;
+  const qtyValid = qty.trim() !== '' && Number.isInteger(qtyNum) && qtyNum > 0;
+  const priceValid = price.trim() !== '' && moneyError(price, 'invalid', 'invalid') === null;
+  const costValid = moneyError(cost, 'invalid', 'invalid') === null;
   const effQty = qtyValid ? qty : line.quantity;
   const effPrice = priceValid ? price : line.unitPrice;
   const totalDiverged = Number(effQty) !== Number(line.quantity) || Number(effPrice) !== Number(line.unitPrice);
@@ -991,7 +1030,8 @@ export function EditableLineRow({
   const netCents = cost.trim() === ''
     ? null
     : toCents(computeLineTotal(effQty, effPrice, currency)) - toCents(computeLineTotal(effQty, cost, currency));
-  const costDirty = cost.trim() === '' ? line.unitCost !== null : Number(cost) !== Number(line.unitCost);
+  // "No cost known" is not a cost of 0, although both are 0 as numbers.
+  const costDirty = cost.trim() === '' ? line.unitCost !== null : line.unitCost === null || Number(cost) !== Number(line.unitCost);
   // Independent of `costDirty` (unsaved-vs-persisted): true whenever the FIELD
   // is currently empty, saved or not — drives the warning treatment (Task 2)
   // that flags a genuinely missing cost, as opposed to an in-flight edit.
@@ -1005,8 +1045,8 @@ export function EditableLineRow({
   // correct). Width is sized off these — the formatted form ("$1,234.56") is
   // longer than the raw decimal, so basing width on the raw value alone would
   // clip the currency symbol/separators once unfocused.
-  const priceDisplay = priceFocused || fieldErrors.price ? price : formatMoney(price, currency);
-  const costDisplay = costFocused || fieldErrors.cost ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
+  const priceDisplay = priceFocused || !priceValid ? price : formatMoney(price, currency);
+  const costDisplay = costFocused || !costValid ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
   const skuDirty = sku.trim() !== (line.sku ?? '');
   const partDirty = partNumber.trim() !== (line.partNumber ?? '');
   // #8232: product-like lines need a SKU or part number to reach the parts
@@ -1014,6 +1054,20 @@ export function EditableLineRow({
   // tech types, not after the save round-trip.
   const missingPartNumber = isUnorderableProductLine({ itemType: line.itemType, sku, partNumber, unitCost: cost });
   const partNumberHintId = `quote-line-partnumber-hint-${line.id}`;
+
+  const unsaved = ([
+    ['name', nameDirty, 'name', 'line.namePlaceholder'], ['desc', descDirty, 'desc', 'line.descriptionAria'],
+    ['qty', qtyDirty, 'qty', 'line.quantityAria'], ['price', priceDirty, 'price', 'table.unitPrice'], ['cost', costDirty, 'cost', 'line.cost'],
+    ['sku', skuDirty, 'sku', 'line.sku'], ['pn', partDirty, 'partnumber', 'line.partNumberAbbr'],
+  ] as const).filter(([field, dirty]) => dirty && isHeld(field));
+  const refusedField = unsaved.find(([field]) => isRefused(field));
+  useUnsavedForm(
+    unsaved.length > 0 || (isHeld('markup') && markupInput !== markupStr) || (imageUrlOpen && !imageBusy && hasText(imageUrlDraft)),
+    refusedField && {
+      name: lineFieldName(t, { name: name.trim() || line.name, description: line.description }, t(/* i18n-dynamic */ `quotes.editor.${refusedField[3]}`)),
+      fieldId: `quote-line-${refusedField[2]}-${line.id}`,
+    },
+  );
 
   // Per-line internal-band disclosure: collapsed (summary-only) by default,
   // component-local, never persisted. An unsaved cost/SKU/PN edit (or an inline
@@ -1075,7 +1129,7 @@ export function EditableLineRow({
       setName(line.name ?? '');
       return;
     }
-    void edit({ name: next || null }, 'name');
+    void editTyped({ name: next || null }, 'name');
   };
   const commitDesc = () => {
     const next = desc.trim();
@@ -1086,7 +1140,7 @@ export function EditableLineRow({
       setDesc(line.description ?? '');
       return;
     }
-    void edit({ description: next || null }, 'desc');
+    void editTyped({ description: next || null }, 'desc');
   };
   const commitQty = () => {
     const n = Number(qty);
@@ -1098,32 +1152,37 @@ export function EditableLineRow({
     // one (qtyValid), so nothing downstream computes from the bad input.
     if (!Number.isFinite(n) || n <= 0 || !Number.isInteger(n)) {
       setFieldError('qty', t('quotes.editor.errors.quantityWholeGreaterThanZero'));
+      refuse('qty');
       return;
     }
     setFieldError('qty', null);
-    void edit({ quantity: n }, 'qty');
+    void editTyped({ quantity: n }, 'qty');
   };
   const commitPrice = () => {
     const n = Number(price);
     priceEdited.current = false;
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); setFieldError('price', null); return; } // unchanged — silent
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('price', t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('price', problem);
+      refuse('price');
       return;
     }
     setFieldError('price', null);
-    void edit({ unitPrice: n }, 'price');
+    void editTyped({ unitPrice: n }, 'price');
   };
   const commitCost = () => {
     costEdited.current = false;
-    if (cost.trim() === '') { setFieldError('cost', null); if (line.unitCost !== null) void edit({ unitCost: null }, 'cost'); return; }
+    if (cost.trim() === '') { setFieldError('cost', null); if (line.unitCost !== null) void editTyped({ unitCost: null }, 'cost'); return; }
     const n = Number(cost);
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('cost', t('quotes.editor.errors.costZeroOrMore'));
+    const problem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('cost', problem);
+      refuse('cost');
       return;
     }
     setFieldError('cost', null);
-    if (n !== Number(line.unitCost)) void edit({ unitCost: n }, 'cost');
+    if (costDirty) void editTyped({ unitCost: n }, 'cost');
   };
   // "No cost" (Task B1): an explicit shortcut for labor/service lines that
   // genuinely have no cost basis — sets unitCost to a literal 0 through the
@@ -1136,21 +1195,21 @@ export function EditableLineRow({
     setFieldError('cost', null);
     if (checked) {
       setCost('0');
-      if (line.unitCost === null || Number(line.unitCost) !== 0) void edit({ unitCost: 0 }, 'cost');
+      if (line.unitCost === null || Number(line.unitCost) !== 0) void editTyped({ unitCost: 0 }, 'cost');
     } else {
       setCost('');
-      if (line.unitCost !== null) void edit({ unitCost: null }, 'cost');
+      if (line.unitCost !== null) void editTyped({ unitCost: null }, 'cost');
     }
   };
   const commitSku = () => {
     skuEdited.current = false;
     const next = sku.trim();
-    if (next !== (line.sku ?? '')) void edit({ sku: next || null }, 'sku');
+    if (next !== (line.sku ?? '')) void editTyped({ sku: next || null }, 'sku');
   };
   const commitPartNumber = () => {
     partEdited.current = false;
     const next = partNumber.trim();
-    if (next !== (line.partNumber ?? '')) void edit({ partNumber: next || null }, 'pn');
+    if (next !== (line.partNumber ?? '')) void editTyped({ partNumber: next || null }, 'pn');
   };
   // Editing markup% commits a new unit price derived from cost: price = cost·(1+m).
   const onMarkupCommit = (raw: string) => {
@@ -1162,7 +1221,7 @@ export function EditableLineRow({
     const nextPrice = priceFromMarkup(cost, m, currency);
     setPrice(nextPrice);
     priceEdited.current = false;
-    if (Number(nextPrice) !== Number(line.unitPrice)) void edit({ unitPrice: Number(nextPrice) }, 'price');
+    if (Number(nextPrice) !== Number(line.unitPrice)) void editTyped({ unitPrice: Number(nextPrice) }, 'price');
   };
 
   return (
@@ -1201,11 +1260,12 @@ export function EditableLineRow({
             : line.catalogItemId && <CatalogLineThumb catalogItemId={line.catalogItemId} />}
           <div className="w-full min-w-0 space-y-1">
             <input
+              id={`quote-line-name-${line.id}`}
               type="text"
               value={name}
               aria-label={t('quotes.editor.line.nameAria')}
               placeholder={t('quotes.editor.line.namePlaceholder')}
-              onChange={(e) => { setName(e.target.value); nameEdited.current = true; }}
+              onChange={(e) => { setName(e.target.value); nameEdited.current = true; hold('name'); }}
               onBlur={commitName}
               disabled={fieldBusy('name')}
               // Exposes the full value on hover when it overflows the input's width —
@@ -1222,10 +1282,11 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         {!line.contractLineType && <input
+          id={`quote-line-qty-${line.id}`}
           type="number" min="1" step="1"
           value={qty}
           aria-label={t('quotes.editor.line.quantityForAria', { item: rowLabelItem })}
-          onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; setFieldError('qty', null); }}
+          onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; hold('qty'); setFieldError('qty', null); }}
           onBlur={commitQty}
           disabled={fieldBusy('qty')}
           aria-invalid={fieldErrors.qty ? true : undefined}
@@ -1237,11 +1298,12 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         <input
+          id={`quote-line-price-${line.id}`}
           type="text" inputMode="decimal"
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
           onFocus={() => setPriceFocused(true)}
-          onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); priceEdited.current = true; setFieldError('price', null); }}
+          onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
           onBlur={() => { setPriceFocused(false); commitPrice(); }}
           disabled={fieldBusy('price')}
           aria-invalid={fieldErrors.price ? true : undefined}
@@ -1273,12 +1335,13 @@ export function EditableLineRow({
         </select>
       </td>
       <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
-        <span data-testid={`quote-line-total-${line.id}`}>{formatMoney(displayTotal, currency)}</span>
+        <span data-testid={`quote-line-total-${line.id}`} className={totalDiverged ? 'italic' : undefined}>{formatMoney(displayTotal, currency)}</span>
         {/* Cadence suffix only when the quote actually mixes cadences — on a
             uniform quote it's repetition (the recurrence select still shows it). */}
         {mixedCadence && rec !== 'one_time' && (
           <span className="text-xs text-muted-foreground">{rec === 'monthly' ? t('quotes.editor.units.perMonth') : t('quotes.editor.units.perYear')}</span>
         )}
+        {totalDiverged && <div className="text-xs font-normal text-warning-ink" data-testid={`quote-line-total-unsaved-${line.id}`}>{t('billingUi.unsaved')}</div>}
         <div className="text-xs font-normal text-muted-foreground" data-testid={`quote-line-tax-${line.id}`}>
           {displayTax !== null
             ? t('quotes.editor.table.taxSuffix', { amount: formatMoney(displayTax, currency) })
@@ -1466,10 +1529,11 @@ export function EditableLineRow({
           <>
             <textarea
               ref={descRef}
+              id={`quote-line-desc-${line.id}`}
               value={desc}
               aria-label={t('quotes.editor.line.descriptionAria')}
               placeholder={t('quotes.editor.line.descriptionOptional')}
-              onChange={(e) => { setDesc(e.target.value); descEdited.current = true; }}
+              onChange={(e) => { setDesc(e.target.value); descEdited.current = true; hold('desc'); }}
               onFocus={() => setDescFocused(true)}
               onBlur={() => { setDescFocused(false); commitDesc(); }}
               rows={2}
@@ -1557,7 +1621,7 @@ export function EditableLineRow({
                 const patch: { name?: string | null; description?: string | null } = {};
                 if (r.name !== null) { setName(r.name); nameEdited.current = false; patch.name = r.name || null; }
                 if (r.description !== null) { setDesc(r.description); descEdited.current = false; patch.description = r.description || null; }
-                if (Object.keys(patch).length) void edit(patch, 'polish');
+                if (Object.keys(patch).length) void editTyped(patch, 'polish', ['name' in patch ? 'name' : '', 'description' in patch ? 'desc' : ''].filter(Boolean));
               }}
             />
           )}
@@ -1655,9 +1719,10 @@ export function EditableLineRow({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-0.5 pt-1.5">
           <label className="flex items-center gap-1">{t('quotes.editor.line.sku')}
             <input
+              id={`quote-line-sku-${line.id}`}
               type="text"
               value={sku}
-              onChange={(e) => { setSku(e.target.value); skuEdited.current = true; }}
+              onChange={(e) => { setSku(e.target.value); skuEdited.current = true; hold('sku'); }}
               onBlur={commitSku}
               disabled={fieldBusy('sku')}
               title={t('quotes.editor.line.skuHelp')}
@@ -1670,9 +1735,10 @@ export function EditableLineRow({
           </label>
           <label className="flex items-center gap-1">{t('quotes.editor.line.partNumberAbbr')}
             <input
+              id={`quote-line-partnumber-${line.id}`}
               type="text"
               value={partNumber}
-              onChange={(e) => { setPartNumber(e.target.value); partEdited.current = true; }}
+              onChange={(e) => { setPartNumber(e.target.value); partEdited.current = true; hold('pn'); }}
               onBlur={commitPartNumber}
               disabled={fieldBusy('pn')}
               title={t('quotes.editor.line.partNumberHelp')}
@@ -1690,10 +1756,11 @@ export function EditableLineRow({
           <label className="flex items-center gap-1">{t('quotes.editor.line.cost')}
             <input
               ref={costInputRef}
+              id={`quote-line-cost-${line.id}`}
               type="text" inputMode="decimal"
               value={costDisplay}
               onFocus={() => setCostFocused(true)}
-              onChange={(e) => { setCost(filterMoneyChars(e.target.value)); costEdited.current = true; setFieldError('cost', null); }}
+              onChange={(e) => { setCost(filterMoneyChars(e.target.value)); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
               onBlur={() => { setCostFocused(false); commitCost(); }}
               disabled={fieldBusy('cost')}
               aria-invalid={fieldErrors.cost ? true : undefined}
@@ -1747,8 +1814,8 @@ export function EditableLineRow({
               type="text" inputMode="decimal"
               value={markupInput}
               onFocus={() => { markupFocused.current = true; }}
-              onChange={(e) => setMarkupInput(filterPercentChars(e.target.value))}
-              onBlur={(e) => { markupFocused.current = false; onMarkupCommit(e.target.value); }}
+              onChange={(e) => { setMarkupInput(filterPercentChars(e.target.value)); hold('markup'); }}
+              onBlur={(e) => { markupFocused.current = false; release('markup'); onMarkupCommit(e.target.value); }}
               disabled={fieldBusy('price') || cost.trim() === ''}
               // Tell keyboard/SR users WHY the field is disabled — sighted users can
               // see the empty cost field, AT users can't.

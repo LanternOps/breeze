@@ -388,3 +388,40 @@ describe('Drawer', () => {
     });
   });
 });
+
+describe('Drawer toast offset', () => {
+  const attr = () => document.documentElement.hasAttribute('data-toast-drawer');
+
+  it('stamps data-toast-drawer on <html> while open and clears it on close', () => {
+    const { rerender } = render(<Drawer open onClose={() => {}} title="A" dataTestId="a"><p>x</p></Drawer>);
+    expect(attr()).toBe(true);
+    rerender(<Drawer open={false} onClose={() => {}} title="A" dataTestId="a"><p>x</p></Drawer>);
+    expect(attr()).toBe(false);
+  });
+
+  it('is not set while closed', () => {
+    render(<Drawer open={false} onClose={() => {}} title="A"><p>x</p></Drawer>);
+    expect(attr()).toBe(false);
+  });
+
+  it('stays set while a second drawer is open, clears when the last closes', () => {
+    const two = (a: boolean, b: boolean) => (
+      <>
+        <Drawer open={a} onClose={() => {}} title="A" dataTestId="a"><p>x</p></Drawer>
+        <Drawer open={b} onClose={() => {}} title="B" dataTestId="b"><p>y</p></Drawer>
+      </>
+    );
+    const { rerender } = render(two(true, true));
+    rerender(two(false, true));
+    expect(attr()).toBe(true);
+    rerender(two(false, false));
+    expect(attr()).toBe(false);
+  });
+
+  it('clears on unmount while open', () => {
+    const { unmount } = render(<Drawer open onClose={() => {}} title="A"><p>x</p></Drawer>);
+    expect(attr()).toBe(true);
+    unmount();
+    expect(attr()).toBe(false);
+  });
+});

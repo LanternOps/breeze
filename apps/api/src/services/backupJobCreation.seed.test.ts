@@ -22,7 +22,10 @@ function fixture(overrides: object | null = {}, jobs: object[] = []) {
     insert: (table: unknown) => ({values: table === backupSeedSeries ? open : values}),
     update: () => ({set}),
     select: (fields?: object) => ({from: (table: unknown) => {
-      const seriesRows = !current ? [] : fields ? [{series: current, capability: 1, status: 'online'}] : [current];
+      // Creation reads the series nested beside other columns, dispatch reads its
+      // columns flat plus laterSeries. This series began without a complete base.
+      const seriesRows = !current ? [] : fields && 'series' in fields
+        ? [{series: current, capability: 1, status: 'online', laterSeries: false}] : [{...current, laterSeries: false}];
       const rows = table === backupSeedSeries ? seriesRows
         : table === backupJobs ? jobs : [{backupVersion: '0.110.0'}];
       const limit = () => rows;

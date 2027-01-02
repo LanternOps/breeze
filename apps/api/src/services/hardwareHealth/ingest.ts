@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and,eq,inArray } from 'drizzle-orm';
-import { deriveHardwareHealth,HARDWARE_STATES,worstHardwareHealth,type HardwareComponentType,type HardwareComponentReport,type HardwareHealthSnapshot,type HardwareHealth } from '@breeze/shared';
+import { deriveHardwareHealth,HARDWARE_STATES,worstHardwareHealth,type HardwareComponentType,type HardwareComponentReport,type HardwareHealthSnapshot,type HardwareHealth,type HardwareSource } from '@breeze/shared';
 import { db,withDbTransaction } from '../../db';
 import { deviceHardwareComponents,deviceHardwareEvents,deviceHardwareHealth,devices } from '../../db/schema';
 import { resolveAlertsForRemovedComponents } from './retire';
@@ -71,6 +71,45 @@ function staleKeysUnderRecoveredParent(rows:Map<string,ComponentRow>,live:Compon
  }
  return keys;
 }
+/** These tools read the same controllers; the agent runs one of them, and each has component keys of its own. */
+const SAME_CONTROLLER_TOOLS:readonly HardwareSource[]=['storcli','perccli','megacli','omreport'];
+/**
+ * The controllers of an unused tool that the answer of another one contains. A serial number
+ * decides when both tools name one. The rest match only by number, and only all of them: with
+ * fewer controllers left in the answer, nothing says which one is gone.
+ */
+function controllersInAnswer(old:ComponentRow[],answer:HardwareComponentReport[]):ComponentRow[]{
+ const serialOf=(c:{serial?:string|null})=>c.serial?.trim()||null;
+ const left=[...answer];
+ const matched:ComponentRow[]=[];const rest:ComponentRow[]=[];
+ for(const row of old){
+  const at=left.findIndex(c=>serialOf(c)!==null&&serialOf(c)===serialOf(row));
+  if(at<0){rest.push(row);continue;}
+  left.splice(at,1);matched.push(row);
+ }
+ const named=rest.filter(row=>serialOf(row)!==null).length;
+ return left.length>=rest.length&&left.filter(c=>serialOf(c)===null).length>=named?[...matched,...rest]:matched;
+}
+/**
+ * Rows of a tool of that family that is not used, once another one has answered in full
+ * and reports their controller. The others keep their rows: a fault that nobody reports as
+ * gone stays visible, even when that counts a controller twice.
+ */
+function rowsUnderAnotherTool(rows:ComponentRow[],snapshot:HardwareHealthSnapshot):ComponentRow[]{
+ const family=snapshot.sources.filter(s=>SAME_CONTROLLER_TOOLS.includes(s.source));
+ const answers=family.filter(s=>s.status==='ok'&&s.complete===true)
+  .map(s=>snapshot.components.filter(c=>c.componentType==='controller'&&c.source===s.source)).filter(answer=>answer.length>0);
+ const retired=new Set<ComponentRow>();
+ for(const {source} of family.filter(s=>s.status==='superseded'||s.status==='unavailable'))for(const answer of answers){
+  const live=rows.filter(r=>r.source===source&&!r.stale);
+  const controllers=live.filter(r=>r.componentType==='controller');
+  const found=controllersInAnswer(controllers,answer);
+  const isUnder=(r:ComponentRow,c:ComponentRow)=>r.componentKey===c.componentKey||r.componentKey.startsWith(`${c.componentKey}:`);
+  const all=controllers.length>0&&found.length===controllers.length;
+  for(const r of live)if(all||found.some(c=>isUnder(r,c)))retired.add(r);
+ }
+ return [...retired];
+}
 export function reduceSnapshot(previous:ComponentRow[],device:{id:string;orgId:string},snapshot:HardwareHealthSnapshot,receivedAt:Date){
  const sourceNames=new Set<string>();
  snapshot.sources.forEach((s,i)=>{if(sourceNames.has(s.source))throw new InvalidHardwareSnapshotError(`sources.${i}.source`);sourceNames.add(s.source);});
@@ -87,18 +126,19 @@ export function reduceSnapshot(previous:ComponentRow[],device:{id:string;orgId:s
   const change=componentChange(rows.get(report.componentKey),report,device,snapshot,receivedAt);
   rows.set(report.componentKey,change.row);upserts.set(report.componentKey,change.row);events.push(...change.events);
  };
+ const markStale=(old:ComponentRow)=>{
+  if(old.componentType==='collector'||old.stale)return;
+  const row={...old,stale:true,staleSince:receivedAt,updatedAt:receivedAt};
+  rows.set(row.componentKey,row);upserts.set(row.componentKey,row);
+  events.push({deviceId:device.id,orgId:device.orgId,componentKey:row.componentKey,componentType:row.componentType,eventType:'stale',fromHealth:row.health,toHealth:row.health,fromState:row.state,toState:row.state,detail:{},snapshotId:snapshot.snapshotId,occurredAt:new Date(snapshot.collectedAt),createdAt:receivedAt});
+ };
  for(const source of snapshot.sources){
   if(source.status==='ok'){
    const reports=snapshot.components.filter(c=>c.source===source.source);
    for(const report of reports)apply(report);
    if(source.complete===true){
     const seen=new Set(reports.map(r=>r.componentKey));
-    for(const old of rows.values()){
-     if(old.source!==source.source||old.componentType==='collector'||old.stale||seen.has(old.componentKey))continue;
-     const row={...old,stale:true,staleSince:receivedAt,updatedAt:receivedAt};
-     rows.set(row.componentKey,row);upserts.set(row.componentKey,row);
-     events.push({deviceId:device.id,orgId:device.orgId,componentKey:row.componentKey,componentType:row.componentType,eventType:'stale',fromHealth:row.health,toHealth:row.health,fromState:row.state,toState:row.state,detail:{},snapshotId:snapshot.snapshotId,occurredAt:new Date(snapshot.collectedAt),createdAt:receivedAt});
-    }
+    for(const old of rows.values())if(old.source===source.source&&!seen.has(old.componentKey))markStale(old);
    }
   }
   const collectorKey=`collector:${source.source}`;
@@ -109,6 +149,7 @@ export function reduceSnapshot(previous:ComponentRow[],device:{id:string;orgId:s
    deletedKeys.push(collectorKey);upserts.delete(collectorKey);
   }
  }
+ for(const old of rowsUnderAnotherTool([...rows.values()],snapshot))markStale(old);
  const live=[...rows.values()].filter(r=>!r.stale);
  const hardware=live.filter(r=>r.componentType!=='collector'&&r.componentType!=='bmc');
  const collectors=live.filter(r=>r.componentType==='collector');

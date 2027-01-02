@@ -2,4 +2,4 @@
 
 package hwhealth
 
-func wellKnownDirs() []string { return nil }
+func wellKnownDirs([]string) []string { return nil }

@@ -20,23 +20,11 @@
  * backfill is needed — the next scan corrects each device.
  */
 
-/**
- * Display names the Breeze agent installer registers, lowercased.
- *
- * These are the MSI `ProductName` literals (see `agent/installer/build-msi.ps1`:
- * `$hostedProductName` / `$selfHostProductName`). Matching is exact on the
- * normalized name — a substring match would also capture unrelated products
- * that merely mention Breeze, and mislabel their versions with ours.
- */
-const BREEZE_AGENT_PRODUCT_NAMES = new Set([
-  'breeze agent',
-  'breeze agent (self-hosted)',
-]);
+// The Breeze agent's installer display names live with the other protected
+// titles (services/softwareProtectedTitles.ts), which the command queue reads.
+import { isBreezeAgentProductName } from '../../services/softwareProtectedTitles';
 
-/** True when a reported software name is the Breeze agent's own installer entry. */
-export function isBreezeAgentProductName(name: string): boolean {
-  return BREEZE_AGENT_PRODUCT_NAMES.has(name.trim().toLowerCase());
-}
+export { isBreezeAgentProductName };
 
 /**
  * Placeholder `devices.agent_version` written at provisioning, before the

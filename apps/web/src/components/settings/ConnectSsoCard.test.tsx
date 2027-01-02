@@ -97,6 +97,19 @@ describe('ConnectSsoCard (#2183)', () => {
     expect(await screen.findByText(/different email/i)).toBeInTheDocument();
   });
 
+  it.each(['ssoLinked=1', 'ssoLinkError=email_mismatch'])('takes the result out of the address, so a reload does not repeat it (%s)', async (result) => {
+    setLocation(`?${result}&keep=1`);
+    const replace = vi.spyOn(window.history, 'replaceState');
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+
+    render(<ConnectSsoCard />);
+
+    expect(await screen.findByText(/connected|different email/i)).toBeInTheDocument();
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace.mock.calls[0]![2]).toMatch(/\?keep=1$/);
+    replace.mockRestore();
+  });
+
   it('shows an error banner for ?ssoLinkError=identity_in_use', async () => {
     setLocation('?ssoLinkError=identity_in_use');
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ data: [] }));

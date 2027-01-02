@@ -9,6 +9,7 @@ const OPEN: RemoteAccessSettings = {
   remoteTools: true,
   clipboardHostToViewer: true,
   clipboardViewerToHost: true,
+  blankWallpaper: true,
   enableProxy: true,
   defaultAllowedPorts: [80, 443, 8080],
   autoEnableProxy: true,
@@ -45,6 +46,11 @@ describe('stricterRemoteAccessSettings', () => {
       expect(stricterRemoteAccessSettings({ ...OPEN, [key]: false }, OPEN)[key]).toBe(false);
       expect(stricterRemoteAccessSettings(OPEN, OPEN)[key]).toBe(true);
     }
+  });
+
+  it('leaves the wallpaper choice to the winning policy', () => {
+    expect(stricterRemoteAccessSettings({ ...OPEN, blankWallpaper: false }, OPEN).blankWallpaper).toBe(false);
+    expect(stricterRemoteAccessSettings(OPEN, { ...OPEN, blankWallpaper: false }).blankWallpaper).toBe(true);
   });
 
   it('takes the smaller limits and only the ports both allow', () => {

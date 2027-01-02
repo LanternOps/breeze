@@ -238,6 +238,15 @@ export function draftFrom(
   };
 }
 
+/** Whether the operator changed the draft. The order of a list is no change,
+ *  so taking a choice back leaves nothing to warn about. */
+export function draftChanged(initial: Draft, draft: Draft): boolean {
+  const text = (d: Draft) =>
+    JSON.stringify({ ...d, offeringIdTouched: false, toolAllowlist: d.toolAllowlist.split('\n') }, (_key, value: unknown) =>
+      Array.isArray(value) ? [...value].sort() : value);
+  return text(initial) !== text(draft);
+}
+
 /**
  * #13236 W2: the value a save sends as
  * `toolCapabilitiesChosen` — the draft's live chosen set, which changes only
