@@ -303,7 +303,8 @@
     },
     "manage": "Verwalten",
     "setUp": "Einrichten",
-    "policy": "Richtlinie",
+    "editPolicy": "Richtlinie bearbeiten",
+    "viewPolicy": "Richtlinie anzeigen",
     "unmap": "Zuordnung aufheben",
     "noOrganizations": "Keine Organisationen",
     "removeMapping": {

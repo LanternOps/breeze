@@ -303,7 +303,8 @@
     },
     "manage": "Manage",
     "setUp": "Set up",
-    "policy": "Policy",
+    "editPolicy": "Edit policy",
+    "viewPolicy": "View policy",
     "unmap": "Unmap",
     "noOrganizations": "No organizations",
     "removeMapping": {
