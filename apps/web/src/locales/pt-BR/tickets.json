@@ -722,7 +722,13 @@
       "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi movido. Ele é carregado novamente.",
       "blockedCurrency": "Este chamado tem {{timeCount}} registros de tempo não faturados e {{partCount}} peças não faturadas precificados em {{sourceCurrency}}, mas {{targetOrg}} fatura em {{targetCurrency}}. Fature-os primeiro ou mova mesmo assim: os valores permanecem em {{sourceCurrency}} e só podem ser faturados em um rascunho em {{sourceCurrency}}.",
       "acceptCurrency": "Entendo que esses valores permanecem em {{sourceCurrency}} e não são convertidos.",
-      "moveAnyway": "Mover mesmo assim"
+      "moveAnyway": "Mover mesmo assim",
+      "loses": "Ao ser movido, este chamado perde:",
+      "losesDevice": "O dispositivo {{device}}",
+      "losesDeviceUnnamed": "O dispositivo vinculado",
+      "losesContact": "O contato do solicitante. O nome e o e-mail permanecem no chamado.",
+      "losesLinks": "Vínculos com chamados relacionados: {{count}}",
+      "losesLinksUnknown": "Vínculos com chamados relacionados, se houver"
     },
     "merge": {
       "open": "Mesclar com…",

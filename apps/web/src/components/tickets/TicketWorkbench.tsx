@@ -1131,10 +1131,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       <TicketMoveOrgDialog
         open={moveOrgOpen && canMove}
         onClose={() => setMoveOrgOpen(false)}
-        ticketId={ticket.id}
-        currentOrgId={ticket.orgId}
+        ticket={ticket}
         orgs={orgs}
-        onMoved={() => void load({ background: true })}
+        onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (
         <MergeTicketDialog

@@ -749,3 +749,58 @@ describe('canned responses that cannot be loaded', () => {
     expect(screen.queryByTestId('canned-picker-button')).toBeNull();
   });
 });
+
+describe('moving the ticket to another organization', () => {
+  const orgs = json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] });
+  const LINKED = makeTicket({ deviceId: 'd-1', deviceHostname: 'PRN-01', requesterContactId: 'c-1' });
+  const open = async () => {
+    fireEvent.click(await screen.findByTestId('ticket-workbench-more'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org'));
+    return screen.findByTestId('ticket-workbench-move-org-form');
+  };
+  const route = (ticket: ReturnType<typeof makeTicket>, links: () => Response) => api((url, init) => {
+    if (reads(url, init)) return json({ data: ticket });
+    if (url.startsWith('/orgs/organizations')) return orgs;
+    return url === '/tickets/tk-1/links' ? links() : undefined;
+  });
+
+  it('names what is lost', async () => {
+    route(LINKED, () => json({ data: [{ id: 'k-1' }, { id: 'k-2' }] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    expect(within(form).getByTestId('ticket-move-loses-device')).toHaveTextContent('PRN-01');
+    expect(within(form).getByTestId('ticket-move-loses-contact')).toHaveTextContent("The requester's contact. Their name and email stay on the ticket.");
+    await waitFor(() => expect(within(form).getByTestId('ticket-move-loses-links')).toHaveTextContent('Links to related tickets: 2'));
+    expect(within(form).getByTestId('ticket-workbench-move-org-select')).toHaveAccessibleDescription(/PRN-01/);
+  });
+
+  it('a ticket with nothing to lose: no list', async () => {
+    route(makeTicket(), () => json({ data: [] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    await waitFor(() => expect(within(form).queryByTestId('ticket-move-loses')).toBeNull());
+  });
+
+  it('links that cannot be counted are still named', async () => {
+    route(makeTicket(), () => json({}, 500));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    await act(async () => {});
+    expect(within(form).getByTestId('ticket-move-loses-links')).toHaveTextContent('Links to related tickets, if it has any');
+    expect(within(form).queryByTestId('ticket-move-loses-device')).toBeNull();
+  });
+
+  it.each([['moved', () => json({ data: {} })], ['not known whether it moved', () => Promise.reject(new TypeError('Failed to fetch'))]])('%s: the list is told', async (_name, answer) => {
+    const onChanged = vi.fn();
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: LINKED });
+      if (url.startsWith('/orgs/organizations')) return orgs;
+      return url === '/tickets/tk-1/move-org' ? answer() : undefined;
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} onChanged={onChanged} />);
+    await open();
+    fireEvent.change(screen.getByTestId('ticket-workbench-move-org-select'), { target: { value: 'org-2' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+});

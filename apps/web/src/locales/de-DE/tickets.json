@@ -722,7 +722,13 @@
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket verschoben wurde. Es wird neu geladen.",
       "blockedCurrency": "Dieses Ticket hat {{timeCount}} nicht abgerechnete Zeiteinträge und {{partCount}} nicht abgerechnete Teile in {{sourceCurrency}}, aber {{targetOrg}} rechnet in {{targetCurrency}} ab. Rechnen Sie sie zuerst ab oder verschieben Sie trotzdem — die Beträge bleiben in {{sourceCurrency}} und können nur auf einem Entwurf in {{sourceCurrency}} in Rechnung gestellt werden.",
       "acceptCurrency": "Ich verstehe, dass diese Beträge in {{sourceCurrency}} bleiben und nicht umgerechnet werden.",
-      "moveAnyway": "Trotzdem verschieben"
+      "moveAnyway": "Trotzdem verschieben",
+      "loses": "Beim Verschieben verliert dieses Ticket:",
+      "losesDevice": "Das Gerät {{device}}",
+      "losesDeviceUnnamed": "Das verknüpfte Gerät",
+      "losesContact": "Den Kontakt des Antragstellers. Name und E-Mail-Adresse bleiben im Ticket.",
+      "losesLinks": "Verknüpfungen mit anderen Tickets: {{count}}",
+      "losesLinksUnknown": "Verknüpfungen mit anderen Tickets, falls vorhanden"
     },
     "merge": {
       "open": "Zusammenführen mit …",

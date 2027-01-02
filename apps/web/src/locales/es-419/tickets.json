@@ -722,7 +722,13 @@
       "notKnown": "No llegó respuesta, así que no se sabe si el ticket se movió. Se vuelve a cargar.",
       "blockedCurrency": "Este ticket tiene {{timeCount}} entradas de tiempo sin facturar y {{partCount}} partes sin facturar valoradas en {{sourceCurrency}}, pero {{targetOrg}} factura en {{targetCurrency}}. Factúralas primero o mueve de todos modos: los montos permanecen en {{sourceCurrency}} y solo pueden facturarse en un borrador en {{sourceCurrency}}.",
       "acceptCurrency": "Entiendo que estos montos permanecen en {{sourceCurrency}} y no se convierten.",
-      "moveAnyway": "Mover de todos modos"
+      "moveAnyway": "Mover de todos modos",
+      "loses": "Al moverlo, este ticket pierde:",
+      "losesDevice": "El dispositivo {{device}}",
+      "losesDeviceUnnamed": "El dispositivo vinculado",
+      "losesContact": "El contacto del solicitante. Su nombre y correo electrónico permanecen en el ticket.",
+      "losesLinks": "Vínculos con tickets relacionados: {{count}}",
+      "losesLinksUnknown": "Vínculos con tickets relacionados, si los tiene"
     },
     "merge": {
       "open": "Fusionar con…",

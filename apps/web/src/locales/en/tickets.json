@@ -722,7 +722,13 @@
       "notKnown": "No answer came back, so it is not known whether the ticket moved. It is read again.",
       "blockedCurrency": "This ticket has {{timeCount}} unbilled time entries and {{partCount}} unbilled parts priced in {{sourceCurrency}}, but {{targetOrg}} bills in {{targetCurrency}}. Bill them first, or move anyway — the amounts stay in {{sourceCurrency}} and can only be invoiced on a {{sourceCurrency}} draft.",
       "acceptCurrency": "I understand these amounts stay in {{sourceCurrency}} and are not converted.",
-      "moveAnyway": "Move anyway"
+      "moveAnyway": "Move anyway",
+      "loses": "The move removes from this ticket:",
+      "losesDevice": "The device {{device}}",
+      "losesDeviceUnnamed": "The linked device",
+      "losesContact": "The requester's contact. Their name and email stay on the ticket.",
+      "losesLinks": "Links to related tickets: {{count}}",
+      "losesLinksUnknown": "Links to related tickets, if it has any"
     },
     "merge": {
       "open": "Merge into…",
