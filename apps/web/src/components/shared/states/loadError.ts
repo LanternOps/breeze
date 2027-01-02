@@ -8,6 +8,8 @@ export interface LoadError {
   kind: LoadFailureKind;
   /** The server's own message, when it sent one. */
   message?: string;
+  /** Of a refusal: the server's code for it. The app has its own sentence for some (`errors:`). */
+  code?: string;
   /**
    * False when the same request would fail again: the page then offers no Retry.
    * A refused record page offers one all the same (`RecordState`): access can come back.
@@ -30,7 +32,12 @@ function isLoadError(value: unknown): value is LoadError {
 export function loadErrorFromStatus(status: number, body?: unknown): LoadError | null {
   if (status === 401) return null;
   const message = extractApiError(body, '');
-  return { ...classify(status, body), ...(message ? { message } : {}) };
+  const code = status === 403 ? (body as { code?: unknown } | null | undefined)?.code : undefined;
+  return {
+    ...classify(status, body),
+    ...(message ? { message } : {}),
+    ...(typeof code === 'string' && code ? { code } : {}),
+  };
 }
 
 /**

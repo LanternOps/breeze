@@ -126,7 +126,7 @@ export default function MonitorConversionAdmin() {
     whole: true,
     matches,
     loading,
-    error: data === null && error ? (error.kind === 'forbidden' ? { ...error, message: t('monitorConversion.unauthorized') } : error) : null,
+    error: data === null && error ? (error.kind === 'forbidden' ? { kind: 'forbidden', message: t('monitorConversion.unauthorized') } : error) : null,
     onRetry: reload,
   };
 
