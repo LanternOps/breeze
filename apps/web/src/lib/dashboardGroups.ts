@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ERROR_CODES, MAX_DASHBOARD_GROUPS, type DashboardGroup } from '@breeze/shared';
 import { showToast } from '../components/shared/Toast';
+import { withRequestLimit } from '../hooks/requestLimit';
 import { fetchWithAuth } from '../stores/auth';
 import { HttpError, throwIfNotOk } from './httpError';
 import { i18n } from './i18n';
@@ -10,7 +11,8 @@ export const DASHBOARD_GROUPS_PATH = '/users/me/preferences/dashboard-groups';
 
 /** Resolves the groups shown on the dashboard; throws an HttpError on a non-OK answer. */
 export async function loadDashboardGroups(signal?: AbortSignal): Promise<DashboardGroup[]> {
-  const res = throwIfNotOk(await fetchWithAuth(DASHBOARD_GROUPS_PATH, { signal }));
+  const ask = (own?: AbortSignal) => fetchWithAuth(DASHBOARD_GROUPS_PATH, { signal: own });
+  const res = throwIfNotOk(await (signal ? withRequestLimit(signal, ask) : ask()));
   const body = (await res.json()) as { data?: DashboardGroup[] };
   return Array.isArray(body.data) ? body.data : [];
 }

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListLoadError, ListQueryState, Page } from './types';
-import { useListData } from './useListData';
+import { LIST_READ_LIMIT_MS, QUERY_DEBOUNCE_MS, useListData } from './useListData';
 
 interface Call { resolve(page: Page<string>): void; reject(err: unknown): void }
 
@@ -14,7 +14,10 @@ function start() {
   const source = {
     kind: 'server' as const,
     toServerQuery: (state: ListQueryState) => state,
-    load: () => new Promise<Page<string>>((resolve, reject) => { calls.push({ resolve, reject }); }),
+    load: (_query: ListQueryState, signal: AbortSignal) => new Promise<Page<string>>((resolve, reject) => {
+      calls.push({ resolve, reject });
+      signal.addEventListener('abort', () => reject(signal.reason));
+    }),
   };
   const hook = renderHook(
     ({ refreshToken, state, dataKey }) => useListData<string, ListQueryState>({ source, state, columns: [], dataKey, enabled: true, refreshToken }),
@@ -127,5 +130,33 @@ describe('useListData: a quiet re-read that fails', () => {
     await fail(calls[1]!, REFUSAL);
     await answer(calls[2]!, ['williams']);
     expect(data()).toMatchObject({ rows: ['williams'], error: null, stale: null });
+  });
+});
+
+describe('useListData: a read without an answer', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('fails after a minute, and Retry asks again', async () => {
+    const list = start();
+    await pass(LIST_READ_LIMIT_MS - 1);
+    expect(list.data()).toMatchObject({ loading: true, error: null });
+    await pass(1);
+    expect(list.data()).toMatchObject({ loading: false, error: { kind: 'timeout' } });
+    act(() => { list.data().retry(); });
+    await pass(QUERY_DEBOUNCE_MS);
+    expect(list.calls).toHaveLength(2);
+    await answer(list.calls[1]!, ['conference']);
+    expect(list.data()).toMatchObject({ rows: ['conference'], error: null });
+  });
+
+  it('keeps the rows when it is a quiet re-read, and says they may be old', async () => {
+    const list = start();
+    await answer(list.calls[0]!, ['conference']);
+    list.readAgain();
+    await pass(LIST_READ_LIMIT_MS);
+    expect(list.data()).toMatchObject({ rows: ['conference'], error: null });
+    expect(list.data().stale).not.toBeNull();
   });
 });

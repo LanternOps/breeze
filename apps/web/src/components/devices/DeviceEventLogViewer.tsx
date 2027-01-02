@@ -87,16 +87,13 @@ const NOTHING_READ: ActivityPage = {
   timezone: undefined,
 };
 
-/** `fetchWithAuth` has a limit of its own only for a caller without a signal. */
-const READ_LIMIT_MS = 30_000;
-
 async function readActivities(url: string, signal: AbortSignal): Promise<ActivityPage> {
   const json = await readBody<{
     data?: ActivityEntry[];
     pagination?: ActivityPage["pagination"];
     timezone?: string;
     siteTimezone?: string;
-  } | null>(await fetchWithAuth(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }));
+  } | null>(await fetchWithAuth(url, { signal }));
   return {
     activities: json?.data ?? [],
     pagination: json?.pagination ?? NOTHING_READ.pagination,
