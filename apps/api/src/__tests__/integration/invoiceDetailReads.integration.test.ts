@@ -7,6 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
+vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../services/contractEvents', () => ({ emitContractEvent: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mockResolvedValue(undefined) }));
+
 const who = vi.hoisted(() => ({ auth: null as unknown, failTaxRead: false }));
 vi.mock('../../middleware/auth', async (original) => ({
   ...await original<object>(),
@@ -26,10 +30,13 @@ vi.mock('../../services/taxRateResolver', async (original) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { accountingConnections, accountingEntityMappings, contractBillingPeriods, contracts } from '../../db/schema';
+import { accountingConnections, accountingEntityMappings, contractBillingPeriods, contractHourPeriods, contracts, invoices } from '../../db/schema';
 import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { invoiceCrudRoutes } from '../../routes/invoices/invoices';
-import { addManualLine, createManualInvoice, issueInvoice, voidInvoice } from '../../services/invoiceService';
+import { runHourBlockCloseOutSweep } from '../../services/contractHourBlockClose';
+import { generateDueInvoice } from '../../services/contractService';
+import { addManualLine, createManualInvoice, deleteDraftInvoice, issueInvoice, voidInvoice } from '../../services/invoiceService';
+import { entryState, seedBlockFixture, seedEntry } from './hourBlockFixtures';
 import { seedGateOrg, type GateOrgFixture } from './multiCurrencyWave6GateFixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -94,5 +101,46 @@ describe('GET /invoices/:id', () => {
     await sys(() => issueInvoice(id, f.actor));
     const again = (await sys(() => voidInvoice(id, 'x', { reissue: true }, f.actor))).invoice.id;
     expect(await billsPeriod(again)).toBe(true);
+  });
+
+  // The block ended: the sweep records its invoice in contract_hour_periods alone.
+  describe.each(['USD', 'JPY'])('the overage of a block of hours (%s)', (currency) => {
+    const asOf = new Date('2026-08-02T06:00:00Z');
+    async function overage() {
+      const f = await seedBlockFixture({ timing: 'advance', nextBillingAt: '2026-07-01', endDate: '2026-08-01', currency });
+      await sys(() => generateDueInvoice(f.contractId, new Date('2026-07-01T06:00:00Z')));
+      const entry = await seedEntry(f, { minutes: 720, endedAt: '2026-07-25T12:00:00Z' }); // 2 h over, at 150.00
+      expect(await runHourBlockCloseOutSweep(asOf)).toMatchObject({ closes: 1, errors: 0 });
+      const [period] = await sys(() => db.select().from(contractHourPeriods).where(eq(contractHourPeriods.contractId, f.contractId)));
+      const id = period!.overageInvoiceId!;
+      expect(await sys(() => db.select().from(contractBillingPeriods).where(eq(contractBillingPeriods.invoiceId, id)))).toEqual([]);
+      who.auth = authOf(f as never);
+      const read = async (of: string) => (await (await app.request(`/${of}`)).json()).data;
+      /** Nothing bills the two hours once more: no new invoice, and the entry stays with the block. */
+      const neverAgain = async () => {
+        const count = async () => (await sys(() => db.select({ id: invoices.id }).from(invoices).where(eq(invoices.orgId, f.orgId)))).length;
+        const before = await count();
+        expect(await runHourBlockCloseOutSweep(new Date('2026-08-03T06:00:00Z'))).toMatchObject({ closes: 0 });
+        expect(await count()).toBe(before);
+        expect(await entryState(entry)).toMatchObject({ billingStatus: 'contract' });
+      };
+      return { f, id, read, neverAgain };
+    }
+
+    runDb('its draft claims the period, and deleting it does not release the hours', async () => {
+      const { f, id, read, neverAgain } = await overage();
+      expect(await read(id)).toMatchObject({ invoice: { status: 'draft', subtotal: '300.00', total: '330.00' }, source: { billsPeriod: true } });
+      await sys(() => deleteDraftInvoice(id, f.actor));
+      await neverAgain();
+    });
+
+    runDb('issued, it claims the period too; a void does not release the hours, a reissue keeps the claim', async () => {
+      const { f, id, read, neverAgain } = await overage();
+      await sys(() => issueInvoice(id, f.actor));
+      expect(await read(id)).toMatchObject({ invoice: { status: 'sent', total: '330.00' }, source: { billsPeriod: true } });
+      const again = (await sys(() => voidInvoice(id, 'x', { reissue: true }, f.actor))).invoice.id;
+      expect(await read(again)).toMatchObject({ invoice: { total: '330.00' }, source: { billsPeriod: true } });
+      await neverAgain();
+    });
   });
 });

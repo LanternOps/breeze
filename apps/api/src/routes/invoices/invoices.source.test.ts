@@ -80,8 +80,8 @@ describe('GET /invoices/:id source', () => {
     h.permissions = [];
     h.wheres = [];
     expect(await source()).toEqual({ contracts: [], quote: null, fromQuote: false, ...NOT_REISSUED });
-    // Only whether there is a quote or a billed period at all: the questions before voiding and deleting need that to say what voiding releases.
-    expect(h.wheres).toHaveLength(2);
+    // Only whether there is a quote or a billed period (of the contract or of its block of hours) at all: the questions before voiding and deleting need that to say what voiding releases.
+    expect(h.wheres).toHaveLength(3);
     h.queued = [[{ id: 'period' }], [{ id: 'q1' }]];
     expect(await source()).toEqual({ contracts: [], quote: null, fromQuote: true, ...NOT_REISSUED, billsPeriod: true });
   });

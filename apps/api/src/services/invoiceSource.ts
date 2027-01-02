@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { contractBillingPeriods, contracts, invoiceLines, invoices, quotes } from '../db/schema';
+import { contractBillingPeriods, contractHourPeriods, contracts, invoiceLines, invoices, quotes } from '../db/schema';
 
 type InvoiceRow = typeof invoices.$inferSelect;
 /** The ambient handle or a transaction that holds the invoice row. */
@@ -86,13 +86,28 @@ export interface InvoiceSource {
   quote: { id: string; quoteNumber: string | null } | null;
   /** Says that a quote is behind it, also to a reader who may not open that quote. */
   fromQuote: boolean;
-  /** A contract's billing period is claimed by it, directly or through the reissue: a contract line alone does not say so. */
+  /** A contract's billing period, or the overage of a block of hours, is claimed by it, directly or through the reissue: a contract line alone does not say so. */
   billsPeriod: boolean;
   /** The void invoice that this one was reissued from, and the one that replaced it. */
   replaces: ReissuedInvoice | null;
   replacedBy: ReissuedInvoice | null;
 }
 export interface ReissuedInvoice { id: string; invoiceNumber: string | null }
+
+/**
+ * Is a period recorded as billed by one of these invoices? A billing run records
+ * its invoice with the period. The hours over a block that ended are recorded
+ * only with the period of the block (contractHourBlockClose.ts). Neither is
+ * released by a void or a delete.
+ */
+async function claimsPeriod(orgId: string, chain: string[]): Promise<boolean> {
+  const [period] = await db.select({ id: contractBillingPeriods.id }).from(contractBillingPeriods)
+    .where(and(inArray(contractBillingPeriods.invoiceId, chain), eq(contractBillingPeriods.orgId, orgId))).limit(1);
+  if (period) return true;
+  const [hours] = await db.select({ id: contractHourPeriods.id }).from(contractHourPeriods)
+    .where(and(inArray(contractHourPeriods.overageInvoiceId, chain), eq(contractHourPeriods.orgId, orgId))).limit(1);
+  return !!hours;
+}
 
 /**
  * The contracts that an invoice bills and the quote that was converted to it.
@@ -134,9 +149,7 @@ export async function readInvoiceSource(
       .limit(1);
     from.quote = quote ?? null;
   }
-  const [period] = await db.select({ id: contractBillingPeriods.id }).from(contractBillingPeriods)
-    .where(and(inArray(contractBillingPeriods.invoiceId, chain), eq(contractBillingPeriods.orgId, invoice.orgId))).limit(1);
-  from.billsPeriod = !!period;
+  from.billsPeriod = await claimsPeriod(invoice.orgId, chain);
   from.fromQuote = !!from.quote || await cameFromQuote(db, invoice, chain);
   return from;
 }
