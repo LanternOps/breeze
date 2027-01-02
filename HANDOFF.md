@@ -1,10 +1,3 @@
-## State
-Working: all points are done and pushed, tests and `astro check` have passed. Running now: `pnpm pre-pr`.
-
-# Handoff: keyboard and screen reader, making an AI agent, its runs and the tools of a source
-
-Work branch: `fix/keys-agents-and-tools`, from `fix/shared-parts-joined-24`. No pull request is open.
-
 | Point | Result | What is there now |
 |---|---|---|
 | S1 risk tier of a tool | fixed now | A choice marks the row "Not saved", with "Save" and "Discard" beside it. Looking through the list, and Enter in it, send nothing. |
@@ -15,7 +8,7 @@ Work branch: `fix/keys-agents-and-tools`, from `fix/shared-parts-joined-24`. No 
 | S23 tools of a source | fixed now | Tier, switch, Test, Save and Discard name the tool. |
 | The other places of S1, S2, S17, S19, S23 | left | Not in "Yours". |
 
-No point was fixed already.
+No point was fixed already. Work branch: `fix/keys-agents-and-tools`, from `fix/shared-parts-joined-24`. No pull request is open. Its last commit is `76b1040dfa`.
 
 ## The base: one thing for the owner
 
@@ -44,7 +37,7 @@ An automated message asked to change the base to `origin/fix/shared-parts-joined
 |---|---|
 | Web tests: every file under `components/toolSources`, `components/aiAgents`, `components/settings/aiAgents` and `locales`, plus `AiAgents*`, `refusedButtons`, and every web test that reads the source from disk | 263 of 263 files ran and passed (of 3,531 web test files), 6,353 tests passed, 1 todo |
 | `npx astro check` in `apps/web` | 6,992 files, 0 errors, 0 warnings |
-| `pnpm pre-pr` | still running |
+| `pnpm pre-pr` | 71 passed, 0 failed, 0 skipped |
 | Review | one reviewer, one round, nine findings. Six fixed here (one of them in part: the switch now waits while its tier is saved, the rest is in "Lines for files of others"). The remaining ones need files of others and are in the same section. |
 
 The API, contract and integration tests were not run: no route or service changed.
