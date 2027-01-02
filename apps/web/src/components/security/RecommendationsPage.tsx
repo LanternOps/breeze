@@ -550,7 +550,7 @@ export default function RecommendationsPage() {
           pageSize={PAGE_SIZE}
           total={total}
           pageRowCount={recs.length}
-          // A page that could not be read has no rows to give a range of.
+          // As in every list, the range is the one of the page asked for; one that could not be read has none.
           rowsShown={data !== null || loading}
           onPageChange={goToPage}
           onPageSizeChange={() => {}}

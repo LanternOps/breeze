@@ -159,6 +159,9 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
             data-testid="rule-test-file"
             disabled={sandboxUnavailable}
             onChange={(e) => {
+              // The answer to a running test would be about the former file.
+              inFlight.current?.abort();
+              setRunning(false);
               setFile(e.target.files?.[0] ?? null);
               setError(null);
               setResult(null);
@@ -185,11 +188,12 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
         <button
           type="button"
           data-testid="rule-test-run"
+          disabled={!file || tooLarge}
           // Not `disabled`: the button keeps its focus while the test runs and after it.
-          aria-disabled={!canRun || undefined}
+          aria-disabled={running || sandboxUnavailable || undefined}
           aria-busy={running || undefined}
           onClick={() => void run()}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
           {running ? t("detectionRules.test.running") : t("detectionRules.test.run")}

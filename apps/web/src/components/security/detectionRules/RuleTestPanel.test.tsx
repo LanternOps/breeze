@@ -87,7 +87,7 @@ describe('RuleTestPanel (W04-2, D1)', () => {
     pick(big);
 
     expect(errorText()).toMatch(/10 MB/);
-    expect(screen.getByTestId('rule-test-run')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('rule-test-run')).toBeDisabled();
     fireEvent.click(screen.getByTestId('rule-test-run'));
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
@@ -287,6 +287,27 @@ describe('RuleTestPanel (W04-2, D1)', () => {
       expect(alertText()).toMatch(/Another test is running/);
       expect(status).toBeEmptyDOMElement();
       expect(run).toHaveFocus();
+    });
+
+    it('another file ends the running test: no late answer about the former one', async () => {
+      const answers: Array<(response: Response) => void> = [];
+      fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+      const { user, run, status, alertText } = await start();
+      await user.keyboard('{Enter}');
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      pick(new File(['other'], 'other.txt'));
+      expect((fetchWithAuth.mock.calls[0]![1] as RequestInit).signal?.aborted).toBe(true);
+      expect(run).not.toHaveAttribute('aria-disabled');
+      run.focus();
+      await user.keyboard('{Enter}');
+      await act(async () => answers[0]!(json(422, { error: 'raw', code: 'YARA_TEST_COMPILE_FAILED' })));
+      await settle();
+      expect(alertText()).toBe('');
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => answers[1]!(json(200, { data: { ...RESULT, filename: 'other.txt' } })));
+      await settle();
+      expect(status).toHaveTextContent('other.txt');
+      expect(run).not.toHaveAttribute('aria-disabled');
     });
 
     it('a server without file tests says so in an alert, and the focus is not lost', async () => {

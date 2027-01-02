@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +9,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { held } from '@/testUtils/waitingButton';
 import { useAuthStore } from '@/stores/auth';
 import { usePromotion } from './usePromotion';
 
@@ -67,5 +68,46 @@ describe('usePromotion in a list', () => {
     await user.keyboard('{Enter}');
     expect(screen.queryByTestId('promotion-dialog')).toBeNull();
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  const answer = (status: number, body: unknown) =>
+    ({ ok: status < 300, status, statusText: String(status), json: async () => body, text: async () => JSON.stringify(body) }) as unknown as Response;
+  async function confirmFirst() {
+    const user = userEvent.setup();
+    render(<List />);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    (await screen.findByTestId('promotion-confirm')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('test-promote-a')).toHaveFocus());
+    return user;
+  }
+
+  it('the link to the new incident takes the focus of the button it replaces', async () => {
+    const { promise, answer: arrive } = held<Response>();
+    fetchWithAuth.mockReturnValue(promise);
+    await confirmFirst();
+    arrive(answer(201, { id: 'inc-a' }));
+    const link = await screen.findByRole('link', { name: 'Open incident: “Emotet” on Front desk' });
+    expect(link).toHaveFocus();
+  });
+
+  it('an incident that is there already leaves the focus in the row', async () => {
+    const { promise, answer: arrive } = held<Response>();
+    fetchWithAuth.mockReturnValue(promise);
+    await confirmFirst();
+    arrive(answer(409, { error: 'exists' }));
+    expect(await screen.findByTestId('test-already-promoted-a')).toHaveFocus();
+  });
+
+  it('whoever has gone on to another row stays there', async () => {
+    const { promise, answer: arrive } = held<Response>();
+    fetchWithAuth.mockReturnValue(promise);
+    const user = await confirmFirst();
+    await user.tab();
+    expect(screen.getByTestId('test-promote-b')).toHaveFocus();
+    arrive(answer(201, { id: 'inc-a' }));
+    await screen.findByTestId('test-promoted-a');
+    expect(screen.getByTestId('test-promote-b')).toHaveFocus();
   });
 });
