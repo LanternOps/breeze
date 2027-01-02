@@ -10,6 +10,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: the real wrapper must surface the API's error text.
 import AiModels, { type AdminPlatformModel } from './AiModels';
 import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
+import { CHIP_TONE } from '../shared/chipTones';
 
 function jsonRes(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -77,6 +78,7 @@ describe('AiModels admin page', () => {
     expect(screen.getByTestId('ai-models-row-id-opus-price').textContent).toBe('$4.00 / $20.00');
     expect(screen.getByTestId('ai-models-row-id-new-price').textContent).toBe('Unpriced');
     expect(screen.getByTestId('ai-models-row-id-new-new')).toBeTruthy();
+    expect(screen.getByTestId('ai-models-row-id-new-new')).toHaveClass('border', CHIP_TONE.warning);
     expect(screen.queryByTestId('ai-models-row-id-opus-new')).toBeNull();
   });
 

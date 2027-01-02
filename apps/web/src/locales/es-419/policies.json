@@ -1724,6 +1724,7 @@
     "appliesToStrip": {
       "heading": "Se aplica a",
       "unknownState": "Desconocido",
+      "notAppliedReadOnly": "No se aplica a ningún dispositivo.",
       "notAppliedWarning": "No se aplica a ningún dispositivo. Esta política no se aplica a nada hasta que elija dónde se aplica.",
       "notAppliedNeutral": "Aún no se aplica",
       "inUseCount_one": "En uso mediante {{count}} política",

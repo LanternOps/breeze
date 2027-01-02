@@ -193,12 +193,12 @@ export function ScriptBundleExportModal({
           </ReadRegion>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
           {scripts.length > MAX_BUNDLE_SCRIPTS && <p className="mr-auto text-sm text-muted-foreground">{limit.reason}</p>}
           <button
             type="button"
             onClick={onClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            className="min-h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
           >
             {t('common:actions.cancel')}
           </button>
@@ -206,7 +206,7 @@ export function ScriptBundleExportModal({
             type="button"
             onClick={handleExport}
             disabled={list.data === null || chosen.length === 0 || exporting}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="bundle-export-submit"
           >
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}

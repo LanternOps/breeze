@@ -9,6 +9,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: these tests exercise the real
 // no-silent-mutations wrapper so failure toasts carry the API's error text.
 import AiKillSwitch from './AiKillSwitch';
+import { CHIP_TONE } from '../shared/chipTones';
 
 function jsonRes(body: unknown, status = 200) {
   return {
@@ -124,6 +125,23 @@ describe('AiKillSwitch', () => {
     render(<AiKillSwitch />);
     await waitFor(() => expect(screen.getByTestId('ai-kill-switch-status-badge').textContent).toMatch(/killed/i));
     expect(screen.getByTestId('ai-kill-switch-status-badge').textContent).toMatch(/unattended/i);
+  });
+
+  // A light patch of a fixed colour stays light on the dark page.
+  it('paints the state and the error in the tones of the theme', async () => {
+    mockApi(activeRow);
+    const { unmount } = render(<AiKillSwitch />);
+    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass('border', CHIP_TONE.success);
+    unmount();
+
+    mockApi(killedRow);
+    const killed = render(<AiKillSwitch />);
+    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass('border', CHIP_TONE.danger);
+    killed.unmount();
+
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'Service unavailable' }, 503));
+    render(<AiKillSwitch />);
+    expect(await screen.findByText('Failed to load kill switch state')).toHaveClass('border', CHIP_TONE.danger);
   });
 
   it('requires a reason before the confirm button is enabled', async () => {

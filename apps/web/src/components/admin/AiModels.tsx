@@ -18,6 +18,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { CHIP_TONE } from '../shared/chipTones';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
@@ -377,7 +378,7 @@ export default function AiModels() {
                         {t(/* i18n-dynamic */ `admin.aiModels.lifecycle.${model.lifecycle}`)}
                       </span>
                       {isNew && (
-                        <span data-testid={`ai-models-row-${model.id}-new`} className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">
+                        <span data-testid={`ai-models-row-${model.id}-new`} className={`ml-2 rounded border px-1.5 py-0.5 text-xs ${CHIP_TONE.warning}`}>
                           {t('admin.aiModels.newBadge')}
                         </span>
                       )}

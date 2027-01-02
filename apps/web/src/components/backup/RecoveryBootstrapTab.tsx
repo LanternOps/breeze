@@ -1498,7 +1498,7 @@ function RecoveryBootstrap() {
                       <p className="text-xs text-muted-foreground">
                         {t('recoveryBootstrapTab.exactWhenThePlaintextTokenIsKnownIn')} </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {selectedToken.token ? (
                         <>
                           <button
@@ -1623,7 +1623,7 @@ function RecoveryBootstrap() {
                                 {artifact.completedAt ? ` • ${formatTime(artifact.completedAt)}` : ''}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               {artifact.checksumSha256 ? (
                                 <button
                                   type="button"

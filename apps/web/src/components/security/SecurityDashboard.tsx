@@ -1277,7 +1277,7 @@ export default function SecurityDashboard({
                 <>
                   <div className="mt-4 grid grid-cols-2 gap-3">
                     <div>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">
                         {t("securitySecurityDashboard.defaultAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
@@ -1285,7 +1285,7 @@ export default function SecurityDashboard({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">

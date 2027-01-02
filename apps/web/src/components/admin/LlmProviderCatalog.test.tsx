@@ -10,6 +10,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: these tests exercise the real
 // no-silent-mutations wrapper so failure toasts carry the API's `error` text.
 import LlmProviderCatalog from './LlmProviderCatalog';
+import { CHIP_TONE } from '../shared/chipTones';
 import { leavingAsks } from '@/__tests__/leavingAsks';
 
 function jsonRes(body: unknown, status = 200) {
@@ -105,6 +106,22 @@ describe('LlmProviderCatalog', () => {
     expect(screen.getByTestId('llm-catalog-total').textContent).toBe('1');
   });
 
+  // A light patch of a fixed colour stays light on the dark page.
+  it('paints its badges in the tones of the theme', async () => {
+    const [revision] = draftEntry.revisions;
+    const verified = { ...revision, verifiedModels: ['claude-sonnet-4-6'] };
+    mockApi([
+      { ...draftEntry, status: 'listed', activeRevisionId: 'rev-1', revisions: [verified] },
+      { ...draftEntry, entryId: 'entry-2', slug: 'other', name: 'Other', status: 'delisted' },
+    ]);
+    render(<LlmProviderCatalog />);
+    expect(await screen.findByTestId('llm-catalog-row-entry-1-status')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-row-entry-2-status')).toHaveClass('border', CHIP_TONE.danger);
+    fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
+    expect(await screen.findByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verified-badge')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-revision-rev-1-active-badge')).toHaveClass('border', CHIP_TONE.info);
+  });
+
   it('offers every non-retired registry model in the revision model map (W01 #7599)', async () => {
     mockApi([{
       entryId: 'e1', slug: 'gw', name: 'Gateway', status: 'draft', activeRevisionId: null, notes: null,
@@ -180,6 +197,18 @@ describe('LlmProviderCatalog', () => {
       await openForm();
       for (const field of ['input', 'output', 'cacheread', 'cachewrite']) {
         expect((screen.getByTestId(`${MODEL}-${field}`) as HTMLInputElement).value).toBe('');
+      }
+    });
+
+    it('each filled field still shows its name', async () => {
+      await openForm();
+      for (const [field, name] of [
+        ['providermodel', 'Provider model id'], ['input', 'Input'], ['output', 'Output'], ['cacheread', 'Cache read'], ['cachewrite', 'Cache write'],
+      ] as const) {
+        if (field !== 'providermodel') type(`${MODEL}-${field}`, '300');
+        const control = screen.getByTestId(`${MODEL}-${field}`);
+        expect(within(control.closest('label') ?? control).getByText(name)).toBeVisible();
+        expect(control).toHaveAccessibleName(name);
       }
     });
 
@@ -367,6 +396,7 @@ describe('LlmProviderCatalog', () => {
 
     await screen.findByTestId('llm-catalog-verify-result');
     expect(screen.getByTestId('llm-catalog-verify-result').textContent).toBe('Passed');
+    expect(screen.getByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.success);
     // The key must never linger in the input once the request completes.
     expect((screen.getByTestId('llm-catalog-verify-apikey') as HTMLInputElement).value).toBe('');
 
@@ -397,7 +427,7 @@ describe('LlmProviderCatalog', () => {
     fireEvent.change(keyInput, { target: { value: 'sk-transient-test-key' } });
     fireEvent.click(screen.getByTestId('llm-catalog-verify-submit'));
 
-    await screen.findByTestId('llm-catalog-verify-result');
+    expect(await screen.findByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.danger);
     expect(screen.getByText('HTTP 405 Method Not Allowed')).toBeTruthy();
     expect(screen.getByText('DNS resolution')).toBeTruthy();
     expect(screen.getByText('HTTP request')).toBeTruthy();
