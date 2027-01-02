@@ -8,6 +8,9 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgStore } from '../../stores/orgStore';
 import { admissionReasonMessage } from './admissionReason';
 
+/** The choice never offers these devices (removed, or not open to this person), so ticks on them could not be run or taken back. */
+const NOT_TO_CHOOSE = new Set(['device_decommissioned', 'not_found_or_inaccessible', 'site_access_denied', 'script_org_mismatch']);
+
 interface ScriptRunAnswerProps {
   targets: readonly ScriptTargetAdmission[];
   /** The devices that the dialog has read. */
@@ -17,7 +20,7 @@ interface ScriptRunAnswerProps {
   /** The sites say which customer a device belongs to. */
   sites: readonly { id: string; orgId?: string }[];
   orgId: string | undefined;
-  /** Goes back to the choice with exactly these devices. */
+  /** Goes back to the choice with exactly these devices: the refused ones that it can offer. */
   onRunAgain(ids: string[], event: ReactMouseEvent): void;
 }
 
@@ -56,6 +59,7 @@ export function ScriptRunAnswer({ targets, options, groupLabels, sites, orgId, o
   };
 
   const refused = targets.filter((target) => target.admission !== 'admitted');
+  const again = refused.filter((target) => !target.reasonCode || !NOT_TO_CHOOSE.has(target.reasonCode)).map((target) => target.requestedDeviceId);
   const queued = targets.filter((target) => target.admission === 'admitted');
 
   return (
@@ -66,14 +70,16 @@ export function ScriptRunAnswer({ targets, options, groupLabels, sites, orgId, o
             <h4 className="text-sm font-semibold">
               {t('scriptExecutionModal.admission.refusedCount', { count: refused.length, formatted: formatNumber(refused.length) })}
             </h4>
-            <button
-              type="button"
-              data-testid="script-run-refused-again"
-              onClick={(event) => onRunAgain(refused.map((target) => target.requestedDeviceId), event)}
-              className="min-h-9 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
-            >
-              {t('scriptExecutionModal.admission.runRefusedAgain', { count: refused.length, formatted: formatNumber(refused.length) })}
-            </button>
+            {again.length > 0 && (
+              <button
+                type="button"
+                data-testid="script-run-refused-again"
+                onClick={(event) => onRunAgain(again, event)}
+                className="min-h-9 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('scriptExecutionModal.admission.runRefusedAgain', { count: again.length, formatted: formatNumber(again.length) })}
+              </button>
+            )}
           </div>
           <ul className="space-y-1">
             {refused.map((target) => (

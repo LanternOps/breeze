@@ -23,7 +23,7 @@ const answer: ScriptExecuteResult = {
     { requestedDeviceId: 'd-1', admission: 'admitted', executionId: 'e-1' },
     { requestedDeviceId: 'd-2', admission: 'suppressed', reasonCode: 'maintenance_suppressed' },
     { requestedDeviceId: 'd-3', admission: 'admitted', executionId: 'e-3' },
-    { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'site_access_denied' },
+    { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'os_incompatible' },
   ],
 };
 
@@ -49,7 +49,7 @@ describe('the answer to a script run', () => {
     expect(within(refused).getByRole('heading')).toHaveTextContent('2 devices refused');
     expect(within(refused).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       'ws-02SkippedSkipped: device is in a maintenance window',
-      "ws-04RefusedYou don't have access to this device's site",
+      expect.stringMatching(/^ws-04Refused./),
     ]);
     const queued = screen.getByTestId('script-run-queued');
     expect(refused.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -69,6 +69,22 @@ describe('the answer to a script run', () => {
     fireEvent.click(await screen.findByText('Confirm Execute'));
     await vi.waitFor(() => expect(onExecute).toHaveBeenCalledTimes(2));
     expect(onExecute.mock.calls[1]![1]).toEqual(['d-2', 'd-4']);
+  });
+
+  it('leaves out of the second run the devices that the choice can no longer offer', async () => {
+    const gone = { ...answer, targets: [...answer.targets.slice(0, 3), { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'device_decommissioned' }] };
+    const onExecute = await run(vi.fn().mockResolvedValue(gone));
+    expect(screen.getByRole('heading', { name: '2 devices refused' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Run on the refused device again' }));
+    fireEvent.click(screen.getByText('Execute'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await vi.waitFor(() => expect(onExecute).toHaveBeenCalledTimes(2));
+    expect(onExecute.mock.calls[1]![1]).toEqual(['d-2']);
+  });
+
+  it('offers no second run when none of the refused devices can be chosen', async () => {
+    await run(vi.fn().mockResolvedValue({ ...answer, targets: [answer.targets[0], { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'site_access_denied' }] }));
+    expect(screen.queryByTestId('script-run-refused-again')).toBeNull();
   });
 
   const sites = [{ id: 's-1', name: 'HQ', orgId: 'o-1' }, { id: 's-2', name: 'HQ', orgId: 'o-2' }];

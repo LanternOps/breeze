@@ -407,6 +407,12 @@ describe('BulkBar: a reason the lines of the overflow menu share', () => {
     expect(screen.getAllByText('The list did not load.')).toHaveLength(1);
   });
 
+  it('a shared reason says that it is about the actions that are off when others are on', async () => {
+    await openMenu([action({ id: 'Peel', blockedReason: 'MFA required.' }), action({ id: 'Wash', blockedReason: 'MFA required.' }), action({ id: 'Export' })]);
+    expect(screen.getByRole('menu').firstElementChild).toHaveTextContent('Actions that are off: MFA required.');
+    expect(screen.getByRole('menuitem', { name: 'Peel' })).toHaveAccessibleDescription('Actions that are off: MFA required.');
+  });
+
   it('a single line that is off keeps its reason at the line', async () => {
     await openMenu([capped('Peel'), action({ id: 'Export' })]);
     expect(screen.getByTestId('fruit-bulk-action-Peel')).toHaveTextContent('Peel takes up to 500; 5,000 are eligible. Narrow the filter.');

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { DeviceListQuery, DeviceRow } from '@breeze/shared';
 import { loadDevicePage } from '@/lib/deviceList/deviceListClient';
 import { withRequestLimit } from '../../hooks/requestLimit';
+import { useOrgStore } from '../../stores/orgStore';
 import type { SelectionSnapshot } from '../shared/list/useListSelection';
 import { deviceRowFacts } from './list/deviceActions';
 import type { DeviceListViewProps } from './list/DeviceListView';
@@ -12,7 +13,7 @@ type Snapshot = SelectionSnapshot<DeviceRow, DeviceListQuery>;
 const PAGE_SIZE = 200;
 const PARALLEL_READS = 4;
 /** The message about the action waits for the rows, so it cannot wait for long. */
-const ROWS_LIMIT_MS = 10_000;
+const ROWS_LIMIT_MS = 4_000;
 
 export interface KeptTicks {
   /** How many of the refused devices are ticked now. */
@@ -97,7 +98,7 @@ export function useRefusedTicks({ base, hosted, reload }: {
 
   const selectionNow = () => (ref.current?.() ?? null) as Snapshot | null;
   /** `refreshes`: the page reads the list again with the answer, which unticks. */
-  const begin = (refreshes = false) => ({ selection: selectionNow(), address: window.location.href, refreshes });
+  const begin = (refreshes = false) => ({ selection: selectionNow(), address: window.location.href, orgId: useOrgStore.getState().currentOrgId, refreshes });
 
   const keep = (start: ReturnType<typeof begin>, refusedIds: readonly string[], done: (kept: KeptTicks) => void): void | Promise<void> => {
     const { selection } = start;
@@ -127,7 +128,7 @@ export function useRefusedTicks({ base, hosted, reload }: {
       .then((rows) => {
         if (gone.current.signal.aborted) return done(NOTHING);
         const now = selectionNow();
-        const same = window.location.href === start.address && (now === null ? start.refreshes
+        const same = window.location.href === start.address && useOrgStore.getState().currentOrgId === start.orgId && (now === null ? start.refreshes
           : (now.mode === 'matching' && now.query === selection.query && now.excluded.join() === selection.excluded.join()));
         if (!same || rows.length === 0) return done({ count: 0, rows });
         tick(rows.map((row) => ({ row, facts: deviceRowFacts(row) })));

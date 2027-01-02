@@ -112,7 +112,10 @@ export function createSiteMemory() {
     note(response: BulkSiteMoveResponse, devices: readonly MovableDevice[]): void {
       const byId = new Map(devices.map((d) => [d.id, d]));
       for (const { id, outcome, currentSiteId } of response.results) {
-        const was = byId.get(id)?.siteId;
+        const sent = byId.get(id)?.siteId;
+        const before = seen.get(id);
+        // Sent with the remembered site already: the row still shows the one before.
+        const was = before && before.now === sent ? before.was : sent;
         if (outcome === 'conflict' && currentSiteId && was) seen.set(id, { was, now: currentSiteId });
         else seen.delete(id);
       }

@@ -47,6 +47,18 @@ describe('FleetTargetsLimit', () => {
     expect(said()).toBeNull();
   });
 
+  it('does not say an old number again when the same groups are chosen once more', async () => {
+    preview.mockRejectedValueOnce(tooMany(5000)).mockResolvedValue({ deviceCount: 3, warnings: [], organizations: [] });
+    const view = render(<FleetTargetsLimit body={body('g1', 'g2')} />);
+    await wait(400);
+    expect(said()).not.toBeNull();
+    view.rerender(<FleetTargetsLimit body={body('g1')} />);
+    await wait(400);
+    view.rerender(<FleetTargetsLimit body={body('g1', 'g2')} />);
+    await wait(400);
+    expect(said()).toBeNull();
+  });
+
   it('asks once for several groups ticked quickly, and not without a choice', async () => {
     preview.mockResolvedValue({ deviceCount: 3, warnings: [], organizations: [] });
     const view = render(<FleetTargetsLimit body={null} />);

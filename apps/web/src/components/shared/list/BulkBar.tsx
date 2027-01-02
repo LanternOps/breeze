@@ -173,7 +173,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
   const moreTrigger = () => barRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}-more"]`) ?? null;
 
   const overflowStates = overflow.map((action) => ({ action, ...stateOf(action) }));
-  const menuNote = bulkMenuNote(overflowStates.flatMap(({ action, disabled, hint, cap }): OffLine[] => (disabled && hint ? [{ id: action.id, reason: hint, cap }] : [])));
+  const menuNote = bulkMenuNote(overflowStates.flatMap(({ action, disabled, hint, cap }): OffLine[] => (disabled && hint ? [{ id: action.id, reason: hint, cap }] : [])), overflow.length);
   const items: ActionMenuItem[] = overflowStates.map(({ action, disabled, hint }) => {
     const byNote = menuNote?.ids.has(action.id) ?? false;
     return {

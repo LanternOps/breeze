@@ -3545,6 +3545,7 @@
       "overCap": "{{action}} admite hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
       "overCapAll": "Las acciones desactivadas admiten hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
       "overCapRest": "Las acciones desactivadas sin motivo indicado admiten hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "offReason": "Acciones desactivadas: {{reason}}",
       "belowMin": "{{action}} requiere al menos {{min}} aptas.",
       "noneEligible": "{{action}} no se aplica a ninguna de las filas seleccionadas.",
       "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",

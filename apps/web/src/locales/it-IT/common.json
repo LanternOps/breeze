@@ -3545,6 +3545,7 @@
       "overCap": "{{action}} accetta fino a {{max}}; {{eligible}} sono idonee. Restringi il filtro.",
       "overCapAll": "Le azioni disattivate accettano fino a {{max}}; {{eligible}} sono idonee. Restringi il filtro.",
       "overCapRest": "Le azioni disattivate senza un motivo indicato accettano fino a {{max}}; {{eligible}} sono idonee. Restringi il filtro.",
+      "offReason": "Azioni disattivate: {{reason}}",
       "belowMin": "{{action}} richiede almeno {{min}} righe idonee.",
       "noneEligible": "{{action}} non si applica a nessuna delle righe selezionate.",
       "skipped": "{{skipped}} delle {{selected}} righe selezionate verranno saltate.",

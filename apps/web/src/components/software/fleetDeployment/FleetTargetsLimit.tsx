@@ -33,6 +33,7 @@ export function FleetTargetsLimit({ body }: { body: FleetRequestBody | null }) {
     }, ASK_AFTER_MS);
     return () => {
       live = false;
+      setOver(null);
       clearTimeout(timer);
     };
   }, [groups]);

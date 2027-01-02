@@ -18,12 +18,16 @@ export interface OffLine {
 /**
  * The reason several lines of the overflow menu have in common, said once above
  * them, and the lines it holds for. Null when no reason is shared. When other
- * lines are off for a reason of their own, the note says which it speaks of.
+ * lines are off for a reason of their own, or some of all `lines` are on, the
+ * note says which it speaks of.
  */
-export function bulkMenuNote(off: readonly OffLine[]): { text: string; ids: ReadonlySet<string> } | null {
+export function bulkMenuNote(off: readonly OffLine[], lines: number): { text: string; ids: ReadonlySet<string> } | null {
   if (off.length < 2) return null;
   const all = new Set(off.map((line) => line.id));
-  if (off.every((line) => line.reason === off[0]!.reason)) return { text: off[0]!.reason, ids: all };
+  if (off.every((line) => line.reason === off[0]!.reason)) {
+    const { reason } = off[0]!;
+    return { text: off.length === lines ? reason : i18n.t('common:list.bulk.offReason', { reason }), ids: all };
+  }
 
   const groups = new Map<string, { max: number; eligible: number; ids: Set<string> }>();
   for (const { id, cap } of off) {
