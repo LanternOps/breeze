@@ -158,6 +158,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const canManage = can('tickets', 'manage');
   // New ticket and every bulk action: without it the rows take no ticks.
   const mayWrite = can('tickets', 'write');
+  // As GET /tickets/stats asks; false until the permissions are known.
+  const mayReadTickets = can('tickets', 'read');
   const session = useJwtClaims();
   // The Email tab is there for partner scope (TicketingSettingsTabs), and its route asks for all organizations.
   const allOrganizations = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
@@ -377,7 +379,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     // lands after a newer call (the site arrived meanwhile) is dropped.
     if (latestRead.current.siteHeld !== siteHeld || latestRead.current.siteFilter !== siteFilter) return;
     const seq = ++statsSeq.current;
-    if (siteHeld || siteFilter) { setStats(null); return; }
+    if (siteHeld || siteFilter || !mayReadTickets) { setStats(null); return; }
     try {
       const res = await fetchWithAuth('/tickets/stats');
       if (seq !== statsSeq.current) return;
@@ -389,7 +391,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       // Stats are decorative tab badges — intentionally swallowed; null hides stale counts.
       if (seq === statsSeq.current) setStats(null);
     }
-  }, [siteHeld, siteFilter]);
+  }, [siteHeld, siteFilter, mayReadTickets]);
 
   useEffect(() => { void fetchTickets(); }, [fetchTickets]);
   useEffect(() => { void fetchStats(); }, [fetchStats]);

@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   history.pushState(null, '', '/tickets');
-  auth.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+  auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
   auth.scope = 'partner';
   auth.canManagePartnerWide = true;
   list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
@@ -986,7 +986,7 @@ describe('what the queue offers', () => {
   });
 
   it.each([
-    ['tickets:write', [{ resource: 'tickets', action: 'write' }], true],
+    ['tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }], true],
     ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
   ])('%s: New ticket in an empty queue', async (_name, permissions, offered) => {
     auth.permissions = permissions;
@@ -1084,7 +1084,7 @@ describe('status and device', () => {
   });
 
   it('does not offer the device to a person who may not read devices', async () => {
-    auth.permissions = [{ resource: 'tickets', action: 'write' }];
+    auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     open('/tickets');
     await board();
     expect(() => addFilter('device')).toThrow();

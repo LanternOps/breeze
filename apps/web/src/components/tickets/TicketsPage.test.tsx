@@ -24,7 +24,7 @@ vi.mock('../../stores/ticketSessionStore', async () => {
 // Mutable grant set the mocked auth store reads from. usePermissions() reads
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[], canManagePartnerWide: undefined as boolean | undefined }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[] | undefined, canManagePartnerWide: undefined as boolean | undefined }));
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, canManagePartnerWide: authState.canManagePartnerWide });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -207,7 +207,7 @@ describe('TicketsPage', () => {
     clearHash();
     capturedWorkbenchProps.length = 0;
     // Default: no manage grant → delete/archived controls hidden. Manage tests opt in.
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
+    authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
@@ -320,6 +320,22 @@ describe('TicketsPage', () => {
     act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
     expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
     expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
+  it('asks for the counts only for a person who may read tickets, once that is known', async () => {
+    mockListApi([healthy]);
+    const counts = () => fetchMock.mock.calls.filter(([url]) => url === '/tickets/stats').length;
+    authState.permissions = undefined;
+    const view = render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(counts()).toBe(0);
+    authState.permissions = [{ resource: 'devices', action: 'read' }];
+    view.rerender(<TicketsPage />);
+    await act(async () => {});
+    expect(counts()).toBe(0);
+    authState.permissions = [{ resource: 'tickets', action: 'read' }];
+    view.rerender(<TicketsPage />);
+    await waitFor(() => expect(counts()).toBe(1));
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin who may edit organizations (#8313)', async () => {
@@ -1597,7 +1613,7 @@ describe('TicketsPage', () => {
   });
 
   describe('soft-delete + archived (tickets:manage)', () => {
-    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
+    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
 
     it('hides the Archived tab and the bulk Delete button without tickets:manage', async () => {
       mockListApi([healthy, atRisk]);
@@ -1692,7 +1708,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     vi.clearAllMocks();
     clearHash();
     capturedWorkbenchProps.length = 0;
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
+    authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
