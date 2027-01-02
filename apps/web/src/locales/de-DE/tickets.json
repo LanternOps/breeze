@@ -295,6 +295,7 @@
     "partsCount_other": "Teile ({{count}})",
     "starting": "Beginnend mit …",
     "startTimer": "Timer starten",
+    "stopTimer": "Timer stoppen",
     "logTime": "Zeit erfassen",
     "minutes": "Minuten",
     "minutesMissing": "Geben Sie die gearbeiteten Minuten ein, mindestens 1.",

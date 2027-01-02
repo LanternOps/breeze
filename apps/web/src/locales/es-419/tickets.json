@@ -295,6 +295,7 @@
     "partsCount_other": "Piezas ({{count}})",
     "starting": "Iniciando…",
     "startTimer": "Iniciar cronómetro",
+    "stopTimer": "Detener cronómetro",
     "logTime": "Registrar tiempo",
     "minutes": "Minutos",
     "minutesMissing": "Ingresa los minutos trabajados, 1 o más.",

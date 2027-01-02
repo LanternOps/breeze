@@ -295,6 +295,7 @@
     "partsCount_other": "Parti ({{count}})",
     "starting": "Avvio...",
     "startTimer": "Avvia timer",
+    "stopTimer": "Arresta timer",
     "logTime": "Registra tempo",
     "minutes": "Minuti",
     "minutesMissing": "Inserisci i minuti lavorati, almeno 1.",

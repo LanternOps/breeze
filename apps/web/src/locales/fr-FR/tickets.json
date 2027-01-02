@@ -295,6 +295,7 @@
     "partsCount_other": "Parties ({{count}})",
     "starting": "Commencer...",
     "startTimer": "Démarrer le minuteur",
+    "stopTimer": "Arrêter le minuteur",
     "logTime": "Enregistrer du temps",
     "minutes": "Minutes",
     "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",

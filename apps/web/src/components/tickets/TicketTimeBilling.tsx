@@ -10,7 +10,7 @@ import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
-import { startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction } from '../../lib/timerActions';
+import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, runningTimerRead, useRunningTimer } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
@@ -274,6 +274,18 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     return () => { unsubTimer(); unsubBilling(); };
   }, [refresh]);
 
+  // The same timer as in the header. It can be stopped or started in another
+  // tab or on the phone: the rows of this ticket are then read again.
+  const myTimer = useRunningTimer();
+  const runsHere = myTimer?.ticketId === ticketId;
+  const timerSeen = useRef(myTimer);
+  useEffect(() => {
+    const before = timerSeen.current;
+    timerSeen.current = myTimer;
+    if (before === undefined || myTimer === undefined || before?.id === myTimer?.id) return;
+    if (before?.ticketId === latestTicketId.current || myTimer?.ticketId === latestTicketId.current) void refresh();
+  }, [myTimer, refresh]);
+
   useEffect(() => {
     setApprovalBlocked(false);
     setQuickAddOpen(false);
@@ -296,6 +308,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       approvalFriendly(t),
       messageText(),
     )
+      // Until it is known that the timer runs, Start would start a second one.
+      .then(runningTimerRead)
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
         handleActionError(err, t('ticketTimeBilling.toast.startTimerFailed'));
@@ -410,19 +424,24 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       )}
 
       {canWriteTime && <>
-      <label className="mt-2 block text-[11px] text-muted-foreground">
-        {t('workType.label')}
-        <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
-      </label>
+      {/* It is chosen for a start, never when stopping. */}
+      {!runsHere && (
+        <label className="mt-2 block text-[11px] text-muted-foreground">
+          {t('workType.label')}
+          <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
+        </label>
+      )}
       <div className="mt-2 flex gap-2">
+        {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={() => startTimer()}
+          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else startTimer(); }}
           disabled={startingTimer || readOnly}
+          aria-haspopup={runsHere ? 'dialog' : undefined}
           className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
-          data-testid="ticket-billing-start-timer"
+          data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
-          {startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
+          {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
         </button>
         <button
           type="button"

@@ -1,9 +1,13 @@
+import { useCallback, useSyncExternalStore } from 'react';
 import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { watchOutcome } from './billingWrite';
 import { requireApiAnswer } from './unknownOutcome';
 import { i18n } from './i18n';
+import { useJwtClaims } from './authScope';
+import { usePermissions } from './permissions';
+import { pollWhileVisible } from './pollWhileVisible';
 import { navigateTo } from './navigation';
 import { formatMinutes } from './timeFormat';
 import { showToast } from '../components/shared/Toast';
@@ -36,11 +40,13 @@ function broadcastTimerChanged(): void {
   window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT));
 }
 
-export async function fetchRunningTimer(): Promise<RunningTimer | null> {
+/** Null only when the server says that no timer runs; every other failure throws. */
+export async function readRunningTimer(): Promise<RunningTimer | null> {
   const res = await fetchWithAuth('/time-entries/running');
-  if (!res.ok) return null;
-  const body = (await res.json().catch(() => null)) as { data?: RunningTimer | null } | null;
-  return body?.data ?? null;
+  if (!res.ok) throw new Error(`The running timer answered ${res.status}`);
+  const body = (await res.json()) as { data?: RunningTimer | null } | null;
+  if (body?.data === undefined) throw new Error('The running timer answered without data');
+  return body.data;
 }
 
 // Functions, so that each text is made in the language of the moment it is shown.
@@ -58,6 +64,99 @@ const friendly = (code: string): string | undefined => FRIENDLY_MESSAGES[code]?.
 export function onTimerChanged(cb: () => void): () => void {
   window.addEventListener(TIMER_CHANGED_EVENT, cb);
   return () => window.removeEventListener(TIMER_CHANGED_EVENT, cb);
+}
+
+const TIMER_POLL_MS = 60_000;
+
+// The running timer of this person, read once for everything on the page that
+// shows it: the header and a ticket never say different things.
+let known: RunningTimer | null | undefined;
+let asked = 0;
+let answered = 0;
+let newestRead: Promise<void> = Promise.resolve();
+const watchers = new Set<() => void>();
+let stopReading: (() => void) | null = null;
+
+function setKnown(timer: RunningTimer | null | undefined): void {
+  known = timer;
+  watchers.forEach((watcher) => watcher());
+}
+
+/** What an answer has just said about the timer; the reads sent before it say nothing any more. */
+export function noteRunningTimer(timer: RunningTimer | null): void {
+  answered = asked;
+  setKnown(timer);
+}
+
+export function refreshRunningTimer(): void {
+  const read = ++asked;
+  newestRead = readRunningTimer().then((running) => {
+    // An older answer that arrives late says nothing about now.
+    if (read < answered) return;
+    answered = read;
+    setKnown(running);
+  }).catch(() => {
+    // Not known is not "no timer": what was read last stays, and the next poll asks again.
+  });
+}
+
+/** Resolves when the newest read has ended, also when it failed. */
+export const runningTimerRead = (): Promise<void> => newestRead;
+
+function watchRunningTimer(watcher: () => void): () => void {
+  watchers.add(watcher);
+  if (!stopReading) {
+    const stopPolling = pollWhileVisible(refreshRunningTimer, TIMER_POLL_MS);
+    const unsubscribe = onTimerChanged(refreshRunningTimer);
+    stopReading = () => { stopPolling(); unsubscribe(); };
+    refreshRunningTimer();
+  }
+  return () => {
+    watchers.delete(watcher);
+    if (watchers.size > 0) return;
+    stopReading?.();
+    stopReading = null;
+    // The next one to look may be another person; no answer still to come is for them.
+    answered = ++asked;
+    known = undefined;
+  };
+}
+
+/**
+ * The running timer of this person; `undefined` while it is not known.
+ *
+ * /time-entries/* is partner/system-scope only (#7498): an org-scoped user
+ * (e.g. Org Viewer) would 403 on every page, so the request is not issued.
+ * 'unresolved' (token not restored yet) also waits rather than guessing. It
+ * needs time_entries:read too, which read-only partner roles such as Partner
+ * Viewer lack (#10295); permissions still loading count as "not yet".
+ */
+export function useRunningTimer(): RunningTimer | null | undefined {
+  const { can } = usePermissions();
+  const jwt = useJwtClaims();
+  const available =
+    jwt.status === 'resolved' &&
+    (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system') &&
+    can('time_entries', 'read');
+  const subscribe = useCallback((watcher: () => void) => (available ? watchRunningTimer(watcher) : () => {}), [available]);
+  return useSyncExternalStore(subscribe, () => (available ? known : undefined), () => undefined);
+}
+
+const STOP_ASKED_EVENT = 'breeze:timer-stop-asked';
+
+/**
+ * Opens the window "Stop timer" of the header, the one place where a timer is
+ * stopped. `from` is the pressed control: it gets the focus back.
+ */
+export function askToStopTimer(from: HTMLElement): void {
+  window.dispatchEvent(new CustomEvent(STOP_ASKED_EVENT, { detail: from }));
+}
+
+/** For the header: something on the page asks to stop the timer. */
+export function onTimerStopAsked(cb: (from: HTMLElement) => void): () => void {
+  const listener = (event: Event) => cb((event as CustomEvent<HTMLElement>).detail);
+  window.addEventListener(STOP_ASKED_EVENT, listener);
+  return () => window.removeEventListener(STOP_ASKED_EVENT, listener);
 }
 
 /**

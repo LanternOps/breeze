@@ -295,6 +295,7 @@
     "partsCount_other": "Parçalar ({{count}})",
     "starting": "Başlıyor…",
     "startTimer": "Zamanlayıcıyı başlat",
+    "stopTimer": "Zamanlayıcıyı durdur",
     "logTime": "Süre kaydet",
     "minutes": "Dakika",
     "minutesMissing": "Çalışılan dakikayı girin, en az 1.",
