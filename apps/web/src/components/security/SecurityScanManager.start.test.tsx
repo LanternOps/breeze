@@ -73,4 +73,28 @@ describe('Start scan', () => {
     watch.disconnect();
     expect(seen[0]).toBe('');
   });
+
+  it('says under the button that the scans failed, once, with the reason of the server', async () => {
+    const { start, user } = await ready(() => answer({ error: 'The device is being moved' }, 409));
+    const region = screen.getByTestId('scan-start-error');
+    expect(start.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.parentElement!.nextElementSibling).toBe(region);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(region).toHaveTextContent('All 2 scan requests failed The device is being moved'));
+    expect(screen.getAllByText(/The device is being moved/)).toHaveLength(1);
+    expect(screen.getAllByRole('alert').filter((el) => el.textContent)).toEqual([region]);
+  });
+
+  it('a refusal keeps its own message, and no answer at all adds no reason', async () => {
+    const { user } = await ready(async (url) => {
+      if (url.endsWith('pc-1')) return answer({ error: 'This device is not trusted yet' }, 403);
+      throw new TypeError('Failed to fetch');
+    });
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('scan-start-error')).toHaveTextContent('All 2 scan requests failed'));
+    const messages = screen.getAllByRole('alert').filter((el) => el.textContent && el.dataset.testid !== 'scan-start-error');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toHaveTextContent('This device is not trusted yet');
+    expect(screen.queryByText(/Scan request failed|Failed to fetch/)).toBeNull();
+  });
 });
