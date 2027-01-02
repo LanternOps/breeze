@@ -1042,6 +1042,7 @@
         "newRing": "Neuer Ring",
         "hold": "Halten:",
         "deadline": "Frist:",
+        "deadlineAtHoldEnd": "sobald nicht mehr zurückgehalten wird",
         "patchSources": "Patch-Quellen",
         "patchSourcesDescription": "Betriebssystem-Updates (Windows, macOS, Linux) sind immer enthalten. Aktivieren Sie Updates von Drittanbietern, um auch Anwendungen wie Chrome, Firefox und Zoom zu patchen.",
         "includeThirdPartySoftwareUpdates": "Integrieren Sie Software-Updates von Drittanbietern",

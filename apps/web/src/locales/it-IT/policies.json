@@ -1042,6 +1042,7 @@
         "newRing": "Nuovo anello",
         "hold": "Hold:",
         "deadline": "Deadline:",
+        "deadlineAtHoldEnd": "al termine del periodo di hold",
         "patchSources": "Origini patch",
         "patchSourcesDescription": "Gli aggiornamenti OS (Windows, macOS, Linux) sono sempre inclusi. Abilita gli aggiornamenti di terze parti per applicare patch anche ad applicazioni come Chrome, Firefox e Zoom.",
         "includeThirdPartySoftwareUpdates": "Includi aggiornamenti software di terze parti",

@@ -708,7 +708,7 @@ export default function PatchTab({
                 "policies:configurationPolicies.featureTabs.patchTab.deadline",
               )}
               {selectedRing.deadlineDays == null
-                ? i18n.t("common:labels.none")
+                ? i18n.t("policies:configurationPolicies.featureTabs.patchTab.deadlineAtHoldEnd")
                 : `${selectedRing.deadlineDays}d`}
             </span>
           </div>

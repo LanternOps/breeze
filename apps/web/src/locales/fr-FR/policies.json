@@ -1042,6 +1042,7 @@
         "newRing": "Nouvel anneau",
         "hold": "Maintenir :",
         "deadline": "Date limite :",
+        "deadlineAtHoldEnd": "à la fin du délai",
         "patchSources": "Sources des patchs",
         "patchSourcesDescription": "Les mises à jour du système d’exploitation (Windows, macOS, Linux) sont toujours incluses. Activez les mises à jour tierces pour corriger également des applications comme Chrome, Firefox et Zoom.",
         "includeThirdPartySoftwareUpdates": "Inclure des mises à jour logicielles tierces",

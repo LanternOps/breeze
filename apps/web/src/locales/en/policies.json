@@ -1042,6 +1042,7 @@
         "newRing": "New ring",
         "hold": "Hold:",
         "deadline": "Deadline:",
+        "deadlineAtHoldEnd": "when the hold ends",
         "patchSources": "Patch Sources",
         "patchSourcesDescription": "OS updates (Windows, macOS, Linux) are always included. Enable third-party updates to also patch applications like Chrome, Firefox, and Zoom.",
         "includeThirdPartySoftwareUpdates": "Include third-party software updates",

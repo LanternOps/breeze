@@ -775,6 +775,20 @@ describe('PatchTab', () => {
       expect(summary).not.toHaveTextContent(/reboot/i);
     });
 
+    it('says when a patch is overdue if the ring has no deadline of its own', async () => {
+      const ring = { id: 'ring-1', name: 'Pilot', description: null, enabled: true, ringOrder: 1, deferralDays: 3, deadlineDays: null, gracePeriodHours: 4, categoryRules: [] };
+      fetchMock.mockResolvedValue({
+        ok: true, status: 200, json: vi.fn().mockResolvedValue({ data: [ring] }),
+      } as unknown as Response);
+      render(
+        <PatchTab
+          {...baseProps}
+          existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: { sources: ['os'] } }}
+        />
+      );
+      expect(await screen.findByText(/^Deadline:/)).toHaveTextContent(/^Deadline:\s*when the hold ends$/);
+    });
+
     it('surfaces an error when inline ring create fails', async () => {
       fetchMock.mockImplementation((_url: any, opts: any) => {
         if (opts?.method === 'POST') {
