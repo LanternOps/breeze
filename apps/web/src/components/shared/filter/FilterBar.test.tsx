@@ -721,4 +721,27 @@ describe('FilterBar: quick chips that do not all fit', () => {
     show();
     expect(asked()).toBe('320px');
   });
+
+  // Discovery jobs: the chips are the statuses that the typed text still finds.
+  it('keeps the room it asked for while chips go and come back, also with none left', () => {
+    strip(70);
+    const bar = (chips: QuickFilter[]) => <Host seen={newSeen()} initial={{}} quickFilters={chips} />;
+    const room = (id: string) => {
+      const { style } = get(id).closest<HTMLElement>('[style*="--chips"]')!;
+      return [style.getPropertyValue('--chips'), style.getPropertyValue('--all-chips')];
+    };
+    const { rerender } = render(bar(CHIPS));
+    expect(room('quick')).toEqual(['222px', '222px']);
+    rerender(bar(CHIPS.slice(0, 1)));
+    expect(room('quick')).toEqual(['222px', '222px']);
+    rerender(bar([]));
+    expect(room('quick-room')).toEqual(['222px', '222px']);
+    rerender(bar(CHIPS.slice(0, 2)));
+    expect(room('quick')).toEqual(['222px', '222px']);
+  });
+
+  it('holds no room for chips that were never there', () => {
+    show({ quickFilters: [] });
+    expect(query('quick-room')).toBeNull();
+  });
 });
