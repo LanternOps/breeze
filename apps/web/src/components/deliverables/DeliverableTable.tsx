@@ -113,7 +113,7 @@ function deliverableColumns({ t, byContract, canWrite, canOpenContract, busyId, 
           <button
             type="button"
             onClick={(event) => { event.stopPropagation(); onSelect?.(row); }}
-            className="break-words text-left font-medium text-primary hover:underline"
+            className="text-left font-medium [overflow-wrap:anywhere] text-primary hover:underline"
             data-testid={`deliverable-name-${row.id}`}
           >
             {row.name}
