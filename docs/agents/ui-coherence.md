@@ -243,6 +243,12 @@ that belongs to this object missing from its record?
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
+- When the server has answered a change, the window closes, then the message
+  appears, then the list is read. The row shows what was saved at once. Where
+  the answer does not hold all of it, the row opens again only after the read
+  (`apps/web/src/components/settings/useOpenAfterRead.ts`). A refusal keeps
+  the window and its text. A secret that is shown once stays until the person
+  closes it.
 - Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?

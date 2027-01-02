@@ -221,8 +221,8 @@ export default function UsersPage() {
 
       // The server has answered: the question goes, and the list is read behind it.
       handleCloseModal();
-      void fetchUsers(true);
       showToast({ type: 'success', message: t('usersPage.toasts.mfaReset', { email: selectedUser.email }) });
+      void fetchUsers(true);
     } catch (err) {
       // runAction toasted the failure; the confirmation modal stays open.
       handleActionError(err, t('usersPage.errors.resetMfa'));
@@ -244,7 +244,7 @@ export default function UsersPage() {
       });
 
       showInviteDelivery(t, 'resend', user.email, body);
-      await fetchUsers(true);
+      void fetchUsers(true);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.resendInvite'));
     }
@@ -261,7 +261,7 @@ export default function UsersPage() {
     !forbidden && modalMode === 'edit' &&
     selectedUser !== null &&
     ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
-  const { requestClose, discardDialog, release } = useDiscardGuard({
+  const { requestClose, discardDialog } = useDiscardGuard({
     dirty: editDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -301,9 +301,8 @@ export default function UsersPage() {
       });
 
       handleCloseModal();
-      void fetchUsers(true);
-
       showInviteDelivery(t, 'invite', values.email, body);
+      void fetchUsers(true);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {
@@ -322,6 +321,13 @@ export default function UsersPage() {
 
     setSubmitting(true);
     let failureFallback = t('usersPage.errors.updateRole');
+    const userId = selectedUser.id;
+    // The row shows what is saved, before the list is read again.
+    const showSaved = (saved: Partial<User>) =>
+      setUsers(shown => shown.map(user => (user.id === userId ? { ...user, ...saved } : user)));
+    const changesOrgAccess = orgAccessChanged(selectedUser);
+    // Told when the window is gone.
+    const done: string[] = [];
     try {
       // Role lives on partner_users / organization_users; the dedicated
       // POST /users/:id/role endpoint writes it. selectedUser.role is the
@@ -338,21 +344,24 @@ export default function UsersPage() {
               body: JSON.stringify({ roleId: values.roleId })
             }),
           errorFallback: t('usersPage.errors.updateRole'),
-          successMessage: t('usersPage.toasts.roleUpdated'),
           onUnauthorized: handleSessionExpired,
         });
+        // The second change can be refused, and then its reason has to come last.
+        if (changesOrgAccess) showToast({ type: 'success', message: t('usersPage.toasts.roleUpdated') });
+        else done.push(t('usersPage.toasts.roleUpdated'));
         // The role is committed. Record it so that if the org-access call
         // below fails, the still-open modal reflects the new role and a retry
         // does not POST the role (and audit it) a second time.
         const newRoleName = roles.find(r => r.id === values.roleId)?.name;
         if (newRoleName) {
           setSelectedUser(prev => (prev ? { ...prev, role: newRoleName } : prev));
+          showSaved({ role: newRoleName });
         }
       }
 
       // #7034: organization access has its own endpoint (partner scope only),
       // likewise only called when it actually changed.
-      if (orgAccessChanged(selectedUser)) {
+      if (changesOrgAccess) {
         failureFallback = t('usersPage.errors.updateOrgAccess');
         await runAction({
           request: () =>
@@ -365,14 +374,15 @@ export default function UsersPage() {
               )
             }),
           errorFallback: t('usersPage.errors.updateOrgAccess'),
-          successMessage: t('usersPage.toasts.orgAccessUpdated'),
           onUnauthorized: handleSessionExpired,
         });
+        done.push(t('usersPage.toasts.orgAccessUpdated'));
+        showSaved({ orgAccess: editOrgAccess, orgIds: editOrgAccess === 'selected' ? editOrgIds : [] });
       }
 
-      release();
-      await fetchUsers(true);
       handleCloseModal();
+      done.forEach(message => showToast({ type: 'success', message }));
+      void fetchUsers(true);
     } catch (err) {
       // The page `error` banner renders behind this z-50 modal (#3531), so the
       // failure is toasted by runAction and the edit modal stays open.
@@ -392,7 +402,6 @@ export default function UsersPage() {
           fetchWithAuth(`/users/${selectedUser.id}`, {
             method: 'DELETE'
           }),
-        successMessage: t('usersPage.toasts.userRemoved', { name: selectedUser.name || selectedUser.email }),
         errorFallback: t('usersPage.errors.removeUser'),
         onUnauthorized: handleSessionExpired,
       });
@@ -400,6 +409,7 @@ export default function UsersPage() {
       // The question and the row go at once; the list is read behind them.
       handleCloseModal();
       setUsers(shown => shown.filter(user => user.id !== selectedUser.id));
+      showToast({ type: 'success', message: t('usersPage.toasts.userRemoved', { name: selectedUser.name || selectedUser.email }) });
       void fetchUsers(true);
     } catch (err) {
       // The page `error` banner renders behind the remove modal's z-50 scrim

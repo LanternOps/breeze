@@ -389,6 +389,14 @@ export default function SsoProvidersPage() {
     setPendingEnforceAction(null);
   };
 
+  /** Of an answer only what the list shows. */
+  const listed = ({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode }: Partial<SsoProvider>) =>
+    Object.fromEntries(Object.entries({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode })
+      .filter(([, value]) => value !== undefined)) as Partial<SsoProvider>;
+  /** The row shows what the server saved, before the list is read again. */
+  const showSaved = (id: string, saved: Partial<SsoProvider>) =>
+    setProviders((shown) => shown.map((row) => (row.id === id ? { ...row, ...listed(saved) } : row)));
+
   const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
     const seq = switchSeq.current;
     const done = startStatusChange();
@@ -412,7 +420,8 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
-      await fetchProviders();
+      showSaved(provider.id, { status: newStatus });
+      void fetchProviders();
     } catch (err) {
       // The server backstop refused an unconfirmed lockout (the preflight
       // read failed, or someone became unlinked between preflight and save):
@@ -485,7 +494,7 @@ export default function SsoProvidersPage() {
     handleCloseModal();
   };
 
-  const { requestClose, discardDialog, release } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
 
   const handleTestFromForm = () => {
     if (selectedProvider) void testConnection(selectedProvider);
@@ -573,15 +582,12 @@ export default function SsoProvidersPage() {
       // untouched, so the admin can actually unset a previously-configured
       // default role. Mutation outcome (success or failure) must always
       // reach the user — runAction is the repo convention for that.
-      await runAction({
+      const saved = await runAction<{ data?: Partial<SsoProvider> }>({
         request: () => fetchWithAuth(
           editing ? `/sso/providers/${selectedProvider.id}` : '/sso/providers',
           { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) }
         ),
         errorFallback: failed,
-        successMessage: editing
-          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
-          : t('ssoProvidersPage.providerCreated', { name: values.name }),
         // The raw 409 message is written for API callers ("resend with
         // acknowledgeLockout: true") — the web user gets the confirm dialog
         // instead (below), so soften the toast to match.
@@ -599,11 +605,25 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
-      if (seq === openSeq.current) release();
+      // The window goes, the row shows what was saved, then the message; the list is read behind them.
+      const row = saved?.data;
+      // After a switch of the organization a new provider may belong to the former one.
+      const sameList = seq === openSeq.current && !formOrgGoneRef.current;
+      if (seq === openSeq.current) handleCloseModal();
+      if (editing) showSaved(selectedProvider.id, { ...(payload as Partial<SsoProvider>), ...row });
+      else if (row?.id && sameList) {
+        const created = { ...listed(row), id: row.id } as SsoProvider;
+        setProviders((shown) => [...shown.filter(({ id }) => id !== created.id), created]);
+      }
+      showToast({
+        type: 'success',
+        message: editing
+          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
+          : t('ssoProvidersPage.providerCreated', { name: values.name }),
+      });
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
-      await fetchProviders();
-      if (seq === openSeq.current) handleCloseModal();
+      void fetchProviders();
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):
@@ -644,15 +664,17 @@ export default function SsoProvidersPage() {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${selectedProvider.id}`, { method: 'DELETE' }),
         errorFallback: failed,
-        successMessage: t('ssoProvidersPage.providerDeleted', { name }),
         friendly: outcomeOf(name, failed, () => seq !== openSeq.current),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // The question and the row go at once, then the message; the list is read behind them.
+      if (seq === openSeq.current) handleCloseModal();
+      setProviders((shown) => shown.filter((row) => row.id !== selectedProvider.id));
+      showToast({ type: 'success', message: t('ssoProvidersPage.providerDeleted', { name }) });
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
-      await fetchProviders();
-      if (seq === openSeq.current) handleCloseModal();
+      void fetchProviders();
     } catch (err) {
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {

@@ -378,12 +378,11 @@ describe('SitesPage (#9794)', () => {
       await user.click(screen.getByTestId('site-form-submit'));
       await waitFor(() => expect(api.reads()).toBe(2));
       expect(row(SITE_A.id)).toBeTruthy();
-      // The form stays until its save has ended, so a late answer closes no other one.
-      await user.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByLabelText('Site name')).toHaveValue('New Branch');
-      await act(async () => api.answer(jsonResponse({ data: SITES })));
+      // The form is gone before the list was read again.
       await waitFor(() => expect(screen.queryByLabelText('Site name')).toBeNull());
       await waitFor(() => expect(add).toHaveFocus());
+      await act(async () => api.answer(jsonResponse({ data: SITES })));
+      expect(add).toHaveFocus();
     });
 
     it('never shows the sites of one organization under another', async () => {

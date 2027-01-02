@@ -190,7 +190,7 @@ describe('OrgPortalUsersEditor', () => {
 
     const notice = await screen.findByTestId('portal-users-refresh-error');
     expect(notice).toHaveAttribute('role', 'alert');
-    expect(screen.getByTestId('portal-users-table-row-a')).toBeInTheDocument();
+    expect(shownUsers()).toEqual(['b', 'c']);
     expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     for (const id of ['portal-users-bulk-invite', 'portal-user-disable-a', 'portal-user-delete-a', 'portal-user-delete-b',
       'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
