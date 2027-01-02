@@ -1267,7 +1267,7 @@ export function EditableLineRow({
               aria-label={t('quotes.editor.bulk.selectLineAria', { name: lineTitle(line) || t('quotes.editor.confirm.thisLine') })}
               data-testid={`quote-line-select-${line.id}`}
               className={`mt-2.5 h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
-                selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100'
+                selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
               }`}
             />
           )}

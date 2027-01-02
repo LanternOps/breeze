@@ -321,3 +321,23 @@ describe('QuoteEditor — bulk edit (Task D)', () => {
     expect(screen.getByTestId('quote-block-select-all-blk-1')).toHaveAttribute('aria-label', 'Select all lines in Hardware');
   });
 });
+
+// A finger cannot hover, so what waits for the pointer is never shown to it.
+describe('QuoteEditor — on a touch screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.permissions = [{ resource: '*', action: '*' }];
+  });
+
+  it('always shows the section menu and "Add section" between two sections', async () => {
+    await renderEditor();
+    const tools = screen.getByTestId('quote-block-actions-blk-1').parentElement;
+    expect(tools).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    expect(screen.getByTestId('quote-insert-section-0')).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+  });
+
+  it.each(['quote-line-select-line-1', 'quote-block-select-all-blk-1'])('always shows the tick box %s', async (id) => {
+    await renderEditor();
+    expect(screen.getByTestId(id)).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+  });
+});

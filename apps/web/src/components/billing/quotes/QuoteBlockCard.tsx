@@ -539,7 +539,7 @@ export function BlockCard({
                   aria-label={t('quotes.editor.bulk.selectAllAria', { label: tableLabel.trim() || t('quotes.editor.blockTypes.pricingTable') })}
                   data-testid={`quote-block-select-all-${block.id}`}
                   className={`h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
-                    selectionActive || selectedInBlock > 0 ? 'opacity-100' : 'opacity-0 group-focus-within/block:opacity-100 group-hover/block:opacity-100'
+                    selectionActive || selectedInBlock > 0 ? 'opacity-100' : 'opacity-0 group-focus-within/block:opacity-100 group-hover/block:opacity-100 [@media(hover:none)]:opacity-100'
                   }`}
                 />
               )}

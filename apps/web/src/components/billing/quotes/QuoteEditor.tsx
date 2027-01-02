@@ -2879,7 +2879,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     className={`group/block relative rounded-md focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${dragBlockId === block.id ? 'opacity-40' : ''}`}
                   >
                     {canWrite && (
-                      <div className="absolute -left-7 top-0.5 flex flex-col items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100">
+                      <div className="absolute -left-7 top-0.5 flex flex-col items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/block:opacity-100 [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           draggable
@@ -3467,7 +3467,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   );
 }
 
-// A hover/focus-revealed "+ Add section" affordance in the gap above each
+// A hover/focus-revealed "+ Add section" affordance (always shown where nothing
+// can hover) in the gap above each
 // block (and, mid-drag, a drop target) — inserting into the middle of a long
 // quote no longer means adding at the bottom and walking the section up.
 function InsertGap({ index, active, onToggle, label, dropActive, onDragOver, onDrop }: {
@@ -3488,7 +3489,7 @@ function InsertGap({ index, active, onToggle, label, dropActive, onDragOver, onD
         aria-expanded={active}
         data-testid={`quote-insert-section-${index}`}
         className={`inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium transition-opacity focus:opacity-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
-          active ? 'border-primary/40 text-primary opacity-100' : 'text-muted-foreground opacity-0 hover:text-foreground group-hover/gap:opacity-100'
+          active ? 'border-primary/40 text-primary opacity-100' : 'text-muted-foreground opacity-0 hover:text-foreground group-hover/gap:opacity-100 [@media(hover:none)]:opacity-100'
         }`}
       >
         <span aria-hidden="true">+</span> {label}
