@@ -83,6 +83,12 @@ function setOrgStore(overrides: Partial<ReturnType<typeof useOrgStore>> = {}) {
   } as ReturnType<typeof useOrgStore>);
 }
 
+/** An organization without sites: a read that succeeds puts a new list in the place of the old one. */
+function setOrgStoreWithoutSites() {
+  const fetchSites = vi.fn(async () => { setOrgStore({ sites: [], fetchSites }); });
+  setOrgStore({ sites: [], fetchSites });
+}
+
 // Mock clipboard
 Object.assign(navigator, {
   clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -142,12 +148,12 @@ describe('AddDeviceModal', () => {
     expect(options[1].textContent).toBe('Branch Office');
   });
 
-  it('shows no-sites warning when org has no sites', () => {
-    setOrgStore({ sites: [] });
+  it('shows no-sites warning when org has no sites', async () => {
+    setOrgStoreWithoutSites();
 
     render(<AddDeviceModal isOpen onClose={vi.fn()} />);
 
-    expect(screen.getByText(/No sites available/)).toBeDefined();
+    expect(await screen.findByText(/No sites available/)).toBeDefined();
   });
 
   it('does not render content when modal is closed', () => {
@@ -634,12 +640,12 @@ describe('AddDeviceModal', () => {
     expect(vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0]).toContain('real-token-123');
   });
 
-  it('shows the no-sites notice on the CLI tab and cannot mint without a site (#7035)', () => {
-    setOrgStore({ sites: [] });
+  it('shows the no-sites notice on the CLI tab and cannot mint without a site (#7035)', async () => {
+    setOrgStoreWithoutSites();
     render(<AddDeviceModal isOpen onClose={vi.fn()} />);
     fireEvent.click(screen.getByTestId('tab-cli'));
 
-    expect(screen.getByText(/No sites available/)).toBeDefined();
+    expect(await screen.findByText(/No sites available/)).toBeDefined();
     expect(screen.queryByTestId('cli-site')).toBeNull();
     const generate = screen.getByTestId('cli-regenerate-token') as HTMLButtonElement;
     expect(generate.disabled).toBe(true);
