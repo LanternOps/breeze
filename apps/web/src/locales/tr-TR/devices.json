@@ -5266,6 +5266,7 @@
       "loadFailed": "Mesajlar yüklenemedi.",
       "retry": "Tekrar dene",
       "loadMore": "Daha fazla yükle",
+      "backToList": "Listeye dön",
       "selectPrompt": "Teslimat ayrıntılarını görmek için bir mesaj seçin.",
       "detailLoadFailed": "Bu mesaj yüklenemedi.",
       "notFound": "Bu mesaj bulunamadı.",

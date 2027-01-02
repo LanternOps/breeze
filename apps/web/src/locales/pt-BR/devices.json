@@ -5266,6 +5266,7 @@
       "loadFailed": "Não foi possível carregar as mensagens.",
       "retry": "Tentar novamente",
       "loadMore": "Carregar mais",
+      "backToList": "Voltar para a lista",
       "selectPrompt": "Selecione uma mensagem para ver os detalhes de entrega.",
       "detailLoadFailed": "Não foi possível carregar esta mensagem.",
       "notFound": "Esta mensagem não foi encontrada.",

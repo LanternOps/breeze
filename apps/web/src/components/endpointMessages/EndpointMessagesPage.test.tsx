@@ -8,6 +8,9 @@ import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { useOrgStore } from '@/stores/orgStore';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const granted = vi.hoisted(() => new Set<string>());
 
 vi.mock('@/lib/permissions', () => ({
@@ -387,5 +390,92 @@ describe('EndpointMessagesPage organizations and refusals', () => {
     const { friendly } = runActionMock.mock.calls[0]![0] as { friendly?: (code: string) => string | undefined };
     expect(friendly?.(code)).toBe(words);
     expect(friendly?.('a_code_of_a_newer_server')).toBeUndefined();
+  });
+});
+
+describe('EndpointMessagesPage below lg, where the message stands under the list', () => {
+  let wide = false;
+  /** Answers of `GET /endpoint-messages/<id>` that the test holds back. */
+  let answers: Record<string, (body: Response) => void>;
+
+  beforeEach(() => {
+    wide = false;
+    answers = {};
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 1024px)' && wide, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    fetchMock.mockReset();
+    scrollWithinNearest.mockClear();
+    granted.clear();
+    granted.add('endpoint_messages:read');
+    window.history.replaceState(null, '', '/endpoint-messages');
+    fetchMock.mockImplementation(async (url: string) => {
+      const id = /^\/endpoint-messages\/(\w+)$/.exec(url)?.[1];
+      if (id) return new Promise<Response>((resolve) => { answers[id] = resolve; });
+      return json({ items: [item(), item({ id: 'm2', title: 'Second' })], nextCursor: null });
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const press = async (id: string) => userEvent.click(await screen.findByTestId(`endpoint-message-row-${id}`));
+  const answer = (id: string, body: Response) => act(async () => answers[id]!(body));
+  const message = () => screen.getByTestId('endpoint-message-shown');
+
+  it('brings the pressed message into view and gives it the focus, and "Back to the list" leads back', async () => {
+    render(<EndpointMessagesPage />);
+    await press('m1');
+    // At once, so that a slow answer does not look like nothing happened.
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(message(), { block: 'start' });
+    await answer('m1', json(detail()));
+    expect(screen.getByTestId('endpoint-message-detail')).toBeInTheDocument();
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(2);
+    expect(message()).toHaveFocus();
+    expect(message()).toHaveAccessibleName('Reboot tonight');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    const row = screen.getByTestId('endpoint-message-row-m1');
+    expect(row).toHaveFocus();
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(row);
+    // The same message again: nothing is read, and it is shown all the same.
+    await press('m1');
+    expect(message()).toHaveFocus();
+  });
+
+  it('a late answer leaves a person alone who went back or somewhere else', async () => {
+    render(<EndpointMessagesPage />);
+    await press('m1');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    scrollWithinNearest.mockClear();
+    await answer('m1', json(detail()));
+    expect(screen.getByTestId('endpoint-message-row-m1')).toHaveFocus();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+
+    await press('m2');
+    scrollWithinNearest.mockClear();
+    act(() => screen.getByTestId('endpoint-message-row-m1').focus());
+    await answer('m2', json(detail({ id: 'm2', title: 'Second' })));
+    expect(screen.getByTestId('endpoint-message-row-m1')).toHaveFocus();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+  });
+
+  it.each([['could not be read', 500, 'Could not load this message.'], ['is not there any more', 404, 'This message was not found.']])('also for a message that %s', async (_what, status, name) => {
+    render(<EndpointMessagesPage />);
+    await press('m1');
+    await answer('m1', json({}, status));
+    expect(message()).toHaveFocus();
+    expect(message()).toHaveAccessibleName(name);
+  });
+
+  it('opened from its address, or beside the list, nothing moves', async () => {
+    window.history.replaceState(null, '', '/endpoint-messages#m1');
+    const { unmount } = render(<EndpointMessagesPage />);
+    await waitFor(() => expect(answers.m1).toBeDefined());
+    await answer('m1', json(detail()));
+    expect(document.body).toHaveFocus();
+    unmount();
+
+    wide = true;
+    render(<EndpointMessagesPage />);
+    await press('m2');
+    await answer('m2', json(detail({ id: 'm2' })));
+    expect(screen.getByTestId('endpoint-message-row-m2')).toHaveFocus();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
   });
 });

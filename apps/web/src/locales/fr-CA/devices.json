@@ -5266,6 +5266,7 @@
       "loadFailed": "Impossible de charger les messages.",
       "retry": "Réessayer",
       "loadMore": "Charger plus",
+      "backToList": "Retour à la liste",
       "selectPrompt": "Sélectionnez un message pour voir les détails de livraison.",
       "detailLoadFailed": "Impossible de charger ce message.",
       "notFound": "Ce message est introuvable.",

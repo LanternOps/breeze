@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
@@ -8,6 +9,7 @@ import { showToast } from '@/components/shared/Toast';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { useHashState } from '@/lib/useHashState';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '@/stores/orgStore';
 import {
@@ -63,6 +65,13 @@ export default function EndpointMessagesPage() {
   // different message the user selected meanwhile.
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+
+  // Below `lg` the message stands under the whole list. A press leads to it, and
+  // goes on leading there until its answer is drawn.
+  const listRef = useRef<HTMLUListElement>(null);
+  const shownRef = useRef<HTMLElement>(null);
+  const [pressed, setPressed] = useState<{ id: string } | null>(null);
+  const rowOf = (id: string | null) => document.querySelector<HTMLElement>(`[data-testid="endpoint-message-row-${id}"]`);
 
   const loadFirstPage = useCallback(async () => {
     try {
@@ -128,9 +137,33 @@ export default function EndpointMessagesPage() {
     void loadDetail(selectedId);
   }, [canRead, selectedId, loadDetail]);
 
+  useEffect(() => {
+    const shown = shownRef.current;
+    if (!pressed || !shown) return;
+    const active = document.activeElement;
+    // Some browsers do not focus a button that is tapped.
+    const stillThere = active === rowOf(pressed.id) || active === document.body;
+    if (stillThere) scrollWithinNearest(shown, { block: 'start' });
+    if (detailState === 'loading') return;
+    if (stillThere) shown.focus({ preventScroll: true });
+    setPressed(null);
+  }, [pressed, detailState]);
+
   const select = (id: string) => {
     window.location.hash = id;
     setSelectedId(id);
+    // Not only in the effect that reads it: until then the state is of the message before.
+    if (id !== selectedId) setDetailState('loading');
+    if (window.matchMedia?.('(min-width: 1024px)').matches === false) setPressed({ id });
+  };
+
+  const backToList = () => {
+    setPressed(null);
+    // A message opened from its address can be on a page of the list that is not loaded.
+    const row = rowOf(selectedId) ?? listRef.current?.querySelector<HTMLElement>('button');
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    scrollWithinNearest(row);
   };
 
   const handleRetract = async () => {
@@ -186,6 +219,12 @@ export default function EndpointMessagesPage() {
     return <AccessDenied message={t('endpointMessages.history.noAccess')} testId="endpoint-messages-no-access" />;
   }
 
+  // What a screen reader says when the focus comes here.
+  const shownLabel = detailState === 'missing' ? t('endpointMessages.history.notFound')
+    : detailState === 'error' ? t('endpointMessages.history.detailLoadFailed')
+    : detailState === 'ready' && detail ? detail.title ?? t('endpointMessages.history.purgedListTitle')
+    : t('endpointMessages.history.title');
+
   return (
     <div className="space-y-4">
       <div>
@@ -196,7 +235,7 @@ export default function EndpointMessagesPage() {
         <p className="text-sm text-muted-foreground">{t('endpointMessages.history.description')}</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-2">
           {listState === 'loading' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.loading')}</p>}
           {listState === 'error' && (
@@ -208,7 +247,7 @@ export default function EndpointMessagesPage() {
             />
           )}
           {listState === 'ready' && items.length === 0 && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.empty')}</p>}
-          <ul className="space-y-2">
+          <ul ref={listRef} className="space-y-2">
             {items.map((m) => (
               <li key={m.id}>
                 <button
@@ -248,7 +287,24 @@ export default function EndpointMessagesPage() {
           )}
         </div>
 
-        <div>
+        <section
+          ref={shownRef}
+          tabIndex={-1}
+          aria-label={shownLabel}
+          className="scroll-mt-4 focus:outline-hidden"
+          data-testid="endpoint-message-shown"
+        >
+          {detailState !== 'idle' && (
+            <button
+              type="button"
+              onClick={backToList}
+              className="mb-4 inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted lg:hidden"
+              data-testid="endpoint-message-back"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              {t('endpointMessages.history.backToList')}
+            </button>
+          )}
           {detailState === 'idle' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.selectPrompt')}</p>}
           {detailState === 'loading' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.loading')}</p>}
           {detailState === 'missing' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.notFound')}</p>}
@@ -270,7 +326,7 @@ export default function EndpointMessagesPage() {
               onResend={() => void handleResend()}
             />
           )}
-        </div>
+        </section>
       </div>
 
       <ConfirmDialog
