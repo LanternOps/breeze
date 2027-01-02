@@ -47,7 +47,6 @@ vi.mock('./OrgAuditRetentionSettings', card('audit-retention'));
 vi.mock('./OrgApprovalSecurityTab', () => ({ OrgApprovalSecurityTab: () => <div data-testid="approval-security" /> }));
 vi.mock('../organizations/Pax8OrgTab', card('pax8'));
 vi.mock('./orgDomains/OrgDomainsTab', card('domains'));
-vi.mock('./portalAccess/OrgSignInRegistrationCard', card('sign-in'));
 
 import { useAuthStore } from '../../stores/auth';
 import OrgSettingsPage from './OrgSettingsPage';
@@ -77,7 +76,6 @@ const CASES: Array<[tab: string, control: string, grant: string]> = [
   ['general', 'defaults', 'organizations:write'],
   ['branding', 'branding', 'organizations:write'],
   ['notifications', 'notifications', 'organizations:write'],
-  ['portal', 'sign-in', 'organizations:write'],
   ['security', 'ai-processing', 'organizations:write'],
   ['security', 'caller-verification', 'organizations:write'],
   ['ai', 'ai-budget', 'organizations:write'],

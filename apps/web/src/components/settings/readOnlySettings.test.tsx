@@ -187,7 +187,8 @@ describe('organization settings that could not be read', () => {
     // Whose destination is in force is not known then.
     ['event-logs', 'org-event-logs-partner-error', false],
   ])('%s: a reader can try again (%s)', async (tab, testId, partnerRead) => {
-    signIn(['organizations:read']);
+    // `orgs:read` is what the route of Event Logs asks for; without it the tab is not open at all.
+    signIn(['organizations:read', 'orgs:read']);
     window.history.replaceState({}, '', `/settings/organizations/org-1#${tab}`);
     fetchWithAuth.mockImplementation(async (url: string) => (/\/orgs\/organizations\/org-1(\?|$)/.test(url)
       ? new Response(JSON.stringify({ id: 'org-1', name: 'Acme', status: 'active', type: 'customer', createdAt: '2026-01-01T00:00:00Z', settings: {} }), { status: 200 })

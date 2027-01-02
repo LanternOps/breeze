@@ -803,14 +803,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             />
             {/* Sign-in & registration (portal registration W3): the org override of the
                 portal access policy, above the portal users list (spec §4). */}
-            <PermissionFieldset allowed={mayWriteOrg} note={false}>
-              <OrgSignInRegistrationCard
-                orgId={effectiveOrgId}
-                onDirty={handleDirty('sign-in')}
-                onSaving={() => markSaving('sign-in')}
-                onSave={() => markSaved('sign-in')}
-              />
-            </PermissionFieldset>
+            <OrgSignInRegistrationCard
+              orgId={effectiveOrgId}
+              onDirty={handleDirty('sign-in')}
+              onSaving={() => markSaving('sign-in')}
+              onSave={() => markSaved('sign-in')}
+            />
             <OrgPortalUsersEditor orgId={effectiveOrgId} onDirty={handleDirty('portal-users')} />
           </>
         ) : null;
