@@ -154,7 +154,7 @@ export function ApplyTemplateModal({ fetcher, orgId, contractId, onApplied, onCl
 
   return (
     <Drawer open onClose={onClose} title={t('templates.apply.title')} width="max-w-md" dataTestId="apply-template-modal" closeDisabled={submitting}>
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5" data-testid="apply-template-form">
+      <form onSubmit={(e) => void handleSubmit(e)} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" data-testid="apply-template-form">
         <div>
           <label htmlFor={`${uid}-set`} className={labelClass}>{t('templates.apply.set')}</label>
           <select
