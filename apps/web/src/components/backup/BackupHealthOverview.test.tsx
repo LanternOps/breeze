@@ -695,6 +695,16 @@ describe('BackupHealthOverview', () => {
       expect(screen.queryByText('SRV01')).toBeNull();
     });
 
+    it('also when the page reads again by itself', async () => {
+      respond({});
+      const { rerender } = render(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+      expect(await screen.findAllByText('SRV01')).not.toHaveLength(0);
+      refuse();
+      rerender(<BackupHealthOverview orgId="org-1" readAgain={2} />);
+      expect(await screen.findByTestId('backup-health-denied')).toBeInTheDocument();
+      expect(screen.queryByText('SRV01')).toBeNull();
+    });
+
     it('reads again for another organization', async () => {
       refuse();
       const { rerender } = render(<BackupHealthOverview orgId="org-1" />);

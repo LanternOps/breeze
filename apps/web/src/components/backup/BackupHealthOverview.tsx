@@ -277,7 +277,7 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
         if (mine !== latest.current || !here.current) return false;
         const refused = loadErrorFromThrown(err)?.kind === 'forbidden';
         // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
-        if (quiet && same) return true;
+        if (quiet && same && !refused) return true;
         // What was found before the failure stays, and Retry goes on behind it.
         if (reads > 0 && !refused) {
           if (!show()) return load(null, { quiet });
