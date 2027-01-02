@@ -1947,13 +1947,23 @@
       "continue": "Continua",
       "confirmSecureDelete": "Conferma eliminazione sicura"
     },
+    "actionNames": {
+      "encrypt": "Crittografa",
+      "quarantine": "Metti in quarantena",
+      "secure_delete": "Elimina in modo sicuro",
+      "accept_risk": "Accetta rischio",
+      "false_positive": "Falso positivo"
+    },
     "confirm": {
       "title": "Azione distruttiva",
-      "beforeAction": "Stai per",
-      "findingCount": "{{count}} rilevamenti.",
-      "findingCount_one": "{{count}} rilevamento.",
-      "findingCount_other": "{{count}} rilevamenti.",
-      "afterCount": "Questa azione può modificare o rimuovere file sui dispositivi di destinazione."
+      "sentence": {
+        "encrypt_one": "Stai per crittografare {{formatted}} rilevamento. Questa azione può modificare o rimuovere file sui dispositivi di destinazione.",
+        "encrypt_other": "Stai per crittografare {{formatted}} rilevamenti. Questa azione può modificare o rimuovere file sui dispositivi di destinazione.",
+        "quarantine_one": "Stai per mettere in quarantena {{formatted}} rilevamento. Questa azione può modificare o rimuovere file sui dispositivi di destinazione.",
+        "quarantine_other": "Stai per mettere in quarantena {{formatted}} rilevamenti. Questa azione può modificare o rimuovere file sui dispositivi di destinazione.",
+        "secure_delete_one": "Stai per eliminare in modo sicuro {{formatted}} rilevamento. Questa azione può modificare o rimuovere file sui dispositivi di destinazione.",
+        "secure_delete_other": "Stai per eliminare in modo sicuro {{formatted}} rilevamenti. Questa azione può modificare o rimuovere file sui dispositivi di destinazione."
+      }
     },
     "secondApproval": {
       "notice": "L’eliminazione sicura può richiedere un secondo token di approvazione.",

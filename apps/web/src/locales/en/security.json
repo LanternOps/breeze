@@ -1947,13 +1947,23 @@
       "continue": "Continue",
       "confirmSecureDelete": "Confirm Secure Delete"
     },
+    "actionNames": {
+      "encrypt": "Encrypt",
+      "quarantine": "Quarantine",
+      "secure_delete": "Secure Delete",
+      "accept_risk": "Accept Risk",
+      "false_positive": "False Positive"
+    },
     "confirm": {
       "title": "Destructive Action",
-      "beforeAction": "You are about to",
-      "findingCount": "{{count}} findings.",
-      "findingCount_one": "{{count}} finding.",
-      "findingCount_other": "{{count}} findings.",
-      "afterCount": "This action may modify or remove files on target devices."
+      "sentence": {
+        "encrypt_one": "You are about to encrypt {{formatted}} finding. This action may modify or remove files on target devices.",
+        "encrypt_other": "You are about to encrypt {{formatted}} findings. This action may modify or remove files on target devices.",
+        "quarantine_one": "You are about to quarantine {{formatted}} finding. This action may modify or remove files on target devices.",
+        "quarantine_other": "You are about to quarantine {{formatted}} findings. This action may modify or remove files on target devices.",
+        "secure_delete_one": "You are about to securely delete {{formatted}} finding. This action may modify or remove files on target devices.",
+        "secure_delete_other": "You are about to securely delete {{formatted}} findings. This action may modify or remove files on target devices."
+      }
     },
     "secondApproval": {
       "notice": "Secure delete can require a second approval token.",
