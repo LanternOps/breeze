@@ -184,11 +184,24 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     }
   };
 
+  // The changes of a rule that wait, each until the list shows it: a second press would send the same again.
+  const [waiting, setWaiting] = useState<ReadonlyMap<string, 'sent' | 'saved'>>(new Map());
+  const markWaiting = (change: string, state: 'sent' | 'saved' | null) => setWaiting((prev) => {
+    const next = new Map(prev);
+    if (state) next.set(change, state);
+    else next.delete(change);
+    return next;
+  });
+
   const read = useLiveRead(
     '/pam/rules',
     async (url, signal) => {
-      const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
-      return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+      try {
+        const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
+        return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+      } finally {
+        if (!signal.aborted) setWaiting((prev) => new Map([...prev].filter(([, state]) => state === 'sent')));
+      }
     },
     (list) => list.length > 0,
     liveTick,
@@ -211,6 +224,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   }, [read.data, siteNames.data, groupNames.data]);
 
   const toggleEnabled = async (rule: PamRule) => {
+    const change = `toggle:${rule.id}`;
+    if (waiting.has(change)) return;
+    markWaiting(change, 'sent');
     try {
       await runAction({
         request: () =>
@@ -230,8 +246,10 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      markWaiting(change, 'saved');
       read.reload();
     } catch (err) {
+      markWaiting(change, null);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -245,6 +263,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   // §6B (fix/pam-dedicated-permissions): re-approve a legacy auto_approve
   // rule the 2026-10-15-150200 migration quarantined to require_approval.
   const reapproveRule = async (rule: PamRule) => {
+    const change = `reapprove:${rule.id}`;
+    if (waiting.has(change)) return;
+    markWaiting(change, 'sent');
     try {
       await runAction({
         request: () =>
@@ -261,8 +282,10 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      markWaiting(change, 'saved');
       read.reload();
     } catch (err) {
+      markWaiting(change, null);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -568,6 +591,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         <button
                           type="button"
                           onClick={() => void reapproveRule(rule)}
+                          aria-disabled={waiting.has(`reapprove:${rule.id}`) || undefined}
                           data-testid={`pam-rule-reapprove-${rule.id}`}
                           aria-label={`${t('pamPamRulesTab.actions.reapprove')}: ${rule.name}`}
                           className={btnPrimaryClass}
