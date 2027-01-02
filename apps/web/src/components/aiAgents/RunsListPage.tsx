@@ -114,6 +114,7 @@ async function readRunsById(ids: string[]): Promise<AiAgentRunListItemDto[]> {
 interface AgentOption {
   id: string;
   name: string;
+  orgId: string | null;
 }
 
 const PAGE_LIMIT = 25;
@@ -561,7 +562,7 @@ export default function RunsListPage() {
         return;
       }
       setAgents(
-        (body.data as Array<{ id: string; name: string }>).map((a) => ({ id: a.id, name: a.name })),
+        (body.data as AgentOption[]).map(({ id, name, orgId }) => ({ id, name, orgId })),
       );
       setAgentKinds(new Set((body.data as Array<{ kind?: string }>).map((a) => a.kind ?? '')));
       setAgentsLoaded(true);

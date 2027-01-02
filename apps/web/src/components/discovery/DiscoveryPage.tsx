@@ -155,6 +155,7 @@ function mapProfileToDisplay(profile: ApiDiscoveryProfile, t: TFunction): Discov
   return {
     id: profile.id,
     name: profile.name,
+    siteId: profile.siteId,
     subnets: profile.subnets ?? [],
     methods: profile.methods ?? [],
     schedule: schedule.label,

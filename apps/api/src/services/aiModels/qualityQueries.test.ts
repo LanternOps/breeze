@@ -79,7 +79,7 @@ describe('buildQualityQuery', () => {
     expect(sql).not.toMatch(/ORDER BY created_at/);
   });
   it('caps the groups at 200, ordered by cost then calls', () => {
-    expect(render(base()).sql).toMatch(/ORDER BY SUM\(cost_cents\) DESC NULLS LAST, COUNT\(\*\) DESC\s+LIMIT 200/);
+    expect(render(base()).sql).toMatch(/ORDER BY SUM\(cost_cents\) DESC NULLS LAST, COUNT\(\*\) DESC\s+LIMIT 201\b/);
   });
 
   it('left_conversations is a distinct union of switched-away and continued conversations', () => {

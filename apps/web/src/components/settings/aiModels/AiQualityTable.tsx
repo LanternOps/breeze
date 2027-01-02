@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiQualityBreakdownDto, AiQualityGroupBy, AiQualityMetricsDto, AiQualityRowDto, AiSurface, AiToolProfile, PromptProfile } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -10,8 +10,8 @@ import { useSortedPages } from '../useSortedPages';
 import { ListPager } from '../../shared/list/ListPager';
 import { ListSortSelect } from '../../shared/list/ListSortSelect';
 
-/** The server answers with at most this many rows, those with the highest cost. */
-const SERVER_MAX = 200;
+/** The most rows that are shown. The server answers with those of the highest cost, and one more than this when there are more. */
+const SHOWN_MAX = 200;
 const NO_ROWS: AiQualityRowDto[] = [];
 
 /** Below this many conversations a row is marked as too small to read much into. */
@@ -125,8 +125,9 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
     return `${row.label ?? t('aiModels.quality.removedModel')} · ${row.connectionName ?? t('aiModels.quality.platformConnection')}`;
   };
 
-  const rows = data?.rows ?? NO_ROWS;
-  const complete = rows.length < SERVER_MAX;
+  const answered = data?.rows ?? NO_ROWS;
+  const complete = answered.length <= SHOWN_MAX;
+  const rows = useMemo(() => (complete ? answered : answered.slice(0, SHOWN_MAX)), [answered, complete]);
   const list = useSortedPages({
     rows,
     complete,
@@ -205,7 +206,7 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-quality-empty">{t('aiModels.quality.empty')}</p>
       ) : data ? (
         <>
-        {!complete && <p className="px-6 py-3 text-sm text-muted-foreground" data-testid="ai-quality-truncated">{t('aiModels.usage.truncated', { count: SERVER_MAX })}</p>}
+        {!complete && <p className="px-6 py-3 text-sm text-muted-foreground" data-testid="ai-quality-truncated">{t('aiModels.usage.truncated', { count: SHOWN_MAX })}</p>}
         {/* Not in the headers: each of them says on hover what its number means. */}
         {complete && rows.length > 1 && (
           <ListSortSelect
