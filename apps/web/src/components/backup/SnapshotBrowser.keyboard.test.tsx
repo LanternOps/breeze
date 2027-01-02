@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SnapshotBrowser from './SnapshotBrowser';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -155,6 +155,53 @@ describe('Refresh', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus());
     spy.mockRestore();
+  });
+});
+
+describe('a failed refresh with snapshots on screen', () => {
+  const words = 'This could not be refreshed. What is shown may be out of date.';
+  const failed = async () => {
+    render(<SnapshotBrowser />);
+    const refresh = await screen.findByRole('button', { name: 'Refresh' });
+    await screen.findByText(/Protection Controls/i);
+    list = () => json({ error: 'no' }, false);
+    refresh.focus();
+    fireEvent.click(refresh);
+    return { refresh, alert: await screen.findByRole('alert') };
+  };
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.mocked(console.error).mockRestore(); });
+
+  it('says so above the snapshots, which stay, and leaves the focus on Refresh', async () => {
+    const { refresh, alert } = await failed();
+    expect(alert).toHaveTextContent(words);
+    expect(screen.getByText(/Protection Controls/i)).toBeInTheDocument();
+    expect(screen.queryByText('The snapshots could not be loaded.')).toBeNull();
+    expect(refresh).toHaveFocus();
+  });
+
+  it('keeps the notice and the focus on Retry while it reads again, and when that fails too', async () => {
+    await failed();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    const again = held<Response>();
+    list = () => again.promise;
+    retry.focus();
+    fireEvent.click(retry);
+    expectWaiting(retry);
+    await act(async () => again.answer(json({}, false)));
+    expectReady(retry);
+    expect(retry).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+  });
+
+  it('a read that succeeds takes the notice away, and Refresh has the focus', async () => {
+    await failed();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    list = () => json({ data: [snapshot] });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
   });
 });
 
