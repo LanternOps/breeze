@@ -13,7 +13,8 @@ import { keepMainPlace } from '../../lib/mainPlace';
 export default function SkipLink() {
   const { t } = useTranslation('common');
   useEffect(focusMainAfterPageChange, []);
-  useEffect(keepMainPlace, []);
+  // Not ended with this link: a page without the frame has none, and Back from it has a place to find.
+  useEffect(() => { keepMainPlace(); }, []);
   return (
     // bare-hash-anchor-exempt: its own click moves the focus and leaves the hash alone
     <a

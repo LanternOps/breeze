@@ -8,10 +8,10 @@ const WAIT_MS = 3000;
 /** What a person does to go on by themselves: the page is theirs from then. */
 const PERSON = ['wheel', 'touchstart', 'keydown', 'pointerdown', 'click'] as const;
 
-type Change = Event & { navigationType?: string; from?: URL; to?: URL };
+type Change = Event & { navigationType?: string; signal?: AbortSignal };
 
 const main = () => document.getElementById(MAIN_ID);
-const pageOf = (url: URL | Location) => url.pathname + url.search;
+const pageOf = (url: Location) => url.pathname + url.search;
 /** The router's index alone is not enough: an entry made by a plain `#` gets 0 (`seedRouterHistoryState`). */
 const entry = () => `${window.history.state?.index ?? 0} ${pageOf(window.location)}${window.location.hash}`;
 
@@ -51,14 +51,27 @@ function returnTo(top: number): { end(): void; loaded(): void; running(): boolea
   return { end, loaded: () => { until = Date.now() + WAIT_MS; }, running: () => running };
 }
 
+let stopKeeping: (() => void) | null = null;
+
 /**
  * Back and Forward bring a page back to where it stood; a page opened anew
  * starts at its top. The router does this for the window, but in the frame it
  * is `<main>` that scrolls. A step within a page (its `#`) is the page's own.
+ *
+ * It goes on once started, also over a page without the frame (the terminal),
+ * where the part that started it is gone. What it returns ends it.
  */
 export function keepMainPlace(): () => void {
+  stopKeeping ??= start();
+  return stopKeeping;
+}
+
+function start(): () => void {
   const places = new Map<string, number>();
+  /** The entry and the page on screen. */
   let here = entry();
+  let page = pageOf(window.location);
+  let left = here;
   let change: Change | null = null;
   let back: ReturnType<typeof returnTo> | null = null;
   const stop = () => {
@@ -66,14 +79,21 @@ export function keepMainPlace(): () => void {
     back = null;
   };
 
-  // While Back loads its page the address is that page's already, and this one is still on screen.
-  const learn = () => { if (!change) here = entry(); };
+  const learn = () => {
+    // While Back loads its page the address is that page's already, and this one is still on screen.
+    // A load that was given up leaves the address there, until the person comes back or goes elsewhere.
+    if (change && (pageOf(window.location) !== page || !(change.signal?.aborted || change.defaultPrevented))) return;
+    change = null;
+    here = entry();
+    page = pageOf(window.location);
+  };
   const onChange = (event: Event) => {
     if ((event as Change).navigationType !== 'traverse') learn();
     change = event as Change;
   };
   const onBeforeSwap = () => {
     const el = main();
+    left = here;
     // Gone again before its rows came: the place is still the one it had.
     if (el && !back?.running()) {
       places.delete(here);
@@ -83,11 +103,13 @@ export function keepMainPlace(): () => void {
     stop();
   };
   const onSwap = () => {
-    const { navigationType, from, to } = change ?? {};
+    const traversed = change?.navigationType === 'traverse';
+    const pageLeft = page;
     change = null;
     learn();
     const top = places.get(here);
-    if (navigationType !== 'traverse' || !top || (from && to && pageOf(from) === pageOf(to))) return;
+    // Another entry of the same page: the router drew it again for a step of its `#`.
+    if (!traversed || !top || (page === pageLeft && here !== left)) return;
     back = returnTo(top);
   };
   const onLoad = () => back?.loaded();
@@ -99,10 +121,13 @@ export function keepMainPlace(): () => void {
     [document, 'astro:page-load', onLoad],
     [window, 'hashchange', learn],
     [window, URL_CHANGE_EVENT, learn],
+    // A page can rewrite its address without a word.
+    [document, 'scroll', learn],
   ] as const;
-  for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
+  for (const [target, type, listener] of listeners) target.addEventListener(type, listener, true);
   return () => {
     stop();
-    for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+    for (const [target, type, listener] of listeners) target.removeEventListener(type, listener, true);
+    stopKeeping = null;
   };
 }

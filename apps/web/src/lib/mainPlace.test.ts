@@ -211,6 +211,71 @@ describe('the place on a page after Back and Forward', () => {
     expect(main().scrollTop).toBe(900);
   });
 
+  /** Back or Forward whose page is still on its way, and is then given up. */
+  const goAndStop = (by: number) => {
+    at += by;
+    show();
+    const gone = new AbortController();
+    document.dispatchEvent(Object.assign(new Event('astro:before-preparation'), { navigationType: 'traverse', signal: gone.signal }));
+    return () => gone.abort();
+  };
+
+  it('a Back that was taken back at once leaves nothing behind: the next places go to the right entry', () => {
+    open('/devices/1#a');
+    goAndStop(-1)();
+    at += 1;
+    show(); // within the page, so the router loads nothing
+    window.dispatchEvent(new Event('hashchange'));
+    main().scrollTop = 200;
+    window.history.replaceState(window.history.state, '', '/devices/1#b');
+    window.dispatchEvent(new Event('hashchange'));
+    main().scrollTop = 600;
+    open('/x');
+    go(-1);
+    expect(window.location.hash).toBe('#b');
+    expect(main().scrollTop).toBe(600);
+  });
+
+  it('a link pressed while Back still loads keeps the place for the page on screen', () => {
+    open('/a');
+    main().scrollTop = 600;
+    goAndStop(-1)();
+    // The address is the one of /devices, the page on screen /a.
+    entries = [entries[0]!, { url: '/b', index: 1 }];
+    at = 1;
+    swap('push', new URL('/a', window.location.origin), 3000, show);
+    load();
+    go(-1);
+    expect(main().scrollTop).toBe(0);
+  });
+
+  it('Back and at once Forward draws the same page again, where it stood', () => {
+    open('/devices/1');
+    main().scrollTop = 600;
+    goAndStop(-1)();
+    go(1);
+    expect(main().scrollTop).toBe(600);
+  });
+
+  it('an address that a page rewrote without a word is learned with the next scroll', () => {
+    open('/new');
+    window.history.replaceState(window.history.state, '', '/p/7#tab');
+    entries[at]!.url = '/p/7#tab';
+    main().scrollTop = 600;
+    main().dispatchEvent(new Event('scroll'));
+    go(-1);
+    go(1);
+    expect(main().scrollTop).toBe(600);
+  });
+
+  it('goes on over a page without the frame, whose link to the content is another one', () => {
+    main().scrollTop = 900;
+    open('/remote/terminal/1', 500);
+    expect(keepMainPlace()).toBe(stop); // started again by the next link: still the one
+    go(-1);
+    expect(main().scrollTop).toBe(900);
+  });
+
   it('keeps the last 50 pages', () => {
     for (let n = 0; n < 51; n += 1) {
       main().scrollTop = 100 + n;
@@ -233,6 +298,6 @@ describe('the place on a page after Back and Forward', () => {
   });
 
   it('is started by the part of the frame that stays from page to page', () => {
-    expect(readFileSync(join(process.cwd(), 'src/components/layout/SkipLink.tsx'), 'utf8')).toMatch(/useEffect\(keepMainPlace, \[\]\)/);
+    expect(readFileSync(join(process.cwd(), 'src/components/layout/SkipLink.tsx'), 'utf8')).toMatch(/useEffect\(\(\) => \{ keepMainPlace\(\); \}, \[\]\)/);
   });
 });
