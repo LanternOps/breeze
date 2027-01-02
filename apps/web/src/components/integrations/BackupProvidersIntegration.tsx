@@ -49,6 +49,13 @@ export default function BackupProvidersIntegration() {
       || Object.values(form.values).some((value) => value !== "")),
   );
 
+  // The next start is an empty form, with its secret hidden.
+  const closeAdd = () => {
+    setAdding(false);
+    setForm(emptyForm);
+    setShowPassword(false);
+  };
+
   const customerSeq = useRef<Record<string, number>>({});
 
   // A failed read is never an empty list: an empty grid reads as "nothing to
@@ -115,9 +122,7 @@ export default function BackupProvidersIntegration() {
         errorFallback: t("backupProviders.errorSave"),
         successMessage: t("backupProviders.savedToast"),
       });
-      setAdding(false);
-      setForm(emptyForm);
-      setShowPassword(false);
+      closeAdd();
       reload();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -150,8 +155,9 @@ export default function BackupProvidersIntegration() {
         {mayChange && connections.data && <button
           type="button"
           data-testid="backup-providers-add"
-          onClick={() => setAdding((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          disabled={submitting}
+          onClick={() => (adding ? closeAdd() : setAdding(true))}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           <Plus className="h-4 w-4" /> {t("backupProviders.addConnection")}
         </button>}
@@ -223,7 +229,7 @@ export default function BackupProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" disabled={submitting} onClick={closeAdd} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>

@@ -114,6 +114,36 @@ describe("BackupProvidersIntegration", () => {
     expect((screen.getByTestId("backup-add-password") as HTMLInputElement).type).toBe("text");
   });
 
+  it.each(["Cancel", "Add connection"])("closed with %s, the form is empty and its eye shut when it opens again", async (close) => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-providers-add"));
+    fireEvent.change(screen.getByTestId("backup-add-name"), { target: { value: "Second Cove" } });
+    fireEvent.change(screen.getByTestId("backup-add-password"), { target: { value: "s3cret" } });
+    fireEvent.click(screen.getByTestId("backup-add-password-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: close }));
+    expect(screen.queryByTestId("backup-add-password")).toBeNull();
+    fireEvent.click(screen.getByTestId("backup-providers-add"));
+    expect(screen.getByTestId("backup-add-password")).toHaveValue("");
+    expect(screen.getByTestId("backup-add-password")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("backup-add-name")).toHaveValue("");
+  });
+
+  it("stays open while it is being saved: the answer would empty what is typed after a new start", async () => {
+    let answer: (value: Response) => void = () => {};
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-providers-add"));
+    for (const field of ["name", "partner-name", "username", "password"]) {
+      fireEvent.change(screen.getByTestId(`backup-add-${field}`), { target: { value: "x" } });
+    }
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId("backup-add-submit"));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByTestId("backup-providers-add")).toBeDisabled();
+    await act(async () => answer(res({ error: "No" }, false, 400)));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    expect(screen.getByTestId("backup-add-password")).toHaveValue("x");
+  });
+
   it("D12: never lets the browser autofill the Cove username/password with the Breeze login", async () => {
     render(<BackupProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("backup-providers-add"));
