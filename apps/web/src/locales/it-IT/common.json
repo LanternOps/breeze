@@ -3639,7 +3639,8 @@
       "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
       "timeoutHint": "Riprova tra un momento.",
       "retry": "Riprova",
-      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati."
+      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati.",
+      "permissions": "Impossibile caricare le tue autorizzazioni"
     },
     "noMatch": {
       "titleFor": "Nessuna corrispondenza: {{object}}",

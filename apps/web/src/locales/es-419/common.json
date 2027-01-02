@@ -3639,7 +3639,8 @@
       "timeoutTitle": "La carga tardó demasiado",
       "timeoutHint": "Vuelva a intentarlo en un momento.",
       "retry": "Reintentar",
-      "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado."
+      "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado.",
+      "permissions": "No se pudieron cargar sus permisos"
     },
     "noMatch": {
       "titleFor": "Sin coincidencias: {{object}}",

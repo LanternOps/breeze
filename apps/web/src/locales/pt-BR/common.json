@@ -3639,7 +3639,8 @@
       "timeoutTitle": "O carregamento demorou demais",
       "timeoutHint": "Tente novamente em instantes.",
       "retry": "Tentar novamente",
-      "refreshFailed": "Não foi possível atualizar este conteúdo. O que é mostrado pode estar desatualizado."
+      "refreshFailed": "Não foi possível atualizar este conteúdo. O que é mostrado pode estar desatualizado.",
+      "permissions": "Não foi possível carregar suas permissões"
     },
     "noMatch": {
       "titleFor": "Nenhuma correspondência: {{object}}",

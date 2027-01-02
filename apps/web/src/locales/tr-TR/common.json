@@ -3639,7 +3639,8 @@
       "timeoutTitle": "Yükleme çok uzun sürdü",
       "timeoutHint": "Birazdan yeniden deneyin.",
       "retry": "Yeniden dene",
-      "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
+      "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
+      "permissions": "İzinleriniz yüklenemedi"
     },
     "noMatch": {
       "titleFor": "Eşleşme yok: {{object}}",

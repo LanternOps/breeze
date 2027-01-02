@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import AccessDenied from '@/components/shared/AccessDenied';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { PermissionsRegion } from '@/components/shared/states/PermissionsRegion';
 import ConnectDesktopButton from './ConnectDesktopButton';
 import { useMayQuickSupport } from './remoteAccess';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -1105,7 +1106,9 @@ export default function QuickSupportPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />
-      {may === false && <AccessDenied testId="quick-support-denied" />}
+      <PermissionsRegion label={t('quickSupport.title')} pending={may === undefined} testId="quick-support">
+        <AccessDenied testId="quick-support-denied" />
+      </PermissionsRegion>
     </div>
   );
 }

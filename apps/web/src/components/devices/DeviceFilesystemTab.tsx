@@ -14,6 +14,7 @@ import { useFilesystemVolumes } from './filesystem/useFilesystemVolumes';
 import { useFilesystemSnapshot } from './filesystem/useFilesystemSnapshot';
 import { CommandPollAbortedError, useCommandPoll } from './filesystem/useCommandPoll';
 import { nextScanOf, NextScanLine, partialCounts, PictureLine, RunningScanText, type RunningScan } from './filesystem/ScanCoverage';
+import { PermissionsRegion } from '../shared/states/PermissionsRegion';
 import SnapshotPanels from './filesystem/SnapshotPanels';
 import CleanupPanel from './filesystem/CleanupPanel';
 import SystemCleanupPanel from './filesystem/SystemCleanupPanel';
@@ -49,7 +50,7 @@ export default function DeviceFilesystemTab({
   // Analyze now, the file cleanup with its preview, the native cleaners and the
   // file manager need devices.execute on the API; the recorded snapshot here
   // needs only read.
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const canReachDevice = can('devices', 'execute');
   const isOffline = deviceStatus != null && deviceStatus !== 'online';
   const offlineTitle = isOffline ? t('deviceFilesystemTab.deviceIsOfflineScansRequireAConnectedAgent') : undefined;
@@ -283,12 +284,13 @@ export default function DeviceFilesystemTab({
           </div>
         </div>
 
-        {canReachDevice && nextScan && <NextScanLine id={nextScanId} next={nextScan} volume={volumeName} />}
-        {!canReachDevice && (
-          <p data-testid="filesystem-needs-permission" className="mt-2 text-sm text-muted-foreground">
-            {t('deviceFilesystemTab.needsPermission')}
-          </p>
-        )}
+        <PermissionsRegion label={t('deviceFilesystemTab.title')} rows={1} size="sm" className={permissions ? undefined : 'mt-2'} testId="filesystem-permissions">
+          {canReachDevice ? nextScan && <NextScanLine id={nextScanId} next={nextScan} volume={volumeName} /> : (
+            <p data-testid="filesystem-needs-permission" className="mt-2 text-sm text-muted-foreground">
+              {t('deviceFilesystemTab.needsPermission')}
+            </p>
+          )}
+        </PermissionsRegion>
 
         <div className="mt-4">
           <VolumePicker
