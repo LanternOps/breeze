@@ -299,6 +299,7 @@ describe('OrgChoice under the hand', () => {
     expect(fireEvent.keyDown(field(), { key: 'S' })).toBe(false);
     expect(screen.getByTestId('org-search')).toHaveFocus();
     expect(screen.getByTestId('org-search')).toHaveValue('S');
+    expect(screen.getByTestId<HTMLInputElement>('org-search').selectionStart).toBe(1);
     expect(names()[0]).toContain('Customer');
     fireEvent.change(screen.getByTestId('org-search'), { target: { value: 'South' } });
     fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });

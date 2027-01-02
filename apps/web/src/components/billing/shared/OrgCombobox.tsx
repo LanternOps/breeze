@@ -164,8 +164,6 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const capNoteId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
   const serverMode = onQueryChange !== undefined;
-  /** The letter that was typed on the closed field and opened the list. */
-  const typedRef = useRef<string | null>(null);
   const searchText = searchPlaceholder ?? t('billingUi.orgCombobox.searchPlaceholder');
 
   // Query reporting (server mode). Nothing is reported on mount: the query
@@ -264,11 +262,9 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   }, [open, results, note]);
   useEffect(() => {
     if (!open) return;
-    const start = typedRef.current ?? initialQuery;
-    typedRef.current = null;
-    changeQuery(start);
-    setActive(firstActive(start));
     searchRef.current?.focus();
+    // Behind the letter that opened the list.
+    searchRef.current?.setSelectionRange(query.length, query.length);
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -285,6 +281,12 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     byPointer.current = false;
   }, [active, open]);
 
+  // The text goes in together with the list and not after it: who types on at once would lose the first letter.
+  const openWith = (text: string) => {
+    changeQuery(text);
+    setActive(firstActive(text));
+    setOpen(true);
+  };
   const close = () => { setOpen(false); triggerRef.current?.focus(); };
 
   const choose = (id: string, press?: MouseEvent) => {
@@ -337,16 +339,15 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         // Safari puts no focus on a pressed button: the search box would lose it to the window around, which
         // closes the list before the click, and the click would open it again.
         onMouseDown={(e) => { if (open) e.preventDefault(); }}
-        onClick={() => { if (open) close(); else setOpen(true); }}
+        onClick={() => { if (open) close(); else openWith(initialQuery); }}
         onKeyDown={(e) => {
           if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); return; }
           // A key that is held, such as the Enter that just chose, opens nothing again.
-          if (!open && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) setOpen(true); return; }
+          if (!open && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) openWith(initialQuery); return; }
           // As a <select> goes to the name that one types.
           if (!open && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
             e.preventDefault();
-            typedRef.current = e.key;
-            setOpen(true);
+            openWith(e.key);
           }
         }}
         data-testid={`${testId}-trigger`}
