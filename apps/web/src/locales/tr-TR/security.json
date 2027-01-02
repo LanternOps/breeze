@@ -1107,6 +1107,7 @@
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
     "switchedOff": {
       "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "title": "Kullanıcı risk puanlaması kapalı.",
       "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
     },
     "judgement": {

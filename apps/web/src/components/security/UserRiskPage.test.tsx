@@ -986,6 +986,14 @@ describe('UserRiskPage has its title in every state', () => {
     titled();
     expect(screen.queryByText(/v0|producer/i)).toBeNull();
   });
+
+  it('when it is switched off on the whole server, and never says that it is one organization', async () => {
+    answerWith(() => Promise.resolve(response(scorePayload)), flagsPayload(false, 'global_kill_switch'));
+    render(<UserRiskPage />);
+    const said = await screen.findByTestId('user-risk-disabled');
+    expect(within(said).getByRole('heading')).toHaveTextContent('User risk scoring is switched off.');
+    expect(said).not.toHaveTextContent('this organization');
+  });
 });
 
 describe('UserRiskPage keeps the judgement', () => {

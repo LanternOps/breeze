@@ -1107,6 +1107,7 @@
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",
     "switchedOff": {
       "onServer": "Le risque utilisateur est désactivé sur ce serveur Breeze, pour toutes les organisations. La personne qui gère le serveur peut l’activer.",
+      "title": "Le score de risque utilisateur est désactivé.",
       "inSettings": "Le risque utilisateur est désactivé dans les paramètres qui s’appliquent à cette organisation. Aucune page de paramètres ne propose cette option : demandez à la personne qui gère votre serveur Breeze de l’activer."
     },
     "judgement": {

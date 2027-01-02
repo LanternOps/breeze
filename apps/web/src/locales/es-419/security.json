@@ -1107,6 +1107,7 @@
     "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
     "switchedOff": {
       "onServer": "El riesgo del usuario está desactivado en este servidor de Breeze para todas las organizaciones. Puede activarlo la persona que administra el servidor.",
+      "title": "La puntuación de riesgo del usuario está desactivada.",
       "inSettings": "El riesgo del usuario está desactivado en la configuración que se aplica a esta organización. Ninguna página de configuración tiene este interruptor: pida a la persona que administra su servidor de Breeze que lo active."
     },
     "judgement": {

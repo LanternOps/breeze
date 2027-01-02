@@ -1107,6 +1107,7 @@
     "scoringQuality_other": "Qualità del punteggio, ultimi {{count}} giorni",
     "switchedOff": {
       "onServer": "Il rischio utente è disattivato su questo server Breeze, per tutte le organizzazioni. Può attivarlo la persona che gestisce il server.",
+      "title": "Il calcolo del rischio utente è disattivato.",
       "inSettings": "Il rischio utente è disattivato nelle impostazioni che si applicano a questa organizzazione. Nessuna pagina delle impostazioni ha questo interruttore: chiedi alla persona che gestisce il tuo server Breeze di attivarlo."
     },
     "judgement": {
