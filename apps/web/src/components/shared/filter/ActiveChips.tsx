@@ -397,7 +397,7 @@ function ConditionChip({ index, filterKey, condition, implied = false, field, la
             {shown}
           </button>
         ) : (
-          <span className="min-w-0 truncate py-1" title={shown} data-testid={idOf(part)}>{shown}</span>
+          <span className="min-w-0 truncate py-1" title={reason ? `${shown}. ${reason}` : shown} data-testid={idOf(part)}>{shown}</span>
         )}
         <button
           type="button"

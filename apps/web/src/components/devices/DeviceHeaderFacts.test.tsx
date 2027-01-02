@@ -284,7 +284,7 @@ describe('DeviceHeaderFacts', () => {
       expect(sentence).toHaveClass('min-w-0', 'truncate');
       expect(failed).toHaveClass('min-w-0');
       // There is another fact, so "N more" may need its place.
-      expect(failed.closest('li')).toHaveClass('max-w-[calc(100%-6.5rem)]');
+      expect(failed.closest('li')).toHaveClass('max-w-[calc(100%-7.5rem)]');
       expect(sentence).not.toContainElement(within(failed).getByRole('button'));
       expect(within(failed).getByRole('button')).toHaveClass('shrink-0');
       // The facts that did load are still shown.

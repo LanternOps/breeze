@@ -626,7 +626,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
     >
       {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
       {facts.map((f) => (
-        <li key={f.key} data-fact={f.key} hidden={!expanded && folded.has(f.key)} className={`flex shrink-0 items-center ${f.key === 'load-failed' && facts.length > 1 ? 'max-w-[calc(100%-6.5rem)]' : 'max-w-full'}`}>
+        <li key={f.key} data-fact={f.key} hidden={!expanded && folded.has(f.key)} className={`flex shrink-0 items-center ${f.key === 'load-failed' && facts.length > 1 ? 'max-w-[calc(100%-7.5rem)]' : 'max-w-full'}`}>
           {f.node}
         </li>
       ))}
