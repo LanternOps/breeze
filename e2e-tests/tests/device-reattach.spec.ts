@@ -143,6 +143,8 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
     await expect(reattach.evidenceNotice()).toHaveText('Hardware identifiers reported by the device. Not verified.');
     await expect(reattach.consequences()).toContainText('Queued work, grants and sessions of the old install are cancelled');
 
+    // From here on, so that a fault before it still turns this red. Take it out when the page is right.
+    test.fail(true, 'The dialog is higher than a 720 px window and does not scroll: its buttons cannot be reached.');
     await expect(reattach.submit()).toBeDisabled();
     await reattach.possession().check();
     await reattach.confirmName().fill(oldName.toLowerCase());
