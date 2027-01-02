@@ -563,11 +563,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     openWindow();
   }, [resync]);
 
-  /** Terms sent without an answer, until the page has read the quote. `said`: that they are not saved. */
-  const lostTerms = useRef<{ sent: string; typed: string; said?: boolean } | null>(null);
+  /** Terms sent without an answer, until the page has read the quote. `before`: what was stored then. `said`: that they are not saved. */
+  const lostTerms = useRef<{ sent: string; before: string; typed: string; said?: boolean } | null>(null);
+  /** The stored terms are someone else's, and leaving the field saves over them: said at the field. */
+  const [termsReplace, setTermsReplace] = useState(false);
   const saveTerms = useCallback(async () => {
     if (!termsDirty) return;
     lostTerms.current = null;
+    const before = quote.termsAndConditions ?? '';
     const ok = await runScoped('terms', async () => {
       try {
         await runAction({
@@ -588,7 +591,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         if (!held) {
           showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotKnown') });
           // The page says that it may be old and reads again. Ours when it comes: not someone else's change.
-          lostTerms.current = { sent: terms, typed: terms };
+          lostTerms.current = { sent: terms, before, typed: terms };
           markTermsSaved(terms);
           editTerms(terms);
           refresh();
@@ -598,7 +601,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
           showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotSaved') });
           // Someone else's terms may be there: the page's next read must not put them over the typed text.
           // Ours may still arrive late, and then it is no one else's either.
-          lostTerms.current = { sent: terms, typed: terms, said: true };
+          lostTerms.current = { sent: terms, before, typed: terms, said: true };
+          setTermsReplace((held.termsAndConditions ?? '') !== before);
           markTermsSaved(terms);
           editTerms(terms);
           refresh();
@@ -608,14 +612,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       markTermsSaved(terms);
       refresh();
     }, t('quotes.editor.errors.saveTerms'));
-    if (ok) flashTermsSaved();
-  }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, editTerms, t]);
+    if (ok) { setTermsReplace(false); flashTermsSaved(); }
+  }, [termsDirty, terms, quote.id, quote.termsAndConditions, refresh, runScoped, flashTermsSaved, markTermsSaved, editTerms, t]);
   // The quote was read at last: say what is true of the terms that had no answer.
   useEffect(() => {
     if (!lostTerms.current) return;
-    const { sent, typed, said } = lostTerms.current;
+    const { sent, before, typed, said } = lostTerms.current;
     lostTerms.current = null;
-    if ((quote.termsAndConditions ?? '') !== sent) {
+    const stored = quote.termsAndConditions ?? '';
+    setTermsReplace(stored !== sent && stored !== before);
+    if (stored !== sent) {
       // Someone else's terms may have come with that read: the typed text stays, as the message says.
       editTerms(typed);
       if (!said) showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
@@ -3420,11 +3426,17 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               }}
               onBlur={() => { if (canWrite) void saveTerms(); }}
               disabled={!canWrite || isPending('terms')}
+              aria-describedby={termsReplace && termsDirty ? 'quote-terms-replace' : undefined}
               data-testid="quote-terms"
               rows={3}
               className={`w-full rounded-md border bg-background px-3 py-2 text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(termsDirty, termsSaved)}`}
               placeholder={t('quotes.editor.terms.placeholder')}
             />
+            {termsReplace && termsDirty && (
+              <p id="quote-terms-replace" role="alert" data-testid="quote-terms-replace" className="mt-2 text-xs text-warning-foreground dark:text-warning">
+                {t('quotes.editor.terms.changedMeanwhile')}
+              </p>
+            )}
             <SrSaved show={termsSaved} testId="quote-terms-saved" />
           </div>
 

@@ -1369,6 +1369,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Otra persona cambió los términos mientras tanto. Al guardar se reemplaza su texto.",
         "placeholder": "Condiciones de pago, notas de entrega, etc.",
         "title": "Términos y condiciones (texto sin formato)",
         "helper": "Para términos legales reutilizables, agrega una sección Acuerdo / términos: el cliente la firma junto con la propuesta."

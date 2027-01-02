@@ -1369,6 +1369,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Jemand anderes hat die Bedingungen inzwischen geändert. Beim Speichern wird dieser Text ersetzt.",
         "placeholder": "Zahlungsbedingungen, Lieferhinweise usw.",
         "title": "Allgemeine Geschäftsbedingungen (Klartext)",
         "helper": "Für wiederverwendbare Rechtstexte fügen Sie einen Abschnitt „Vereinbarung / Bedingungen“ hinzu – der Kunde unterzeichnet ihn zusammen mit dem Angebot."

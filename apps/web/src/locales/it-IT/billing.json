@@ -1340,6 +1340,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Nel frattempo qualcun altro ha modificato i termini. Il salvataggio sostituisce quel testo.",
         "placeholder": "Termini di pagamento, note di consegna, ecc.",
         "title": "Termini e condizioni (testo semplice)",
         "helper": "Per condizioni legali riutilizzabili aggiungi una sezione Accordo / condizioni: il cliente la firma insieme alla proposta."

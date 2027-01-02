@@ -61,6 +61,8 @@ beforeEach(() => {
 const field = () => screen.getByTestId('quote-terms');
 const card = () => within(field().parentElement!);
 const patches = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'PATCH').length;
+const REPLACES = 'Someone else changed the terms meanwhile. Saving replaces their text.';
+const replaces = () => screen.queryByTestId('quote-terms-replace');
 const messages = () => vi.mocked(showToast).mock.calls.map(([x]) => x.message);
 const type = async (text = 'Net 30') => {
   render(<QuoteWorkspace id="q-1" />);
@@ -99,6 +101,7 @@ describe('terms of a quote whose save has no answer', () => {
     await waitFor(() => expect(messages()).toEqual([expect.stringContaining('the terms are not saved')]));
     expect(field()).toHaveValue('Net 30');
     expect(card().getByText('Unsaved')).toBeInTheDocument();
+    expect(replaces()).toBeNull();
     write = save();
     fireEvent.blur(field());
     await waitFor(() => expect(screen.getByTestId('quote-terms-saved')).toHaveTextContent('Saved'));
@@ -145,6 +148,8 @@ describe('terms of a quote whose save has no answer', () => {
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(messages()).toHaveLength(2));
     expect(field()).toHaveValue('Net 30, no discount');
+    expect(replaces()).toHaveTextContent(REPLACES);
+    expect(field()).toHaveAccessibleDescription(REPLACES);
     expect(card().getByText('Unsaved')).toBeInTheDocument();
   });
 
@@ -152,6 +157,7 @@ describe('terms of a quote whose save has no answer', () => {
     write = () => { held = 'Net 60'; return lost(); };
     await type();
     await waitFor(() => expect(messages()).toEqual([expect.stringContaining('the terms are not saved')]));
+    expect(replaces()).toHaveTextContent(REPLACES);
     fireEvent.change(field(), { target: { value: 'Net 30, no discount' } });
     for (let read_ = 0; read_ < 2; read_ += 1) {
       await readByAnotherEdit(`Footer ${read_}`);
@@ -159,10 +165,12 @@ describe('terms of a quote whose save has no answer', () => {
     }
     expect(card().getByText('Unsaved')).toBeInTheDocument();
     expect(messages()).toHaveLength(1);
+    expect(replaces()).toHaveTextContent(REPLACES);
     write = save();
     fireEvent.blur(field());
     await waitFor(() => expect(screen.getByTestId('quote-terms-saved')).toHaveTextContent('Saved'));
     expect(held).toBe('Net 30, no discount');
+    expect(replaces()).toBeNull();
   });
 
   it('the lost save arrives late, after more was typed: the newer text stays', async () => {

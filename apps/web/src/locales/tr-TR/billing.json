@@ -1377,6 +1377,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Bu arada başka biri şartları değiştirdi. Kaydetmek o metnin yerine geçer.",
         "placeholder": "Ödeme koşulları, teslimat notları vb.",
         "title": "Şartlar ve Koşullar (düz metin)",
         "helper": "Yeniden kullanılabilir hukuki metinler için bir Anlaşma / koşullar bölümü ekleyin; müşteri bunu teklifle birlikte imzalar."

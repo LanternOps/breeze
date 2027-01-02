@@ -1369,6 +1369,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Outra pessoa alterou os termos nesse meio-tempo. Salvar substitui o texto dela.",
         "placeholder": "Condições de pagamento, observações de entrega, etc.",
         "title": "Termos e Condições (texto simples)",
         "helper": "Para termos jurídicos reutilizáveis, adicione uma seção Acordo / termos — o cliente a assina junto com a proposta."

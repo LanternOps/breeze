@@ -1340,6 +1340,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Quelqu'un d'autre a modifié les conditions entre-temps. L'enregistrement remplace son texte.",
         "placeholder": "Conditions de paiement, notes de livraison, etc.",
         "title": "Conditions générales (texte brut)",
         "helper": "Pour des conditions juridiques réutilisables, ajoutez une section Entente / conditions : le client la signe avec la proposition."
