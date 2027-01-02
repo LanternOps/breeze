@@ -8,7 +8,7 @@ vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mo
 import { asc, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  contractBillingPeriods, contracts, invoiceLines, invoices, organizations, partners, ticketParts, tickets, timeEntries, users,
+  contractBillingPeriods, contractHourPeriods, contractLines, contracts, invoiceLines, invoices, organizations, partners, ticketParts, tickets, timeEntries, users,
 } from '../../db/schema';
 import * as svc from '../../services/invoiceService';
 import * as review from '../../services/invoiceAssemblyReview';
@@ -260,6 +260,35 @@ describe.runIf(RUN).each([['EUR', '100.00', '100.00'], ['JPY', '9000.00', '9000.
     // Neither kind has a billing period that points at it.
     await withSystemDbAccessContext(() => db.update(invoiceLines).set({ sourceType: 'contract', sourceId: null }).where(eq(invoiceLines.invoiceId, reissued)));
     expect(await withDbAccessContext(ctx(f), () => review.draftsOfContracts([plain, reissued], admin(f)))).toEqual([reissued]);
+  });
+
+  it('knows the draft of hours over a block after its contract line was removed by hand', async () => {
+    await entry(f);
+    const plain = (await fromTicket(f)).invoice.id;
+    const overage = (await fromTicket(f)).invoice.id;
+    const neighbour = await seed(currency, rate);
+    await entry(neighbour);
+    const foreign = (await fromTicket(neighbour)).invoice.id;
+    // No line of the contract and no billing period is left: only the closed hours name the draft.
+    await withSystemDbAccessContext(async () => {
+      for (const [g, invoiceId] of [[f, overage], [neighbour, foreign]] as const) {
+        const [c] = await db.insert(contracts).values({
+          partnerId: g.partnerId, orgId: g.orgId, name: 'Hours', status: 'active', billingTiming: 'arrears', intervalMonths: 1, startDate: '2026-07-01', currencyCode: currency,
+        } as never).returning({ id: contracts.id });
+        const [line] = await db.insert(contractLines).values({
+          contractId: c!.id, orgId: g.orgId, lineType: 'hour_block', description: 'Support hours', unitPrice: '1000.00', taxable: true,
+          includedQuantity: '10.00', overageMode: 'bill', overageUnitPrice: '150.00', rolloverPolicy: 'none', hourBlockFirstPeriodStart: '2026-07-01',
+        }).returning({ id: contractLines.id });
+        await db.insert(contractHourPeriods).values({
+          contractLineId: line!.id, contractId: c!.id, orgId: g.orgId, periodStart: '2026-07-01', periodEnd: '2026-08-01',
+          includedHours: '10.00', carriedInHours: '0.00', consumedHours: '12.00', overageHours: '2.00', carriedOutHours: '0.00',
+          entryCount: 1, overageUnitPrice: '150.00', currencyCode: currency, overageInvoiceId: invoiceId, closeSource: 'close_out',
+        });
+      }
+    });
+    const ask = (actor: review.AssemblyActor) => withDbAccessContext(ctx(f), () => review.draftsOfContracts([plain, overage, foreign], actor));
+    expect(await ask(admin(f))).toEqual([overage]);
+    expect(await ask({ ...admin(f), accessibleOrgIds: [] })).toEqual([]);
   });
 
   it('knows which of the chosen drafts hold the billing period of a contract', async () => {
