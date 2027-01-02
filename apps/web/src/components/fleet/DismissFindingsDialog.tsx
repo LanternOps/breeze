@@ -34,7 +34,7 @@ export default function DismissFindingsDialog({ count, gone, severalOrganization
       className="p-6"
     >
       <div data-testid="findings-dismiss-dialog">
-        <h2 id={`${noteId}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{t('fleetFindingFilters.dismiss.title', { count, formatted: formatNumber(count) })}</h2>
+        <h2 id={`${noteId}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{t('fleetFindingFilters.dismiss.title', { count, formatted: formatNumber(count) })}</h2>
         <p id={`${noteId}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('fleetFindingFilters.dismiss.message')}</p>
         <p role="status" data-testid="findings-dismiss-gone" className={gone > 0 ? 'mb-3 text-sm text-foreground' : undefined}>
           {gone > 0 && t('fleetFindingFilters.dismiss.someGone', { count: gone, formatted: formatNumber(gone) })}

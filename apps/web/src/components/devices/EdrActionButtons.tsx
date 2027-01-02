@@ -136,7 +136,7 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
         className="p-6"
       >
         <div>
-          <h2 id={`${uid}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+          <h2 id={`${uid}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
           <label className="mt-3 block text-sm">
             <span className="text-xs text-muted-foreground">{t("deviceEdrGenericSection.actions.reasonLabel")}</span>

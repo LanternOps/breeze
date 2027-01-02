@@ -45,6 +45,15 @@ describe('the note of a dismissed finding', () => {
     await expectAsks(win);
   });
 
+  it('stays when the finding is only acknowledged: it can still be dismissed', async () => {
+    type('finding-dismiss-notes', 'Known noise');
+    api.patchFinding.mockResolvedValue({ id: 'f1', status: 'acknowledged' });
+    await act(async () => { press('finding-ack'); });
+    expect(screen.queryByTestId('finding-ack')).toBeNull();
+    expect(screen.getByTestId('finding-dismiss-notes')).toHaveValue('Known noise');
+    expect(pageAsks()).toBe(true);
+  });
+
   it('stays while it is sent, keeps the note after a refusal, and asks nothing once dismissed', async () => {
     let settle!: { yes: (v: unknown) => void; no: (e: Error) => void };
     api.patchFinding.mockImplementation(() => new Promise((yes, no) => { settle = { yes, no }; }));

@@ -164,8 +164,10 @@ export default function FindingDrawer({
         setLoaded((prev) =>
           prev && prev.forId === findingId ? { forId: findingId, detail: { ...prev.detail, ...updated } } : prev
         );
-        setShowDismiss(false);
-        setDismissNotes('');
+        if (action === 'dismiss') {
+          setShowDismiss(false);
+          setDismissNotes('');
+        }
       } catch (err) {
         // runAction already toasted anything but a 401 / non-ActionError; this
         // keeps the failure from being swallowed and leaves the finding in its

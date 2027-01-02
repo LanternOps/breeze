@@ -183,7 +183,7 @@ export default function AgentCircuitNotice({
         className="p-6"
       >
         <div data-testid="ai-agent-circuit-reset-dialog">
-          <h2 id={`${reasonId}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{t('aiAgentsPage.circuit.dialog.title')}</h2>
+          <h2 id={`${reasonId}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{t('aiAgentsPage.circuit.dialog.title')}</h2>
           <p id={`${reasonId}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('aiAgentsPage.circuit.dialog.message', { agent: agentName, org: target?.orgName ?? '' })}</p>
           <label htmlFor={reasonId} className="block text-sm font-medium text-foreground">
             {t('aiAgentsPage.circuit.dialog.reasonLabel')}

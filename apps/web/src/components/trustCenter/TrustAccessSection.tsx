@@ -109,17 +109,21 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   /** After the choice its box is gone: the focus goes to the field it was about. */
   const choose = (take: 'useSaved' | 'keepMine') => { draft[take]('nda'); ndaField.current?.focus(); };
 
+  /** Answers whether the request is settled: done as asked, or not open any more. */
   const act = async (id: string, request: () => Promise<Response>, successKey: string, failKey: string) => {
-    if (sending.current.has(id)) return;
+    if (sending.current.has(id)) return false;
     sending.current.add(id);
     setActing(id);
     try {
       await runAction({ request, successMessage: tr(successKey), errorFallback: tr(failKey), friendly });
       setRefreshToken((n) => n + 1);
+      return true;
     } catch (err) {
       handleActionError(err, tr(failKey));
       // Somebody else decided it meanwhile, or it is gone: the row on screen is old.
-      if (err instanceof ActionError && (err.status === 409 || err.status === 404)) setRefreshToken((n) => n + 1);
+      const gone = err instanceof ActionError && (err.status === 409 || err.status === 404);
+      if (gone) setRefreshToken((n) => n + 1);
+      return gone;
     } finally {
       sending.current.delete(id);
       setActing((current) => (current === id ? null : current));
@@ -140,14 +144,15 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
     else openConfirm(verb, request);
   };
   // Closing keeps the note for the same request and asks nothing; leaving the page loses it.
-  useUnsavedGuard(confirming?.kind === 'deny' && note.trim() !== '', `${ts('discardChanges.title')} ${ts('discardChanges.message')}`);
+  useUnsavedGuard(note.trim() !== '', `${ts('discardChanges.title')} ${ts('discardChanges.message')}`);
   const confirm = () => {
     if (!confirming) return;
     const { kind, request } = confirming;
     setConfirming(null);
     if (kind === 'deny') {
       const trimmed = note.trim();
-      void act(request.id, () => denyTrustAccessRequest(orgFetch, orgId, request.id, trimmed === '' ? undefined : trimmed), 'access.denied', 'access.denyFailed');
+      void act(request.id, () => denyTrustAccessRequest(orgFetch, orgId, request.id, trimmed === '' ? undefined : trimmed), 'access.denied', 'access.denyFailed')
+        .then((settled) => { if (settled && noteFor.current === request.id) setNote(''); });
     } else {
       void act(request.id, () => revokeTrustAccessGrant(orgFetch, orgId, request.id), 'access.revoked', 'access.revokeFailed');
     }

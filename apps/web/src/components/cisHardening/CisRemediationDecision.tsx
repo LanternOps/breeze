@@ -88,7 +88,8 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
         friendly: (code) => (code === 'MFA_REQUIRED' ? t('cisHardeningCisRemediationsTab.decision.mfaRequired') : undefined),
       });
       say(outcome);
-      onClose();
+      // It went back to pending and asks for the same approval again: the note stays.
+      if (!single || outcome.refused.get(single.id) !== 'refused.notQueued') onClose();
       onAnswered(outcome);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -140,7 +141,7 @@ export default function CisRemediationDecision({ decision, onClose, onAnswered }
       className={!single ? 'flex max-h-full flex-col p-6' : 'p-6'}
     >
       <div {...(!single ? { className: 'min-h-0 overflow-y-auto', tabIndex: 0, role: 'group', 'aria-label': title } : {})}>
-        <h2 id={`${uid}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+        <h2 id={`${uid}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{title}</h2>
         <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
         {!single && (
           <div className="mb-3 text-sm">

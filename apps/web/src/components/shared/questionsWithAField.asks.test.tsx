@@ -169,6 +169,14 @@ it('the note of a denied request stays for the same request: closing asks nothin
   ways(id)[0]![1]();
   expect(question()).toBeNull();
   expect(field(id)).toBeNull();
+  // The note is still held, so the page still asks.
+  expect(pageAsks()).toBe(true);
   await openIt();
   expect(field(id)).toHaveValue('Sign first');
+  trust.denyTrustAccessRequest.mockResolvedValueOnce(res({ error: 'no' }, 500)).mockResolvedValueOnce(res({ data: {} }));
+  await act(async () => { fireEvent.click(screen.getByTestId('trust-access-deny-confirm')); });
+  expect(pageAsks()).toBe(true);
+  await openIt();
+  await act(async () => { fireEvent.click(screen.getByTestId('trust-access-deny-confirm')); });
+  expect(pageAsks()).toBe(false);
 });

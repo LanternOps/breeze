@@ -158,7 +158,7 @@ export function DelegateToOperatorButton({
         className="p-6"
       >
         <div>
-          <h2 id={`${uid}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">{t('delegate.dialogTitle')}</h2>
+          <h2 id={`${uid}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">{t('delegate.dialogTitle')}</h2>
           <p id={`${uid}-message`} className="mb-4 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('delegate.dialogMessage')}</p>
           <div className="space-y-3">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

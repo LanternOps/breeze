@@ -24,3 +24,14 @@ it('asks before a typed note is lost, stays while it is sent, and keeps it after
   expect(note).toHaveValue('Breaks the scanner');
   await expectAsks(win);
 });
+
+it('keeps the note when the approval of one request could not be queued: it waits for an approval again', async () => {
+  const onClose = vi.fn();
+  render(<CisRemediationDecision decision={{ approved: true, remediations: [{ id: 'r1', checkId: '1.1.1', deviceId: 'd1', deviceHostname: 'host-01' } as never] }}
+    onClose={onClose} onAnswered={() => {}} />);
+  auth.fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approved: true, actionIds: [], failedActionIds: ['r1'] }) });
+  fireEvent.change(screen.getByTestId('cis-remediation-decision-note'), { target: { value: 'Agreed in the change meeting' } });
+  await act(async () => { fireEvent.click(screen.getByTestId('cis-remediation-decision-confirm')); });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByTestId('cis-remediation-decision-note')).toHaveValue('Agreed in the change meeting');
+});

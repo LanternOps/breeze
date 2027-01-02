@@ -156,7 +156,8 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const mode = pickedMode ?? (noneToChoose && !refusesNew ? 'new' : 'existing');
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: open && mode === 'new' && nameTyped && policyName.trim() !== '',
+    // The policy that an unfinished run created has the name already.
+    dirty: open && nameTyped && policyName.trim() !== '' && created?.name !== policyName.trim(),
     busy: submitting,
     onClose: leave,
   });

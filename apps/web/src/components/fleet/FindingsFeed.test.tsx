@@ -525,13 +525,11 @@ describe('FindingsFeed when a request ends late or fails', () => {
     patchFindingMock.mockImplementationOnce(() => answer.promise);
     render(<FindingsFeed />);
     await openAndDismiss();
-    // The drawer itself stays while the request runs; the person may still agree to leave.
+    // The drawer itself stays while the request runs. A step within the page is not asked about.
     fireEvent.click(screen.getByTestId('finding-drawer-close'));
     expect(screen.getByTestId('finding-drawer')).toBeTruthy();
-    const agree = vi.spyOn(window, 'confirm').mockReturnValue(true);
     act(() => { window.location.hash = ''; });
     await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
-    agree.mockRestore();
     listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
     await act(async () => { answer.resolve(finding({ status: 'dismissed' })); });
     await waitFor(() => expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull());

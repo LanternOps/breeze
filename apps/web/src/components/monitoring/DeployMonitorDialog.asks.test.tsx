@@ -41,6 +41,8 @@ it('asks before a typed name is lost, not for the one it proposed', async () => 
   await waitFor(() => expect(name()).not.toHaveValue(''));
   expectClosesFreely(win);
   fireEvent.change(name(), { target: { value: 'Servers at HQ' } });
+  // It is still there when somebody goes back to "new".
+  fireEvent.click(screen.getByTestId('deploy-monitor-mode-existing'));
   await expectAsks(win);
   view.rerender(show(false));
   expect(pageAsks()).toBe(false);
