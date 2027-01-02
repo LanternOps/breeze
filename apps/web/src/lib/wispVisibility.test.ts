@@ -12,6 +12,7 @@ vi.mock('../stores/auth', () => {
   return { fetchWithAuth: h.fetchWithAuth, useAuthStore };
 });
 
+import { getPartnersMe } from './api/partnersMe';
 import { useWispEnabled, useWispServerState } from './wispVisibility';
 
 const res = (ok: boolean, body: unknown) => ({ ok, status: ok ? 200 : 500, json: async () => body }) as Response;
@@ -56,6 +57,32 @@ describe('useWispServerState (W08 #9921)', () => {
     expect(hook.result.current).toBe('loading');
     await waitFor(() => expect(hook.result.current).toBe('on'));
     expect(h.fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /orgs/partners/me is asked once', () => {
+  beforeEach(() => {
+    h.fetchWithAuth.mockReset();
+    h.accessToken = token('partner');
+  });
+
+  it('by everyone who asks while it is read, and again by who comes after', async () => {
+    h.fetchWithAuth.mockResolvedValue(res(true, { wispEnabled: true }));
+    const other = getPartnersMe();
+    const one = renderHook(() => useWispServerState());
+    const two = renderHook(() => useWispEnabled());
+    await waitFor(() => expect(one.result.current).toBe('on'));
+    await waitFor(() => expect(two.result.current).toBe(true));
+    await other;
+    expect(h.fetchWithAuth).toHaveBeenCalledTimes(1);
+    renderHook(() => useWispServerState());
+    await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledTimes(2));
+  });
+
+  it('a body that cannot be read is an error, not a real off', async () => {
+    h.fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new Error('html'); } });
+    const hook = renderHook(() => useWispServerState());
+    await waitFor(() => expect(hook.result.current).toBe('error'));
   });
 });
 

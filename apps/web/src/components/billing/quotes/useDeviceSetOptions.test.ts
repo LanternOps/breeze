@@ -32,3 +32,38 @@ describe('useDeviceSetOptions when the customer changes', () => {
     expect(result.current.groups.items.map((g) => g.id)).toEqual(['gb']);
   });
 });
+
+describe('useDeviceSetOptions on a quote with several lines', () => {
+  const asked = (path: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).startsWith(path)).length;
+  const answer = (url: unknown) => json([{ id: /(?:orgId|organizationId)=([^&]+)/.exec(String(url))![1], name: 'N', type: 'static' }]);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => answer(url));
+  });
+
+  it('all of them share one read of the groups and one of the sites; one that comes later reads again', async () => {
+    const lines = [1, 2, 3].map(() => renderHook(() => useDeviceSetOptions('a')));
+    for (const { result } of lines) await waitFor(() => expect([result.current.groups.status, result.current.sites.status]).toEqual(['ready', 'ready']));
+    expect([asked('/device-groups'), asked('/orgs/sites')]).toEqual([1, 1]);
+    const late = renderHook(() => useDeviceSetOptions('a'));
+    await waitFor(() => expect(late.result.current.sites.status).toBe('ready'));
+    expect([asked('/device-groups'), asked('/orgs/sites')]).toEqual([2, 2]);
+  });
+
+  it('lines of different customers never share', async () => {
+    const a = renderHook(() => useDeviceSetOptions('a'));
+    const b = renderHook(() => useDeviceSetOptions('b'));
+    await waitFor(() => expect(a.result.current.groups.items.map((g) => g.id)).toEqual(['a']));
+    await waitFor(() => expect(b.result.current.sites.items.map((s) => s.id)).toEqual(['b']));
+    expect([asked('/device-groups'), asked('/orgs/sites')]).toEqual([2, 2]);
+  });
+
+  it('after a failed read Retry asks again', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as Response);
+    const { result } = renderHook(() => useDeviceSetOptions('a'));
+    await waitFor(() => expect(result.current.groups.status).toBe('error'));
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => answer(url));
+    await act(async () => { await result.current.groups.retry(); });
+    expect(result.current.groups).toMatchObject({ status: 'ready', items: [{ id: 'a' }] });
+  });
+});
