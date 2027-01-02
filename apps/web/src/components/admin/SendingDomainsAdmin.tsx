@@ -13,6 +13,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { EmptyState, loadErrorFromStatus, readBody } from '../shared/states';
 import { readOffsetPage } from './offsetPage';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText, signInAgain } from './secondFactorNeeded';
 import { domainStateLabel } from './serverCodeLabels';
 import { DialogError } from './useDialogAction';
@@ -129,7 +130,7 @@ function columnsOf(t: T, older: boolean): ListColumn<AdminSendingDomain>[] {
     { id: 'partner', label: t('admin.sendingDomainsAdmin.columns.partner'), ...sortable('partner'), cell: (row) => <span className="break-words">{row.partnerName}</span> },
     {
       id: 'domain', label: t('admin.sendingDomainsAdmin.columns.domain'), ...sortable('domain'), locked: true, card: 'title',
-      cell: (row) => <span className="break-all font-medium">{row.domain}</span>,
+      cell: (row) => <span className="block min-w-48 break-words font-medium">{row.domain}</span>,
     },
     {
       id: 'status', label: t('admin.sendingDomainsAdmin.columns.status'), ...sortable('status'),
@@ -185,7 +186,8 @@ export default function SendingDomainsAdmin() {
   const { t } = useTranslation('admin');
   usePageHistory();
   const root = useRef<HTMLDivElement>(null);
-  const [unauthorized, setUnauthorized] = useState(false);
+  /** Why the page ended; null while it goes on. */
+  const [ended, setEnded] = useState<'signedOut' | 'forbidden' | null>(null);
   const [actingOn, setActingOn] = useState<ReadonlySet<string>>(new Set());
   const [refreshToken, setRefreshToken] = useState(0);
   const [changes, setChanges] = useState<ReadonlyMap<string, Change>>(new Map());
@@ -201,14 +203,14 @@ export default function SendingDomainsAdmin() {
   const dialogStands = useRef(false);
   const refusalStands = useRef<string | null>(null);
   useEffect(() => {
-    dialogStands.current = confirming !== null && !unauthorized;
+    dialogStands.current = confirming !== null && ended === null;
     refusalStands.current = dialogStands.current ? refusal?.message ?? null : null;
     return () => { dialogStands.current = false; };
-  }, [confirming, unauthorized, refusal]);
-  const endPage = useCallback(() => {
+  }, [confirming, ended, refusal]);
+  const endPage = useCallback((why: 'signedOut' | 'forbidden') => {
     // The dialog goes with the page, and nobody may have read it yet.
     if (refusalStands.current) showToast({ type: 'error', message: refusalStands.current });
-    setUnauthorized(true);
+    setEnded(why);
   }, []);
 
   /** The button that opened the dialog is gone after the action: where the focus goes instead. */
@@ -242,8 +244,9 @@ export default function SendingDomainsAdmin() {
       }
       return page;
     } catch (error) {
-      // Signed out or not a platform administrator: both are told to sign in as one.
-      if ((error === null || (error as { kind?: unknown }).kind === 'forbidden') && !signal.aborted) endPage();
+      // Null: signed out. The list draws nothing for it.
+      if (error === null && !signal.aborted) endPage('signedOut');
+      else if ((error as { kind?: unknown } | null)?.kind === 'forbidden' && !signal.aborted) endPage('forbidden');
       throw error;
     }
   }, [t, endPage]);
@@ -287,7 +290,7 @@ export default function SendingDomainsAdmin() {
       setRefreshToken((n) => n + 1);
     } catch (error) {
       const { status, code, message } = error instanceof ActionError ? error : { status: 0, code: undefined, message: errorFallback };
-      if (endsAdminPage(status, code)) endPage();
+      if (endsAdminPage(status, code)) endPage(status === 401 ? 'signedOut' : 'forbidden');
       else {
         if (inDialog(status, code)) {
           asksOn = true;
@@ -338,21 +341,14 @@ export default function SendingDomainsAdmin() {
     }, (row) => ask(row, 'force-release')),
   ];
 
-  if (unauthorized) {
-    return (
-      <p className="rounded-lg border bg-card p-6" data-testid="sending-domains-admin-requires-platform-admin">
-        {t('admin.sendingDomainsAdmin.requiresPlatformAdmin')}
-      </p>
-    );
+  const heading = { icon: <MailWarning className="h-5 w-5" />, title: t('admin.sendingDomainsAdmin.title') };
+  if (ended) {
+    return <PlatformAdminOnly {...heading} signedOut={ended === 'signedOut'} testId="sending-domains-admin-requires-platform-admin" />;
   }
 
   return (
     <div ref={root} className="space-y-6" data-testid="sending-domains-admin-page">
-      <PageHeader
-        icon={<MailWarning className="h-5 w-5" />}
-        title={t('admin.sendingDomainsAdmin.title')}
-        headingTestId="sending-domains-admin-title"
-      />
+      <PageHeader {...heading} headingTestId="sending-domains-admin-title" />
 
       <ObjectList<AdminSendingDomain, DomainsQuery>
         listId="admin-sending-domains"

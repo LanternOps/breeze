@@ -73,9 +73,9 @@ describe('the page of the deletion requests', () => {
   it('says for which state there is none', async () => {
     fetchMock.mockImplementation(async () => answer({ requests: [], total: 0 }));
     render(<AccountDeletionRequestsList />);
-    expect(await screen.findByText('No Pending requests')).toBeInTheDocument();
+    expect(await screen.findByText('No requests with the status “Pending”')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'completed' } });
-    expect(await screen.findByText('No Completed requests')).toBeInTheDocument();
+    expect(await screen.findByText('No requests with the status “Completed”')).toBeInTheDocument();
     expect(screen.getByText("You're all caught up.")).toBeInTheDocument();
   });
 

@@ -370,7 +370,9 @@ describe('Admin audit: the accounts with an issue', () => {
       // At once, with the accounts.
       expect(organizations()).toEqual(['Alpha Org', 'Beta Org', 'Unknown']);
       expect(within(drawer).getByRole('link', { name: 'Beta Org' })).toHaveAttribute('href', expect.stringContaining('org-b'));
-      expect(within(drawer).getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+      // Under the name of the device: a column of its own pushed "Issues" out of the panel.
+      expect(screen.getAllByTestId('admin-account-organization').map((name) => name.closest('td')?.textContent)).toEqual(['host-1Alpha Org', 'host-1Beta Org', 'host-3Unknown']);
+      expect(within(drawer).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Username', 'Device', 'Type', 'Enabled', 'Last Login', 'Password Age', 'Issues']);
       // Nothing is looked up by hostname.
       expect(JSON.stringify(server.queries)).not.toContain('"hostname"');
     });

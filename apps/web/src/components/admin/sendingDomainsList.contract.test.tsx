@@ -46,6 +46,13 @@ describe('the page of the sending domains', () => {
     expect(columnNames()).toEqual(['Partner', 'Domain', 'Status', '7-day messages', 'Bounce rate', 'Complaints']);
   });
 
+  it('keeps a domain whole where there is room, and does not break it at any letter', async () => {
+    render(<SendingDomainsAdmin />);
+    const domain = within(await adminRow('mail.acme.test')).getByText('mail.acme.test');
+    expect(domain).toHaveClass('break-words', 'min-w-48');
+    expect(domain).not.toHaveClass('break-all');
+  });
+
   it('offers Suspend or Unsuspend by the state, and always Force release', async () => {
     render(<SendingDomainsAdmin />);
     const running = await adminRow('mail.acme.test');
@@ -76,20 +83,25 @@ describe('the page of the sending domains', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it.each([401, 403])('a person who is no platform administrator (%s) is told so, and sees no list', async (status) => {
+  it.each([
+    [401, 'who is signed out is asked to sign in', 'Sign in as a platform admin'],
+    [403, 'who is no platform administrator is told that the page is for those', 'Only platform administrators can open this page.'],
+  ])('a person (%i) %s, under the title of the page, and sees no list', async (status, _what, words) => {
     fetchMock.mockImplementation(async () => answer({ error: 'No' }, status));
     render(<SendingDomainsAdmin />);
-    expect(await screen.findByTestId('sending-domains-admin-requires-platform-admin')).toHaveTextContent('Sign in as a platform admin');
+    expect(await screen.findByTestId('sending-domains-admin-requires-platform-admin')).toHaveTextContent(words);
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Partner sending domains');
+    expect(screen.queryByText('Access denied') !== null).toBe(status === 403);
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.queryByText('Partner sending domains')).toBeNull();
   });
 
-  it('a refused action says the same', async () => {
+  it.each([401, 403])('a refused action (%i) says the same as a refused read', async (status) => {
     render(<SendingDomainsAdmin />);
     const row = await adminRow('mail.beta.test');
-    fetchMock.mockImplementation(async () => answer({ error: 'No' }, 403));
+    fetchMock.mockImplementation(async () => answer({ error: 'No' }, status));
     fireEvent.click(adminRowAction(row, 'Unsuspend')!);
-    expect(await screen.findByTestId('sending-domains-admin-requires-platform-admin')).toBeInTheDocument();
+    expect(await screen.findByTestId('sending-domains-admin-requires-platform-admin')).toHaveTextContent(status === 401 ? 'Sign in as a platform admin' : 'Only platform administrators can open this page.');
   });
 
   it('is where the command palette leads a platform administrator', () => {

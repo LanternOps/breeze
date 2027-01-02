@@ -11,11 +11,12 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
 import '../../lib/i18n';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassifierBanner';
 import { TrustQueueList, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
 import { TrustActionDialog, withReasonLost, type TrustAction } from './TrustActionDialog';
 import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
-import { codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
+import { ADMIN_REASON, codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 
 const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
@@ -28,7 +29,8 @@ type QueueResponse = {
   classifier?: TrustQueueClassifier;
 };
 
-type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
+/** `signedOut` and `forbidden` end the page. */
+type LoadState = 'loading' | 'ready' | 'signedOut' | 'forbidden' | 'error';
 
 /** What waits for a yes: the partner as it was when it was asked. */
 type Question =
@@ -59,10 +61,10 @@ export default function TrustQueue() {
   const readingMore = useRef(false);
   /** A signed-out session, or a 403 that does not ask for a second factor, ended the page. An answer that arrives after it is older, and changes nothing. */
   const lostAccess = useRef(false);
-  const endPage = useCallback(() => {
+  const endPage = useCallback((status: number) => {
     lostAccess.current = true;
     setQuestion(null);
-    setLoadState('unauthorized');
+    setLoadState(status === 401 ? 'signedOut' : 'forbidden');
   }, []);
   /** What stands as an error in the open window. */
   const errorInWindow = useRef<string | null>(null);
@@ -78,7 +80,7 @@ export default function TrustQueue() {
   const attempt = async (fallback: string, request: (options: DialogActionOptions) => Promise<void>) => {
     const result = await run(fallback, (options) => request(inWindow(options)));
     if (result.ok) setQuestion(null);
-    else if (endsAdminPage(result.status, result.code)) endPage();
+    else if (endsAdminPage(result.status, result.code)) endPage(result.status);
   };
 
   const loadPage = useCallback(async (cursor?: string) => {
@@ -108,7 +110,7 @@ export default function TrustQueue() {
       if (endsAdminPage(response.status, codeOf(refusal))) {
         // The window goes with the page, and nobody may have read it yet.
         if (errorInWindow.current) showToast({ type: 'error', message: errorInWindow.current });
-        endPage();
+        endPage(response.status);
         return;
       }
       if (cursor && !response.ok) {
@@ -179,9 +181,10 @@ export default function TrustQueue() {
       : { reason, ...(override ? { override } : {}) };
 
     // A suspension is a state of the account. The trust state keeps its reason and its time.
+    // A restriction shows the reason that the queue gives for it from the next read on, not the words typed.
     const change: Partial<TrustQueueRow> = action === 'suspend'
       ? { status: 'suspended' }
-      : { trustState: 'restricted', trustReason: reason, trustChangedAt: new Date().toISOString() };
+      : { trustState: 'restricted', trustReason: ADMIN_REASON.restrict, trustChangedAt: new Date().toISOString() };
     const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
@@ -241,7 +244,7 @@ export default function TrustQueue() {
       setRows((current) => current.filter((candidate) => candidate.id !== row.id));
     } else {
       setRows((current) => current.map((candidate) => candidate.id === row.id
-        ? { ...candidate, trustState, fraudFlagRestore: null, trustChangedAt: new Date().toISOString() }
+        ? { ...candidate, trustState, trustReason: ADMIN_REASON.restore, fraudFlagRestore: null, trustChangedAt: new Date().toISOString() }
         : candidate));
     }
   };
@@ -258,8 +261,8 @@ export default function TrustQueue() {
     else await attempt(t('admin.trustQueue.errors.restore'), (options) => sendRestore(asked.row, asked.restorable, options));
   };
 
-  if (loadState === 'unauthorized') {
-    return <p role="alert" className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
+  if (loadState === 'signedOut' || loadState === 'forbidden') {
+    return <PlatformAdminOnly title={t('admin.trustQueue.title')} signedOut={loadState === 'signedOut'} testId="trust-queue-requires-platform-admin" />;
   }
 
   return (

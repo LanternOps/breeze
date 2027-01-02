@@ -82,7 +82,7 @@
         "suffix": "izni gerekiyor."
       },
       "empty": {
-        "title": "{{status}} istek yok",
+        "title": "“{{status}}” durumunda istek yok",
         "description": "Hepiniz hazırsınız."
       },
       "table": {
@@ -917,6 +917,10 @@
         "recidivist_endpoint": "Otomatik: askıya alınmış bir iş ortağının cihazına sahip",
         "card_testing": "Otomatik: kart denemesi şüphesi"
       },
+      "adminReasons": {
+        "restrict": "Bir platform yöneticisi tarafından kısıtlandı",
+        "fraud_flag_restore": "Faturalandırma dolandırıcılık uyarısından sonra bir platform yöneticisi tarafından geri yüklendi"
+      },
       "accountStates": {
         "pending": "Hesap beklemede",
         "suspended": "Hesap askıda",
@@ -932,7 +936,7 @@
         "unknown": "bilinmiyor"
       },
       "ipSources": {
-        "notRecorded": "kaydedilmedi",
+        "notRecorded": "kaynak kaydedilmemiş",
         "nothingFound": "çevrimdışı: sonuç yok",
         "baseline": "çevrimdışı temel veriler",
         "torOnly": "çevrimdışı: yalnızca Tor listesi",
@@ -1069,6 +1073,7 @@
         "message": "{{name}} yeniden “{{state}}” durumuna döner. Bu kısıtlamaya yol açan faturalandırma nesneleri onu yeniden kısıtlamaz. Kısıtlamanın kapattığı ödeme işlemleri yeniden açılmaz."
       }
     },
+    "platformAdminOnly": "Bu sayfayı yalnızca platform yöneticileri açabilir.",
     "secondFactorNeeded": "Bunun için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
     "signInAgain": "Yeniden oturum aç",
     "trustAct": {
@@ -1095,7 +1100,6 @@
       "object": "gönderim alan adları",
       "search": "Alan adı veya iş ortağına göre ara",
       "empty": "Henüz hiçbir iş ortağı gönderim alan adı eklemedi.",
-      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
       "columns": {
         "partner": "İş ortağı",
         "domain": "Alan adı",

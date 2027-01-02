@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import PartnerRegisterForm from './PartnerRegisterForm';
 
 describe('PartnerRegisterForm test ids', () => {
@@ -52,6 +53,21 @@ describe('PartnerRegisterForm password', () => {
       'Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.',
     ));
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('takes the rule away as soon as it is met, before the field is left', async () => {
+    const user = userEvent.setup();
+    render(<PartnerRegisterForm />);
+    const field = screen.getByTestId('register-password');
+    await user.type(field, 'password');
+    expect(field).not.toHaveAttribute('aria-invalid');
+    await user.tab();
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+    await user.type(field, 'A');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    await user.type(field, '1');
+    await waitFor(() => expect(field).not.toHaveAttribute('aria-invalid'));
+    expect(field).toHaveFocus();
   });
 
   it('sends a password without a symbol, which the server takes', async () => {

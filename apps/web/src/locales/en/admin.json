@@ -82,7 +82,7 @@
         "suffix": "permission required to review account deletion requests."
       },
       "empty": {
-        "title": "No {{status}} requests",
+        "title": "No requests with the status “{{status}}”",
         "description": "You're all caught up."
       },
       "table": {
@@ -917,6 +917,10 @@
         "recidivist_endpoint": "Automatic: has a device of a suspended partner",
         "card_testing": "Automatic: card testing suspected"
       },
+      "adminReasons": {
+        "restrict": "Restricted by a platform administrator",
+        "fraud_flag_restore": "Restored by a platform administrator after a billing fraud flag"
+      },
       "accountStates": {
         "pending": "Account pending",
         "suspended": "Account suspended",
@@ -932,7 +936,7 @@
         "unknown": "unknown"
       },
       "ipSources": {
-        "notRecorded": "not recorded",
+        "notRecorded": "no source recorded",
         "nothingFound": "offline: nothing found",
         "baseline": "offline baseline",
         "torOnly": "offline: Tor list only",
@@ -1069,6 +1073,7 @@
         "message": "{{name}} goes back to {{state}}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened."
       }
     },
+    "platformAdminOnly": "Only platform administrators can open this page.",
     "secondFactorNeeded": "This requires a session signed in with two-factor authentication. Sign in again with your second factor.",
     "signInAgain": "Sign in again",
     "trustAct": {
@@ -1095,7 +1100,6 @@
       "object": "sending domains",
       "search": "Search by domain or partner",
       "empty": "No partner has added a sending domain yet.",
-      "requiresPlatformAdmin": "Sign in as a platform admin",
       "columns": {
         "partner": "Partner",
         "domain": "Domain",

@@ -82,7 +82,7 @@
         "suffix": "Permission requise pour examiner les demandes de suppression de compte."
       },
       "empty": {
-        "title": "Aucune demande de {{status}}",
+        "title": "Aucune demande à l’état « {{status}} »",
         "description": "Vous êtes à jour."
       },
       "table": {
@@ -917,6 +917,10 @@
         "recidivist_endpoint": "Automatique : possède un appareil d’un partenaire suspendu",
         "card_testing": "Automatique : test de cartes soupçonné"
       },
+      "adminReasons": {
+        "restrict": "Restreint par un administrateur de la plateforme",
+        "fraud_flag_restore": "Rétabli par un administrateur de la plateforme après un signalement de fraude de la facturation"
+      },
       "accountStates": {
         "pending": "Compte en attente",
         "suspended": "Compte suspendu",
@@ -932,7 +936,7 @@
         "unknown": "inconnue"
       },
       "ipSources": {
-        "notRecorded": "non enregistré",
+        "notRecorded": "aucune source enregistrée",
         "nothingFound": "hors ligne : rien trouvé",
         "baseline": "données de base hors ligne",
         "torOnly": "hors ligne : liste Tor uniquement",
@@ -1069,6 +1073,7 @@
         "message": "{{name}} revient à l’état « {{state}} ». Les objets de facturation à l’origine de cette restriction ne le restreindront plus. Les paiements fermés par la restriction ne sont pas rouverts."
       }
     },
+    "platformAdminOnly": "Seuls les administrateurs de la plateforme peuvent ouvrir cette page.",
     "secondFactorNeeded": "Cela exige une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
     "signInAgain": "Se reconnecter",
     "trustAct": {
@@ -1095,7 +1100,6 @@
       "object": "domaines d’envoi",
       "search": "Rechercher par domaine ou partenaire",
       "empty": "Aucun partenaire n’a encore ajouté de domaine d’envoi.",
-      "requiresPlatformAdmin": "Connectez-vous en tant qu’administrateur de la plateforme",
       "columns": {
         "partner": "Partenaire",
         "domain": "Domaine",

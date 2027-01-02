@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The tabs have their own suites; stub them so this suite tests only the
@@ -52,32 +52,66 @@ describe('SystemPage', () => {
     expect(screen.queryByTestId('deprecations-tab-stub')).toBeNull();
   });
 
-  it('opens the tab named by the URL (?tab=deprecations via initialTab)', () => {
-    window.history.replaceState(null, '', '/admin/system?tab=deprecations');
-    render(<SystemPage initialTab={parseSystemTab(new URLSearchParams(window.location.search).get('tab'))} />);
-    expect(screen.getByRole('tab', { name: 'Deprecations' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByTestId('deprecations-tab-stub')).toBeTruthy();
-    expect(screen.queryByTestId('connections-tab-stub')).toBeNull();
+  const openTab = () => screen.getByRole('tab', { selected: true }).textContent;
+  const at = () => window.location.pathname + window.location.search + window.location.hash;
+
+  it('opens the tab named after #, and an unknown name opens Connections', () => {
+    window.history.replaceState(null, '', '/admin/system#health');
+    const { unmount } = render(<SystemPage />);
+    expect(openTab()).toBe('Health');
+    expect(screen.getByTestId('health-tab-stub')).toBeTruthy();
+    unmount();
+    window.history.replaceState(null, '', '/admin/system#top');
+    render(<SystemPage />);
+    expect(openTab()).toBe('Connections');
   });
 
-  it('switching tabs swaps the panel and writes the tab into the URL', () => {
-    window.history.replaceState(null, '', '/admin/system?orgId=abc#top');
+  it.each([
+    ['?tab=deprecations', 'Deprecations', '#deprecations'],
+    ['?orgId=abc&tab=health', 'Health', '?orgId=abc#health'],
+    ['?tab=connections', 'Connections', ''],
+    ['?tab=nothing', 'Connections', ''],
+    // The newer form counts.
+    ['?tab=deprecations#health', 'Health', '#health'],
+    ['?tab=deprecations#top', 'Deprecations', '#deprecations'],
+  ])('an old link with %s opens %s, and the address is rewritten in place', (old, tab, address) => {
+    window.history.replaceState({ index: 3 }, '', `/admin/system${old}`);
+    const entries = window.history.length;
+    render(<SystemPage initialTab={parseSystemTab(new URLSearchParams(window.location.search).get('tab'))} />);
+    expect(openTab()).toBe(tab);
+    expect(at()).toBe(`/admin/system${address}`);
+    expect(window.history.length).toBe(entries);
+    // The router's own state of the entry stays.
+    expect(window.history.state).toMatchObject({ index: 3 });
+  });
+
+  it('switching tabs swaps the panel and writes the tab after #', () => {
+    window.history.replaceState(null, '', '/admin/system?orgId=abc');
     render(<SystemPage />);
     fireEvent.click(screen.getByRole('tab', { name: 'Deprecations' }));
     expect(screen.getByTestId('deprecations-tab-stub')).toBeTruthy();
-    expect(window.location.pathname).toBe('/admin/system');
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('deprecations');
-    expect(new URLSearchParams(window.location.search).get('orgId')).toBe('abc');
-    expect(window.location.hash).toBe('#top');
-
+    expect(at()).toBe('/admin/system?orgId=abc#deprecations');
     fireEvent.click(screen.getByRole('tab', { name: 'Connections' }));
     expect(screen.getByTestId('connections-tab-stub')).toBeTruthy();
-    expect(new URLSearchParams(window.location.search).has('tab')).toBe(false);
-    expect(new URLSearchParams(window.location.search).get('orgId')).toBe('abc');
+    expect(at()).toBe('/admin/system?orgId=abc#connections');
+  });
+
+  it('Back and Forward change the tab, also after an old link and to an address without a tab', () => {
+    window.history.replaceState(null, '', '/admin/system?tab=health');
+    render(<SystemPage initialTab="health" />);
+    const go = (hash: string) => act(() => {
+      window.history.replaceState(null, '', `/admin/system${hash}`);
+      window.dispatchEvent(new Event('hashchange'));
+    });
+    go('#deprecations');
+    expect(openTab()).toBe('Deprecations');
+    go('');
+    expect(openTab()).toBe('Connections');
   });
 
   it('links the tabpanel to the selected tab for assistive tech', () => {
-    render(<SystemPage initialTab="deprecations" />);
+    window.history.replaceState(null, '', '/admin/system#deprecations');
+    render(<SystemPage />);
     const panel = screen.getByRole('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe('system-tab-deprecations');
     expect(screen.getByRole('tablist').getAttribute('aria-label')).toBe('System sections');

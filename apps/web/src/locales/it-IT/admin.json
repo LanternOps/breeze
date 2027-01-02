@@ -82,7 +82,7 @@
         "suffix": "l'autorizzazione richiesta per esaminare le richieste di eliminazione account."
       },
       "empty": {
-        "title": "Nessuna richiesta {{status}}",
+        "title": "Nessuna richiesta con stato «{{status}}»",
         "description": "Non ci sono richieste da gestire."
       },
       "table": {
@@ -917,6 +917,10 @@
         "recidivist_endpoint": "Automatico: ha un dispositivo di un partner sospeso",
         "card_testing": "Automatico: sospetto test di carte"
       },
+      "adminReasons": {
+        "restrict": "Limitato da un amministratore della piattaforma",
+        "fraud_flag_restore": "Ripristinato da un amministratore della piattaforma dopo una segnalazione di frode dalla fatturazione"
+      },
       "accountStates": {
         "pending": "Account in attesa",
         "suspended": "Account sospeso",
@@ -932,7 +936,7 @@
         "unknown": "sconosciuto"
       },
       "ipSources": {
-        "notRecorded": "non registrato",
+        "notRecorded": "nessuna origine registrata",
         "nothingFound": "offline: nessun risultato",
         "baseline": "dati di base offline",
         "torOnly": "offline: solo elenco Tor",
@@ -1069,6 +1073,7 @@
         "message": "{{name}} torna allo stato «{{state}}». Gli oggetti di fatturazione all’origine di questa limitazione non lo limiteranno di nuovo. I pagamenti chiusi dalla limitazione non vengono riaperti."
       }
     },
+    "platformAdminOnly": "Solo gli amministratori della piattaforma possono aprire questa pagina.",
     "secondFactorNeeded": "Questa operazione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
     "signInAgain": "Accedi di nuovo",
     "trustAct": {
@@ -1095,7 +1100,6 @@
       "object": "domini di invio",
       "search": "Cerca per dominio o partner",
       "empty": "Nessun partner ha ancora aggiunto un dominio di invio.",
-      "requiresPlatformAdmin": "Accedi come amministratore della piattaforma",
       "columns": {
         "partner": "Partner",
         "domain": "Dominio",

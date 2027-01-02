@@ -82,7 +82,7 @@
         "suffix": "Se requiere permiso para revisar las solicitudes de eliminación de cuentas."
       },
       "empty": {
-        "title": "No hay solicitudes {{status}}",
+        "title": "No hay solicitudes con el estado «{{status}}»",
         "description": "Estáis todos atrapados."
       },
       "table": {
@@ -917,6 +917,10 @@
         "recidivist_endpoint": "Automático: tiene un dispositivo de un partner suspendido",
         "card_testing": "Automático: sospecha de prueba de tarjetas"
       },
+      "adminReasons": {
+        "restrict": "Restringido por un administrador de la plataforma",
+        "fraud_flag_restore": "Restaurado por un administrador de la plataforma tras una alerta de fraude de facturación"
+      },
       "accountStates": {
         "pending": "Cuenta pendiente",
         "suspended": "Cuenta suspendida",
@@ -932,7 +936,7 @@
         "unknown": "desconocida"
       },
       "ipSources": {
-        "notRecorded": "no registrado",
+        "notRecorded": "sin origen registrado",
         "nothingFound": "sin conexión: no se encontró nada",
         "baseline": "datos base sin conexión",
         "torOnly": "sin conexión: solo lista de Tor",
@@ -1069,6 +1073,7 @@
         "message": "{{name}} vuelve al estado «{{state}}». Los objetos de facturación que causaron esta restricción no lo restringirán de nuevo. Los pagos cerrados por la restricción no se vuelven a abrir."
       }
     },
+    "platformAdminOnly": "Solo los administradores de la plataforma pueden abrir esta página.",
     "secondFactorNeeded": "Esto requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
     "signInAgain": "Iniciar sesión de nuevo",
     "trustAct": {
@@ -1095,7 +1100,6 @@
       "object": "dominios de envío",
       "search": "Buscar por dominio o partner",
       "empty": "Ningún partner ha añadido todavía un dominio de envío.",
-      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
       "columns": {
         "partner": "Partner",
         "domain": "Dominio",

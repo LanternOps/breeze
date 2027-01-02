@@ -1,5 +1,6 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import ForgotPasswordForm from './ForgotPasswordForm';
 import ResetPasswordForm from './ResetPasswordForm';
@@ -32,6 +33,61 @@ describe('ResetPasswordForm (reset and invitation)', () => {
     expect(await screen.findByText('Passwords do not match')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
+});
+
+describe('while the fields are filled in', () => {
+  const newPassword = () => screen.getByLabelText('New password');
+  const confirmation = () => screen.getByLabelText('Confirm password');
+
+  it('names the rule when the field is left, and not before', async () => {
+    const user = userEvent.setup();
+    render(<ResetPasswordForm />);
+    await user.type(newPassword(), 'password');
+    expect(newPassword()).not.toHaveAttribute('aria-invalid');
+    await user.tab();
+    await waitFor(() => expect(newPassword()).toHaveAccessibleDescription(RULE));
+    // The focus has moved on, so the message is read out.
+    expect(screen.getByText(RULE).closest('[role="alert"]')).not.toBeNull();
+  });
+
+  it('takes the rule away as soon as it is met', async () => {
+    const user = userEvent.setup();
+    render(<ResetPasswordForm />);
+    await user.type(newPassword(), 'password');
+    await user.tab();
+    await screen.findByText(RULE);
+    await user.type(newPassword(), 'A1');
+    await waitFor(() => expect(screen.queryByText(RULE)).toBeNull());
+    expect(newPassword()).toHaveFocus();
+  });
+
+  it('a press on the way back does not count as leaving the field: a message would push the link from under the pointer', async () => {
+    const user = userEvent.setup();
+    render(<ResetPasswordForm />);
+    await user.type(newPassword(), 'password');
+    await user.pointer({ keys: '[MouseLeft>]', target: screen.getByRole('link') });
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(screen.queryByText(RULE)).toBeNull();
+  });
+
+  it('a first password that is made equal to the second takes "do not match" away', async () => {
+    const user = userEvent.setup();
+    render(<ResetPasswordForm />);
+    await user.type(newPassword(), 'Password');
+    await user.type(confirmation(), 'Password1');
+    await user.click(newPassword());
+    await screen.findByText('Passwords do not match');
+    await user.type(newPassword(), '1');
+    await waitFor(() => expect(screen.queryByText('Passwords do not match')).toBeNull());
+  });
+});
+
+it('the way back reads as one sentence in German', async () => {
+  await loadLocale('de-DE');
+  await i18n.changeLanguage('de-DE');
+  render(<ResetPasswordForm />);
+  expect(screen.getByRole('link').parentElement).toHaveTextContent(/^Zurück zur Anmeldung$/);
+  await i18n.changeLanguage('en');
 });
 
 describe('the button that waits', () => {
