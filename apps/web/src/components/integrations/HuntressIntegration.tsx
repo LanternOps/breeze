@@ -110,7 +110,7 @@ type HuntressOrgMapping = {
 };
 
 type SaveState = {
-  status: "idle" | "saving" | "saved" | "error";
+  status: "idle" | "saving" | "saved" | "warning" | "error";
   message?: string;
 };
 type SyncState = {
@@ -549,11 +549,10 @@ export default function HuntressIntegration() {
         });
         return;
       }
+      const warning = (json as { syncWarning?: string }).syncWarning;
       setSaveState({
-        status: "saved",
-        message:
-          (json as { syncWarning?: string }).syncWarning ??
-          t("huntressIntegration.integrationSaved"),
+        status: warning ? "warning" : "saved",
+        message: warning ?? t("huntressIntegration.integrationSaved"),
       });
       setKept({ name, accountId });
       emptySecrets();
@@ -803,10 +802,22 @@ export default function HuntressIntegration() {
     />
   );
 
+  const saveMessage = (
+    <span
+      role="status"
+      className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : saveState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
+      data-testid="huntress-save-message"
+    >
+      {saveState.message}
+    </span>
+  );
+
   if (!read) {
     return (
       <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
         {header}
+        {/* The first save went through and the read after it did not. */}
+        {saveState.message && <p>{saveMessage}</p>}
         {loadError && !loading ? (
           <LoadErrorState
             error={loadError}
@@ -1113,13 +1124,7 @@ export default function HuntressIntegration() {
               </button>
             )}
             {/* There before its text, or a screen reader may miss it. */}
-            <span
-              role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
-              data-testid="huntress-save-message"
-            >
-              {saveState.message}
-            </span>
+            {saveMessage}
             <span
               role="status"
               className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-destructive-ink" : syncState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
@@ -1379,7 +1384,7 @@ export default function HuntressIntegration() {
                   aria-label={t(
                     "huntressIntegration.searchHuntressOrBreezeOrganizations",
                   )}
-                  className="h-9 w-full rounded-md border bg-background pl-9 pr-8 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                  className="h-9 w-full rounded-md border bg-background pl-9 pr-8! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 />
                 {mappingSearch && (
                   <button
@@ -1389,7 +1394,7 @@ export default function HuntressIntegration() {
                       setMappingSearch("");
                       mappingList.resetPage();
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <X className="h-4 w-4" />
                   </button>

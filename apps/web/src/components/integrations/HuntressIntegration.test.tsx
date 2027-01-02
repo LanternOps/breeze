@@ -1202,4 +1202,47 @@ describe("HuntressIntegration: the connection's buttons keep the focus while the
     expect(saved).toBeInTheDocument();
     expect(synced).toBeInTheDocument();
   });
+
+  const connect = async () => {
+    fireEvent.change(await screen.findByPlaceholderText("Partner Huntress"), { target: { value: "Production" } });
+    fireEvent.change(screen.getByPlaceholderText("hk_..."), { target: { value: "hk_key" } });
+    fireEvent.change(screen.getByPlaceholderText("hs_..."), { target: { value: "hs_secret" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save & Connect/ }));
+  };
+
+  it("still says that it was saved when the read after the first save fails", async () => {
+    mockPartnerLoad();
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    let saved = false;
+    fetchWithAuthMock.mockImplementation((url, init) => {
+      if (url === "/huntress/integration" && init?.method === "POST") saved = true;
+      else if (url === "/huntress/integration" && saved) return Promise.resolve(makeResponse({ error: "busy" }, false, 503));
+      return base(url, init);
+    });
+    render(<HuntressIntegration />);
+    await connect();
+    await screen.findByTestId("huntress-load-error");
+    expect(screen.getByTestId("huntress-save-message")).toHaveTextContent("Integration saved");
+  });
+
+  it("a warning of the save is not green", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const save = await screen.findByRole("button", { name: /Update/ });
+    const release = hold("/huntress/integration");
+    fireEvent.click(save);
+    await act(async () => release(makeResponse({ id: "huntress-1", syncWarning: "Initial sync could not be scheduled." })));
+    const message = screen.getByTestId("huntress-save-message");
+    await waitFor(() => expect(message).toHaveTextContent("Initial sync could not be scheduled."));
+    expect(message).toHaveClass("text-warning-ink");
+    expect(message).not.toHaveClass("text-success-ink");
+  });
+
+  it("the button that clears the search is large enough to press and to tap", async () => {
+    mockPartnerLoad({ integration: existingIntegration, mappings: [discoveredHuntressOrg] });
+    render(<HuntressIntegration />);
+    fireEvent.change(await screen.findByRole("textbox", { name: /Search Huntress/ }), { target: { value: "acme" } });
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    expect(clear).toHaveClass("h-7", "w-7", "pointer-coarse:h-11", "pointer-coarse:w-11");
+  });
 });
