@@ -5941,6 +5941,7 @@
     },
     "partnerRefusedReason": "Não disponível: a regra usa uma condição por organização ou grupo de dispositivos, que não pode ser usada em um grupo de todo o parceiro.",
     "lagHint": "A janela de tempo desta regra é inferior a {{minutes}} minutos. As regras que dependem do tempo são reavaliadas a cada {{minutes}} minutos, por isso a atualização da associação pode atrasar até {{minutes}} minutos.",
+    "reviewHint": "Scripts, automações e implantações de software só são executados em um dispositivo deste grupo depois que ele é admitido na lista de revisão do grupo: a regra usa {{fields}}, dados que o próprio dispositivo informa.",
     "notSavedTitle": "Não foi salvo com o grupo",
     "nameRequired": "O nome do grupo é obrigatório.",
     "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico.",

@@ -5941,6 +5941,7 @@
     },
     "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
     "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
+    "reviewHint": "Les scripts, les automatisations et les déploiements de logiciels ne s’exécutent sur un appareil de ce groupe qu’après son admission dans la liste de révision du groupe : la règle utilise {{fields}}, des informations que l’appareil déclare lui-même.",
     "notSavedTitle": "Non enregistré avec le groupe",
     "nameRequired": "Le nom du groupe est obligatoire.",
     "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique.",

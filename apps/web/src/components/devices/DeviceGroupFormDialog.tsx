@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import type {
   FilterCondition,
   FilterConditionGroup,
+  FilterFieldDefinition,
   GroupExecutionSummary,
   GroupReviewChange,
   GroupReviewChangeConfirmation,
@@ -38,7 +39,9 @@ import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
 import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
-import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
+import { fieldLabel } from "../filters/filterFields";
+import { conditionIsComplete, firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
+import { executionRefusedFieldsUsed } from "@/lib/executionRefusedFields";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
@@ -160,6 +163,14 @@ export function filterWindowShorterThanLag(filter: FilterConditionGroup | Filter
   if (!value || typeof value.amount !== "number" || typeof value.unit !== "string") return false;
   const perUnit = MINUTES_PER_UNIT[value.unit];
   return perUnit !== undefined && value.amount * perUnit < TIME_RELATIVE_LAG_MINUTES;
+}
+
+/** The fields a rule decides on, each once: a condition without its value says nothing yet. */
+function completeRuleFields(rule: FilterConditionGroup, fields: readonly FilterFieldDefinition[]): string[] {
+  const used = rule.conditions.flatMap((entry) => "conditions" in entry
+    ? completeRuleFields(entry, fields)
+    : conditionIsComplete(entry, fields.find((field) => field.key === entry.field)) ? [entry.field] : []);
+  return [...new Set(used)];
 }
 
 function initialForm(
@@ -439,6 +450,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
 
   const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
+  // What the device reports about itself and the rule decides on: each device is admitted by a person first.
+  const reviewedFields = form.type === "dynamic"
+    ? executionRefusedFieldsUsed(completeRuleFields(form.filterConditions, ruleFields))
+    : [];
 
   // A partner-only create cannot fall back to an organization group: a rule
   // that names a field a partner-wide group refuses blocks Save until removed.
@@ -846,6 +861,13 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               {showLagHint && (
                 <p data-testid="group-rule-lag-hint" className="text-xs text-muted-foreground">
                   {t("deviceGroupForm.lagHint", { minutes: TIME_RELATIVE_LAG_MINUTES })}
+                </p>
+              )}
+              {reviewedFields.length > 0 && (
+                <p data-testid="group-rule-review-hint" className="text-xs text-muted-foreground">
+                  {t("deviceGroupForm.reviewHint", {
+                    fields: reviewedFields.map((key) => ruleFields.find((field) => field.key === key)?.label ?? fieldLabel(key)).join(", "),
+                  })}
                 </p>
               )}
               <FilterPreview

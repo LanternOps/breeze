@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceGroupFormDialog, filterWindowShorterThanLag } from './DeviceGroupFormDialog';
+import { fieldLabel } from '../filters/filterFields';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
@@ -278,6 +279,58 @@ describe('DeviceGroupFormDialog', () => {
     rerender(<DeviceGroupFormDialog open={false} mode="create" onClose={vi.fn()} onSaved={vi.fn()} />);
     rerender(<DeviceGroupFormDialog open mode="create" initialFilter={rule(30)} onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.queryByTestId('group-rule-lag-hint')).not.toBeInTheDocument();
+  });
+});
+
+describe('the review hint beside the rule', () => {
+  const open = (initialFilter: FilterConditionGroup) => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" initialFilter={initialFilter} onClose={vi.fn()} onSaved={vi.fn()} />);
+  };
+  const and = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
+  const text = (fields: string) =>
+    `Scripts, automations and software deployments run on a device of this group only after it is admitted in the group's review list: the rule uses ${fields}, which the device reports itself.`;
+
+  it('names the fields the device reports itself, each once and at any level', () => {
+    open(and(
+      { field: 'hostname', operator: 'contains', value: 'web' },
+      { field: 'osType', operator: 'equals', value: 'windows' },
+      { operator: 'OR', conditions: [
+        { field: 'software.installed', operator: 'contains', value: { name: 'Chrome' } as never },
+        { field: 'hostname', operator: 'contains', value: 'www' },
+      ] },
+    ));
+    expect(screen.getByTestId('group-rule-review-hint'))
+      .toHaveTextContent(text(`${fieldLabel('hostname')}, ${fieldLabel('software.installed')}`));
+  });
+
+  it('names a custom field by its name', () => {
+    useCustomFieldDefinitionsStore.setState({
+      definitions: [{ id: 'cf-1', name: 'Rack number', fieldKey: 'rack_number', type: 'text', options: null, deviceTypes: null } as never],
+      status: 'loaded' as never,
+    });
+    open(and({ field: 'custom.rack_number', operator: 'equals', value: '7' }));
+    expect(screen.getByTestId('group-rule-review-hint')).toHaveTextContent(text('Rack number'));
+  });
+
+  it('is absent for a rule on what Breeze controls, and for a condition without a value yet', () => {
+    open(and(
+      { field: 'osType', operator: 'equals', value: 'windows' },
+      { field: 'hostname', operator: 'contains', value: '' },
+    ));
+    expect(screen.queryByTestId('group-rule-review-hint')).not.toBeInTheDocument();
+  });
+
+  it('comes with the value that completes the condition and goes for a manual group', async () => {
+    serve();
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.click(screen.getByRole('button', { name: 'Dynamic' }));
+    expect(screen.queryByTestId('group-rule-review-hint')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('value-text-input'), 'w');
+    expect(screen.getByTestId('group-rule-review-hint')).toHaveTextContent(text(fieldLabel('hostname')));
+    await userEvent.click(screen.getByRole('button', { name: 'Static' }));
+    expect(screen.queryByTestId('group-rule-review-hint')).not.toBeInTheDocument();
   });
 });
 
