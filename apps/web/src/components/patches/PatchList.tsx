@@ -742,6 +742,7 @@ export default function PatchList({
             variant="warning"
             message={t('patchList.errors.staleList', { message: t('patchList.errors.loadFailed') })}
             onRetry={catalog.reload}
+            retrying={busy}
             testId="patch-list-stale-error"
           />
         </div>

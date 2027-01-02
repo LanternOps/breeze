@@ -414,6 +414,7 @@ export default function DeploymentList({
               variant="warning"
               message={t("common:stateParts.error.refreshFailed")}
               onRetry={list.reload}
+              retrying={list.loading}
               testId="deployment-list-stale"
               retryTestId="deployment-list-stale-retry"
             />

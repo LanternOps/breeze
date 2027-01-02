@@ -97,6 +97,7 @@ export default function DeleteSignerGroupDialog({ group, liveTick, onClose, onDe
             <ReadFailed
               message={t('pamPamSignerGroupsTab.deleteDialog.rulesFailed')}
               onRetry={read.reload}
+              retrying={read.loading}
               testId="pam-signer-group-rules-failed"
             />
           )}

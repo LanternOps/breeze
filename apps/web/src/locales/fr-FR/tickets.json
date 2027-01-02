@@ -113,7 +113,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -225,7 +225,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -548,7 +548,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -676,7 +676,7 @@
     "linkedAlerts": "Alertes liées",
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",

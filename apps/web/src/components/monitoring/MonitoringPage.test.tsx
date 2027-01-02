@@ -58,12 +58,12 @@ describe('MonitoringPage', () => {
     expect(screen.queryByTestId('monitoring-page-new-check')).toBeNull();
   });
 
-  it('preserves the initial asset when opening the monitor editor', () => {
+  it('leaves New check to the list when one asset is shown', () => {
     const assetId = '11111111-1111-4111-8111-111111111111';
     window.history.pushState({}, '', '/monitoring?assetId=' + assetId + '#results');
     render(<MonitoringPage />);
-    fireEvent.click(screen.getByTestId('monitoring-page-new-check'));
-    expect(navigateToMock).toHaveBeenCalledWith('/alerts/monitors/new#kind=network_check&assetId=' + assetId);
+    expect(screen.getByTestId('checks-tab')).toHaveAttribute('data-asset-id', assetId);
+    expect(screen.queryByTestId('monitoring-page-new-check')).toBeNull();
   });
 
   it('defaults to the Assets tab when there is no hash', () => {

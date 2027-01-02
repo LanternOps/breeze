@@ -25,8 +25,7 @@ import '../../lib/i18n';
 // devices:read) is not asked for at all; while the rights are not known yet the
 // server decides. Errors:
 //   - the route's own 404 NOT_FOUND, a 403 ACCESS_DENIED (site gate), or a 403
-//     with no code (missing remote:access / devices:read, or a disallowed token
-//     scope): stop for good for this device, even across the page remounting
+//     with no code (a missing right, or a disallowed token scope): stop for good for this device, even across the page remounting
 //     the banner.
 //   - any other coded 403 (MFA_REQUIRED, ip_not_allowed, ...), which can clear
 //     without leaving the page: stop the 60s poll and re-check when the tab

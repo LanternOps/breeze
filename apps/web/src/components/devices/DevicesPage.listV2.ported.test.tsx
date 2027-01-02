@@ -31,8 +31,8 @@ const flagState = vi.hoisted(() => ({
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
-// Mocks — keep DevicesPage's own logic (including the real useAdvancedFilterIds
-// hook) live; stub network, side-effectful children, and the filter-URL state.
+// Mocks — keep DevicesPage's own logic live; stub network, side-effectful
+// children, and the filter-URL state.
 // ---------------------------------------------------------------------------
 
 vi.mock('../../stores/auth', () => ({

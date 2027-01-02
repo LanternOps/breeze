@@ -1076,7 +1076,7 @@ auditLogRoutes.get(
   }
 );
 
-// POST /export — used by AuditExport component
+// POST /export — used by AuditLogViewer
 auditLogRoutes.post(
   '/export',
   requireAuditLogExport,
