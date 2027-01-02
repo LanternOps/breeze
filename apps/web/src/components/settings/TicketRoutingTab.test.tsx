@@ -613,6 +613,24 @@ describe('InboundFallbackAssigneeEditor', () => {
     });
   });
 
+  it.each([
+    ['DEFAULT_ASSIGNEE_NOT_ASSIGNABLE', "That user can't be the default assignee. Pick an active member of your team who has ticket access."],
+    ['ORG_NOT_ACCESSIBLE', 'That organization is not available under your partner.'],
+  ])('a save refused with %s says so in the words of the Inbound email card', async (code, message) => {
+    render(<TicketRoutingTab />);
+    const editor = await screen.findByTestId('routing-fallback-assignee');
+    const select = (await within(editor).findByTestId('routing-fallback-assignee-select')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('u-1'));
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/orgs/partners/me' && init?.method === 'PATCH'
+        ? Promise.resolve(res({ error: 'raw text of the server', code }, 400))
+        : base(url, init));
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(within(editor).getByTestId('routing-fallback-assignee-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message })));
+  });
+
   it('builds the PATCH from a FRESH read, so a change saved elsewhere since mount is not reverted', async () => {
     render(<TicketRoutingTab />);
     const editor = await screen.findByTestId('routing-fallback-assignee');

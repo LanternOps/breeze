@@ -1877,6 +1877,7 @@
       "partner_name": "Nome dell'azienda",
       "portal_url": "URL del portale",
       "email_only_hint": "Avviso solo e-mail",
+      "reply_hint": "Avviso di risposta via e-mail",
       "resolution_note": "Nota di risoluzione",
       "quote_number": "Numero preventivo",
       "quote_title": "Titolo della proposta",

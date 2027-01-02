@@ -1877,6 +1877,7 @@
       "partner_name": "Nom de l'entreprise",
       "portal_url": "URL du portail",
       "email_only_hint": "Indication e-mail uniquement",
+      "reply_hint": "Indication de réponse par e-mail",
       "resolution_note": "Note de résolution",
       "quote_number": "Numéro de devis",
       "quote_title": "Titre de la proposition",

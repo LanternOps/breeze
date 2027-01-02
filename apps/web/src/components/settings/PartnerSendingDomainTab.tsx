@@ -36,6 +36,7 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 interface InboundState {
   configured: boolean;
   address: string | null;
+  enabled?: boolean;
 }
 
 /**
@@ -92,9 +93,9 @@ export default function PartnerSendingDomainTab() {
     // no-inbound wording, never a broken tab.
     fetchWithAuth('/ticket-config')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('ticket config unavailable'))))
-      .then((body: { data?: { inbound?: { domainConfigured?: boolean; address?: string | null } } }) => {
+      .then((body: { data?: { inbound?: { domainConfigured?: boolean; address?: string | null; enabled?: boolean } } }) => {
         const cfg = body.data?.inbound;
-        setInbound({ configured: cfg?.domainConfigured === true, address: cfg?.address ?? null });
+        setInbound({ configured: cfg?.domainConfigured === true, address: cfg?.address ?? null, enabled: cfg?.enabled });
       })
       .catch(() => setInbound({ configured: false, address: null }));
   }, [load]);

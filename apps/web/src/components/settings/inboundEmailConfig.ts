@@ -32,9 +32,12 @@ export interface InboundConfig {
   fullMessageReply: boolean;
   slug: string;
   domainConfigured: boolean;
-  // Connected M365 shared mailboxes (status 'connected'). Absent on an older
+  // Connected mailboxes of every kind (Microsoft 365 and Google). Absent on an older
   // API -> 0.
   connectedMailboxCount?: number;
+  // How many of them are Microsoft 365 mailboxes, which also send. Absent on an
+  // older API -> not known.
+  connectedM365MailboxCount?: number;
   // Mirrors the API's IS_HOSTED. Absent (older API) is treated as hosted.
   isHosted?: boolean;
 }

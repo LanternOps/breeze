@@ -76,6 +76,14 @@ describe('SenderIdentitiesForm', () => {
       .toContain("Nothing here sets its own Reply-To");
   });
 
+  it('does not promise a Reply-To for ticket mail while email-to-ticket is off', () => {
+    renderForm({ inbound: { ...INBOUND, enabled: false } });
+    expect(screen.getByTestId('sending-identity-support-replies').textContent)
+      .toContain('Nothing here sets its own Reply-To');
+    expect(screen.getByTestId('sending-identity-support-replies').textContent)
+      .not.toContain('acme@tickets.example.com');
+  });
+
   it('warns on the support stream when this instance has no inbound address', () => {
     renderForm({ inbound: { configured: false, address: null } });
     expect(screen.getByTestId('sending-identity-support-replies').textContent)

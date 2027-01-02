@@ -58,14 +58,14 @@ describe('email template catalog', () => {
   it('comment notification vars are the closed list', () => {
     expect(varsForEmailTemplate('ticket_comment_notification')).toEqual([
       'ticket_number', 'ticket_subject', 'requester_name', 'requester_email',
-      'org_name', 'partner_name', 'portal_url', 'email_only_hint', 'cta_button',
+      'org_name', 'partner_name', 'portal_url', 'email_only_hint', 'cta_button', 'reply_hint',
     ]);
   });
 
-  it('autoresponse vars are the six auto-reply keys only', () => {
+  it('autoresponse vars are the six auto-reply keys and the sentence that asks for an answer', () => {
     expect(varsForEmailTemplate('ticket_autoresponse')).toEqual([
       'ticket_number', 'ticket_subject', 'requester_name', 'requester_email',
-      'org_name', 'partner_name',
+      'org_name', 'partner_name', 'reply_hint',
     ]);
   });
 
@@ -165,7 +165,7 @@ describe('emailTemplateFieldDefaults', () => {
         `<p>Your ticket has a new reply. Sign in to the portal to view it.</p>
 <p>{{email_only_hint}}</p>
 <p>{{cta_button}}</p>
-<p>You can also reply to this email.</p>`,
+<p>{{reply_hint}}</p>`,
     });
   });
 
@@ -186,7 +186,7 @@ describe('emailTemplateFieldDefaults', () => {
     expect(comment.html).toContain('Your ticket has a new reply. Sign in to the portal to view it.');
     expect(comment.html).toContain('{{email_only_hint}}');
     expect(comment.html).toContain('{{cta_button}}');
-    expect(comment.html).toContain('You can also reply to this email.');
+    expect(comment.html).toContain('{{reply_hint}}');
 
     const ack = emailTemplateFieldDefaults('ticket_autoresponse');
     expect(ack.html).toContain("we've received your request and opened ticket");
@@ -214,6 +214,12 @@ describe('emailTemplateFieldDefaults', () => {
     expect(invite.html).toContain('expires in 7 days');
     expect(invite.html).toContain('{{cta_button}}');
     expect(invite.buttonLabel).toBe('Set your password');
+  });
+
+  it('no ticket notice asks for a reply by email in the text itself: whether one arrives is known only when it is sent', () => {
+    for (const id of ['ticket_comment_notification', 'ticket_autoresponse', 'ticket_resolved', 'ticket_merged'] as const) {
+      expect(emailTemplateFieldDefaults(id).html, id).not.toMatch(/reply to this email/i);
+    }
   });
 
   it('covers every catalog id with a subject, heading, and html body', () => {

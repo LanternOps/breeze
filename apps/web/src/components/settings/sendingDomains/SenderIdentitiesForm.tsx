@@ -18,8 +18,8 @@ import '@/lib/i18n';
 export interface SenderIdentitiesFormProps {
   domains: SendingDomainDto[];
   identities: SenderIdentityDto[];
-  /** From GET /ticket-config — drives the §8.5 no-inbound warning. */
-  inbound: { configured: boolean; address: string | null };
+  /** From GET /ticket-config — drives the §8.5 no-inbound warning. `enabled` is absent until a read succeeded. */
+  inbound: { configured: boolean; address: string | null; enabled?: boolean };
   busy: boolean;
   onSave: (input: {
     stream: PartnerMailStreamValue;
@@ -113,8 +113,9 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
   // but this preview has to follow the local part and domain being EDITED.
   const preview = fromAddressFor({ localPart, sendingDomainId }, targets);
 
+  // Ticket mail sets Reply-To to the Breeze address only while email-to-ticket is on.
   const repliesSuffix =
-    stream === 'support'
+    stream === 'support' && !(inbound.configured && inbound.enabled === false)
       ? (inbound.configured ? 'repliesSupport' : 'repliesSupportNoInbound')
       : stream === 'billing'
         ? 'repliesBilling'

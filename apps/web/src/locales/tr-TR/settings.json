@@ -1877,6 +1877,7 @@
       "partner_name": "Şirket adı",
       "portal_url": "Portal URL'si",
       "email_only_hint": "Yalnızca e-posta ipucu",
+      "reply_hint": "E-postayla yanıt ipucu",
       "resolution_note": "Çözüm notu",
       "quote_number": "Teklif numarası",
       "quote_title": "Teklif başlığı",

@@ -1877,6 +1877,7 @@
       "partner_name": "Company name",
       "portal_url": "Portal URL",
       "email_only_hint": "Email-only hint",
+      "reply_hint": "Reply-by-email hint",
       "resolution_note": "Resolution note",
       "quote_number": "Quote number",
       "quote_title": "Proposal title",
