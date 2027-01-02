@@ -200,6 +200,7 @@ describe('a script that belongs to somebody else', () => {
     expect(assistant()).toBeNull();
     expect(screen.getByLabelText('Script name')).toBeDisabled();
     expect(editor.options.readOnly).toBe(true);
+    expect(screen.queryByTestId('script-page-delete')).toBeNull();
     expect(screen.getByTestId('script-page-run')).toBeEnabled();
   });
 
@@ -217,6 +218,7 @@ describe('a script that belongs to somebody else', () => {
     expect(save()).toBeInTheDocument();
     expect(screen.getByLabelText('Script name')).toBeEnabled();
     expect(editor.options.readOnly).toBe(false);
+    expect(screen.getByTestId('script-page-delete')).toBeInTheDocument();
   });
 });
 

@@ -5,7 +5,7 @@ import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './Sc
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
-import { scriptLockText, useScriptLock } from './useScriptLock';
+import { scriptLockText, useScriptLock, useScriptOwnerLock } from './useScriptLock';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { useAskedLinks } from './useAskedLinks';
@@ -108,10 +108,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
-  const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
 
   // While it is not known, the fields stay as they are and nothing is offered: see `useMayChange`.
   const lock = useScriptLock(scriptScope);
+  const ownerLock = useScriptOwnerLock();
 
   const isNew = !scriptId;
   // Read-once hand-off from a research draft request; new scripts only. Only the
@@ -423,9 +423,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   }
 
   const mayRun = !isNew && can('scripts', 'execute');
-  // A built-in script is read-only, and one of all organizations takes the right to those.
-  const mayDelete = can('scripts', 'delete') && scriptScope !== null && !scriptScope.isSystem
-    && (scriptScope.orgId !== null || mayWritePartnerWide);
+  const mayDelete = can('scripts', 'delete') && scriptScope !== null && ownerLock(scriptScope) === null;
 
   return (
     <div className="space-y-6" data-testid="script-edit-page" ref={links.root}>
