@@ -1388,7 +1388,7 @@
   "testRunner": {
     "title": "Exécution de test",
     "devicePlaceholder": "Sélectionner un appareil de test…",
-    "clearDevice": "Retirer l’appareil de test",
+    "clearDevice": "Effacer la sélection de l’appareil de test",
     "noDevices": "Aucun appareil compatible",
     "devicesLoadFailed": "Impossible de charger les appareils",
     "run": "Lancer le test",

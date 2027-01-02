@@ -19,7 +19,7 @@ import type { ScriptCustomFieldWriteResult } from './scriptRun';
 import type { OSType } from './ScriptList';
 import { runtimeParameters, type ScriptParameter } from './ScriptFormSchema';
 import type { DeviceOption, ExecutionStatus } from '@breeze/shared';
-import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useTestDeviceOptions } from './useTestDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { deviceOrgName, useDeviceOrgNamer } from '../filters/deviceOrganization';
 
@@ -126,20 +126,22 @@ export default function ScriptTestRunner({
     setNotKnown(null);
   }, [scriptId, selectedDeviceId, runAs, targetSessionId, isDirty]);
 
-  // The endpoint takes one system. For a script of several, the others are left out here, as in the run dialog.
   const osTypesKey = [...osTypes].sort().join(',');
   const askedId = selectedDeviceId || rememberedId;
   // A script that was never saved runs nowhere, so its list is not read.
   const listEnabled = !!scriptId && osTypes.length > 0;
-  const fetchedDevices = useDeviceOptions({
+  const fetchedDevices = useTestDeviceOptions({
     search,
-    osType: osTypes.length === 1 ? osTypes[0] : undefined,
+    osTypes: osTypesKey ? osTypesKey.split(',') : [],
     includeIds: askedId ? [askedId] : [],
     enabled: listEnabled,
   });
   const deviceList = useMemo(() => {
     const targets = osTypesKey.split(',');
-    return { ...fetchedDevices, options: fetchedDevices.options.filter((device) => targets.includes(device.osType)) };
+    // The device asked for by its id comes whatever its system is.
+    const options = fetchedDevices.options.filter((device) => targets.includes(device.osType));
+    const nothing = fetchedDevices.state === 'ready' && options.length === 0 && !fetchedDevices.page?.hasMore;
+    return { ...fetchedDevices, options, ...(nothing ? { state: 'empty' as const } : {}) };
   }, [fetchedDevices, osTypesKey]);
 
   useEffect(() => {
@@ -246,7 +248,8 @@ export default function ScriptTestRunner({
     } catch {
       // No run failure: the run goes to any active session, and the line below
       // the controls says why there is nothing else to choose.
-      if (mine === sessionReadSeq.current) setSessionsUnread(true);
+      // Who may not list sessions had none to choose anyway.
+      if (mine === sessionReadSeq.current && canListLiveSessions) setSessionsUnread(true);
     }
   }, [asksHelper, selectedDeviceId, canListLiveSessions]);
   useEffect(() => {
@@ -333,6 +336,7 @@ export default function ScriptTestRunner({
   const handleRun = async () => {
     if (!scriptId || !selectedDeviceId || phase !== 'idle' || notKnown) return;
     setListOpen(false);
+    setSearch('');
     setRunError(null);
     setRetryExecutionId(null);
 
@@ -402,6 +406,11 @@ export default function ScriptTestRunner({
   // An arrow key chooses the next device at once: the list stays open for the one after it.
   const byArrow = useRef(false);
   const closeList = () => { setListOpen(false); setSearch(''); deviceButton.current?.focus(); };
+  // The list stands below the whole strip: the focus goes there, not past "Test Run".
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showList) panel.current?.querySelector('input')?.focus();
+  }, [showList]);
   const deviceText = chosen
     ? `${deviceLabelWithHostname(chosen.displayName, chosen.hostname, '', deviceOrgName(chosen, orgName))}${chosen.status === 'online' ? '' : ` (${t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${chosen.status}`, { defaultValue: chosen.status })})`}`
     : deviceList.state === 'error'
@@ -472,6 +481,11 @@ export default function ScriptTestRunner({
             aria-expanded={showList}
             aria-controls={showList ? devicePanelId : undefined}
             onClick={() => (showList ? closeList() : setListOpen(true))}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !showList) return;
+              event.stopPropagation();
+              closeList();
+            }}
             disabled={deviceOff}
             data-testid="test-device-select"
             data-device-id={selectedDeviceId}
@@ -580,6 +594,7 @@ export default function ScriptTestRunner({
 
       {showList && (
         <div
+          ref={panel}
           id={devicePanelId}
           role="group"
           aria-labelledby={deviceLabelId}

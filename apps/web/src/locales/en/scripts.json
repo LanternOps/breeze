@@ -1389,7 +1389,7 @@
     "title": "Test run",
     "deviceSelectLabel": "Test device",
     "devicePlaceholder": "Select a test device…",
-    "clearDevice": "Clear the test device",
+    "clearDevice": "Clear the test device selection",
     "noDevices": "No compatible devices",
     "devicesLoadFailed": "Couldn't load devices",
     "run": "Test Run",

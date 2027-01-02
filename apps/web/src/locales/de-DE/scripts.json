@@ -1388,7 +1388,7 @@
   "testRunner": {
     "title": "Testlauf",
     "devicePlaceholder": "Testgerät auswählen…",
-    "clearDevice": "Testgerät entfernen",
+    "clearDevice": "Auswahl des Testgeräts aufheben",
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
     "run": "Testlauf starten",

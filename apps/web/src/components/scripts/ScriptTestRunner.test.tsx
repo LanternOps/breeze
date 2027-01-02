@@ -160,9 +160,9 @@ describe('ScriptTestRunner', () => {
     expect(await screen.findByRole('radio', { name: /test-box/ })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
     expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url)).every((url) => url.includes('osType=windows'))).toBe(true);
-    // The endpoint takes one system, so the others are left out of a list for two.
+    // The endpoint takes one system, so two are two lists.
     view.rerender(<ScriptTestRunner {...props} osTypes={['linux', 'windows']} />);
-    await waitFor(() => expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).not.toContain('osType'));
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('osType=linux'))).toBe(true));
     await waitFor(() => expect(screen.getByRole('radio', { name: /test-box/ })).toBeEnabled());
     expect(screen.queryByRole('radio', { name: /mac-box/ })).toBeNull();
   });
@@ -1073,7 +1073,22 @@ describe('ScriptTestRunner — run context (#4888)', () => {
     await pick('test-box');
     fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
 
+    // The device says which helper it has: nothing is decided before its answer.
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(`/devices/${DEVICE_ID}`));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(screen.queryByTestId('test-run-session-target')).toBeNull();
+  });
+
+  it('a device that cannot be read is no message for a person who may not list sessions', async () => {
+    perms.granted = new Set(['scripts:execute', 'devices:read']);
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (url.startsWith('/devices/options') ? devicesAnswer(url, [onlineDevice]) : jsonResponse({}, 500)));
+    render(<ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} scriptRunAs="user" />);
+    await pick('test-box');
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(`/devices/${DEVICE_ID}`));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByTestId('test-run-sessions-unread')).toBeNull();
+    perms.granted = new Set(['scripts:execute', 'devices:read', 'devices:execute']);
   });
 
   /**
@@ -1238,10 +1253,59 @@ describe('ScriptTestRunner: choosing among many devices', () => {
   it('can be left without a device again', async () => {
     show();
     await pick(NORTH);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear the test device' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the test device selection' }));
     expect(chosenId()).toBe('');
     expect(deviceButton()).toHaveFocus();
     expect(screen.getByTestId('test-run-button')).toBeDisabled();
     expect(localStorage.getItem(`breeze:script-test-device:${SCRIPT_ID}`)).toBeNull();
+  });
+
+  it('a script of two systems reads a list of each, so no page is empty because of the third', async () => {
+    const box = (id: string, osType: string, status = 'online') => ({ id, hostname: id, osType, status });
+    fetchWithAuthMock.mockImplementation(async (url: string) => devicesAnswer(url, [
+      box('a-win', 'windows'), box('b-linux', 'linux', 'offline'), box('c-mac', 'macos'), box('d-linux', 'linux'),
+    ]));
+    render(<ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['linux', 'macos']} isDirty={false} onSaveChanges={async () => true} />);
+    openList();
+    // Online first: a test run on an offline device only waits.
+    await waitFor(() => expect(screen.getAllByRole('radio').map((row) => row.closest('label')!.textContent!.slice(0, 5)))
+      .toEqual(['c-mac', 'd-lin', 'b-lin']));
+    const asked = fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
+    expect(asked.every((url) => /osType=(linux|macos)/.test(url))).toBe(true);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a-win' } });
+    expect(await screen.findByText('No devices found.')).toBeInTheDocument();
+  });
+
+  it('keeps the rows that are there in their place when more are read', async () => {
+    const page = (prefix: string, more: boolean, status: string) => jsonResponse({
+      data: Array.from({ length: 50 }, (_, index) => ({ ...desk(`${prefix}${index}`, 'n'), hostname: `${prefix}${String(index).padStart(2, '0')}`, status, displayName: null })),
+      page: { nextCursor: more ? 'next' : null, returned: 50, total: 100, hasMore: more, observedAt: '' },
+    });
+    fetchWithAuthMock.mockImplementation(async (url: string) => (url.includes('cursor=') ? page('b', false, 'online') : page('a', true, 'offline')));
+    show();
+    openList();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(100));
+    expect(screen.getAllByRole('radio')[0]!.closest('label')).toHaveTextContent('a00');
+  });
+
+  it('puts the focus in the search when it opens, and Escape closes it from the button too', async () => {
+    show();
+    openList();
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await screen.findByRole('radio', { name: new RegExp(NORTH) });
+    fireEvent.keyDown(deviceButton(), { key: 'Escape' });
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+  });
+
+  it('forgets the search with a run', async () => {
+    show();
+    await pick('test-box');
+    openList();
+    search('FRONT');
+    fireEvent.click(screen.getByTestId('test-run-button'));
+    await waitFor(() => expect(deviceButton()).toBeEnabled());
+    openList();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
   });
 });

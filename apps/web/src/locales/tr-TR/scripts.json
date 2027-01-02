@@ -1388,7 +1388,7 @@
   "testRunner": {
     "title": "Test çalıştırması",
     "devicePlaceholder": "Bir test cihazı seçin…",
-    "clearDevice": "Test cihazını kaldır",
+    "clearDevice": "Test cihazı seçimini temizle",
     "noDevices": "Uyumlu cihaz yok",
     "run": "Test Çalıştır",
     "saveAndRun": "Kaydet ve Test Çalıştır",

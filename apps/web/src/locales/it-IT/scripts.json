@@ -1388,7 +1388,7 @@
   "testRunner": {
     "title": "Esecuzione di prova",
     "devicePlaceholder": "Seleziona un dispositivo di prova…",
-    "clearDevice": "Rimuovi il dispositivo di prova",
+    "clearDevice": "Annulla la selezione del dispositivo di prova",
     "noDevices": "Nessun dispositivo compatibile",
     "devicesLoadFailed": "Impossibile caricare i dispositivi",
     "run": "Esegui prova",
