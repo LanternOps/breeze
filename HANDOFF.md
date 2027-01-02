@@ -28,7 +28,7 @@ Branch `fix/back-keeps-your-place`, from `origin/fix/shared-parts-joined-46`. No
 3. **The 3 seconds count from "page loaded"**, not from the change of page: on a slow line the scripts alone could use them up.
 4. **WA15: the limit starts at `sm:` (640 px), not `md:`.** `ResponsiveTable` changes from cards to the table at 640 px. With `md:` a long name would have had no limit between 640 and 767 px.
 5. **WA13 is a little more than one line.** A save draws the list behind the window anew, so the row's button is gone when the window closes, and the row comes only with the new answer. The focus waits on the region "Devices & Assets" and goes to the row when it is drawn. A linked asset is no row of its own any more: then it stays on the region around the list. This also covers Unlink followed by closing the window.
-6. **Two "fixed now" points each got a second commit** after the review.
+6. **WA2, WA13 and WA15 each have a second commit**, with the repairs from the review.
 
 ## What was measured
 
