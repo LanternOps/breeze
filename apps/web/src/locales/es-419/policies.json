@@ -1100,7 +1100,7 @@
         "rebootPreviewDescription": "Lo que ve la persona que usa la computadora si se programa un reinicio ahora. Las horas son ejemplos.",
         "rebootPreviewDefaultMarker": "Predeterminado",
         "rebootPreviewDefaultTitle": "Reinicie para terminar de instalar las actualizaciones",
-        "rebootPreviewDefaultBody": "Su equipo de soporte de TI necesita reiniciar esta computadora para terminar de instalar las actualizaciones.",
+        "rebootPreviewDefaultBody": "Su equipo de TI necesita reiniciar esta computadora para terminar de instalar las actualizaciones.",
         "rebootPreviewConsequence": "Si no hace nada, esta computadora se reiniciará a las {{time}}. Guarde su trabajo antes de esa hora.",
         "rebootPreviewRestartNow": "Reiniciar ahora",
         "rebootPreviewPostponeUntil": "Aplazar hasta las {{time}}",

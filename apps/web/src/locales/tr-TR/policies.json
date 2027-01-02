@@ -1100,7 +1100,7 @@
         "rebootPreviewDescription": "Şimdi bir yeniden başlatma planlanırsa bilgisayarın başındaki kişinin göreceği ekran. Saatler örnektir.",
         "rebootPreviewDefaultMarker": "Varsayılan",
         "rebootPreviewDefaultTitle": "Güncellemelerin yüklenmesini tamamlamak için yeniden başlatın",
-        "rebootPreviewDefaultBody": "BT destek ekibiniz, güncellemelerin yüklenmesini tamamlamak için bu bilgisayarı yeniden başlatmalı.",
+        "rebootPreviewDefaultBody": "BT ekibiniz, güncellemelerin yüklenmesini tamamlamak için bu bilgisayarı yeniden başlatmalı.",
         "rebootPreviewConsequence": "Hiçbir şey yapmazsanız bu bilgisayar {{time}} saatinde yeniden başlatılır. Çalışmanızı bundan önce kaydedin.",
         "rebootPreviewRestartNow": "Şimdi yeniden başlat",
         "rebootPreviewPostponeUntil": "{{time}} saatine ertele",

@@ -1100,7 +1100,7 @@
         "rebootPreviewDescription": "What the person at the computer sees if a restart is scheduled now. The times are examples.",
         "rebootPreviewDefaultMarker": "Default",
         "rebootPreviewDefaultTitle": "Restart to finish installing updates",
-        "rebootPreviewDefaultBody": "Your IT support team needs to restart this computer to finish installing updates.",
+        "rebootPreviewDefaultBody": "Your IT team needs to restart this computer to finish installing updates.",
         "rebootPreviewConsequence": "If you do nothing, this computer restarts at {{time}}. Save your work before then.",
         "rebootPreviewRestartNow": "Restart now",
         "rebootPreviewPostponeUntil": "Postpone until {{time}}",

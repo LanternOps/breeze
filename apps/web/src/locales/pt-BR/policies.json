@@ -1100,7 +1100,7 @@
         "rebootPreviewDescription": "O que a pessoa no computador vê se uma reinicialização for agendada agora. Os horários são exemplos.",
         "rebootPreviewDefaultMarker": "Padrão",
         "rebootPreviewDefaultTitle": "Reinicie para concluir a instalação das atualizações",
-        "rebootPreviewDefaultBody": "Sua equipe de suporte de TI precisa reiniciar este computador para concluir a instalação das atualizações.",
+        "rebootPreviewDefaultBody": "Sua equipe de TI precisa reiniciar este computador para concluir a instalação das atualizações.",
         "rebootPreviewConsequence": "Se você não fizer nada, este computador será reiniciado às {{time}}. Salve seu trabalho antes disso.",
         "rebootPreviewRestartNow": "Reiniciar agora",
         "rebootPreviewPostponeUntil": "Adiar até as {{time}}",

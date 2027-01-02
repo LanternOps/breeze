@@ -1100,7 +1100,7 @@
         "rebootPreviewDescription": "Ciò che vede la persona al computer se un riavvio viene pianificato ora. Gli orari sono esempi.",
         "rebootPreviewDefaultMarker": "Predefinito",
         "rebootPreviewDefaultTitle": "Riavvio necessario per completare l'installazione degli aggiornamenti",
-        "rebootPreviewDefaultBody": "Il tuo team di assistenza IT deve riavviare questo computer per completare l'installazione degli aggiornamenti.",
+        "rebootPreviewDefaultBody": "Il tuo team IT deve riavviare questo computer per completare l'installazione degli aggiornamenti.",
         "rebootPreviewConsequence": "Se non fai nulla, questo computer verrà riavviato alle {{time}}. Salva il tuo lavoro prima di allora.",
         "rebootPreviewRestartNow": "Riavvia ora",
         "rebootPreviewPostponeUntil": "Rinvia alle {{time}}",

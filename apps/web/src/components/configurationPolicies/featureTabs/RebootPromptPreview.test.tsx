@@ -38,7 +38,7 @@ describe('RebootPromptPreview', () => {
     // Must match the agent's English catalog copy exactly.
     expect(screen.getByTestId('reboot-preview-title')).toHaveTextContent('Restart to finish installing updates');
     expect(screen.getByTestId('reboot-preview-body')).toHaveTextContent(
-      'Your IT support team needs to restart this computer to finish installing updates.',
+      'Your IT team needs to restart this computer to finish installing updates.',
     );
     expect(screen.getByTestId('reboot-preview-consequence')).toHaveTextContent(
       'If you do nothing, this computer restarts at 10:15 AM. Save your work before then.',
