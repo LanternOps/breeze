@@ -107,6 +107,17 @@ describe('the conversation keeps a height (jsdom has no layout: the classes that
     expect(screen.getByTestId('ticket-workbench-rail').firstElementChild).toHaveClass('[@media(max-height:719px)]:sticky');
   });
 
+  // At 1280x800 "Log time" scrolled the number, the subject and the buttons away. useTicketHead says when it stays.
+  it('the head can stay in view over what scrolls behind it, and not on paper', async () => {
+    mockApi();
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench-thread');
+    const head = screen.getByTestId('ticket-workbench-head');
+    expect(head).toHaveAttribute('data-stays');
+    expect(head).toHaveClass('not-print:data-[stays=true]:sticky', 'top-0', 'z-30', 'bg-background');
+    expect(head).toContainElement(screen.getByTestId('ticket-workbench-status'));
+  });
+
   const zone = () => screen.getByTestId('ticket-composer-zone');
   const scrollsItself = () => [zone(), ...zone().querySelectorAll('*')].filter((el) => /(^|\s)(max-h-|overflow-y-)/.test(el.getAttribute('class') ?? '') && el.contains(screen.getByTestId('ticket-composer-panels')));
   const expectPanelScrollsWithThePage = () => {

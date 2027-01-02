@@ -45,7 +45,7 @@ import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
 import { keptAnotherNote, readResolver, useResolveOutcome, type ResolveConflict } from './useResolveOutcome';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
-import { useStickyScrollPadding } from './useStickyScrollPadding';
+import { useTicketHead } from './useTicketHead';
 import { assignTicketToMe } from './ticketRowRequests';
 import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
@@ -191,9 +191,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Where the workbench scrolls: the pinned tab bar and composer zone, kept out of where a
   // linked message lands (#14081).
   const workbenchRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
   const composerZoneRef = useRef<HTMLDivElement>(null);
-  const measurePinned = useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
+  const measurePinned = useTicketHead(workbenchRef, headRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -1069,12 +1070,13 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   return (
     <TicketActionProvider value={ticketAction}>
     <StateRegion label={ticket.subject} className="h-full min-h-0">
-    {/* What does not fit scrolls here: the header goes away with the thread, while
-        the tab bar (sticky top) and the composer (sticky bottom) stay. On a phone
+    {/* What does not fit scrolls here: the tab bar (sticky top) and the composer
+        (sticky bottom) stay, and the header where the window has the height for it
+        (useTicketHead); else it goes away with the thread. On a phone
         and in a low window that is the whole view (PAGE_SCROLLS); elsewhere only
         what the conversation's minimum height leaves no room for. */}
     <div ref={workbenchRef} className="flex h-full min-h-0 flex-col overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
-      <div className="shrink-0 space-y-2 border-b px-4 py-3 max-sm:py-2">
+      <div ref={headRef} className="top-0 z-30 shrink-0 space-y-2 border-b bg-background px-4 py-3 max-sm:py-2 not-print:data-[stays=true]:sticky" data-testid="ticket-workbench-head">
         <RecordHeader
           kind="ticket"
           id={ticket.id}
