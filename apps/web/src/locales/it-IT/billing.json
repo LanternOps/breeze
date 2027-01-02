@@ -1165,6 +1165,8 @@
       },
       "emptyBlocks": "Nessun contenuto. Aggiungi un'intestazione, testo formattato o una tabella prezzi qui sotto.",
       "errors": {
+        "termsNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se i termini siano stati salvati. Il testo è ancora qui.",
+        "termsNotSaved": "Non è arrivata alcuna risposta. Il preventivo è stato riletto: i termini non sono salvati. Il testo è ancora qui.",
         "addCatalogItem": "Impossibile aggiungere l'elemento di catalogo.",
         "addContractSection": "Impossibile aggiungere la sezione accordo",
         "addDistributorItem": "Impossibile aggiungere l'elemento del distributore.",

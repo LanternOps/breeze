@@ -1193,6 +1193,8 @@
       },
       "emptyBlocks": "Henüz içerik yok. Aşağıya bir başlık, zengin metin veya fiyat tablosu ekleyin.",
       "errors": {
+        "termsNotKnown": "Yanıt gelmediği için şartların kaydedilip kaydedilmediği bilinmiyor. Metniniz hâlâ burada.",
+        "termsNotSaved": "Yanıt gelmedi. Teklif yeniden okundu: şartlar kaydedilmemiş. Metniniz hâlâ burada.",
         "addCatalogItem": "Katalog öğesi eklenemedi.",
         "addContractSection": "Anlaşma bölümü eklenemedi",
         "addDistributorItem": "Dağıtıcı öğesi eklenemedi.",

@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "Ainda não há conteúdo. Adicione um título, rich text ou uma tabela de preços abaixo.",
       "errors": {
+        "termsNotKnown": "Nenhuma resposta chegou, por isso não se sabe se os termos foram salvos. Seu texto continua aqui.",
+        "termsNotSaved": "Nenhuma resposta chegou. A cotação foi lida novamente: os termos não estão salvos. Seu texto continua aqui.",
         "addCatalogItem": "Não foi possível adicionar o item do catálogo.",
         "addContractSection": "Não foi possível adicionar a seção de acordo",
         "addDistributorItem": "Não foi possível adicionar o item do distribuidor.",

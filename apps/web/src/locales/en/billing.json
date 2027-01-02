@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "No content yet. Add a heading, rich text, or a pricing table below.",
       "errors": {
+        "termsNotKnown": "No answer came back, so it is not known whether the terms were saved. Your text is still here.",
+        "termsNotSaved": "No answer came back. The quote was read again: the terms are not saved. Your text is still here.",
         "addCatalogItem": "Could not add the catalog item.",
         "addContractSection": "Couldn't add the agreement section",
         "addDistributorItem": "Could not add the distributor item.",

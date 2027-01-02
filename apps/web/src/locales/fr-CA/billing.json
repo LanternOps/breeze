@@ -1165,6 +1165,8 @@
       },
       "emptyBlocks": "Aucun contenu pour le moment. Ajoutez un titre, du texte enrichi ou un tableau de prix ci-dessous.",
       "errors": {
+        "termsNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si les conditions ont été enregistrées. Votre texte est toujours là.",
+        "termsNotSaved": "Aucune réponse n'est revenue. La soumission a été relue : les conditions ne sont pas enregistrées. Votre texte est toujours là.",
         "addCatalogItem": "Impossible d'ajouter l'article du catalogue.",
         "addContractSection": "Impossible d'ajouter la section d'entente",
         "addDistributorItem": "Impossible d'ajouter l'article du distributeur.",

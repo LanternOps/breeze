@@ -5,6 +5,8 @@ import { Eye, EyeOff, GripVertical, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../../lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
+import { gotNoAnswer } from '../shared/lostDraft';
 import { strippedTagsFrom } from '../../../lib/richTextWarnings';
 import { formatTime } from '../../../lib/dateTimeFormat';
 import { usePermissions } from '../../../lib/permissions';
@@ -561,21 +563,62 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     openWindow();
   }, [resync]);
 
+  /** Terms sent without an answer that could not be read since. */
+  const lostTerms = useRef<string | null>(null);
   const saveTerms = useCallback(async () => {
     if (!termsDirty) return;
+    lostTerms.current = null;
     const ok = await runScoped('terms', async () => {
-      await runAction({
-        request: () => fetchWithAuth(`/quotes/${quote.id}`, {
-          method: 'PATCH', body: JSON.stringify({ termsAndConditions: terms }),
-        }),
-        errorFallback: t('quotes.editor.errors.saveTerms'),
-        onUnauthorized: UNAUTHORIZED,
-      });
+      try {
+        await runAction({
+          request: () => fetchWithAuth(`/quotes/${quote.id}`, {
+            method: 'PATCH', body: JSON.stringify({ termsAndConditions: terms }),
+          }),
+          errorFallback: t('quotes.editor.errors.saveTerms'),
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
+          onUnauthorized: UNAUTHORIZED,
+        });
+      } catch (err) {
+        if (!gotNoAnswer(err)) throw err;
+        // No answer: what the quote holds now says whether they were saved.
+        const held = await fetchWithAuth(`/quotes/${quote.id}`)
+          .then(async (res) => (res.ok ? ((await res.json())?.data?.quote as { termsAndConditions?: string | null } | undefined) : undefined))
+          .catch(() => undefined);
+        if (!held) {
+          showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotKnown') });
+          // The page says that it may be old and reads again. Ours when it comes: not someone else's change.
+          lostTerms.current = terms;
+          markTermsSaved(terms);
+          editTerms(terms);
+          refresh();
+          throw err;
+        }
+        if ((held.termsAndConditions ?? '') !== terms) {
+          showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotSaved') });
+          throw err;
+        }
+      }
       markTermsSaved(terms);
       refresh();
     }, t('quotes.editor.errors.saveTerms'));
     if (ok) flashTermsSaved();
-  }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, t]);
+  }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, editTerms, t]);
+  // The quote was read at last: say what is true of the terms that had no answer.
+  useEffect(() => {
+    const sent = lostTerms.current;
+    if (sent === null) return;
+    lostTerms.current = null;
+    if ((quote.termsAndConditions ?? '') !== sent) {
+      showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
+    } else if (terms === sent) {
+      markTermsSaved(sent);
+      setFailedKeys((s) => { const n = new Set(s); n.delete('terms'); return n; });
+      flashTermsSaved();
+    }
+    // Only a new read of the quote answers this, not a keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quote]);
 
   // Blank → null, not '': the resolver uses `??`, so an empty string would WIN
   // over the partner/brand footer and print a blank footer instead of inheriting.

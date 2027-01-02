@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "Noch kein Inhalt. Fügen Sie unten eine Überschrift, Rich-Text oder eine Preistabelle hinzu.",
       "errors": {
+        "termsNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Bedingungen gespeichert wurden. Ihr Text ist noch da.",
+        "termsNotSaved": "Es kam keine Antwort. Das Angebot wurde erneut gelesen: Die Bedingungen sind nicht gespeichert. Ihr Text ist noch da.",
         "addCatalogItem": "Das Katalogelement konnte nicht hinzugefügt werden.",
         "addContractSection": "Der Vereinbarungsabschnitt konnte nicht hinzugefügt werden",
         "addDistributorItem": "Der Händlerartikel konnte nicht hinzugefügt werden.",

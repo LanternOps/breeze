@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "Aún no hay contenido. Agregue un encabezado, texto enriquecido o una tabla de precios a continuación.",
       "errors": {
+        "termsNotKnown": "No llegó respuesta, por lo que no se sabe si se guardaron los términos. Su texto sigue aquí.",
+        "termsNotSaved": "No llegó respuesta. Se volvió a leer la cotización: los términos no están guardados. Su texto sigue aquí.",
         "addCatalogItem": "No se pudo agregar el elemento del catálogo.",
         "addContractSection": "No se pudo agregar la sección de acuerdo",
         "addDistributorItem": "No se pudo agregar el artículo del distribuidor.",
