@@ -1068,8 +1068,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (refusal) return refusal;
       }
 
-      // Same notice the assignment routes return: a device group keyed on
-      // fields the device reports about itself never grants an
+      // Same notice the assignment routes return: a device group that is
+      // refused, for another reason than a pending review, never grants an
       // execution-gated feature. Worked out before the write.
       const warnings = await selfReportedGroupAssignmentWarnings(input.configPolicyId as string, [
         { level: String(input.level), targetId },
