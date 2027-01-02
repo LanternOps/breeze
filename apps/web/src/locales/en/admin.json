@@ -1655,7 +1655,7 @@
       "computer_action": "Computer action",
       "capture_pprof": "Capture agent profile",
       "manage_startup_item": "Manage startup item",
-      "apply_audit_policy_baseline": "Apply audit policy baseline",
+      "apply_audit_policy_baseline": "Apply the audit policy baseline",
       "peripheral_policy_sync": "Sync peripheral policy",
       "peripheral_policy_sync_v2": "Sync peripheral policy",
       "reboot": "Reboot",
