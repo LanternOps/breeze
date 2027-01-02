@@ -53,7 +53,8 @@ type Props = {
 //  - the fetched facts appear together once all have settled, or after
 //    REVEAL_DEADLINE_MS so one slow endpoint never holds back the rest;
 //  - the row is one line (useOneLine), so anything late folds behind "N more".
-//    Only where the first fact leaves no room for that button does it wrap.
+//    Only where the first fact leaves no room for that button does it wrap,
+//    and not before the facts appear: the page scrolls to its tab by then.
 //
 // A source that FAILED is not one with nothing to show: a 500 on warranty must
 // not read as "no warranty". Failures are logged and surface as one "didn't
@@ -625,7 +626,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       data-testid="device-header-facts"
       aria-label={t('deviceHeaderFacts.ariaLabel')}
       aria-busy={settled ? undefined : true}
-      className={`flex items-center gap-x-5 text-sm text-muted-foreground ${expanded ? 'flex-wrap gap-y-1.5' : 'min-h-7 flex-wrap'}`}
+      className={`flex items-center gap-x-5 text-sm text-muted-foreground max-sm:gap-x-2.5 ${expanded ? 'flex-wrap gap-y-1.5' : revealed ? 'min-h-7 flex-wrap' : 'h-7 flex-nowrap'}`}
     >
       {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
       {facts.map((f) => (
