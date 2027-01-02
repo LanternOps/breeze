@@ -64,7 +64,7 @@
       "summary": "No se pudieron cargar los totales de todos los dispositivos."
     },
     "actions": {
-      "export": "Exportar",
+      "export": "Resumen de la organización",
       "refreshCompliance": "Actualizar datos de cumplimiento",
       "view": "Ver"
     },

@@ -64,7 +64,7 @@
       "summary": "The totals of all devices could not be loaded."
     },
     "actions": {
-      "export": "Export",
+      "export": "Summary of the organization",
       "refreshCompliance": "Refresh compliance data",
       "view": "View"
     },

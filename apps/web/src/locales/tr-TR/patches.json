@@ -64,7 +64,7 @@
       "summary": "Tüm cihazların toplamları yüklenemedi."
     },
     "actions": {
-      "export": "Dışa aktar",
+      "export": "Kuruluşun özeti",
       "refreshCompliance": "Uyumluluk verilerini yenile",
       "view": "Görüntüle"
     },

@@ -76,8 +76,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   const { t: tDevices } = useTranslation('devices');
   const stableT = useStableT(t);
   const { organizations, currentOrgId } = useOrgStore();
-  // The report needs one organization: the switcher's, or the ring's.
-  const canExport = currentOrgId !== null || !!ringId;
+  // The summary is of one organization: the switcher's.
+  const canExport = currentOrgId !== null;
   const { permissions, can } = usePermissions();
   /** The report and its download ask for reports:export, its state for reports:read. Not said while the permissions are still being read. */
   const exportDenied = permissions !== undefined && !(can('reports', 'export') && can('reports', 'read'));
@@ -184,7 +184,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   const [exportError, setExportError] = useState<string>();
   const [exportSuccess, setExportSuccess] = useState<string>();
   const { exporting, handleExport } = usePatchComplianceExport({
-    ringId, canExport, setError: setExportError, setSuccess: setExportSuccess, t,
+    orgName: organizations.find((org) => org.id === currentOrgId)?.name,
+    canExport, setError: setExportError, setSuccess: setExportSuccess, t,
   });
   useEffect(() => {
     if (!exportSuccess) return undefined;

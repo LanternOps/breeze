@@ -82,8 +82,9 @@ export function parseComplianceSummary(data: any): ComplianceSummary {
 export interface PatchComplianceSummaryBarProps {
   summary: ComplianceSummary;
   loading: boolean;
+  /** True until the file is there or has failed. */
   exporting: boolean;
-  /** False in the all-organizations view with no ring: the report needs one organization. */
+  /** False in the all-organizations view: the summary is of one organization. */
   canExport: boolean;
   /** True once it is known that the role does not grant reports:export, which the report's routes ask for. */
   exportDenied?: boolean;
@@ -159,10 +160,12 @@ export function PatchComplianceSummaryBar({ summary, loading, exporting, canExpo
         {exportDenied && <span id={exportReasonId} className="text-xs text-muted-foreground">{exportReason}</span>}
         <button
           type="button"
-          onClick={exportDenied ? undefined : onExport}
-          disabled={exporting || (!canExport && !exportDenied)}
-          // Not `disabled`: the reason must be found with the keyboard too.
-          aria-disabled={exportDenied || undefined}
+          onClick={exportDenied || exporting ? undefined : onExport}
+          disabled={!canExport && !exportDenied}
+          // Not `disabled`: the reason must be found with the keyboard too, and
+          // the focus must stay on the button while it works.
+          aria-disabled={exportDenied || exporting || undefined}
+          aria-busy={exporting || undefined}
           aria-describedby={exportDenied ? exportReasonId : undefined}
           title={exportReason}
           className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background"

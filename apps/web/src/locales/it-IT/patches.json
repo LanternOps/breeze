@@ -64,7 +64,7 @@
       "summary": "Impossibile caricare i totali di tutti i dispositivi."
     },
     "actions": {
-      "export": "Esporta",
+      "export": "Riepilogo dell'organizzazione",
       "refreshCompliance": "Aggiorna dati di conformità",
       "view": "Visualizza"
     },

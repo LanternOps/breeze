@@ -65,7 +65,7 @@ describe('PatchComplianceDeviceList report export', () => {
     orgState.currentOrgId = orgId;
     fetchMock.mockImplementation(emptyComplianceImpl(() => null));
     render(<PatchComplianceDeviceList ringId={null} />);
-    const exportBtn = await screen.findByRole('button', { name: /Export/i });
+    const exportBtn = await screen.findByRole('button', { name: 'Summary of the organization' });
     expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
     expect(exportBtn).toHaveAccessibleDescription(en.patchComplianceView.export.noPermission);
     expect(screen.getByText(en.patchComplianceView.export.noPermission)).toBeVisible();
@@ -79,23 +79,23 @@ describe('PatchComplianceDeviceList report export', () => {
     signIn(['devices:read', 'reports:export']);
     fetchMock.mockImplementation(emptyComplianceImpl(() => null));
     render(<PatchComplianceDeviceList ringId={null} />);
-    expect(await screen.findByRole('button', { name: /Export/i })).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByRole('button', { name: 'Summary of the organization' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('claims no missing permission while the permissions are not known', async () => {
     signIn(undefined);
     fetchMock.mockImplementation(emptyComplianceImpl(() => null));
     render(<PatchComplianceDeviceList ringId={null} />);
-    expect(await screen.findByRole('button', { name: /Export/i })).not.toHaveAttribute('aria-disabled');
+    expect(await screen.findByRole('button', { name: 'Summary of the organization' })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('disables Export in All-orgs mode (no org, no ring) with a select-an-org hint', async () => {
+  it('is off in the all-organizations view, also with a ring, and says to select one', async () => {
     orgState.currentOrgId = null;
     fetchMock.mockImplementation(emptyComplianceImpl(() => null));
 
-    render(<PatchComplianceDeviceList ringId={null} />);
+    render(<PatchComplianceDeviceList ringId="ring-1" />);
 
-    const exportBtn = await screen.findByRole('button', { name: /Export/i });
+    const exportBtn = await screen.findByRole('button', { name: 'Summary of the organization' });
     expect(exportBtn).toBeDisabled();
     expect(exportBtn).toHaveAttribute('title', expect.stringMatching(/select an organization/i));
   });
@@ -110,15 +110,17 @@ describe('PatchComplianceDeviceList report export', () => {
       )
     );
 
-    render(<PatchComplianceDeviceList ringId={null} />);
+    render(<PatchComplianceDeviceList ringId="ring-1" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
 
     await waitFor(() => {
       const exportCall = fetchMock.mock.calls.find((c) =>
         String(c[0]).startsWith('/patches/compliance/report?')
       );
       expect(exportCall).toBeTruthy();
+      // The report is of the whole organization: the chosen ring is not part of it.
+      expect(String(exportCall![0])).toBe('/patches/compliance/report?format=csv');
     });
     expect(await screen.findByText(/Compliance report rep-1 queued/i)).toBeTruthy();
   });
@@ -138,7 +140,7 @@ describe('PatchComplianceDeviceList report export', () => {
       );
 
       render(<PatchComplianceDeviceList ringId={null} />);
-      fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
       await screen.findByText(/Compliance report rep-1 queued/i);
 
       await vi.advanceTimersByTimeAsync(3100);
@@ -165,7 +167,7 @@ describe('PatchComplianceDeviceList report export', () => {
         }),
       );
       render(<PatchComplianceDeviceList ringId={null} />);
-      fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
       await screen.findByText(/Compliance report rep-1 queued/i);
       await vi.advanceTimersByTimeAsync(3100);
       expect(await screen.findByText(en.patchComplianceView.export.checkFailed)).toBeInTheDocument();
@@ -187,7 +189,7 @@ describe('PatchComplianceDeviceList report export', () => {
 
     render(<PatchComplianceDeviceList ringId={null} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
@@ -201,7 +203,7 @@ describe('PatchComplianceDeviceList report export', () => {
     let assign: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2027, 0, 2, 12) });
       assign = vi.fn();
       Object.defineProperty(window, 'location', {
         value: { ...originalLocation, assign, href: originalLocation.href },
@@ -244,7 +246,7 @@ describe('PatchComplianceDeviceList report export', () => {
       fetchMock.mockImplementation(exportImpl(() => makeBlobResponse()));
 
       render(<PatchComplianceDeviceList ringId={null} />);
-      fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
       expect(await screen.findByText(/Compliance report rep-1 queued/i)).toBeTruthy();
 
       await act(async () => {
@@ -252,7 +254,7 @@ describe('PatchComplianceDeviceList report export', () => {
       });
 
       await waitFor(() => {
-        expect(downloadBlobMock).toHaveBeenCalledWith(csvBlob, 'patch-compliance-rep-1.csv');
+        expect(downloadBlobMock).toHaveBeenCalledWith(csvBlob, 'acme-corp-patch-compliance-summary-2027-01-02.csv');
       });
       expect(fetchMock).toHaveBeenCalledWith('/patches/compliance/report/rep-1/download');
       expect(assign).not.toHaveBeenCalled();
@@ -263,7 +265,7 @@ describe('PatchComplianceDeviceList report export', () => {
       fetchMock.mockImplementation(exportImpl(() => makeBlobResponse(false, 500)));
 
       render(<PatchComplianceDeviceList ringId={null} />);
-      fireEvent.click(await screen.findByRole('button', { name: /Export/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
       expect(await screen.findByText(/Compliance report rep-1 queued/i)).toBeTruthy();
 
       await act(async () => {
@@ -275,59 +277,60 @@ describe('PatchComplianceDeviceList report export', () => {
       expect(assign).not.toHaveBeenCalled();
     });
 
-    it('a superseded export whose download fails does not stop the newer export poll', async () => {
-      orgState.currentOrgId = 'org-1';
-      let queued = 0;
-      let failStaleDownload: (r: Response) => void = () => {};
-      const staleDownload = new Promise<Response>((resolve) => { failStaleDownload = resolve; });
-      fetchMock.mockImplementation(async (input: unknown) => {
-        const url = String(input);
-        if (url.startsWith('/patches/compliance/report?')) {
-          queued += 1;
-          return makeJsonResponse({ reportId: queued === 1 ? 'rep-1' : 'rep-2' });
-        }
-        if (url === '/patches/compliance/report/rep-1') {
-          return makeJsonResponse({ data: { id: 'rep-1', status: 'completed' } });
-        }
-        if (url === '/patches/compliance/report/rep-1/download') return staleDownload;
-        if (url === '/patches/compliance/report/rep-2') {
-          return makeJsonResponse({ data: { id: 'rep-2', status: 'pending' } });
-        }
-        return emptyComplianceImpl(() => null)(input);
-      });
+    it('stays busy until the file is there, and a second click starts no second report', async () => {
+      let finish: (r: Response) => void = () => {};
+      const download = new Promise<Response>((resolve) => { finish = resolve; });
+      fetchMock.mockImplementation(async (input: unknown) => (
+        String(input) === '/patches/compliance/report/rep-1/download' ? download : exportImpl(() => makeBlobResponse())(input)));
+      const requests = (url: string) => fetchMock.mock.calls.filter(([called]) => String(called).startsWith(url)).length;
 
       render(<PatchComplianceDeviceList ringId={null} />);
-      const exportBtn = await screen.findByRole('button', { name: /Export/i });
-      fireEvent.click(exportBtn);
-      expect(await screen.findByText(/Compliance report rep-1 queued/i)).toBeTruthy();
+      const button = await screen.findByRole('button', { name: 'Summary of the organization' });
+      fireEvent.click(button);
+      await screen.findByText(/Compliance report rep-1 queued/i);
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      // Not `disabled`: the focus would be lost.
+      expect(button).toBeEnabled();
 
-      // rep-1 completes; its download is now in flight (held open).
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3000);
-      });
-      await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledWith('/patches/compliance/report/rep-1/download');
-      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(requests('/patches/compliance/report?')).toBe(1);
+      expect(requests('/patches/compliance/report/rep-1/download')).toBe(1);
 
-      // The user exports again while rep-1's download is still pending.
-      fireEvent.click(exportBtn);
-      expect(await screen.findByText(/Compliance report rep-2 queued/i)).toBeTruthy();
+      await act(async () => { finish(makeBlobResponse()); });
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'));
+      expect(downloadBlobMock).toHaveBeenCalledTimes(1);
+      fireEvent.click(button);
+      await waitFor(() => expect(requests('/patches/compliance/report?')).toBe(2));
+    });
 
-      // The stale rep-1 download now fails.
-      await act(async () => {
-        failStaleDownload(makeBlobResponse(false, 500));
-        await Promise.resolve();
-      });
+    it('is free again after a failure, and after ten minutes without a result', async () => {
+      fetchMock.mockImplementation(emptyComplianceImpl((url) => {
+        if (url.startsWith('/patches/compliance/report?')) return makeJsonResponse({ reportId: 'rep-1' });
+        return url === '/patches/compliance/report/rep-1' ? makeJsonResponse({ data: { status: 'pending' } }) : null;
+      }));
+      render(<PatchComplianceDeviceList ringId={null} />);
+      const button = await screen.findByRole('button', { name: 'Summary of the organization' });
+      fireEvent.click(button);
+      await screen.findByText(/Compliance report rep-1 queued/i);
+      await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      await act(async () => { await vi.advanceTimersByTimeAsync(310_000); });
+      expect(screen.getByText(en.patchComplianceView.export.checkFailed)).toBeInTheDocument();
+      expect(button).not.toHaveAttribute('aria-busy', 'true');
+    });
 
-      const rep2Polls = () =>
-        fetchMock.mock.calls.filter((c) => String(c[0]) === '/patches/compliance/report/rep-2').length;
-      const before = rep2Polls();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3000);
-      });
-      expect(rep2Polls()).toBeGreaterThan(before);
-      expect(screen.queryByText(/Failed to download compliance report rep-1/i)).toBeNull();
-      expect(screen.getByText(/Compliance report rep-2 queued/i)).toBeTruthy();
+    it('asks no more and saves nothing once the page is left', async () => {
+      fetchMock.mockImplementation(exportImpl(() => makeBlobResponse()));
+      const { unmount } = render(<PatchComplianceDeviceList ringId={null} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Summary of the organization' }));
+      await screen.findByText(/Compliance report rep-1 queued/i);
+      unmount();
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/patches/compliance/report/rep-1')).toBe(false);
+      expect(downloadBlobMock).not.toHaveBeenCalled();
     });
   });
 });

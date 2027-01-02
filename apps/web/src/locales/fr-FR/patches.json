@@ -64,7 +64,7 @@
       "summary": "Impossible de charger les totaux de tous les appareils."
     },
     "actions": {
-      "export": "Exporter",
+      "export": "Synthèse de l’organisation",
       "refreshCompliance": "Actualiser les données de conformité",
       "view": "Afficher"
     },

@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { Job, Queue, Worker } from 'bullmq';
 
 import * as dbModule from '../db';
-import { devicePatches, devices, patchComplianceReports, patches, patchSourceEnum, patchSeverityEnum } from '../db/schema';
+import { devicePatches, devices, organizations, patchComplianceReports, patches, patchSourceEnum, patchSeverityEnum } from '../db/schema';
 import { getBullMQConnection, isRedisAvailable } from '../services/redis';
 import { EFFECTIVE_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
 import { csvRow } from '../services/spreadsheetExport';
@@ -196,35 +196,42 @@ export async function generateComplianceSummary(
   );
 }
 
-export function formatComplianceCsv(reportId: string, orgId: string, source: PatchSource | null, severity: PatchSeverity | null, summary: ComplianceSummary): string {
-  const nowIso = new Date().toISOString();
+/** `third_party` as "Third party"; no filter as "All". */
+function filterWords(value: string | null): string {
+  if (!value) return 'All';
+  const words = value.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** For a person, in words. In English: the worker does not know the language of the page. */
+export function formatComplianceCsv(reportId: string, orgName: string, source: PatchSource | null, severity: PatchSeverity | null, summary: ComplianceSummary): string {
   const rows: Array<[string, string | number]> = [
-    ['report_id', reportId],
-    ['generated_at', nowIso],
-    ['org_id', orgId],
-    ['source', source ?? 'all'],
-    ['severity', severity ?? 'all'],
-    ['total', summary.total],
-    ['installed', summary.installed],
-    ['pending', summary.pending],
-    ['failed', summary.failed],
-    ['missing', summary.missing],
-    ['skipped', summary.skipped],
-    ['scanned_devices', summary.scannedDevices],
-    ['not_scanned_devices', summary.notScannedDevices],
+    ['Report ID', reportId],
+    ['Generated at', new Date().toISOString()],
+    ['Organization', orgName],
+    ['Patch source', filterWords(source)],
+    ['Severity', filterWords(severity)],
+    ['Patches, total', summary.total],
+    ['Patches installed', summary.installed],
+    ['Patches pending', summary.pending],
+    ['Patches failed', summary.failed],
+    ['Patches missing', summary.missing],
+    ['Patches skipped', summary.skipped],
+    ['Devices scanned', summary.scannedDevices],
+    ['Devices not scanned', summary.notScannedDevices],
     // Empty when nothing was scanned: no percentage, not 0 or 100.
-    ['compliance_percent', summary.compliancePercent ?? '']
+    ['Compliance (%)', summary.compliancePercent ?? '']
   ];
   if (summary.containerImages) {
     rows.push(
-      ['stale_images', summary.containerImages.stale],
-      ['current_images', summary.containerImages.current],
-      ['images_not_checked', summary.containerImages.unknown]
+      ['Container images out of date', summary.containerImages.stale],
+      ['Container images up to date', summary.containerImages.current],
+      ['Container images not checked', summary.containerImages.unknown]
     );
   }
 
   return [
-    csvRow(['metric', 'value']),
+    csvRow(['Metric', 'Value']),
     ...rows.map((row) => csvRow(row))
   ].join('\n');
 }
@@ -344,12 +351,18 @@ async function processGenerateComplianceReport(
     report.severity as PatchSeverity | null
   );
 
+  const [organization] = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, report.orgId))
+    .limit(1);
+
   const storageDir = patchReportStorageDir();
   await mkdir(storageDir, { recursive: true });
   const outputPath = path.join(storageDir, `${report.id}.csv`);
   const csv = formatComplianceCsv(
     report.id,
-    report.orgId,
+    organization?.name ?? '',
     report.source as PatchSource | null,
     report.severity as PatchSeverity | null,
     summary
