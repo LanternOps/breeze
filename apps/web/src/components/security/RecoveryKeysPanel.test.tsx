@@ -18,6 +18,7 @@ vi.mock('@/lib/runAction', () => ({
   ActionError: class ActionError extends Error {},
 }));
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import RecoveryKeysPanel from './RecoveryKeysPanel';
 import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 
@@ -186,7 +187,32 @@ describe('RecoveryKeysPanel', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(confirm).toBeEnabled());
     expect(within(dialog).getByLabelText('FileVault username')).toHaveValue('someone');
+    // It is asked about before it is dropped, and it is gone afterwards.
     fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('recovery-rotate-open'));
+    expect(screen.getByLabelText('FileVault username')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('on a Mac holds the page while the dialog has typed text, and asks nothing without it', async () => {
+    fetchWithAuthMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: { ...listPayload.data, device: { id: DEVICE_ID, hostname: 'MAC-01', os: 'macos' }, keys: [] } }),
+    });
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<RecoveryKeysPanel deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByTestId('recovery-rotate-open'));
+    expect(confirmLeave()).toBe(true);
+    fireEvent.click(screen.getByTestId('recovery-rotate-cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByTestId('recovery-rotate-open'));
+    fireEvent.change(screen.getByLabelText('Current recovery key'), { target: { value: 'ABCD' } });
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('recovery-rotate-cancel'));
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    leave.mockRestore();
   });
 });

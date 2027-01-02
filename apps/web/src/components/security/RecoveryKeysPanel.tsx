@@ -22,6 +22,7 @@ import { usePermissions } from "@/lib/permissions";
 import AccessDenied from "../shared/AccessDenied";
 import { CHIP_TONE } from "../shared/chipTones";
 import { Dialog } from "../shared/Dialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
@@ -69,6 +70,7 @@ export default function RecoveryKeysPanel(props: RecoveryKeysPanelProps) {
     </StateRegion>
   );
 }
+const EMPTY_ROTATE_FORM = { username: "", password: "", currentRecoveryKey: "" };
 function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("security");
@@ -81,11 +83,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [busyKeyId, setBusyKeyId] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
-  const [rotateForm, setRotateForm] = useState({
-    username: "",
-    password: "",
-    currentRecoveryKey: "",
-  });
+  const [rotateForm, setRotateForm] = useState(EMPTY_ROTATE_FORM);
   const [rotating, setRotating] = useState(false);
   const [rotateVolume, setRotateVolume] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -205,8 +203,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
           "securityRecoveryKeysPanel.keyRotationQueuedTheNewKeyWill",
         ),
       });
-      setRotateOpen(false);
-      setRotateForm({ username: "", password: "", currentRecoveryKey: "" });
+      closeRotate();
       fetchKeys();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -241,6 +238,15 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
         );
     }
   };
+  const closeRotate = () => {
+    setRotateOpen(false);
+    setRotateForm(EMPTY_ROTATE_FORM);
+  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: rotateOpen && data !== null && Object.values(rotateForm).some((value) => value !== ""),
+    busy: rotating,
+    onClose: closeRotate,
+  });
   if (loading) {
     return (
       <div role="status" data-state-loading="" className="flex items-center justify-center py-8">
@@ -450,7 +456,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
       {rotateOpen && (
         <Dialog
           open
-          onClose={() => !rotating && setRotateOpen(false)}
+          onClose={requestClose}
           title={t("securityRecoveryKeysPanel.rotateRecoveryKey")}
           labelledBy={rotateTitleId}
           maxWidth="md"
@@ -557,7 +563,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                 type="button"
                 disabled={rotating}
                 data-testid="recovery-rotate-cancel"
-                onClick={() => setRotateOpen(false)}
+                onClick={requestClose}
                 className="rounded-md border px-3 py-1.5 text-sm"
               >
                 {t("securityRecoveryKeysPanel.cancel")}
@@ -580,6 +586,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
           </div>
         </Dialog>
       )}
+      {discardDialog}
     </div>
   );
 }
