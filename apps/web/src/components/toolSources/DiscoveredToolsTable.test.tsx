@@ -14,7 +14,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
 const bulkTools = vi.hoisted(() => vi.fn());
-vi.mock('./api', () => ({ patchSourceTool, bulkTools }));
+// Before a tier is saved the tools are read again: the server has what the page shows.
+const listSourceTools = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ patchSourceTool, bulkTools, listSourceTools }));
 vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
@@ -64,6 +66,7 @@ describe('DiscoveredToolsTable', () => {
 
   it('saving a changed risk tier PATCHes { tier }', async () => {
     const user = userEvent.setup();
+    listSourceTools.mockResolvedValue([tool()]);
     renderTable([tool()]);
     await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
     expect(patchSourceTool).not.toHaveBeenCalled();
