@@ -80,13 +80,13 @@ test('Explain calls the model exactly once, renders the cited answer, and never 
   // Opening and selecting is passive: no model call until Explain.
   await expect(topology.explain()).toBeVisible();
   await expect(topology.explanation()).toHaveCount(0);
-  expect(await mock.count()).toBe(0);
+  expect(await mock.turnCount()).toBe(0);
 
   await topology.explain().click();
-  await expect.poll(() => mock.count(), { timeout: 60_000 }).toBe(1);
+  await expect.poll(() => mock.turnCount(), { timeout: 60_000 }).toBe(1);
 
   // The model request: aliased hosts only, no raw label, no org/site/device ids.
-  const [request] = await mock.requests();
+  const [request] = await mock.turns();
   const sent = JSON.stringify(request!.body);
   expect(sent).toContain(fixture.relationshipId);
   expect(sent).toMatch(/host-[0-9a-f]{8}/);
@@ -103,7 +103,7 @@ test('Explain calls the model exactly once, renders the cited answer, and never 
   // The server-validated answer renders (it is published at the turn's
   // result, after `message_end`; the store must still attach it).
   await expect(topology.explanation()).toBeVisible({ timeout: 30_000 });
-  expect(await mock.count()).toBe(1);
+  expect(await mock.turnCount()).toBe(1);
 
   // The four structured sections, each from the validated explanation.
   await expect(topology.findings()).toBeVisible();
@@ -133,7 +133,7 @@ test('Explain calls the model exactly once, renders the cited answer, and never 
   await expect(topology.inspector()).toBeVisible();
   await expect(topology.historical()).toBeVisible();
   // Following a citation is navigation, not a new investigation.
-  expect(await mock.count()).toBe(1);
+  expect(await mock.turnCount()).toBe(1);
 });
 
 test('reloading with #…/explain/<sessionId> re-shows the stored explanation without a model call', async ({ cleanPage: page }) => {
@@ -141,7 +141,7 @@ test('reloading with #…/explain/<sessionId> re-shows the stored explanation wi
   expect(investigationHash, 'the first test must record an answered investigation').not.toBe('');
   const topology = new TopologyAiPage(page);
   await topology.login(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
-  const before = await mock.count();
+  const before = await mock.turnCount();
 
   await topology.openHash(fixture.orgId, investigationHash);
   await expect(topology.explanation()).toBeVisible({ timeout: 30_000 });
@@ -155,7 +155,7 @@ test('reloading with #…/explain/<sessionId> re-shows the stored explanation wi
   await expect(topology.finding()).toHaveCount(1);
 
   // Reopening re-reads the stored answer; it never re-runs the model.
-  expect(await mock.count()).toBe(before);
+  expect(await mock.turnCount()).toBe(before);
 });
 
 test('a provider failure yields the deterministic fallback, no raw text, and Diagnose stays available', async ({ cleanPage: page }) => {
@@ -168,7 +168,7 @@ test('a provider failure yields the deterministic fallback, no raw text, and Dia
     // A fresh subject (the injected node), so no cached answer can stand in for the model.
     await topology.openSelection(fixture.orgId, fixture.siteId, 'node', fixture.injectedNodeId);
     await expect(topology.explain()).toBeVisible();
-    const before = await mock.count();
+    const before = await mock.turnCount();
 
     await topology.explain().click();
     // The server's own fallback: an answer that holds no model statement and says so.
@@ -178,7 +178,7 @@ test('a provider failure yields the deterministic fallback, no raw text, and Dia
     await expect(topology.finding()).toHaveCount(0);
     await expect(topology.hypothesis()).toHaveCount(0);
     await expect(topology.nextCheck()).toHaveCount(0);
-    expect(await mock.count()).toBeGreaterThan(before);
+    expect(await mock.turnCount()).toBeGreaterThan(before);
 
     await expect(topology.explainPanel()).not.toContainText('mock upstream failure');
     await expect(topology.explainPanel()).not.toContainText('invalid_request_error');
@@ -195,7 +195,7 @@ test('nothing the model said became an action: no runs, commands, intents or too
   // diagnose_connectivity proposal / approve / deny flow occurs here (that flow
   // is pinned by topologyAiApproval.integration.test.ts); the model's
   // "run execute_command" text must stay inert text.
-  expect(await mock.count()).toBeGreaterThanOrEqual(1);
+  expect(await mock.turnCount()).toBeGreaterThanOrEqual(1);
   expect(actionSideEffects(fixture)).toEqual({ diagnosticRuns: 0, deviceCommands: 0, actionIntents: 0, toolExecutions: 0 });
 });
 

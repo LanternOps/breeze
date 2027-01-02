@@ -193,7 +193,7 @@ test.describe('BYO OpenAI-compatible connection', () => {
 
     // Round trip proven at the provider boundary: the first request carried
     // tools, a later one carried the tool's result back (`role: 'tool'`).
-    const requests = (await mock.requests()).map((r) => r.body as { model?: string; tools?: unknown[]; messages?: Array<{ role?: string }> });
+    const requests = (await mock.turns()).map((r) => r.body as { model?: string; tools?: unknown[]; messages?: Array<{ role?: string }> });
     expect(requests.some((b) => (b.tools?.length ?? 0) > 0)).toBe(true);
     expect(requests.some((b) => b.messages?.some((m) => m.role === 'tool'))).toBe(true);
     expect(requests.every((b) => b.model === MOCK_MODEL_ID)).toBe(true);
@@ -272,7 +272,7 @@ test.describe('BYO OpenAI-compatible connection', () => {
     });
     expect(sent.status()).toBe(200);
 
-    const bodies = (await mock.requests()).map((r) => r.body as { tools?: Array<{ function?: { name?: string } }> });
+    const bodies = (await mock.turns()).map((r) => r.body as { tools?: Array<{ function?: { name?: string } }> });
     const withTools = bodies.filter((b) => (b.tools?.length ?? 0) > 0);
     expect(withTools.length, 'the chat turn reached the mock with tools').toBeGreaterThan(0);
     const bare = (name: string) => name.replace(/^mcp__.+?__/, '');

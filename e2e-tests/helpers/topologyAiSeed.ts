@@ -106,6 +106,9 @@ export function mockLlmUrl(): string | null {
   } catch { return null; }
 }
 
+/** The prompts of `providerFidelityHarness.ts` and `surfaceTurnHarness.ts`. Everything else counts. */
+const CONNECTION_CHECK = /What's the weather in Berlin\? Use the get_weather tool|This is an automated Breeze tool check, not a user request/;
+
 export class MockLlm {
   constructor(readonly url: string) {}
   private async call<T>(pathname: string, init?: RequestInit): Promise<T> {
@@ -115,6 +118,9 @@ export class MockLlm {
   }
   count = async () => (await this.call<{ count: number }>('/__count')).count;
   requests = () => this.call<Array<{ mode: string; body: unknown }>>('/__requests');
+  /** The requests without the product's own checks of the model connection, which its workers may send at any time. */
+  turns = async () => (await this.requests()).filter((r) => !CONNECTION_CHECK.test(JSON.stringify(r.body)));
+  turnCount = async () => (await this.turns()).length;
   reset = () => this.call('/__reset', { method: 'POST' });
   mode = (mode: 'ok' | 'http500' | 'http400' | 'abort') => this.call('/__mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
 }
