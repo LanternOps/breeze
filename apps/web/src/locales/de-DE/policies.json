@@ -2371,7 +2371,7 @@
       "scheduled": "Geplant",
       "maintenance": "Wartung",
       "from": "Von",
-      "to": "Zu",
+      "to": "Bis",
       "deploymentList": "Bereitstellungsliste",
       "deploymentsFound": "Bereitstellungen gefunden.",
       "software": "Software",

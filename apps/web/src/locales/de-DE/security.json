@@ -1207,7 +1207,7 @@
       "flow": "Ablauf",
       "allFlows": "Alle Abläufe",
       "from": "Von",
-      "to": "Zu"
+      "to": "Bis"
     },
     "actions": {
       "exporting": "Exportieren…",

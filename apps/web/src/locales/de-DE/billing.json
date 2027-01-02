@@ -2699,7 +2699,7 @@
       "siteOnInvoice": "Standort auf der Rechnung",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
-      "to": "Zu",
+      "to": "Bis",
       "working": "Arbeiten…",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."

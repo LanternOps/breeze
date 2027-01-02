@@ -29,7 +29,7 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
+  'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
   'es-419': /Historial de Trabajo\b/,
   'fr-CA': /Historique professionnel|\}\} exceptionnel/,
   'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
@@ -50,6 +50,20 @@ describe('words taken in the wrong sense', () => {
     expect(read('de-DE', 'alerts', 'alertList.resolveAlert')).toBe('Lösen: {{title}}');
     expect(read('de-DE', 'backup', 'deviceBackupTab.jobHistory')).toBe('Auftragsverlauf');
   });
+});
+
+describe('German words that are right elsewhere', () => {
+  it.each([
+    // The end of a period, beside "Von"; not the addressee.
+    ['billing', 'invoicesPage.dialog.to', 'Bis'],
+    ['policies', 'software.deploymentList.to', 'Bis'],
+    ['security', 'pamPamAuditTab.filters.to', 'Bis'],
+    // Who did it in a log.
+    ['devices', 'deviceEventLogViewer.actor', 'Akteur'],
+    // How an address came to an interface: static, DHCP. Not a task.
+    ['devices', 'deviceIpHistoryTab.allAssignments', 'Alle Zuweisungen'],
+    ['devices', 'deviceIpHistoryTab.assignment', 'Zuweisung'],
+  ])('%s %s: %s', (ns, key, word) => expect(read('de-DE', ns, key)).toBe(word));
 });
 
 describe('the reported values of the time section', () => {
