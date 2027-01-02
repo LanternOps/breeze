@@ -1926,7 +1926,8 @@
       "policyCount_one": "{{count}} politique",
       "policyCount_other": "{{count}} politiques",
       "reaches": "atteint {{devices}}",
-      "inUseThrough": "utilisée par l’intermédiaire de {{policies}} · {{devices}}"
+      "inUseThrough": "utilisée par l’intermédiaire de {{policies}} · {{devices}}",
+      "notRead": "Le nombre d’appareils atteints n’a pas pu être lu."
     },
     "policyStateActions": {
       "activateAction": "Activer",
@@ -1998,7 +1999,8 @@
       "line_other": "Supplantée sur {{count}} appareils",
       "detail": "Une politique plus précise ou plus prioritaire l’emporte pour cette fonctionnalité sur ces appareils. Parmi les appareils que vous pouvez voir, cette politique en atteint {{reached}}.",
       "capped": "Trop d’appareils pour compter ceux où une autre politique l’emporte pour cette fonctionnalité.",
-      "openDevice": "Ouvrez l’onglet Configuration appliquée d’un appareil pour voir quelle politique s’y applique."
+      "openDevice": "Ouvrez l’onglet Configuration appliquée d’un appareil pour voir quelle politique s’y applique.",
+      "notRead": "Impossible de lire si une autre politique l’emporte pour cette fonctionnalité sur certains appareils."
     },
     "restricting": {
       "line_one": "S’applique comme restriction sur {{count}} appareil",

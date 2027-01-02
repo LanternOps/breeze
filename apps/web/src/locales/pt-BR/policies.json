@@ -1926,7 +1926,8 @@
       "policyCount_one": "{{count}} política",
       "policyCount_other": "{{count}} políticas",
       "reaches": "alcança {{devices}}",
-      "inUseThrough": "em uso por meio de {{policies}} · {{devices}}"
+      "inUseThrough": "em uso por meio de {{policies}} · {{devices}}",
+      "notRead": "Não foi possível ler quantos dispositivos isto alcança."
     },
     "policyStateActions": {
       "activateAction": "Ativar",
@@ -1998,7 +1999,8 @@
       "line_other": "Superada em {{count}} dispositivos",
       "detail": "Lá, uma política mais específica ou de maior prioridade prevalece para este recurso. Dos dispositivos que você pode ver, esta política alcança {{reached}}.",
       "capped": "Dispositivos demais para contar onde outra política prevalece para este recurso.",
-      "openDevice": "Abra a aba Políticas aplicadas de um dispositivo para ver qual política se aplica a ele."
+      "openDevice": "Abra a aba Políticas aplicadas de um dispositivo para ver qual política se aplica a ele.",
+      "notRead": "Não foi possível ler se em alguns dispositivos outra política prevalece para este recurso."
     },
     "restricting": {
       "line_one": "Aplica-se como restrição em {{count}} dispositivo",

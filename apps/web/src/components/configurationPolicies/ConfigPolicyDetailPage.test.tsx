@@ -986,6 +986,30 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     );
   });
 
+  it.each([
+    ['500', () => json({ error: 'Internal Server Error' }, 500)],
+    ['no JSON', () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('<')) }) as unknown as Response],
+  ])('a reach that could not be read (%s) is said beside Save, and Retry brings it', async (_name, fault) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    withReach('active', { direct: 200, throughChildren: 12, organizations: 2 });
+    const good = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) =>
+      broken && String(input) === '/configuration-policies/pol-1/reach' ? fault() : good(input, init));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    const footer = within(await screen.findByTestId('feature-tab-footer'));
+    const notice = await footer.findByTestId('feature-tab-reach-failed');
+    expect(notice).toHaveTextContent('How many devices this reaches could not be read.');
+    expect(footer.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    const retry = within(notice).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    broken = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(footer.getByRole('button', { name: /^save/i })).toHaveTextContent('Save · reaches 212 devices'));
+    expect(screen.queryByTestId('feature-tab-reach-failed')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('feature-tab-footer')).toContainElement(document.activeElement as HTMLElement));
+  });
+
   it('Activate patches status and the header follows', async () => {
     withReach('inactive', { direct: 5, throughChildren: 0, organizations: 1 });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);

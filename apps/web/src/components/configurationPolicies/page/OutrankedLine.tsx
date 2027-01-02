@@ -2,10 +2,11 @@ import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layers, ShieldMinus } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
+import ReadFailedLine from '@/components/shared/ReadFailedLine';
 import { DeviceGroupLink } from '../TargetLink';
-import type { FeatureType } from '../featureTabs/types';
+import { FEATURE_META, type FeatureType } from '../featureTabs/types';
 import type { FeatureState } from './featureState';
-import { outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
+import { featureInEffect, outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
 
 /** Stands for the group links in the translated sentence. */
 const GROUPS_HERE = '[[groups]]';
@@ -16,22 +17,31 @@ type OutrankedLineProps = {
   featureType: FeatureType;
   state: FeatureState;
   precedence: PolicyPrecedence | null;
+  /** Given when the answer could not be read: the line then says so, with a Retry. */
+  onReadAgain?: () => unknown;
 };
 
 /**
  * "Outranked on N devices" for the open feature (#12472, plan W05a O3): where
  * a more specific or higher-priority policy wins this feature. Renders nothing
- * when the answer is unknown, zero, or silent about the feature. Capped is its
+ * when the answer is not there yet, zero, or silent about the feature; an
+ * answer that could not be read is said. Capped is its
  * own message with no number. There is no device-list filter by policy, so
  * the line points at a device's Configuration tab instead of a link.
  */
-export default function OutrankedLine({ policyOrgId, featureType, state, precedence }: OutrankedLineProps) {
+export default function OutrankedLine({ policyOrgId, featureType, state, precedence, onReadAgain }: OutrankedLineProps) {
   useTranslation('policies');
   const outranked = outrankedFor(precedence, featureType, state);
   const restricting = restrictingFor(precedence, featureType, state);
-  if (!outranked && !restricting) return null;
   return (
     <>
+      <ReadFailedLine
+        label={FEATURE_META[featureType].label}
+        message={i18n.t('policies:configurationPolicies.outranked.notRead')}
+        onReadAgain={!precedence && featureInEffect(state) ? onReadAgain : undefined}
+        variant="warning"
+        testId="config-policy-outranked-failed"
+      />
       {restricting && <RestrictingNote policyOrgId={policyOrgId} featureType={featureType} {...restricting} />}
       {outranked && <OutrankedNote outranked={outranked} />}
     </>

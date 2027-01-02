@@ -1926,7 +1926,8 @@
       "policyCount_one": "{{count}} Richtlinie",
       "policyCount_other": "{{count}} Richtlinien",
       "reaches": "erreicht {{devices}}",
-      "inUseThrough": "in Verwendung über {{policies}} · {{devices}}"
+      "inUseThrough": "in Verwendung über {{policies}} · {{devices}}",
+      "notRead": "Wie viele Geräte dies erreicht, konnte nicht gelesen werden."
     },
     "policyStateActions": {
       "activateAction": "Aktivieren",
@@ -1998,7 +1999,8 @@
       "line_other": "Auf {{count}} Geräten übersteuert",
       "detail": "Dort setzt sich eine spezifischere oder höher priorisierte Richtlinie für diese Funktion durch. Von den Geräten, die Sie sehen können, erreicht diese Richtlinie {{reached}}.",
       "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
-      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt."
+      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt.",
+      "notRead": "Ob sich auf manchen Geräten eine andere Richtlinie für diese Funktion durchsetzt, konnte nicht gelesen werden."
     },
     "restricting": {
       "line_one": "Gilt als Einschränkung auf {{count}} Gerät",

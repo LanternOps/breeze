@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // "Outranked on N devices" on the policy page (#12472, plan W05a O3): the page
@@ -104,8 +104,12 @@ describe('ConfigPolicyDetailPage — outranked on N devices (#12472)', () => {
     expect(line.textContent).not.toMatch(/\d/);
   });
 
-  it('a failed precedence read shows nothing, never 0 outranked', async () => {
-    mockPage(() => json({ error: 'boom' }, 500));
+  it.each([
+    ['500', () => json({ error: 'boom' }, 500)],
+    ['another shape', () => json({ anything: 1 })],
+  ])('a failed precedence read (%s) says so, never 0 outranked, and Retry brings the count', async (_name, fault) => {
+    let answer: () => Response = fault;
+    mockPage(() => answer());
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
 
     await screen.findByTestId('patch-tab-editor');
@@ -113,6 +117,22 @@ describe('ConfigPolicyDetailPage — outranked on N devices (#12472)', () => {
     expect(screen.queryByTestId('config-policy-outranked')).not.toBeInTheDocument();
     expect(screen.queryByText(/Outranked on/)).not.toBeInTheDocument();
     expect(screen.getByTestId('config-policy-rail-tab-patch')).toHaveAccessibleName('Patches, Set here');
+    const notice = await screen.findByTestId('config-policy-outranked-failed');
+    expect(notice).toHaveTextContent('Whether another policy wins this feature on some devices could not be read.');
+
+    // A second failure leaves the notice and the focus where they are.
+    const retry = within(notice).getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(precedenceCalls()).toBe(2));
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled'));
+    expect(retry).toHaveFocus();
+
+    answer = () => json({ capped: false, features: { patch: { reached: 40, outranked: 3 } } });
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('config-policy-outranked')).toHaveTextContent('Outranked on 3 devices');
+    expect(screen.queryByTestId('config-policy-outranked-failed')).toBeNull();
+    await waitFor(() => expect(document.body).not.toHaveFocus());
   });
 
   it('a feature link change re-reads the count', async () => {

@@ -80,7 +80,7 @@ export async function fetchPolicyPrecedence(policyId: string): Promise<PolicyPre
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`precedence ${response.status}`);
   const parsed = parsePrecedence(body);
-  // The page shows nothing either way; say why for whoever is looking.
+  // The page only says that it could not be read; say why for whoever is looking.
   if (!parsed) console.warn('[configuration policies] precedence answer has an unexpected shape');
   return parsed;
 }
