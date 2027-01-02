@@ -10,6 +10,8 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { errorKindOf } from '../../lib/httpError';
 import { ActionError } from '../../lib/runAction';
+import { watchOutcome } from '../../lib/watchOutcome';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { TicketActionProvider, useTicketMessages } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
@@ -40,6 +42,7 @@ import TicketEndpointLine from './TicketEndpointLine';
 import { useTicketEndpoint } from './useTicketEndpoint';
 import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
+import { keptAnotherNote, readResolver, useResolveOutcome, type ResolveConflict } from './useResolveOutcome';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
 import { useStickyScrollPadding } from './useStickyScrollPadding';
 import { assignTicketToMe } from './ticketRowRequests';
@@ -447,8 +450,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     else savingStatusRef.current.delete(id);
     setSavingStatus(new Set(savingStatusRef.current));
   }, []);
+  const resolveOutcome = useResolveOutcome(ticketId);
+  const { check: checkResolved, conflict: resolveConflict, setConflict: setResolveConflict } = resolveOutcome;
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
+  const resolveConflictRef = useRef(false);
+  resolveConflictRef.current = resolveOpen && resolveConflict !== null;
   useEffect(() => {
     readAtRef.current = 0;
     setTicket(null);
@@ -470,7 +477,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const saving = savingStatusRef.current;
     return () => {
       if (!formOpenWhenLeavingRef.current || saving.has(ticketId)) return;
-      showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') });
+      showToast({ type: 'warning', message: stableT(resolveConflictRef.current ? 'ticketWorkbench.resolve.already' : 'ticketWorkbench.toast.statusChangeNotSaved') });
     };
   }, [ticketId, stableT, resolutionNote, pendingReason]);
 
@@ -501,6 +508,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // effect below would re-fire and reopen the form on every refetch.
   const openResolveForm = useCallback(() => {
     setResolveOpen(true);
+    setResolveConflict(null);
     // The resolve form lives in the conversation's composer zone.
     setFocusTab('conversation');
     const draft = aiDraftsRef.current.find((d) => d.kind === 'resolution_note');
@@ -508,7 +516,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (draft) {
       resolutionNote.setState((prev) => (prev.trim() ? prev : draft.content));
     }
-  }, [aiDraftsRef, resolutionNote, setFocusTab]);
+  }, [aiDraftsRef, resolutionNote, setFocusTab, setResolveConflict]);
 
   // Page-level `e` shortcut: open the inline resolve form (UI brief: `e` opens
   // the resolution-note form). The token a fresh workbench mounts with is an
@@ -823,30 +831,60 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: 'resolved' as const };
     const body = { ...target, resolutionNote: note, ...(resolveDraftId ? { aiDraftId: resolveDraftId } : {}) };
     markSaving(ticketId, true);
+    const text = messageText();
+    const outcome = watchOutcome();
+    // Another person was faster: the server kept their note and said nothing about this one.
+    const noteNotSaved = (conflict: ResolveConflict) => {
+      // No patch with "resolved": the host would take it for this person's work and go on to the next ticket.
+      afterMutation();
+      if (currentTicketIdRef.current === ticketId && formOpenWhenLeavingRef.current) { setResolveConflict(conflict); return; }
+      showToast({
+        type: 'warning',
+        message: text(conflict.name ? t('ticketWorkbench.resolve.alreadyBy', { name: conflict.name }) : t('ticketWorkbench.resolve.already')),
+        copyValue: note, copyLabel: t('common:actions.copy'), copiedLabel: t('common:states.copied'), duration: 0,
+      });
+    };
+    const resolvedToast = () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : '');
     try {
-      await runAction({
-        request: () => fetchWithAuth(`/tickets/${ticketId}/status`, { method: 'POST', body: JSON.stringify(body) }),
+      const answer = await runAction<{ data?: Partial<TicketDetail> }>({
+        request: outcome.sent(() => fetchWithAuth(`/tickets/${ticketId}/status`, { method: 'POST', body: JSON.stringify(body) })),
         errorFallback: t('ticketWorkbench.toast.resolveFailed'),
         // Asked once the POST has landed: the host knows by then whether its
         // next-ticket offer will say "resolved" instead.
-        successMessage: () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : ''),
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
+        successMessage: (r) => (keptAnotherNote(r.data, note) ? '' : resolvedToast()),
+        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: Partial<TicketDetail> },
+        suppressErrorToast: outcome.suppressErrorToast,
       });
+      if (keptAnotherNote(answer.data, note)) return noteNotSaved({ name: await readResolver(ticketId) });
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
-      // A non-401 failure while an aiDraftId was attached means the
-      // resolution-note draft is no longer valid — consumed/discarded
-      // elsewhere (409), OR its id is stale after a ticket switch reset it
-      // out from under this submit (404, I1 #4191 final review: matches the
-      // sibling send/discard recovery condition, not just 409, so a 404
-      // doesn't loop forever). Drop the now-dead id (and refetch the draft
-      // list, so its card disappears too) so the technician's next submit —
-      // the typed note stays put — POSTs without it.
-      if (err.status !== 401 && resolveDraftId) {
-        setResolveDraftId((id) => (id === resolveDraftId ? null : id));
-        void refetchAiDrafts(ticketId);
+      if (outcome.isNotKnown()) {
+        const result = await checkResolved(note);
+        if (typeof result === 'object') return noteNotSaved(result);
+        if (result !== 'resolved') {
+          showToast(result === 'not_resolved'
+            ? { type: 'error', message: text(t('ticketWorkbench.resolve.notResolved')) }
+            : { type: 'warning', message: text(t('ticketWorkbench.resolve.notKnown')) });
+          return;
+        }
+        const said = resolvedToast();
+        if (said) showToast({ type: 'success', message: text(said) });
+      } else {
+        // A non-401 failure while an aiDraftId was attached means the
+        // resolution-note draft is no longer valid — consumed/discarded
+        // elsewhere (409), OR its id is stale after a ticket switch reset it
+        // out from under this submit (404, I1 #4191 final review: matches the
+        // sibling send/discard recovery condition, not just 409, so a 404
+        // doesn't loop forever). Drop the now-dead id (and refetch the draft
+        // list, so its card disappears too) so the technician's next submit —
+        // the typed note stays put — POSTs without it.
+        if (err.status !== 401 && resolveDraftId) {
+          setResolveDraftId((id) => (id === resolveDraftId ? null : id));
+          void refetchAiDrafts(ticketId);
+        }
+        return; // keep the form open and the typed note intact on failure
       }
-      return; // keep the form open and the typed note intact on failure
     } finally {
       markSaving(ticketId, false);
     }
@@ -869,7 +907,24 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     resolutionNote.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
-  }, [afterMutation, config, markSaving, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, t, ticketId]);
+  }, [afterMutation, checkResolved, config, markSaving, messageText, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, setResolveConflict, t, ticketId]);
+
+  // The note of a ticket that somebody else had resolved: on it as an internal one.
+  const addNoteInstead = useCallback(async () => {
+    const note = resolutionNote.getState().trim();
+    if (!note || savingStatusRef.current.has(ticketId)) return;
+    markSaving(ticketId, true);
+    try {
+      await useTicketSessionStore.getState().send(ticketId, note, false, messageText(), { withoutFiles: true });
+    } catch { return; /* said by the store; the note stays in the form */ } finally { markSaving(ticketId, false); }
+    afterMutation();
+    if (currentTicketIdRef.current !== ticketId) return;
+    setResolveOpen(false);
+    setResolveConflict(null);
+    resolutionNote.setState('');
+    setPendingStatusId(null);
+    setResolveDraftId(null);
+  }, [afterMutation, markSaving, messageText, resolutionNote, setResolveConflict, ticketId]);
 
   const submitPending = useCallback(async () => {
     if (!pendingOpen || savingStatusRef.current.has(ticketId)) return;
@@ -1126,7 +1181,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               note: resolutionNote,
               noteRef: resolveNoteRef,
               saving: savingStatus.has(ticketId),
-              onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
+              checking: resolveOutcome.checking,
+              onCheckAgain: resolveOutcome.retry,
+              conflict: resolveConflict,
+              onAddAsInternalNote: () => void addNoteInstead(),
+              onCancel: () => { setResolveOpen(false); setResolveConflict(null); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
               onShowAlert: showAlert,
             }}

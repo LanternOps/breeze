@@ -903,7 +903,11 @@
       "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene.",
       "alertsOpen_one": "{{count}} alerta vinculada sigue abierta. Resolver el ticket no la cierra.",
       "alertsOpen_other": "{{count}} alertas vinculadas siguen abiertas. Resolver el ticket no las cierra.",
-      "showAlerts": "Mostrar alertas vinculadas"
+      "showAlerts": "Mostrar alertas vinculadas",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si el ticket se resolvió.",
+      "notResolved": "No llegó ninguna respuesta y el ticket no está resuelto. Vuelva a resolverlo.",
+      "alreadyBy": "{{name}} ya resolvió este ticket. Su nota no se guardó.",
+      "already": "Este ticket ya estaba resuelto. Su nota no se guardó."
     },
     "pending": {
       "reasonLabel": "¿A qué está esperando? (opcional)",

@@ -110,3 +110,119 @@ describe('a slow answer', () => {
     expect(sent('/tickets/tk-2/status')).toHaveLength(1);
   });
 });
+
+const statusChange = (over = {}) => ({
+  id: 'c-9', userId: 'u-2', portalUserId: null, authorName: 'Sam', authorType: 'internal', commentType: 'status_change',
+  content: 'Their note', isPublic: false, oldValue: 'open', newValue: 'resolved', createdAt: '2026-06-15T08:00:00.000Z', ...over,
+}) as TicketDetail['comments'][number];
+const theirs = (over: Partial<TicketDetail> = {}) => ticket('tk-1', { status: 'resolved', resolutionNote: 'Their note', comments: [statusChange()], ...over });
+const mine = () => theirs({ resolutionNote: 'My note', comments: [statusChange({ userId: 'u-1', authorName: 'Alex', content: 'My note' })] });
+const ALREADY = 'This ticket was already resolved by Sam. Your note was not saved.';
+
+describe('another person resolved the ticket first', () => {
+  beforeEach(() => {
+    post = async () => json({ data: theirs({ comments: undefined as never }) });
+  });
+  const faster = async (props = {}) => {
+    let over = false;
+    read = async (id) => json({ data: id === 'tk-1' && over ? theirs() : ticket(id) });
+    const view = await openForm('resolved', props);
+    over = true;
+    fireEvent.change(note(), { target: { value: 'My note' } });
+    fireEvent.click(submit());
+    return view;
+  };
+
+  it('says it with the name, keeps the text, and posts it as an internal note with the button', async () => {
+    const onTicketPatched = vi.fn();
+    const resolveToast = vi.fn(() => true);
+    await faster({ onTicketPatched, resolveToast });
+    expect(await screen.findByTestId('ticket-resolve-conflict')).toHaveTextContent(ALREADY);
+    expect(note()).toHaveValue('My note');
+    // Nothing says "resolved", and the host does not go on to the next ticket.
+    expect(messages()).toEqual([]);
+    expect(resolveToast).not.toHaveBeenCalled();
+    expect(onTicketPatched).not.toHaveBeenCalled();
+    expect(submit()).toHaveTextContent('Add internal note');
+    fireEvent.click(submit());
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-resolve-form')).toBeNull());
+    expect(sent('/tickets/tk-1/comments').map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ content: 'My note', isPublic: false, attachmentIds: [] }]);
+    expect(sent('/tickets/tk-1/status')).toHaveLength(1);
+  });
+
+  it('a note that cannot be posted stays in the form', async () => {
+    await faster();
+    await screen.findByTestId('ticket-resolve-conflict');
+    const before = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => (String(url).endsWith('/comments') ? json({ error: 'No' }, 403) : before(url, init)));
+    fireEvent.click(submit());
+    await waitFor(() => expect(messages()).toEqual(['error: No']));
+    expect(note()).toHaveValue('My note');
+    expect(submit()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says it without a name when the ticket cannot be read', async () => {
+    await openForm();
+    read = lost;
+    fireEvent.change(note(), { target: { value: 'My note' } });
+    fireEvent.click(submit());
+    expect(await screen.findByTestId('ticket-resolve-conflict')).toHaveTextContent(/^This ticket was already resolved\. Your note was not saved\.$/);
+  });
+
+  it('with another ticket on screen the message names the ticket and has the note to copy', async () => {
+    let answer!: (r: Response) => void;
+    post = () => new Promise((r) => { answer = r; });
+    const view = await resolve();
+    view.rerender(<TicketWorkbench ticketId="tk-2" />);
+    await screen.findByText('N-tk-2');
+    read = async () => json({ data: theirs() });
+    await act(async () => answer(json({ data: theirs() })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/N-tk-1.*already resolved by Sam/), copyValue: 'My note' })));
+    expect(screen.queryByTestId('ticket-resolve-conflict')).toBeNull();
+  });
+});
+
+describe('resolving without an answer', () => {
+  beforeEach(() => { post = lost; });
+  const after = async (detail: () => TicketDetail) => {
+    await openForm();
+    read = async () => json({ data: detail() });
+    fireEvent.change(note(), { target: { value: 'My note' } });
+    fireEvent.click(submit());
+  };
+
+  it('the own note stands on the ticket: resolved', async () => {
+    await after(mine);
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-resolve-form')).toBeNull());
+    expect(messages()).toEqual(['success: Ticket resolved']);
+    expect(sent('/tickets/tk-1/status')).toHaveLength(1);
+  });
+
+  it('another note stands on it: the other person was faster', async () => {
+    await after(theirs);
+    expect(await screen.findByTestId('ticket-resolve-conflict')).toHaveTextContent(ALREADY);
+    expect(messages()).toEqual([]);
+  });
+
+  it('the ticket is not resolved: said, and the form stays', async () => {
+    await after(() => ticket('tk-1'));
+    await waitFor(() => expect(messages()).toEqual(['error: No answer came back, and the ticket is not resolved. Resolve it again.']));
+    expect(note()).toHaveValue('My note');
+    expect(submit()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('while the ticket cannot be read the button waits with the reason, and Retry reads again', async () => {
+    await openForm();
+    read = lost;
+    fireEvent.change(note(), { target: { value: 'My note' } });
+    fireEvent.click(submit());
+    expect(await screen.findByTestId('ticket-resolve-not-known')).toHaveTextContent('No answer came back, so it is not known whether the ticket was resolved.');
+    expect(submit()).toHaveAttribute('aria-disabled', 'true');
+    expect(submit()).toHaveAccessibleDescription(/not known whether the ticket was resolved/);
+    fireEvent.click(submit());
+    expect(sent('/tickets/tk-1/status')).toHaveLength(1);
+    read = async () => json({ data: mine() });
+    fireEvent.click(await screen.findByTestId('ticket-resolve-check-again'));
+    await waitFor(() => expect(messages()).toEqual(['success: Ticket resolved']));
+  });
+});

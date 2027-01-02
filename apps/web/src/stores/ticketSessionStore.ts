@@ -90,8 +90,8 @@ type Session = {
   putAway(): Promise<void>;
   join(ticketId: string, opts?: { takeover?: boolean; switchTicket?: boolean }): Promise<void>;
   leave(): Promise<void>;
-  /** `toastText`: see `runAction`; the open ticket names itself once it is no longer on screen. */
-  send(ticketId: string, content: string, isPublic: boolean, toastText?: (message: string) => string): Promise<void>;
+  /** `toastText`: see `runAction`; the open ticket names itself once it is no longer on screen. `withoutFiles`: the files in the composer are for another message. */
+  send(ticketId: string, content: string, isPublic: boolean, toastText?: (message: string) => string, opts?: { withoutFiles?: boolean }): Promise<void>;
   upload(ticketId: string, file: File, toastText?: (message: string) => string): Promise<void>;
   attachmentFile(ticketId: string, key: string): File | undefined;
   removeAttachment(ticketId: string, key: string): void;
@@ -401,7 +401,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     if (get().pendingSends[ticketId]?.some(s => s.key === key)) sendChecks.get(key)?.retry();
   },
 
-  async send(ticketId, content, isPublic, toastText) {
+  async send(ticketId, content, isPublic, toastText, opts) {
     const owner = generation;
     const pressedAt = Date.now();
     const before = knownComments(ticketId);
@@ -409,7 +409,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     const items = get().attachments[ticketId] ?? [];
     const sourcePage = page?.ticketId === ticketId ? page : undefined;
     const separateReply = getTicketComposerDraft(ticketId)?.mode === 'internal';
-    const attachmentIds = composerAttachments(items, isPublic, separateReply).flatMap(a => a.status === 'done' && a.id ? [a.id] : []);
+    const attachmentIds = opts?.withoutFiles ? [] : composerAttachments(items, isPublic, separateReply).flatMap(a => a.status === 'done' && a.id ? [a.id] : []);
     const payload = { content, isPublic, attachmentIds };
     const pending: PendingSend = { key, ticketId, ...payload, status: 'sending' };
     const sends = () => get().pendingSends[ticketId] ?? [];

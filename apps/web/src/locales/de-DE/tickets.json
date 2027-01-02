@@ -903,7 +903,11 @@
       "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht.",
       "alertsOpen_one": "{{count}} verknüpfte Warnung ist noch offen. Das Lösen des Tickets schließt sie nicht.",
       "alertsOpen_other": "{{count}} verknüpfte Warnungen sind noch offen. Das Lösen des Tickets schließt sie nicht.",
-      "showAlerts": "Verknüpfte Warnungen anzeigen"
+      "showAlerts": "Verknüpfte Warnungen anzeigen",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket gelöst wurde.",
+      "notResolved": "Es kam keine Antwort, und das Ticket ist nicht gelöst. Lösen Sie es noch einmal.",
+      "alreadyBy": "Dieses Ticket wurde bereits von {{name}} gelöst. Ihre Notiz wurde nicht gespeichert.",
+      "already": "Dieses Ticket wurde bereits gelöst. Ihre Notiz wurde nicht gespeichert."
     },
     "pending": {
       "reasonLabel": "Wartegrund (optional)",

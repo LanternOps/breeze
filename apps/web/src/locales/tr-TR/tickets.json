@@ -903,7 +903,11 @@
       "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz.",
       "alertsOpen_one": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onu kapatmaz.",
       "alertsOpen_other": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onları kapatmaz.",
-      "showAlerts": "Bağlantılı uyarıları göster"
+      "showAlerts": "Bağlantılı uyarıları göster",
+      "notKnown": "Yanıt gelmedi, bu yüzden biletin çözülüp çözülmediği bilinmiyor.",
+      "notResolved": "Yanıt gelmedi ve bilet çözülmedi. Yeniden çözün.",
+      "alreadyBy": "Bu bilet {{name}} tarafından zaten çözüldü. Notunuz kaydedilmedi.",
+      "already": "Bu bilet zaten çözüldü. Notunuz kaydedilmedi."
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",

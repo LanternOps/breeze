@@ -903,7 +903,11 @@
       "timerRunning": "Votre minuteur est toujours en cours sur ce ticket. La résolution ne l’arrête pas.",
       "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du ticket ne la ferme pas.",
       "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du ticket ne les ferme pas.",
-      "showAlerts": "Afficher les alertes liées"
+      "showAlerts": "Afficher les alertes liées",
+      "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si le ticket a été résolu.",
+      "notResolved": "Aucune réponse n’est arrivée et le ticket n’est pas résolu. Résolvez-le à nouveau.",
+      "alreadyBy": "Ce ticket a déjà été résolu par {{name}}. Votre note n’a pas été enregistrée.",
+      "already": "Ce ticket a déjà été résolu. Votre note n’a pas été enregistrée."
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",

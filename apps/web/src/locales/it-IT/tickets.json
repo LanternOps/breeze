@@ -903,7 +903,11 @@
       "timerRunning": "Il tuo timer è ancora in corso su questo ticket. La risoluzione non lo arresta.",
       "alertsOpen_one": "{{count}} avviso collegato è ancora aperto. Risolvere il ticket non lo chiude.",
       "alertsOpen_other": "{{count}} avvisi collegati sono ancora aperti. Risolvere il ticket non li chiude.",
-      "showAlerts": "Mostra gli avvisi collegati"
+      "showAlerts": "Mostra gli avvisi collegati",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il ticket è stato risolto.",
+      "notResolved": "Non è arrivata alcuna risposta e il ticket non è risolto. Risolverlo di nuovo.",
+      "alreadyBy": "Questo ticket è già stato risolto da {{name}}. La sua nota non è stata salvata.",
+      "already": "Questo ticket è già stato risolto. La sua nota non è stata salvata."
     },
     "pending": {
       "reasonLabel": "Che cosa stai aspettando? (facoltativo)",

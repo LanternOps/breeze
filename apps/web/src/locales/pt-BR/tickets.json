@@ -903,7 +903,11 @@
       "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe.",
       "alertsOpen_one": "{{count}} alerta vinculado ainda está aberto. Resolver o chamado não o fecha.",
       "alertsOpen_other": "{{count}} alertas vinculados ainda estão abertos. Resolver o chamado não os fecha.",
-      "showAlerts": "Mostrar alertas vinculados"
+      "showAlerts": "Mostrar alertas vinculados",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi resolvido.",
+      "notResolved": "Nenhuma resposta chegou e o chamado não está resolvido. Resolva-o de novo.",
+      "alreadyBy": "Este chamado já foi resolvido por {{name}}. Sua nota não foi salva.",
+      "already": "Este chamado já foi resolvido. Sua nota não foi salva."
     },
     "pending": {
       "reasonLabel": "O que você está aguardando? (opcional)",
