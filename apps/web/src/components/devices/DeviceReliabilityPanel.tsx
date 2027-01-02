@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ChevronDown, Cpu, RefreshCw, Settings, ShieldCheck, Sparkles, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
 import type { AiPageContext } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -177,14 +178,14 @@ function earnedPoints(driver: ReliabilityDriver): number {
   return (driver.weight * driver.score) / 100;
 }
 
-// One human-readable evidence line per factor row, window-aware ("11 in last 7d
-// · 24 in 30d · 0 recovered"), replacing the old machine-generated key dump
-// ("service failure count7d"). Reads the driver's evidence payload with the
-// snapshot's headline counts as fallback so legacy payload shapes still render.
+const ONE_DECIMAL = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+
+/** The facts of a factor row, each a text of its own ("24 in 30d · 11 in last 7d · 0 recovered").
+ *  The snapshot's headline counts stand in for what an older payload does not have. */
 function factorEvidenceText(
   driver: ReliabilityDriver,
   snapshot: ReliabilitySnapshot,
-  windowPhrase: string
+  t: TFunction<'devices'>,
 ): string | null {
   const evidence = driver.evidence;
   const pick = (...keys: string[]): number | null => {
@@ -194,39 +195,38 @@ function factorEvidenceText(
     }
     return null;
   };
+  // Below, `count` picks the plural and `shown` is what is read ("999+").
+  const in30Days = (count: number) => t('deviceReliabilityPanel.evidence.inDays', { shown: formatCount(count), days: OFFENDER_WINDOW_DAYS });
+  const in7Days = (count: number) => t('deviceReliabilityPanel.evidence.inLastDays', { shown: formatCount(count), days: 7 });
 
   const parts: string[] = [];
   switch (driver.factor) {
     case 'crashes': {
-      const count30 = pick('crashCount30d') ?? snapshot.crashCount30d;
       const count7 = pick('crashCount7d');
-      parts.push(`${formatCount(count30)} ${windowPhrase}`);
-      if (count7 !== null) parts.push(`${formatCount(count7)} in last 7d`);
+      parts.push(in30Days(pick('crashCount30d') ?? snapshot.crashCount30d));
+      if (count7 !== null) parts.push(in7Days(count7));
       break;
     }
     case 'hangs': {
-      const count30 = pick('hangCount30d') ?? snapshot.hangCount30d;
       const unresolved = pick('unresolvedHangCount30d');
-      parts.push(`${formatCount(count30)} ${windowPhrase}`);
-      if (unresolved) parts.push(`${formatCount(unresolved)} unresolved`);
+      parts.push(in30Days(pick('hangCount30d') ?? snapshot.hangCount30d));
+      if (unresolved) parts.push(t('deviceReliabilityPanel.evidence.unresolved', { count: unresolved, shown: formatCount(unresolved) }));
       break;
     }
     case 'serviceFailures': {
-      const count30 = pick('serviceFailureCount30d', 'serviceFailure30d') ?? snapshot.serviceFailureCount30d;
       const count7 = pick('serviceFailureCount7d');
       const recovered = pick('recoveredServiceCount30d');
-      const self = pick('selfServiceFailureCount30d');
-      parts.push(`${formatCount(count30)} ${windowPhrase}`);
-      if (count7 !== null) parts.push(`${formatCount(count7)} in last 7d`);
-      if (recovered !== null) parts.push(`${formatCount(recovered)} recovered`);
-      if (self) parts.push(`${formatCount(self)} from Breeze services, not scored`);
+      const own = pick('selfServiceFailureCount30d');
+      parts.push(in30Days(pick('serviceFailureCount30d', 'serviceFailure30d') ?? snapshot.serviceFailureCount30d));
+      if (count7 !== null) parts.push(in7Days(count7));
+      if (recovered !== null) parts.push(t('deviceReliabilityPanel.evidence.recovered', { count: recovered, shown: formatCount(recovered) }));
+      if (own) parts.push(t('deviceReliabilityPanel.evidence.ownServices', { count: own, shown: formatCount(own) }));
       break;
     }
     case 'hardwareErrors': {
-      const count30 = pick('hardwareErrorCount30d') ?? snapshot.hardwareErrorCount30d;
       const critical = pick('criticalHardwareCount30d');
-      parts.push(`${formatCount(count30)} ${windowPhrase}`);
-      if (critical) parts.push(`${formatCount(critical)} critical`);
+      parts.push(in30Days(pick('hardwareErrorCount30d') ?? snapshot.hardwareErrorCount30d));
+      if (critical) parts.push(t('deviceReliabilityPanel.evidence.critical', { count: critical, shown: formatCount(critical) }));
       break;
     }
     case 'uptime': {
@@ -235,12 +235,8 @@ function factorEvidenceText(
       // to "100.0% in 30d" with no explanation; keep 30d as context.
       const uptime90 = pick('uptime90d');
       const uptime30 = pick('uptime30d') ?? snapshot.uptime30d;
-      if (uptime90 !== null) {
-        parts.push(`${formatPercent(uptime90 / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} in 90d (scored window)`);
-        if (uptime90 !== uptime30) parts.push(`${formatPercent(uptime30 / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${windowPhrase}`);
-      } else {
-        parts.push(`${formatPercent(uptime30 / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${windowPhrase}`);
-      }
+      if (uptime90 !== null) parts.push(t('deviceReliabilityPanel.evidence.scoredUptime', { percent: formatPercent(uptime90 / 100, ONE_DECIMAL), days: 90 }));
+      if (uptime90 !== uptime30) parts.push(t('deviceReliabilityPanel.evidence.inDays', { shown: formatPercent(uptime30 / 100, ONE_DECIMAL), days: OFFENDER_WINDOW_DAYS }));
       break;
     }
     default:
@@ -630,9 +626,6 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
       : null
   );
   const showTopDragStat = uptimeDriver?.weight === 0 && topDrag !== undefined && topDrag.lostPoints > 0;
-  const offenderWindowText = t('deviceReliabilityPanel.lastDays', { count: OFFENDER_WINDOW_DAYS });
-  // Short form for inline evidence: "24 in 30d".
-  const windowPhrase = `in ${OFFENDER_WINDOW_DAYS}d`;
 
   // Each link carries its factor's scoring window as the API reported it
   // (#10053); offender rows use their group's factor.
@@ -737,7 +730,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                 <div className="text-sm font-medium">
                   {factorName(topDrag)}
                   {topDragCount !== null && (
-                    <span className="text-muted-foreground"> · {formatCount(topDragCount)} {windowPhrase}</span>
+                    <span className="text-muted-foreground"> · {t('deviceReliabilityPanel.evidence.inDays', { shown: formatCount(topDragCount), days: OFFENDER_WINDOW_DAYS })}</span>
                   )}
                 </div>
               </div>
@@ -851,7 +844,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
             {factorRows.map((driver) => {
               const unweighted = driver.weight === 0;
               const problem = !unweighted && driver.lostPoints > 0;
-              const evidenceText = factorEvidenceText(driver, snapshot, windowPhrase);
+              const evidenceText = factorEvidenceText(driver, snapshot, t);
               // Unweighted (workstation) fault rows still link when there is evidence.
               const factorLink =
                 LINKED_FACTORS.has(driver.factor) &&
@@ -911,7 +904,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                     ) : driver.factor === 'uptime' ? (
                       evidenceText
                     ) : (
-                      t('deviceReliabilityPanel.noneInWindow', { window: windowPhrase })
+                      t('deviceReliabilityPanel.noneInWindow', { days: OFFENDER_WINDOW_DAYS })
                     )}
                   </span>
                   <span
@@ -1006,12 +999,12 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                       linkFor={(offender) => buildEventLogLink({ group: 'hangs', key: offender.key }, offender.label)}
                     />
                     <p className="text-xs text-muted-foreground">
-                      {t('deviceReliabilityPanel.distinctEvents', { window: offenderWindowText })}
+                      {t('deviceReliabilityPanel.distinctEvents', { days: OFFENDER_WINDOW_DAYS })}
                     </p>
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    {t('deviceReliabilityPanel.noOffenders', { window: offenderWindowText })}
+                    {t('deviceReliabilityPanel.noOffenders', { days: OFFENDER_WINDOW_DAYS })}
                   </p>
                 )
               )}

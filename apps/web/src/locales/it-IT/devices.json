@@ -2793,7 +2793,7 @@
     "biggestDragTooltip": "Il tempo di attività non viene conteggiato per questo tipo di dispositivo (le workstation entrano in sospensione e si riavviano per progettazione), quindi viene mostrato il fattore che sottrae più punti. {{label}}: integrità {{score}}/100, {{weight}}% del punteggio.",
     "details": "dettagli",
     "disabled": "Il punteggio di affidabilità è disabilitato per questa organizzazione.",
-    "distinctEvents": "Eventi distinti nella finestra {{window}}.",
+    "distinctEvents": "Eventi distinti degli ultimi {{days}} giorni.",
     "empty": "Nessun dato di affidabilità ancora disponibile",
     "errors": {
       "loadDetail": "Impossibile caricare i dettagli di affidabilità",
@@ -2816,11 +2816,10 @@
       "services": "Errori dei servizi",
       "uptime": "Tempo di attività"
     },
-    "lastDays": "ultimi {{count}} giorni",
     "loadingDetail": "Caricamento dei dettagli...",
     "mtbf": "MTBF",
-    "noOffenders": "Nessun servizio o componente problematico registrato nella finestra {{window}}.",
-    "noneInWindow": "Nessuno in {{window}}",
+    "noOffenders": "Nessun servizio o componente problematico registrato negli ultimi {{days}} giorni.",
+    "noneInWindow": "Nessuno in {{days}} giorni",
     "notScoredForType": "Non conteggiato per questo tipo di dispositivo",
     "notScoredTitle": "{{label}} — non conteggiato per questo tipo di dispositivo",
     "offenders": {
@@ -2857,7 +2856,7 @@
       "stable": "Stabile"
     },
     "updated": "Aggiornato {{date}}",
-    "uptimeWindow": "{{days}} g di attività",
+    "uptimeWindow": "Tempo di attività in {{days}} giorni",
     "baseline": {
       "reasons": {
         "reimaged": "Reinstallato",
@@ -2906,7 +2905,20 @@
     "eventLogLinkTitle": "Registro eventi, {{from}} – {{to}}",
     "eventLogLinkTitleWithSource": "Registro eventi per {{source}}, {{from}} – {{to}}",
     "youngDeviceTooltip_one": "Questo dispositivo è stato registrato {{count}} giorno fa, quindi le finestre di {{days}} giorni coprono solo la sua vita finora.",
-    "youngDeviceTooltip_other": "Questo dispositivo è stato registrato {{count}} giorni fa, quindi le finestre di {{days}} giorni coprono solo la sua vita finora."
+    "youngDeviceTooltip_other": "Questo dispositivo è stato registrato {{count}} giorni fa, quindi le finestre di {{days}} giorni coprono solo la sua vita finora.",
+    "evidence": {
+      "inDays": "{{shown}} in {{days}} giorni",
+      "inLastDays": "{{shown}} negli ultimi {{days}} giorni",
+      "scoredUptime": "{{percent}} in {{days}} giorni (periodo conteggiato)",
+      "unresolved_one": "{{shown}} non risolto",
+      "unresolved_other": "{{shown}} non risolti",
+      "recovered_one": "{{shown}} ripristinato",
+      "recovered_other": "{{shown}} ripristinati",
+      "ownServices_one": "{{shown}} di servizi Breeze, non conteggiato",
+      "ownServices_other": "{{shown}} di servizi Breeze, non conteggiati",
+      "critical_one": "{{shown}} critico",
+      "critical_other": "{{shown}} critici"
+    }
   },
   "deviceScriptHistory": {
     "empty": "Nessuna esecuzione di script segnalata.",

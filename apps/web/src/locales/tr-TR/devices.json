@@ -2793,7 +2793,7 @@
     "biggestDragTooltip": "Bu cihaz türü için çalışma süresi puanlanmaz (iş istasyonları tasarım gereği uykudadır ve yeniden başlatılır), bu nedenle bunun yerine en çok puana mal olan faktör gösterilir. {{label}}: sağlık {{score}}/100, puanın %{{weight}}'si.",
     "details": "ayrıntılar",
     "disabled": "Bu kuruluş için güvenilirlik puanlaması devre dışı bırakıldı.",
-    "distinctEvents": "{{window}}'den farklı olaylar.",
+    "distinctEvents": "Son {{days}} güne ait farklı olaylar.",
     "empty": "Henüz güvenilirlik verisi yok",
     "errors": {
       "loadDetail": "Güvenilirlik ayrıntıları yüklenemedi",
@@ -2816,11 +2816,10 @@
       "services": "Hizmet arızaları",
       "uptime": "Çalışma Süresi"
     },
-    "lastDays": "son {{count}} gün",
     "loadingDetail": "Ayrıntı yükleniyor…",
     "mtbf": "MTBF",
-    "noOffenders": "{{window}}'da kayıtlı rahatsız edici hizmet veya bileşen yok.",
-    "noneInWindow": "Yok {{window}}",
+    "noOffenders": "Son {{days}} günde sorunlu hizmet veya bileşen kaydedilmedi.",
+    "noneInWindow": "{{days}} günde yok",
     "notScoredForType": "Bu cihaz türü için puanlanmadı",
     "notScoredTitle": "{{label}} — bu cihaz türü için puanlanmadı",
     "offenders": {
@@ -2857,7 +2856,7 @@
       "stable": "Sabit"
     },
     "updated": "Güncellendi {{date}}",
-    "uptimeWindow": "{{days}}d çalışma süresi",
+    "uptimeWindow": "{{days}} günlük çalışma süresi",
     "baseline": {
       "reasons": {
         "reimaged": "Yeniden kuruldu",
@@ -2906,7 +2905,20 @@
     "eventLogLinkTitle": "Olay günlüğü, {{from}} – {{to}}",
     "eventLogLinkTitleWithSource": "{{source}} için olay günlüğü, {{from}} – {{to}}",
     "youngDeviceTooltip_one": "Bu cihaz {{count}} gün önce kaydoldu, dolayısıyla {{days}} günlük aralıklar yalnızca şu ana kadarki ömrünü kapsıyor.",
-    "youngDeviceTooltip_other": "Bu cihaz {{count}} gün önce kaydoldu, dolayısıyla {{days}} günlük aralıklar yalnızca şu ana kadarki ömrünü kapsıyor."
+    "youngDeviceTooltip_other": "Bu cihaz {{count}} gün önce kaydoldu, dolayısıyla {{days}} günlük aralıklar yalnızca şu ana kadarki ömrünü kapsıyor.",
+    "evidence": {
+      "inDays": "{{days}} günde {{shown}}",
+      "inLastDays": "son {{days}} günde {{shown}}",
+      "scoredUptime": "{{days}} günde {{percent}} (puanlanan dönem)",
+      "unresolved_one": "{{shown}} çözülmemiş",
+      "unresolved_other": "{{shown}} çözülmemiş",
+      "recovered_one": "{{shown}} kurtarıldı",
+      "recovered_other": "{{shown}} kurtarıldı",
+      "ownServices_one": "{{shown}} Breeze hizmetlerinden, puanlanmadı",
+      "ownServices_other": "{{shown}} Breeze hizmetlerinden, puanlanmadı",
+      "critical_one": "{{shown}} kritik",
+      "critical_other": "{{shown}} kritik"
+    }
   },
   "deviceScriptHistory": {
     "empty": "Hiçbir komut dosyası yürütmesi bildirilmedi.",

@@ -2793,7 +2793,7 @@
     "biggestDragTooltip": "Le temps d’activité n’est pas noté pour ce type d’appareil (les stations de travail sont en veille et redémarrent par conception), donc le facteur qui coûte le plus de points est indiqué. {{label}} : santé {{score}}/100, {{weight}} % du score.",
     "details": "Détails",
     "disabled": "Le score de fiabilité est désactivé pour cette organisation.",
-    "distinctEvents": "Événements distincts du {{window}}.",
+    "distinctEvents": "Événements distincts des {{days}} derniers jours.",
     "empty": "Aucune donnée de fiabilité pour l’instant",
     "errors": {
       "loadDetail": "Impossible de charger le détail de fiabilité",
@@ -2816,11 +2816,10 @@
       "services": "Défaillances de service",
       "uptime": "Disponibilité"
     },
-    "lastDays": "derniers {{count}} jours",
     "loadingDetail": "Charge de chargement...",
     "mtbf": "MTBF",
-    "noOffenders": "Aucun service ou composant incriminé enregistré dans le {{window}}.",
-    "noneInWindow": "Aucun {{window}}",
+    "noOffenders": "Aucun service ou composant incriminé enregistré au cours des {{days}} derniers jours.",
+    "noneInWindow": "Aucun événement en {{days}} jours",
     "notScoredForType": "Non noté pour ce type d’appareil",
     "notScoredTitle": "{{label}} — non noté pour ce type d’appareil",
     "offenders": {
@@ -2857,7 +2856,7 @@
       "stable": "Écurie"
     },
     "updated": "Mise à jour {{date}}",
-    "uptimeWindow": "{{days}}d temps de fonctionnement",
+    "uptimeWindow": "Disponibilité sur {{days}} jours",
     "baseline": {
       "reasons": {
         "reimaged": "Réinstallé",
@@ -2906,7 +2905,20 @@
     "eventLogLinkTitle": "Journal des événements, {{from}} – {{to}}",
     "eventLogLinkTitleWithSource": "Journal des événements pour {{source}}, {{from}} – {{to}}",
     "youngDeviceTooltip_one": "Cet appareil a été enregistré il y a {{count}} jour, donc les fenêtres de {{days}} jours ne couvrent que sa durée de vie jusqu’à présent.",
-    "youngDeviceTooltip_other": "Cet appareil a été enregistré il y a {{count}} jours, donc les fenêtres de {{days}} jours ne couvrent que sa durée de vie jusqu’à présent."
+    "youngDeviceTooltip_other": "Cet appareil a été enregistré il y a {{count}} jours, donc les fenêtres de {{days}} jours ne couvrent que sa durée de vie jusqu’à présent.",
+    "evidence": {
+      "inDays": "{{shown}} en {{days}} jours",
+      "inLastDays": "{{shown}} au cours des {{days}} derniers jours",
+      "scoredUptime": "{{percent}} en {{days}} jours (période notée)",
+      "unresolved_one": "{{shown}} non résolu",
+      "unresolved_other": "{{shown}} non résolus",
+      "recovered_one": "{{shown}} rétablie",
+      "recovered_other": "{{shown}} rétablies",
+      "ownServices_one": "{{shown}} de services Breeze, non notée",
+      "ownServices_other": "{{shown}} de services Breeze, non notées",
+      "critical_one": "{{shown}} critique",
+      "critical_other": "{{shown}} critiques"
+    }
   },
   "deviceScriptHistory": {
     "empty": "Aucune exécution de scénario n’a été signalée.",

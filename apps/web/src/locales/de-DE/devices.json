@@ -2793,7 +2793,7 @@
     "biggestDragTooltip": "Für diesen Gerätetyp wird die Betriebszeit nicht bewertet (Workstations werden standardmäßig in den Ruhezustand versetzt und neu gestartet), daher wird stattdessen der Faktor angezeigt, der die meisten Punkte kostet. {{label}}: Zustand {{score}}/100, {{weight}} % der Punktzahl.",
     "details": "Details",
     "disabled": "Die Zuverlässigkeitsbewertung ist für diese Organisation deaktiviert.",
-    "distinctEvents": "Einzelne Ereignisse aus dem Jahr {{window}}.",
+    "distinctEvents": "Einzelne Ereignisse aus den letzten {{days}} Tagen.",
     "empty": "Noch keine Zuverlässigkeitsdaten",
     "errors": {
       "loadDetail": "Zuverlässigkeitsdetails konnten nicht geladen werden",
@@ -2816,11 +2816,10 @@
       "services": "Dienstausfälle",
       "uptime": "Betriebszeit"
     },
-    "lastDays": "letzten {{count}} Tagen",
     "loadingDetail": "Details werden geladen…",
     "mtbf": "MTBF",
-    "noOffenders": "Keine fehlerhaften Dienste oder Komponenten im {{window}} erfasst.",
-    "noneInWindow": "Keine {{window}}",
+    "noOffenders": "In den letzten {{days}} Tagen wurden keine fehlerhaften Dienste oder Komponenten erfasst.",
+    "noneInWindow": "Keine in {{days}} Tagen",
     "notScoredForType": "Für diesen Gerätetyp nicht bewertet",
     "notScoredTitle": "{{label}} – für diesen Gerätetyp nicht bewertet",
     "offenders": {
@@ -2857,7 +2856,7 @@
       "stable": "Stabil"
     },
     "updated": "Aktualisiert {{date}}",
-    "uptimeWindow": "{{days}}d Betriebszeit",
+    "uptimeWindow": "Betriebszeit in {{days}} Tagen",
     "baseline": {
       "reasons": {
         "reimaged": "Neu aufgesetzt",
@@ -2906,7 +2905,20 @@
     "eventLogLinkTitle": "Ereignisprotokoll, {{from}} – {{to}}",
     "eventLogLinkTitleWithSource": "Ereignisprotokoll für {{source}}, {{from}} – {{to}}",
     "youngDeviceTooltip_one": "Dieses Gerät wurde vor {{count}} Tag registriert, daher umfassen die {{days}}-Tage-Zeiträume nur seine bisherige Lebensdauer.",
-    "youngDeviceTooltip_other": "Dieses Gerät wurde vor {{count}} Tagen registriert, daher umfassen die {{days}}-Tage-Zeiträume nur seine bisherige Lebensdauer."
+    "youngDeviceTooltip_other": "Dieses Gerät wurde vor {{count}} Tagen registriert, daher umfassen die {{days}}-Tage-Zeiträume nur seine bisherige Lebensdauer.",
+    "evidence": {
+      "inDays": "{{shown}} in {{days}} Tagen",
+      "inLastDays": "{{shown}} in den letzten {{days}} Tagen",
+      "scoredUptime": "{{percent}} in {{days}} Tagen (bewerteter Zeitraum)",
+      "unresolved_one": "{{shown}} ungelöst",
+      "unresolved_other": "{{shown}} ungelöst",
+      "recovered_one": "{{shown}} wiederhergestellt",
+      "recovered_other": "{{shown}} wiederhergestellt",
+      "ownServices_one": "{{shown}} von Breeze-Diensten, nicht bewertet",
+      "ownServices_other": "{{shown}} von Breeze-Diensten, nicht bewertet",
+      "critical_one": "{{shown}} kritisch",
+      "critical_other": "{{shown}} kritisch"
+    }
   },
   "deviceScriptHistory": {
     "empty": "Es wurden keine Skriptausführungen gemeldet.",

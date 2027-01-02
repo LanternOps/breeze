@@ -2793,7 +2793,7 @@
     "biggestDragTooltip": "Uptime isn't scored for this device type (workstations sleep and reboot by design), so the factor costing the most points is shown instead. {{label}}: health {{score}}/100, {{weight}}% of the score.",
     "details": "details",
     "disabled": "Reliability scoring is disabled for this organization.",
-    "distinctEvents": "Distinct events from the {{window}}.",
+    "distinctEvents": "Distinct events from the last {{days}} days.",
     "empty": "No reliability data yet",
     "errors": {
       "loadDetail": "Failed to load reliability detail",
@@ -2816,11 +2816,10 @@
       "services": "Service failures",
       "uptime": "Uptime"
     },
-    "lastDays": "last {{count}} days",
     "loadingDetail": "Loading detail…",
     "mtbf": "MTBF",
-    "noOffenders": "No offending services or components recorded in the {{window}}.",
-    "noneInWindow": "None {{window}}",
+    "noOffenders": "No offending services or components recorded in the last {{days}} days.",
+    "noneInWindow": "None in {{days}}d",
     "notScoredForType": "Not scored for this device type",
     "notScoredTitle": "{{label}} — not scored for this device type",
     "offenders": {
@@ -2906,7 +2905,20 @@
     "eventLogLinkTitle": "Event log, {{from}} – {{to}}",
     "eventLogLinkTitleWithSource": "Event log for {{source}}, {{from}} – {{to}}",
     "youngDeviceTooltip_one": "This device enrolled {{count}} day ago, so the {{days}}-day windows only span its lifetime so far.",
-    "youngDeviceTooltip_other": "This device enrolled {{count}} days ago, so the {{days}}-day windows only span its lifetime so far."
+    "youngDeviceTooltip_other": "This device enrolled {{count}} days ago, so the {{days}}-day windows only span its lifetime so far.",
+    "evidence": {
+      "inDays": "{{shown}} in {{days}}d",
+      "inLastDays": "{{shown}} in last {{days}}d",
+      "scoredUptime": "{{percent}} in {{days}}d (scored window)",
+      "unresolved_one": "{{shown}} unresolved",
+      "unresolved_other": "{{shown}} unresolved",
+      "recovered_one": "{{shown}} recovered",
+      "recovered_other": "{{shown}} recovered",
+      "ownServices_one": "{{shown}} from Breeze services, not scored",
+      "ownServices_other": "{{shown}} from Breeze services, not scored",
+      "critical_one": "{{shown}} critical",
+      "critical_other": "{{shown}} critical"
+    }
   },
   "deviceScriptHistory": {
     "empty": "No script executions reported.",
