@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ChevronLeft, Lock, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
@@ -117,7 +117,9 @@ export default function TargetPicker({
   const [options, setOptions] = useState<Option[]>([]);
   const [mspGroups, setMspGroups] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('configurationPolicies.targetPicker.loadFailed'));
   // The server has more than the page that is listed.
   const [more, setMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -179,7 +181,7 @@ export default function TargetPicker({
         setOptions([]);
         setMore(false);
         setMspGroups([]);
-        setError(err instanceof Error ? err.message : fallback);
+        setError(err);
       })
       .finally(() => {
         if (req === reqRef.current) setLoading(false);

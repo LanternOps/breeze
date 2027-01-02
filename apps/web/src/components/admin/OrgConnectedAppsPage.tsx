@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plug, Loader2, ShieldAlert, AlertTriangle, RefreshCw, Ban, Undo2 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -12,7 +14,6 @@ import { formatAbsolute, formatRelative } from '../account/relativeTime';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { ReasonDialog } from './ReasonDialog';
 import { DialogError, useDialogAction } from './useDialogAction';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
@@ -35,7 +36,7 @@ type LoadState =
   | { kind: 'no-org' }
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; cause: unknown }
   /** `stale`: the last read failed, and these are the apps of the one before. */
   | { kind: 'ready'; clients: OrgClient[]; stale?: boolean };
 
@@ -49,7 +50,6 @@ export default function OrgConnectedAppsPage() {
 
 function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
   const { t } = useTranslation('admin');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const orgs = useOrgStore((s) => s.organizations);
   const orgName = useMemo(
     () => orgs.find((o) => o.id === orgId)?.name ?? null,
@@ -72,9 +72,9 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
   const load = useCallback(async ({ quiet = false } = {}) => {
     const read = ++latestRead.current;
     const isLatest = () => read === latestRead.current;
-    const failed = (message: string, status?: number) => {
+    const failed = (cause: unknown, status?: number) => {
       // A 404 is an answer: there is nothing to keep.
-      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', cause }));
     };
     if (!orgId) {
       setState({ kind: 'no-org' });
@@ -90,15 +90,15 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        if (isLatest()) failed(body.error ?? stableT('admin.orgConnectedAppsPage.errors.requestFailed', { status: res.status }), res.status);
+        if (isLatest()) failed(body.error ?? new HttpError(res.status, res.statusText), res.status);
         return;
       }
       const body = (await res.json()) as { clients: OrgClient[] };
       if (isLatest()) setState({ kind: 'ready', clients: body.clients ?? [] });
     } catch (err) {
-      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.orgConnectedAppsPage.errors.network'));
+      if (isLatest()) failed(err);
     }
-  }, [orgId, stableT]);
+  }, [orgId]);
 
   useEffect(() => {
     void load();
@@ -207,7 +207,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
           <div className="flex-1 space-y-2">
-            <p>{state.message}</p>
+            <p>{friendlyFetchError(state.cause)}</p>
             <button
               type="button"
               onClick={() => void load()}

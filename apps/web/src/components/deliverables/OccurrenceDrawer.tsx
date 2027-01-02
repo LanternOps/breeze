@@ -29,6 +29,7 @@ import { usePermissions } from '../../lib/permissions';
 import TicketChecklistCard from '../tickets/TicketChecklistCard';
 import { ReportRunField } from './ReportRunField';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { friendlyFetchError } from '@/lib/utils';
 
 export interface OccurrenceDrawerProps {
   fetcher: Fetcher;
@@ -114,7 +115,9 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   const [rows, setRows] = useState<Occurrence[]>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<Record<string, File | null>>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>(null);
+  const error = failure === null ? null : friendlyFetchError(failure, t('errors.loadFailed'));
   const [action, setAction] = useState<{ id: string; kind: ActionKind } | null>(null);
   const [note, setNote] = useState('');
   const [reportRunId, setReportRunId] = useState('');
@@ -150,7 +153,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
         const data = await listOccurrences(fetcher, orgId, deliverable.id, 24);
         if (!cancelled) setRows(data);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error && err.message ? err.message : stableT('errors.loadFailed'));
+        if (!cancelled) setError(err);
       } finally {
         if (!cancelled) setLoading(false);
       }

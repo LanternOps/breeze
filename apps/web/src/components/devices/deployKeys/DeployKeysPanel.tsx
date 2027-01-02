@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../../stores/auth';
+import { friendlyFetchError } from '@/lib/utils';
 import { ActionError, runAction } from '../../../lib/runAction';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { formatNumber } from '@/lib/i18n/format';
@@ -68,7 +69,9 @@ function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
   };
   const [listing, setListing] = useState<DeployKeyListing | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [loadFailure, setLoadError] = useState<unknown>(null);
+  const loadError = loadFailure === null ? null : friendlyFetchError(loadFailure, t('deployKeys.loadFailed'));
   const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
   const [issue, setIssue] = useState<{ rotateFrom: DeployKeyRow | null } | null>(null);
   const [revoking, setRevoking] = useState<DeployKeyRow | null>(null);
@@ -98,7 +101,7 @@ function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
       const next = await response.json() as DeployKeyListing;
       if (read === readRef.current) setListing(next);
     } catch (err) {
-      if (read === readRef.current) setLoadError(err instanceof Error ? err.message : t('deployKeys.loadFailed'));
+      if (read === readRef.current) setLoadError(err);
     } finally {
       if (read === readRef.current) setLoading(false);
     }

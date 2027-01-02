@@ -11,6 +11,8 @@ import RoleManager, {
   RoleUsersModal
 } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { permissionLabel } from './permissionLabels';
@@ -48,7 +50,9 @@ export default function RolesPage() {
   const orgRolesMissing = useOrgScope().scope === 'all' && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('rolesPage.failedToFetchRoles'));
   // Distinct from `error`: a 403 is a permission denial, not a transient load
   // failure, so it renders the access-denied state (no misleading retry button).
   const [forbidden, setForbidden] = useState(false);
@@ -83,14 +87,14 @@ export default function RolesPage() {
           setForbidden(true);
           return;
         }
-        throw new Error(t('rolesPage.failedToFetchRoles'));
+        throw new HttpError(response.status, response.statusText);
       }
       const data = await response.json();
       if (seq !== rolesRequestSeq.current) return;
       setRoles(data.data ?? []);
     } catch (err) {
       if (seq !== rolesRequestSeq.current) return;
-      setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
+      setError(err);
     } finally {
       if (seq === rolesRequestSeq.current) setLoading(false);
     }
@@ -117,7 +121,7 @@ export default function RolesPage() {
       }
       return data as Role;
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
+      setError(friendlyFetchError(err, t('rolesPage.failedToFetchRoleDetails')));
       return null;
     }
   }, []);

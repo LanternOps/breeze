@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Smartphone, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { runAction } from '../../lib/runAction';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states';
@@ -39,7 +41,7 @@ interface TargetUser {
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; cause: unknown }
   /** `stale`: the last read failed, and these are the phones of the one before. */
   | { kind: 'ready'; user: TargetUser; devices: MobileDevice[]; stale?: boolean };
 
@@ -78,12 +80,12 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
   const load = useCallback(async ({ quiet = false } = {}) => {
     const read = ++latestRead.current;
     const isLatest = () => read === latestRead.current;
-    const failed = (message: string, status?: number) => {
+    const failed = (cause: unknown, status?: number) => {
       // A 404 is an answer: there is nothing to keep.
-      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', cause }));
     };
     if (!userId) {
-      setState({ kind: 'error', message: stableT('admin.userDevicesPage.errors.missingUserId') });
+      setState({ kind: 'error', cause: stableT('admin.userDevicesPage.errors.missingUserId') });
       return;
     }
     if (!quiet) setState({ kind: 'loading' });
@@ -101,7 +103,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (!devicesRes.ok) {
         const body = (await devicesRes.json().catch(() => ({}))) as { error?: string };
-        if (isLatest()) failed(body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }), devicesRes.status);
+        if (isLatest()) failed(body.error ?? new HttpError(devicesRes.status, devicesRes.statusText), devicesRes.status);
         return;
       }
 
@@ -119,7 +121,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (isLatest()) setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
     } catch (err) {
-      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network'));
+      if (isLatest()) failed(err);
     }
   }, [userId, stableT]);
 
@@ -178,7 +180,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         role="alert"
         className="mx-auto max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
       >
-        <p>{state.message}</p>
+        <p>{friendlyFetchError(state.cause)}</p>
         <button
           type="button"
           onClick={() => void load()}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
+import { friendlyFetchError } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -11,7 +12,6 @@ import {
   unconvertibleReasonKeys,
   type ConversionPreviewItem, type ConvertResult, type PolicyConversionPreview, type PreviewProgress,
 } from './conversionApi';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 export interface NeedsConversionPanelProps {
   policyId: string;
@@ -23,13 +23,12 @@ export interface NeedsConversionPanelProps {
   onChanged: () => void;
 }
 
-type Load = { status: 'idle' | 'loading' | 'ready' | 'error'; error?: string };
+type Load = { status: 'idle' | 'loading' | 'ready' | 'error'; error?: unknown };
 
 export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly = false, onChanged }: NeedsConversionPanelProps) {
   const { t } = useTranslation(['monitoring', 'common']);
   // Convert and Retire; what would be converted is for readers too.
   const mayConvert = usePermissions().can('alerts', 'write') && !readOnly;
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   // Nothing is shown to a reader before the answer is there, nor when there is none for them.
@@ -59,10 +58,10 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
       if (!controller.signal.aborted) {
         const kind = loadErrorFromThrown(err)?.kind;
         setMayRead(kind !== 'forbidden' && kind !== 'notFound');
-        setLoad({ status: 'error', error: err instanceof Error ? err.message : stableT('monitoring:conversion.errors.preview') });
+        setLoad({ status: 'error', error: err });
       }
     }
-  }, [policyId, stableT]);
+  }, [policyId]);
 
   useEffect(() => {
     if (hasLegacyRows) void reload();
@@ -140,7 +139,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
       {load.status === 'loading' && <p className="mt-3 text-sm" data-testid="conversion-loading">{t('monitoring:conversion.checking')}{' '}{progress && <progress value={progress.checked} max={Math.max(1, progress.total)} aria-label={t('monitoring:conversion.checking')} data-testid="conversion-progress" />}</p>}
       {load.status === 'error' && (
         <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {load.error}
+          {friendlyFetchError(load.error, t('monitoring:conversion.errors.preview'))}
           <button type="button" className="ml-2 underline" onClick={() => void reload()}>{t('common:actions.retry')}</button>
         </div>
       )}

@@ -3838,7 +3838,8 @@
     "forbidden": "Vous n’avez pas l’autorisation de consulter ces données.",
     "tooManyRequests": "Trop de requêtes — patientez un instant et réessayez.",
     "server": "Erreur du serveur — veuillez réessayer plus tard.",
-    "invalidResponse": "Le serveur a envoyé une réponse non valide."
+    "invalidResponse": "Le serveur a envoyé une réponse non valide.",
+    "timeout": "Aucune réponse n’est arrivée dans le délai imparti. Réessayez."
   },
   "aiToolNames": {
     "operator_plan": "Plan de tâche IA",

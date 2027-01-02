@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { useOrgScope } from '@/hooks/useOrgScope';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { Dialog } from '../shared/Dialog';
 import { X } from 'lucide-react';
@@ -16,6 +16,7 @@ import { useFullPartnerAccess } from '@/lib/fullPartnerAccess';
 import { usePermissions } from '@/lib/permissions';
 import { permissionActionLabel, permissionResourceLabel } from './permissionLabels';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
 import { navigateTo } from '@/lib/navigation';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useJwtClaims } from '@/lib/authScope';
@@ -256,7 +257,9 @@ function RolePermissionsDialog({ role, onClose }: { role: Role; onClose: () => v
   const [catalog, setCatalog] = useState<PermissionCatalog | null>(null);
   const [permissions, setPermissions] = useState<EffectivePermission[] | null>(null);
   // An unread list is not an empty one: a failed read never draws the matrix (#832).
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>(null);
+  const error = failure === null ? null : friendlyFetchError(failure, t('roleManager.failedToLoadPermissions'));
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -269,10 +272,7 @@ function RolePermissionsDialog({ role, onClose }: { role: Role; onClose: () => v
         void navigateTo('/login', { replace: true });
         return null;
       }
-      throw new Error(i18n.t('settings:roleManager.failedToLoadPermissionsStatus', {
-        status: res.status,
-        statusText: res.statusText || i18n.t('settings:roleManager.error'),
-      }));
+      throw new HttpError(res.status, res.statusText);
     };
     Promise.all([
       read('/permissions/catalog'),
@@ -282,14 +282,14 @@ function RolePermissionsDialog({ role, onClose }: { role: Role; onClose: () => v
       .then(([nextCatalog, data]) => {
         if (cancelled || !nextCatalog || !data) return;
         const granted = (data as { permissions?: unknown }).permissions;
-        if (!Array.isArray(granted)) throw new Error(i18n.t('settings:roleManager.failedToLoadPermissions'));
+        if (!Array.isArray(granted)) throw new TypeError('the answer held no list of permissions');
         setCatalog(nextCatalog as PermissionCatalog);
         setPermissions(granted as EffectivePermission[]);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         console.error(`Error fetching permissions for role ${role.id}:`, err);
-        setError(err instanceof Error ? err.message : i18n.t('settings:roleManager.networkErrorLoadingPermissions'));
+        setError(err);
       });
     return () => {
       cancelled = true;
@@ -621,7 +621,9 @@ export function RoleFormModal({
   const [parentRoleId, setParentRoleId] = useState<string | null>(role?.parentRoleId || null);
   const [forceMfa, setForceMfa] = useState<boolean>(role?.forceMfa === true);
   const [catalog, setCatalog] = useState<PermissionCatalog | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [catalogFailure, setCatalogError] = useState<unknown>(null);
+  const catalogError = catalogFailure === null ? null : friendlyFetchError(catalogFailure, i18n.t('settings:roleManager.failedToLoadPermissions'));
   const [catalogReloadKey, setCatalogReloadKey] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -658,10 +660,7 @@ export function RoleFormModal({
             return;
           }
           if (!cancelled) {
-            setCatalogError(i18n.t('settings:roleManager.failedToLoadPermissionsStatus', {
-              status: res.status,
-              statusText: res.statusText || i18n.t('settings:roleManager.error')
-            }));
+            setCatalogError(new HttpError(res.status, res.statusText));
           }
           return;
         }
@@ -672,7 +671,7 @@ export function RoleFormModal({
         }
       } catch (err) {
         if (!cancelled) {
-          setCatalogError(err instanceof Error ? err.message : i18n.t('settings:roleManager.failedToLoadPermissions'));
+          setCatalogError(err);
         }
       }
     })();

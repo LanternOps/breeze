@@ -30,6 +30,8 @@ import { changesFiltersForOtherSite } from './networkChangeFilter';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -224,7 +226,9 @@ export default function DiscoveryPage() {
   const profiles = profilesKnown ? loadedProfiles.rows : NO_PROFILES;
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
-  const [profilesReadError, setProfilesReadError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [profilesReadFailure, setProfilesReadError] = useState<unknown>();
+  const profilesReadError = profilesReadFailure === undefined ? undefined : friendlyFetchError(profilesReadFailure, t('discoveryPage.errors.fetchProfiles'));
   const [profilesFailed, setProfilesFailed] = useState(false);
   const [profilesDenied, setProfilesDenied] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string>();
@@ -318,9 +322,7 @@ export default function DiscoveryPage() {
         setProfilesReadError(undefined);
         return;
       }
-      if (!response.ok) {
-        throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (seq !== profilesSeq.current) return;
       setLoadedProfiles({ orgId: currentOrgId, rows: asList(data, 'profiles') });
@@ -328,7 +330,7 @@ export default function DiscoveryPage() {
     } catch (err) {
       if (seq !== profilesSeq.current) return;
       setProfilesFailed(true);
-      setProfilesReadError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
+      setProfilesReadError(err);
     } finally {
       if (seq === profilesSeq.current) setProfilesLoading(false);
     }
@@ -576,7 +578,7 @@ export default function DiscoveryPage() {
       setEditingProfile(fullProfile);
       setIsProfileModalOpen(true);
     } catch (err) {
-      setProfilesError(err instanceof Error ? err.message : t('discoveryPage.errors.loadProfileDetails'));
+      setProfilesError(friendlyFetchError(err, t('discoveryPage.errors.loadProfileDetails')));
     }
   };
 

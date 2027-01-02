@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, History, Lock, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -61,7 +63,9 @@ export default function DeprecationsTab() {
   const [report, setReport] = useState<DeprecationsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('systemDeprecations.errors.load'));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,13 +77,13 @@ export default function DeprecationsTab() {
         setReport(null);
         return;
       }
-      if (!response.ok) throw new Error(stableT('systemDeprecations.errors.load'));
+      throwIfNotOk(response);
       const body = await response.json();
       setForbidden(false);
       setReport(body.data as DeprecationsReport);
     } catch (err) {
       setReport(null);
-      setError(err instanceof Error ? err.message : stableT('systemDeprecations.errors.load'));
+      setError(err);
     } finally {
       setLoading(false);
     }

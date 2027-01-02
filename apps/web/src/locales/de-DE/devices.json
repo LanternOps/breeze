@@ -2508,6 +2508,7 @@
     "installPatchUserScopeTitle": "{{name}} ist im Profil des angemeldeten Benutzers installiert. Benutzerbezogene Apps können noch nicht aus dem Systemkontext gepatcht werden.",
     "installPatchTitle": "Installieren Sie {{name}}",
     "loading": "Patch-Status wird geladen...",
+    "loadFailed": "Der Patch-Status konnte nicht geladen werden.",
     "notDownloadedTitle": "Noch nicht heruntergeladen – die Installation dauert länger",
     "notices": {
       "installCommandEnded": "Der Installationsbefehl wurde beendet ({{status}}), bevor das Gerät ein Ergebnis gemeldet hat. Details finden Sie im Befehlsverlauf des Geräts.",

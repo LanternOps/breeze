@@ -16,6 +16,8 @@ import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
 import JobListNotice from './JobListNotice';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useJwtClaims } from '@/lib/authScope';
 import { nameWithOrg } from '@/lib/nameWithOrg';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
@@ -72,7 +74,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('automationEditPage.errors.fetch'));
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
@@ -140,9 +144,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth(`/automations/${automationId}`);
-      if (!response.ok) {
-        throw new Error(stableT('automationEditPage.errors.fetch'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       const automation = data.automation ?? data;
       setManagedByAgentId(asString(automation.managedByAgentId) ?? null);
@@ -214,7 +216,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       setStoredFailureTargets(notificationTargets);
       setStoredTimezone(timezone);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('automationEditPage.errors.generic'));
+      setError(err);
     } finally {
       setLoading(false);
     }

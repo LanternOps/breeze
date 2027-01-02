@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { throwIfNotOk } from "@/lib/httpError";
+import { friendlyFetchError } from "@/lib/utils";
 import AssetCircuitCard from "./AssetCircuitCard";
 import HashLink from "../shared/HashLink";
 import StorageHealthSection from "./hardware/StorageHealthSection";
 import { formatNumber } from "@/lib/i18n/format";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useStableT } from "@/lib/i18n/useStableT";
 import "../../lib/i18n";
 
 type DiskDrive = {
@@ -178,20 +179,21 @@ export default function DeviceHardwareInventory({
   deviceId,
 }: DeviceHardwareInventoryProps) {
   const { t } = useTranslation("devices");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [hardware, setHardware] = useState<HardwareInventory | null>(null);
   const [disks, setDisks] = useState<DiskDrive[]>([]);
   const [adapters, setAdapters] = useState<NetworkAdapter[]>([]);
   const [memoryModules, setMemoryModules] = useState<MemoryModule[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t("deviceHardwareInventory.failedToFetchHardwareInventory"));
 
   const fetchHardware = useCallback(async () => {
     setLoading(true);
     setError(undefined);
     try {
       const response = await fetchWithAuth(`/devices/${deviceId}/hardware`);
-      if (!response.ok) throw new Error(stableT("deviceHardwareInventory.failedToFetchHardwareInventory"));
+      throwIfNotOk(response);
       const json: HardwareInventoryResponse & {
         data?: HardwareInventoryResponse;
       } = await response.json();
@@ -212,15 +214,11 @@ export default function DeviceHardwareInventory({
         Array.isArray(payload.memoryModules) ? payload.memoryModules : [],
       );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT("deviceHardwareInventory.failedToFetchHardwareInventory"),
-      );
+      setError(err);
     } finally {
       setLoading(false);
     }
-  }, [deviceId, stableT]);
+  }, [deviceId]);
 
   useEffect(() => {
     fetchHardware();

@@ -1,6 +1,8 @@
-import { cleanup, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act as reactAct, cleanup, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n } from '@/lib/i18n';
+import de from '@/locales/de-DE/settings.json';
 import RolesPage from './RolesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
@@ -656,5 +658,27 @@ describe('RolesPage — the users of a role', () => {
     fireEvent.click(screen.getByTestId('role-users-error-retry'));
     expect(await screen.findByText('Sam Example')).toBeInTheDocument();
     expect(screen.queryByTestId('role-users-error')).toBeNull();
+  });
+});
+
+describe('RolesPage: the words of a failed read', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('follows the language that arrives after the failure', async () => {
+    fetchMock.mockResolvedValue(json({}, false, 500));
+    render(<RolesPage />);
+    expect(await screen.findByText('Failed to fetch roles')).toBeInTheDocument();
+    i18n.addResourceBundle('de-DE', 'settings', de);
+    await reactAct(async () => { await i18n.changeLanguage('de-DE'); });
+    expect(screen.queryByText('Failed to fetch roles')).toBeNull();
+    expect(screen.getByText(de.rolesPage.failedToFetchRoles)).toBeInTheDocument();
+    await reactAct(async () => { await i18n.changeLanguage('en'); });
+  });
+
+  it('shows no technical text when the answer is not JSON', async () => {
+    fetchMock.mockResolvedValue(new Response('<!doctype html>', { status: 200 }));
+    render(<RolesPage />);
+    expect(await screen.findByText('Received an invalid response from the server.', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected token/)).toBeNull();
   });
 });

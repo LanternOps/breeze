@@ -4,6 +4,7 @@ import { graphResponseSchema } from '@breeze/shared/validators/topology';
 import type { GraphResponse, TopologyView } from '@breeze/shared';
 import { topologyApi, topologyHealthSchema, topologyRead, TopologyReadError } from './topologyApi';
 import { takePrefetchedGraph } from './topologyPrefetch';
+import { friendlyFetchError } from '@/lib/utils';
 
 /** Server codes for an expansion token that is no longer usable (graphCursor.ts, graph.ts). */
 const STALE_EXPANSION: ReadonlySet<string> = new Set(['invalid_topology_cursor', 'graph_revision_changed', 'presentation_group_changed']);
@@ -15,7 +16,9 @@ const STALE_EXPANSION: ReadonlySet<string> = new Set(['invalid_topology_cursor',
  */
 export function useTopologyGraph(scope: { siteId: string }, query: { view: TopologyView; focusNodeId?: string }, enabled = true) {
   const [graph, setGraph] = useState<GraphResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setFailure] = useState<{ cause: unknown; of: 'topology:loadFailed' | 'topology:expandFailed' } | null>(null);
+  const error = failure && friendlyFetchError(failure.cause, i18n.t(/* i18n-dynamic */ failure.of));
   const [loading, setLoading] = useState(false);
   const graphRef = useRef(graph); graphRef.current = graph;
   const [refresh, setRefresh] = useState(0);
@@ -30,7 +33,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
   useEffect(() => {
     // The ref is cleared here too: the structural effect below runs in this same commit,
     // and must not replay the previous scope's expansion token against the new one.
-    activeScope.current = scopeKey; setGraph(null); setError(null); expansionRef.current = null; setExpansion(null);
+    activeScope.current = scopeKey; setGraph(null); setFailure(null); expansionRef.current = null; setExpansion(null);
   }, [scopeKey]);
   useEffect(() => {
     if (!enabled) return;
@@ -39,7 +42,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
     const fail = (cause: unknown) => {
       if (!valid()) return;
       if (cause instanceof TopologyReadError && [401, 403, 404].includes(cause.status)) setGraph(null);
-      setError(cause instanceof Error ? cause.message : i18n.t('topology:loadFailed'));
+      setFailure({ cause, of: 'topology:loadFailed' });
     };
     const structure = async () => {
       if (document.hidden || graphBusy) return;
@@ -52,7 +55,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
         const next = token
           ? await topologyRead(`/topology/sites/${scope.siteId}/expansions/${encodeURIComponent(token)}`, graphResponseSchema, controller.signal)
           : await (prefetched ?? topologyApi.graph(scope.siteId, params, controller.signal));
-        if (valid() && token === expansionRef.current) { setGraph(next); setError(null); }
+        if (valid() && token === expansionRef.current) { setGraph(next); setFailure(null); }
       } catch (cause) {
         // A response for a view the user already left is moot, success or failure.
         if (token !== expansionRef.current) return;
@@ -91,7 +94,7 @@ export function useTopologyGraph(scope: { siteId: string }, query: { view: Topol
     try {
       const next = await topologyRead(`/topology/sites/${scope.siteId}/expansions/${encodeURIComponent(token)}`, graphResponseSchema);
       if (current()) { expansionRef.current = token; setExpansion(token); setGraph(next); }
-    } catch (cause) { if (current()) setError(cause instanceof Error ? cause.message : i18n.t('topology:expandFailed')); }
+    } catch (cause) { if (current()) setFailure({ cause, of: 'topology:expandFailed' }); }
   };
   return { graph, loading, error, refreshGraph, expand, expanded: expansion !== null,
     /** The active expansion token (null on the base read); changes on every expand and collapse so the canvas can re-fit. */

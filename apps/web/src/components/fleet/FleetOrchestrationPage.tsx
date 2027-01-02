@@ -5,7 +5,7 @@ import {
   FileText, Loader2, XCircle, RefreshCw, MessageSquare,
   ChevronRight, AlertTriangle, CheckCircle2
 } from 'lucide-react';
-import { cn, widthPercentClass } from '@/lib/utils';
+import { cn, widthPercentClass, friendlyFetchError } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import { getOrgScope, orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
@@ -202,7 +202,9 @@ export default function FleetOrchestrationPage() {
   const { t } = useTranslation('common');
   const [stats, setStats] = useState<FleetStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>(null);
+  const error = failure === null ? null : friendlyFetchError(failure, t('longTail.fleet.FleetOrchestrationPage.errors.loadFailed'));
   const [warnings, setWarnings] = useState<FleetRead[]>([]);
   /** The title on this page of what each read fills. */
   const partLabels: Record<FleetRead, string> = {
@@ -286,7 +288,7 @@ export default function FleetOrchestrationPage() {
       }
     } catch (err) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : t('longTail.fleet.FleetOrchestrationPage.errors.loadFailed'));
+      setError(err);
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
