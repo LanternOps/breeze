@@ -49,7 +49,8 @@ const chip = (id: string) => screen.getByTestId(`fleet-stat-${id}`);
 const linkIn = (id: string) => within(chip(id)).getByRole('link');
 
 beforeEach(() => {
-  h.permissions = [{ resource: 'devices', action: 'read' }];
+  // Everything that the figures count, and no AI.
+  h.permissions = ['devices', 'alerts', 'automations', 'reports'].map((resource) => ({ resource, action: 'read' }));
   h.refused = null;
   h.askOnPickedTab.mockClear();
 });

@@ -80,10 +80,17 @@ type FleetRead =
   | 'policies' | 'activePolicies' | 'policyCompliance' | 'deployments' | 'patchCompliance'
   | 'alerts' | 'automations' | 'maintenance' | 'groups' | 'reports';
 
-async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: FleetRead[] }> {
+/** The permission of each read whose route asks for another one than the page does (`devices:read`). */
+const READ_AREAS: Partial<Record<FleetRead, 'alerts' | 'automations' | 'reports'>> = {
+  alerts: 'alerts', automations: 'automations', reports: 'reports',
+};
+
+/** `mayRead`: a read that the person may not do is left out, and is no failure. */
+async function fetchFleetStats(mayRead: (name: FleetRead) => boolean): Promise<{ stats: FleetStats; failedEndpoints: FleetRead[] }> {
   const failedEndpoints: FleetRead[] = [];
-  /** The body of one read; null when it failed. `namesOrg`: the path says which organization, so none is added. */
+  /** The body of one read; null when it failed or is not for this person. `namesOrg`: the path says which organization, so none is added. */
   const read = async (name: FleetRead, path: string, namesOrg = false): Promise<Record<string, unknown> | null> => {
+    if (!mayRead(name)) return null;
     try {
       const res = namesOrg ? await fetchWithAuth(path, { skipOrgIdInjection: true }) : await fetchWithAuth(path);
       if (res.ok) return await res.json();
@@ -253,6 +260,12 @@ export default function FleetOrchestrationPage() {
     if (switcherOrgId && activeRunOrgId && activeRunOrgId !== switcherOrgId) closeRun();
   }, [switcherOrgId, activeRunOrgId, closeRun]);
 
+  const { can, permissions } = usePermissions();
+  // Until the permissions are known everything is asked for, as for a person who may read all of it.
+  const closedReads = permissions
+    ? (Object.keys(READ_AREAS) as FleetRead[]).filter((name) => !can(READ_AREAS[name]!, 'read')).join()
+    : '';
+
   // A monotonic load id: an answer for an organization the switcher has since
   // left is dropped instead of overwriting the current one's stats.
   const statsSeq = useRef(0);
@@ -264,7 +277,7 @@ export default function FleetOrchestrationPage() {
       setIsLoading(true);
       setError(null);
       setWarnings([]);
-      const { stats: data, failedEndpoints } = await fetchFleetStats();
+      const { stats: data, failedEndpoints } = await fetchFleetStats((name) => !closedReads.split(',').includes(name));
       if (!isCurrent()) return;
       setStats(data);
       if (failedEndpoints.length > 0) {
@@ -300,19 +313,20 @@ export default function FleetOrchestrationPage() {
     }
   };
 
-  // Loads once the switcher has resolved, and again on every switch. The
+  // Loads once the switcher has resolved, and again on every switch and when
+  // the permissions turn out to close or open a part of it. The
   // requests take the switcher's organization from fetchWithAuth.
   useEffect(() => {
     if (orgScope.status === 'loading') return;
     // The figures on screen are those of the organization just left.
     setStats(null);
     loadStats();
-  }, [scopeKey]);
+  }, [scopeKey, closedReads]);
 
   // #6396: the assistant sidebar is unmounted for roles without
   // ai_sessions:use, so every AI launcher on this page is gated on it too —
   // a chip click must not silently open nothing and 403 in the background.
-  const canUseAi = usePermissions().can('ai_sessions', 'use');
+  const canUseAi = can('ai_sessions', 'use');
   const handleQuickAction = (prompt: string) => {
     if (!canUseAi) return;
     // On the tab the user picked: a Wisp thread a Wisp page left bound must
