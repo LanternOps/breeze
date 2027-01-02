@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { usePermissions } from '@/lib/permissions';
 import AccessDenied from '@/components/shared/AccessDenied';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { useMayQuickSupport } from './remoteAccess';
 
 /**
@@ -17,10 +18,7 @@ export default function RemoteAccessPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">{t('remoteAccessPage.title')}</h1>
-        <p className="text-muted-foreground">{t('remoteAccessPage.subtitle')}</p>
-      </div>
+      <PageHeader title={t('remoteAccessPage.title')} description={t('remoteAccessPage.subtitle')} />
 
       {permissions && !mayOpenDevices && mayQuickSupport === false && <AccessDenied testId="remote-access-denied" />}
 

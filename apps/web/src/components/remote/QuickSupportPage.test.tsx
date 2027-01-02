@@ -162,6 +162,13 @@ afterEach(() => {
 });
 
 describe('QuickSupportPage', () => {
+  it('has the title of the shared page header, with New session beside it', () => {
+    installFetch();
+    render(<QuickSupportPage />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-xl', 'font-semibold');
+    expect(screen.getByTestId('quick-support-new')).toBeInTheDocument();
+  });
+
   it('creates a session through runAction and shows the one-time code', async () => {
     installFetch();
     render(<QuickSupportPage />);
