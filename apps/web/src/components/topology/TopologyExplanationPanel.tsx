@@ -23,7 +23,7 @@ import { formatDateTime } from '../../lib/dateTimeFormat';
  */
 
 const RUN_TERMINAL = new Set(['completed', 'failed', 'cancelled', 'expired']);
-/** The server tries a failing provider again for minutes and says nothing meanwhile. */
+/** A provider that does not answer says nothing, and the server keeps trying. */
 const SLOW_AFTER_MS = 15_000;
 const HOST_ALIAS = /\bhost-[0-9a-f]{8}\b/g;
 

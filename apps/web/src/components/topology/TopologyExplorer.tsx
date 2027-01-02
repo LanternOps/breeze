@@ -82,7 +82,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const drawnPart = drawn.current?.expansion ?? null;
   const part = drawnPart !== null ? parts.current.get(drawnPart) : undefined;
   // The button that was pressed goes with the part it stood for: the focus stays in the bar, unless the person has gone on.
-  // It names the part that is awaited (null: the first), so a read that failed moves no focus later.
+  // It names the part that is awaited (null: the first). When that read fails the button stays, and the focus moves once a later read ends the part.
   const refocus = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const awaited = refocus.current;
@@ -357,7 +357,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {list || navigation.search ? <TopologyList graph={navigation.search ? { ...graph, nodes: found.nodes, relationships: [], presentation: { nodes: [], edges: [] } } : graph} onSelect={select}
           visitors={navigation.search ? undefined : presence?.visitors}
           hidden={navigation.search ? undefined : { items: hidden, canEdit: graph.permissions.canEdit, onRestore: (item) => void restore(item), ...(hiddenError ? { error: hiddenError } : {}) }} /> : <>
-          <TopologyCanvas render={render!} positions={positions} boxes={boxes} selection={selection} editable={graph.permissions.canEdit} onSelect={select} onMove={changePositions} fitRef={fitRef} fitInsetTop={fitInsetTop} fitKey={`${view}:${showAllNetworks}:${showOtherNetworks}:${render?.grouped}:${expansion ?? ''}`} placement={maximized ? 'expanded' : 'page'} onHeight={setMapHeight} />
+          <TopologyCanvas render={render!} positions={positions} boxes={boxes} selection={selection} editable={graph.permissions.canEdit} onSelect={select} onMove={changePositions} fitRef={fitRef} fitInsetTop={fitInsetTop} fitKey={`${view}:${showAllNetworks}:${showOtherNetworks}:${render?.grouped}:${drawnPart ?? ''}`} placement={maximized ? 'expanded' : 'page'} onHeight={setMapHeight} />
           {/* The legend sits on the map (bottom left), closed by default; it no longer takes a row under the map. */}
           <details data-testid="topology-legend" className="absolute bottom-2 left-2 z-10 max-w-[min(32rem,calc(100%-1rem))] rounded-md border bg-card/95 text-xs text-muted-foreground shadow-sm">
             <summary className="cursor-pointer select-none rounded-md px-2.5 py-1.5 font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t('legendToggle')}</summary>

@@ -6,7 +6,7 @@ import { topologySettingsFixture, SITE } from './topologyFixtures';
 import { groupedGraphFixture } from './groupedGraphFixture';
 import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-vi.mock('./TopologyCanvas', () => ({ default: () => <div data-testid="topology-canvas" /> }));
+vi.mock('./TopologyCanvas', () => ({ default: (props: { fitKey: string }) => <div data-testid="topology-canvas" data-fit={props.fitKey} /> }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 /** One read of a large site: `drawn` of its devices, and `rest` that it does not hold. */
@@ -152,9 +152,12 @@ it('keeps the number of all devices and the way back until the first part is the
   const back = await screen.findByRole('button', { name: 'Back to the first part' });
   const answers = vi.mocked(fetchWithAuth).getMockImplementation()!;
   vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => /\/graph\?/.test(String(url)) ? new Response('{}', { status: 500 }) : answers(url, init));
+  const fitted = screen.getByTestId('topology-canvas').dataset.fit;
   back.focus(); fireEvent.click(back);
   expect(header()).toHaveTextContent('3 of 8 devices');
   await screen.findByRole('alert');
+  // The same part is drawn: moving one of its devices must not fit the map anew.
+  expect(screen.getByTestId('topology-canvas').dataset.fit).toBe(fitted);
   expect(header()).toHaveTextContent('3 of 8 devices');
   expect(screen.getByRole('button', { name: 'Back to the first part' })).toHaveFocus();
 
