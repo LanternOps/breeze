@@ -68,9 +68,15 @@ export default function AddDeviceArrivals({ liveEvents, orgId, siteId, installin
 
   return (
     // Always mounted, so that a screen reader hears each device as it is added.
-    <div role="status" aria-atomic="false" data-testid="add-device-arrivals">
+    // It stays in view while the steps under it scroll.
+    <div
+      role="status"
+      aria-atomic="false"
+      data-testid="add-device-arrivals"
+      className={here.length > 0 ? 'sticky top-0 z-10 mb-6 rounded-md bg-card' : undefined}
+    >
       {here.length > 0 ? (
-        <ul className="mt-4 max-h-40 space-y-1 overflow-y-auto rounded-md border border-success/40 bg-success/10 p-3 text-sm">
+        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-success/40 bg-success/10 p-3 text-sm">
           {here.map((a) => (
             <li key={a.deviceId} className="flex items-center gap-2">
               <Check className="h-4 w-4 shrink-0 text-success-ink" aria-hidden="true" />
@@ -85,7 +91,7 @@ export default function AddDeviceArrivals({ liveEvents, orgId, siteId, installin
           ))}
         </ul>
       ) : overdue ? (
-        <p className="mt-4 rounded-md border p-3 text-sm text-muted-foreground" data-testid="add-device-nothing-yet">
+        <p className="mb-6 rounded-md border p-3 text-sm text-muted-foreground" data-testid="add-device-nothing-yet">
           {t('addDeviceModal.nothingYet')}{' '}
           <a
             href={rebaseDocsUrl(`${DOCS_BASE_URL}/agents/installation/#verifying-installation`)}

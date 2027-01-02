@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Quarantined Devices",
       "description": "Devices quarantined due to expired or invalid mTLS certificates. Approve to re-issue certificates or deny to decommission.",
+      "allOrganizations": "This list shows the quarantined devices of all organizations, not only of the one chosen in the header.",
       "refresh": "Refresh",
       "success": {
         "approve": "Approved {{hostname}}.",

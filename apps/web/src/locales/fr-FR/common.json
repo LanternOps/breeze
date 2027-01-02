@@ -2444,7 +2444,6 @@
       },
       "FindingsFeed": {
         "title": "Constats de la flotte",
-        "description": "Des tendances inter-appareils qui méritent une seule action plutôt que plusieurs",
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",

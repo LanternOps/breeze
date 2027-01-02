@@ -1328,12 +1328,13 @@ export default function PatchTab({
             )}
           </button>
         </div>
+        {/* Not in the part that scrolls: the button that was pressed is at its end. */}
+        {ringEditorError && (
+          <div role="alert" className="mx-6 mt-4 shrink-0 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {ringEditorError}
+          </div>
+        )}
         <div className="overflow-y-auto px-6 py-5">
-          {ringEditorError && (
-            <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {ringEditorError}
-            </div>
-          )}
           <UpdateRingForm
             key={
               ringEditorMode === "edit" ? (selectedRing?.id ?? "edit") : "new"

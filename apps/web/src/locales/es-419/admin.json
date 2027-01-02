@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Dispositivos en cuarentena",
       "description": "Dispositivos en cuarentena debido a certificados mTLS caducados o no válidos. Aprobar la reemisión de certificados o denegar el desmantelamiento.",
+      "allOrganizations": "Esta lista muestra los dispositivos en cuarentena de todas las organizaciones, no solo de la elegida en el encabezado.",
       "refresh": "Actualizar",
       "success": {
         "approve": "Se aprobó {{hostname}}.",

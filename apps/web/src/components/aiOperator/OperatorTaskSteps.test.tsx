@@ -50,6 +50,13 @@ describe('OperatorTaskSteps', () => {
     expect(screen.getByTestId('task-step-effects')).toHaveTextContent('waiting for the current change to finish');
   });
 
+  it('a step that is one action waits for the approval of the action, not of a plan', () => {
+    const steps = [step('execute', { stepKind: 'effect', state: 'waiting', settledAt: null, dependency: { kind: 'intent', id: 'i-1' } })];
+    render(<OperatorTaskSteps task={task({ steps, currentStepKey: 'execute', waitReason: 'approval', state: 'waiting' })} />);
+    expect(screen.getByTestId('task-step-execute')).toHaveTextContent('Waiting for approval of the action.');
+    expect(screen.getByTestId('task-step-execute')).not.toHaveTextContent('plan');
+  });
+
   it('a human_work step says what it waits for, links its checklist ticket, and shows who completed it', () => {
     const steps = [
       step('manual_work', { stepKind: 'human_work', state: 'waiting', attemptOrdinal: 0, settledAt: null, dependency: { kind: 'user_answer', id: 'item-1' }, detail: 'waiting on a person: Collect Dana’s laptop', startedAt: '2026-10-20T12:00:00.000Z' }),

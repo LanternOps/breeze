@@ -2444,7 +2444,6 @@
       },
       "FindingsFeed": {
         "title": "Constats du parc",
-        "description": "Des tendances communes à plusieurs appareils qui méritent une seule action",
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",

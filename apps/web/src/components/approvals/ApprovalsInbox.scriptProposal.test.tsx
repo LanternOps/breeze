@@ -132,6 +132,36 @@ describe('ApprovalsInbox + script proposals', () => {
     expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny, Run AI-authored script, Acme Dental');
   });
 
+  it('with the proposal open the row has no Approve, Deny or Always allow of its own beside it', async () => {
+    renderInbox([
+      row({ id: 'a1', actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } }),
+      row({ id: 'a2', actionToolName: 'run_script', actionArguments: { proposalId: 'p2' } }),
+    ]);
+    await screen.findByTestId('approval-row-a1');
+    const own = (id: string) => ['approve', 'deny', 'always-allow'].filter((what) => screen.queryByTestId(`approval-${what}-${id}`));
+    const before = own('a1');
+    expect(before).toEqual(expect.arrayContaining(['approve', 'deny']));
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-a1'));
+    expect(own('a1')).toEqual([]);
+    expect(screen.getByTestId('script-proposal-approve-button')).toBeDisabled();
+    // Another request keeps its own.
+    expect(own('a2')).toEqual(before);
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-a1'));
+    expect(own('a1')).toEqual(before);
+  });
+
+  it('a denial that is called off with the proposal open leaves the focus at the proposal', async () => {
+    renderInbox([row({ actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } })]);
+    await screen.findByTestId('approval-row-a1');
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-a1'));
+    fireEvent.click(screen.getByTestId('script-proposal-reject-button'));
+    const cancel = await screen.findByTestId('approval-deny-cancel-a1');
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(screen.queryByTestId('approval-deny-form-a1')).toBeNull();
+    expect(screen.getByTestId('approval-script-review-toggle-a1')).toHaveFocus();
+  });
+
   it('approves through the existing decide path with the acknowledged set', async () => {
     renderInbox([row({ actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } })]);
     await screen.findByTestId('approval-row-a1');

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listFindingsMock, getFindingMock, patchFindingMock } = vi.hoisted(() => ({
@@ -28,12 +29,24 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
   navigateTo: navigateToMock,
 }));
 
-import FindingsFeed from './FindingsFeed';
+import Feed from './FindingsFeed';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { ActionError } from '@/lib/runAction';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import type { FleetFinding, FleetFindingDetail } from '@/services/fleetFindings';
+
+/** As on the page, whose Refresh reads the findings too. */
+function FindingsFeed() {
+  const [refreshes, setRefreshes] = useState(0);
+  return (
+    <>
+      <button type="button" data-testid="findings-refresh" onClick={() => setRefreshes((n) => n + 1)}>Refresh</button>
+      <Feed refreshes={refreshes} />
+    </>
+  );
+}
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -109,6 +122,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   window.location.hash = '';
   useOrgStore.setState({
     currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true,

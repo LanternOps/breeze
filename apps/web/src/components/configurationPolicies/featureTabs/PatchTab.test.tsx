@@ -196,6 +196,22 @@ describe('PatchTab', () => {
     expect(screen.queryByTestId('app-rules-add')).toBeNull();
   });
 
+  it('a ring that the server refuses says so as an alert outside the part that scrolls', async () => {
+    fetchMock.mockImplementation(async (_url, init) => ((init as RequestInit | undefined)?.method === 'POST'
+      ? { ok: false, status: 409, json: async () => ({ error: 'A ring with this name exists already.' }) }
+      : { ok: true, status: 200, json: async () => ({ data: [] }) }) as unknown as Response);
+    render(<PatchTab {...baseProps} />);
+    fireEvent.click(await screen.findByTestId('patch-new-ring'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getAllByRole('textbox')[0]!, { target: { value: 'Pilot' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create ring$/i }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('A ring with this name exists already.');
+    const scrolls = dialog.querySelector('form')!.closest('.overflow-y-auto')!;
+    expect(scrolls).not.toContainElement(alert);
+    expect(alert.nextElementSibling).toBe(scrolls);
+  });
+
   // #9565: the dropdown rendered "[2] Broad — Production (7d hold)" — an
   // unexplained bracketed rollout order and a label unlike the ring's name
   // everywhere else. Options are now the ring's name; the order and hold are

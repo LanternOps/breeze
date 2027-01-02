@@ -425,6 +425,7 @@
       "started": "Démarrée {{time}}",
       "settled": "Terminée {{time}}",
       "waitingApproval": "En attente de l'approbation du plan.",
+      "waitingActionApproval": "En attente de l'approbation de l'action.",
       "waitingMaintenanceWindow": "En attente de la fenêtre de maintenance avant l'exécution du prochain changement.",
       "waitingExecution": "En cours : en attente de la fin du changement actuel.",
       "waitingOther": "En attente : {{reason}}.",

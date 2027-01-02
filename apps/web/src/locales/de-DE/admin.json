@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Geräte in Quarantäne",
       "description": "Geräte, die aufgrund abgelaufener oder ungültiger mTLS-Zertifikate unter Quarantäne gestellt wurden. Genehmigen Sie sie, um Zertifikate neu auszustellen, oder lehnen Sie sie zur Außerbetriebnahme ab.",
+      "allOrganizations": "Diese Liste zeigt die Geräte in Quarantäne aller Organisationen, nicht nur der in der Kopfzeile ausgewählten.",
       "refresh": "Aktualisieren",
       "success": {
         "approve": "{{hostname}} genehmigt.",

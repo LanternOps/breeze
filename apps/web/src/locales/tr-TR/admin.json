@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Karantinaya Alınmış Cihazlar",
       "description": "Süresi dolmuş veya geçersiz mTLS sertifikaları nedeniyle karantinaya alınan cihazlar. Sertifikaların yeniden verilmesini onaylayın veya kullanımdan kaldırmayı reddedin.",
+      "allOrganizations": "Bu liste, yalnızca üst bilgide seçilen kuruluşun değil, tüm kuruluşların karantinaya alınmış cihazlarını gösterir.",
       "refresh": "Yenile",
       "success": {
         "approve": "{{hostname}} onaylandı.",

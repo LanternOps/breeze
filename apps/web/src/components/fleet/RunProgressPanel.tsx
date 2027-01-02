@@ -9,6 +9,7 @@ import {
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS,
   TARGET_STATUS_CHIP_CLASSES, TARGET_STATUS_LABEL_KEYS, skipReasonLabelKey,
 } from './findingLabels';
+import { fixWords } from './fixWords';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { Drawer } from '../shared/Drawer';
 import { EntityLink } from '../shared/EntityLink';
@@ -140,7 +141,7 @@ export default function RunProgressPanel({ runId, onClose, onLoaded }: RunProgre
           >
             {t(/* i18n-dynamic */ RUN_STATUS_LABEL_KEYS[run.status])}
           </span>
-          <span>{run.commandType ?? run.actionKind}</span>
+          <span>{fixWords(t, run)}</span>
           <span>{formatRelativeTime(new Date(run.startedAt ?? run.createdAt))}</span>
         </div>
       )}

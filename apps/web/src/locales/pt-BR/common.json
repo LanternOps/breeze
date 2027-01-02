@@ -2444,7 +2444,6 @@
       },
       "FindingsFeed": {
         "title": "Descobertas da frota",
-        "description": "Padrões entre dispositivos que valem uma ação em vez de várias",
         "kinds": {
           "metricAnomalyPattern": "Anomalia de métrica",
           "logCorrelation": "Correlação de logs",

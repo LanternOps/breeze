@@ -301,3 +301,16 @@ describe('RunProgressPanel rendering', () => {
     }
   });
 });
+
+describe('the fix of the run', () => {
+  it.each([
+    ['command', 'restart_service', 'Restart a service'],
+    ['command', 'reboot', 'Reboot devices'],
+    ['script', null, 'Run a script'],
+    ['command', 'made_up_later', 'made_up_later'],
+  ] as const)('%s %s reads "%s"', async (actionKind, commandType, words) => {
+    getRunMock.mockResolvedValue(run('succeeded' as FleetRunStatus, { actionKind, commandType } as never));
+    render(<RunProgressPanel runId={RUN_ID} onClose={vi.fn()} />);
+    expect((await screen.findByTestId('run-progress-status')).parentElement).toHaveTextContent(words);
+  });
+});

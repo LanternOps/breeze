@@ -2444,7 +2444,6 @@
       },
       "FindingsFeed": {
         "title": "Flotten-Befunde",
-        "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
         "kinds": {
           "metricAnomalyPattern": "Metrik-Anomalie",
           "logCorrelation": "Log-Korrelation",
