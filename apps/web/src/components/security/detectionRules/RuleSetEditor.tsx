@@ -99,8 +99,9 @@ export default function RuleSetEditor({
     setEditing(false);
   };
   useEffect(() => {
-    if (editing || !formClosed.current) return;
+    const closed = formClosed.current;
     formClosed.current = false;
+    if (editing || !closed) return;
     // Not from who went on to something else while it was saved.
     if (!document.activeElement || document.activeElement === document.body) pencilRef.current?.focus();
   }, [editing]);
