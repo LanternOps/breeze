@@ -35,7 +35,7 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({
     }),
   })),
 }));
-vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: () => undefined,
   fetchWithAuth: fetchWithAuthMock,
 }));
 
