@@ -1019,6 +1019,7 @@
       "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
       "containsCurrentPage": "Geçerli sayfayı içerir",
       "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "apiUnavailable": "API kullanılamıyor",
       "approvalsUnknown": "Onaylar kontrol edilemedi",
       "alertsUnknown": "Uyarılar kontrol edilemedi",
       "ticketsUnknown": "Biletler kontrol edilemedi"

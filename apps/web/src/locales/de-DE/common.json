@@ -1019,6 +1019,7 @@
       "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
       "containsCurrentPage": "Enthält die aktuelle Seite",
       "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
+      "apiUnavailable": "API nicht erreichbar",
       "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden",
       "alertsUnknown": "Warnungen konnten nicht geprüft werden",
       "ticketsUnknown": "Tickets konnten nicht geprüft werden"

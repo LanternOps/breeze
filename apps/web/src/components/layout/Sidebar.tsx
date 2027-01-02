@@ -1807,7 +1807,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                 {' · '}API <VersionSpan version={apiVersion} latest={latestVersion} component="API" />
               </>
             )}
-            {apiVersion === 'unavailable' && ' · API unavailable'}
+            {apiVersion === 'unavailable' && ` · ${t('layout.sidebar.apiUnavailable')}`}
           </p>
           <button
             type="button"
