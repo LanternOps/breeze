@@ -670,6 +670,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // noVNC draws on, and listens to, its own canvas.
     else focusKeyboardTarget(vncContainerRef.current?.querySelector('canvas'));
   }, [status, credentialsPrompt, endQuestion, focusKeyboardTarget]);
+  // WebRTC and WebSocket take the keyboard when they connect; noVNC waits for a click.
+  useEffect(() => {
+    if (transport !== 'vnc' || status !== 'connected') return;
+    if (!document.activeElement || document.activeElement === document.body) returnFocusToRemote();
+  }, [transport, status, returnFocusToRemote]);
 
   // One per viewer window; its state is reset on blur and on mode changes.
   const [composition] = useState(() => new CompositionCapture({
@@ -4280,7 +4285,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           </StateCard>
         )}
         {status === 'reconnecting' && (
-          <StateCard label={strings.stateReconnecting} leavesFocus className="bg-gray-900/60 backdrop-blur-[2px]">
+          <StateCard label={strings.stateReconnecting} leavesFocus={wasConnectedRef.current} className="bg-gray-900/60 backdrop-blur-[2px]">
             <div className="text-center bg-gray-900/80 rounded-xl px-8 py-6 shadow-2xl border border-retry/50">
               <div className="animate-spin w-8 h-8 border-2 border-retry border-t-transparent rounded-full mx-auto mb-4" />
               <p className="text-gray-200 font-medium mb-1">{strings.reconnecting}</p>

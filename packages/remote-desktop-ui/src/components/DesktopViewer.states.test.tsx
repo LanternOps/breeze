@@ -332,6 +332,22 @@ describe('keys typed for the remote while the line goes', () => {
     expect(document.activeElement).not.toBe(more);
   });
 
+  it('"Cancel" can be reached by the keyboard after "Retry", when there is no picture to keep the focus', async () => {
+    const s = await open();
+    s.video().focus();
+    mocks.connectWebRTC.mockRejectedValue(new AgentSessionError('No screen to show.'));
+    await lose(s.peer);
+    await advance(1_000);
+    mocks.connectWebRTC.mockImplementation(() => new Promise(() => {}));
+    await click(screen.getByText(en.retry));
+    expect(screen.getByText(en.reconnecting)).toBeTruthy();
+    await typeKeys(...SIGN_IN_KEYS);
+    nothingPressed(s);
+    await advance(2_000);
+    await typeKeys('Tab');
+    expect(document.activeElement).toBe(screen.getByText(en.cancel));
+  });
+
   it('press nothing on the card of a session that has ended; after a pause its button can be reached', async () => {
     const s = await open();
     s.video().focus();
