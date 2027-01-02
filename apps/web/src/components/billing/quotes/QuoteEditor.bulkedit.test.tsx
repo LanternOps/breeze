@@ -334,6 +334,8 @@ describe('QuoteEditor — on a touch screen', () => {
     const tools = screen.getByTestId('quote-block-actions-blk-1').parentElement;
     expect(tools).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
     expect(screen.getByTestId('quote-insert-section-0')).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    // Pulled into the gap as with a mouse, the section below would cover half of it.
+    expect(screen.getByTestId('quote-insert-section-0').parentElement).toHaveClass('-my-2', '[@media(hover:none)]:my-0');
   });
 
   it.each(['quote-line-select-line-1', 'quote-block-select-all-blk-1'])('always shows the tick box %s', async (id) => {

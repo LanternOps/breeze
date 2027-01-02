@@ -3481,7 +3481,9 @@ function InsertGap({ index, active, onToggle, label, dropActive, onDragOver, onD
     <div
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group/gap relative -my-2 flex h-5 items-center justify-center rounded ${dropActive ? 'bg-primary/15' : ''}`}
+      // Shown for good on a touch screen, the button needs a line of its own:
+      // pulled into the gap, the section below covers its lower half.
+      className={`group/gap relative -my-2 flex h-5 items-center justify-center rounded [@media(hover:none)]:my-0 [@media(hover:none)]:h-6 ${dropActive ? 'bg-primary/15' : ''}`}
     >
       <button
         type="button"
