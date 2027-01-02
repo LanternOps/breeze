@@ -8,7 +8,7 @@ import type { EditorProps } from '@monaco-editor/react';
 import { SCRIPT_BUILTIN_PARAMETER_KEYS, SCRIPT_PARAMETER_SOURCES, scriptSecretEnvName } from '@breeze/shared';
 import ScriptAiPanel from './ScriptAiPanel';
 import ScriptTestRunner from './ScriptTestRunner';
-import { usePermissionsUnread, useRightsReadAgain } from './useScriptLock';
+import { usePermissionsUnread } from './useScriptLock';
 import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
@@ -540,8 +540,6 @@ export default function ScriptForm({
   const rightsUnread = usePermissionsUnread(permissions === undefined);
   // Without the right the request is always refused. When the rights could not be read, the API decides.
   const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
-  // For a locked script the page has asked already.
-  useRightsReadAgain(mayReadVariables === false && writable);
   const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),

@@ -62,7 +62,8 @@ export function useScriptLock(script: Owner | null): ScriptLock | null | undefin
     if (permissions !== undefined && !can('scripts', 'write')) return 'noWrite';
     return script ? ownerLock(script) : null;
   })();
-  useRightsReadAgain(lock === 'noWrite' || lock === 'partnerWide');
+  // The form needs the variables too, also of a script that no right opens.
+  useRightsReadAgain(lock === 'noWrite' || lock === 'partnerWide' || (permissions !== undefined && !can('variables', 'read')));
   return lock;
 }
 

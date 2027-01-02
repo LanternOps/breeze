@@ -243,7 +243,11 @@ describe('a right given after the person signed in', () => {
     expect(readAccount).toHaveBeenCalledTimes(1);
   });
 
-  it('to read the variables: the account is read again, and only then they are asked for', async () => {
+  it.each([
+    ['a script of one organization', {}],
+    ['a built-in script, which no right opens', { orgId: null, partnerId: null, isSystem: true }],
+  ])('to read the variables: the account is read again, and only then they are asked for (%s)', async (_what, owner) => {
+    script = { ...stored, ...owner };
     const asked = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/tenant-variables')).length;
     signIn([...TECHNICIAN, grant('write')]);
     let answer = () => {};
