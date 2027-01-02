@@ -25,6 +25,7 @@ const trust = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api/trustPageAccess', () => trust);
 
+import { showToast } from './Toast';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
 import EdrActionButtons from '../devices/EdrActionButtons';
 import AgentCircuitNotice from '../settings/aiAgents/AgentCircuitNotice';
@@ -110,6 +111,35 @@ describe('a question with a text field asks before the text is lost', () => {
     await accept(asked, { success: true, data: [] });
   });
 
+  // The window stays while the outcome may still be changed, and what stands behind it is read again.
+  const edr = async (body: unknown, status: number) => {
+    const onActionTaken = vi.fn();
+    render(<EdrActionButtons deviceName="host-01" onActionTaken={onActionTaken}
+      endpoint={{ id: 'ep-1', provider: 'bitdefender', actions: [{ action: 'isolate', available: true, reason: null }] } as never} />);
+    await press('edr-action-isolate');
+    type('edr-action-reason', 'Ransomware');
+    await act(async () => { fireEvent.click(screen.getByTestId('edr-action-confirm')); });
+    await act(async () => answer(res(body, status)));
+    return onActionTaken;
+  };
+  it.each(['action_in_progress', 'action_recently_requested'])('goes when the isolation is there already: %s', async (code) => {
+    const onActionTaken = await edr({ error: 'busy', code, data: [] }, 409);
+    expect(onActionTaken).toHaveBeenCalledTimes(1);
+    expect(field('edr-action-reason')).toBeNull();
+    expect(pageAsks()).toBe(false);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+  it('stays when nobody knows whether the isolation was requested, and the device behind it is read again', async () => {
+    const onActionTaken = await edr({ error: 'no' }, 502);
+    expect(field('edr-action-reason')).toHaveValue('Ransomware');
+    expect(onActionTaken).toHaveBeenCalledTimes(1);
+  });
+  it('stays after a plain refusal and reads nothing', async () => {
+    const onActionTaken = await edr({ error: 'no' }, 403);
+    expect(field('edr-action-reason')).toHaveValue('Ransomware');
+    expect(onActionTaken).not.toHaveBeenCalled();
+  });
+
   it('the reason for the reset of a circuit', async () => {
     const circuit = { orgId: 'org-1', orgName: 'Acme', openedAt: null, openedReason: null, consecutiveFailures: 3 };
     render(<AgentCircuitNotice agentId="a1" agentName="Patch agent" openCircuits={[circuit as never]} selectedOrgId={null} onUnauthorized={() => {}} onReset={() => {}} />);
@@ -118,14 +148,35 @@ describe('a question with a text field asks before the text is lost', () => {
     await accept(asked, { success: true });
   });
 
-  it('the reason for taking a grant away', async () => {
-    const KEY = 'manage_devices:restart_device';
+  const KEY = 'manage_devices:restart_device';
+  const showGrant = () => {
     const seen = { executed: 4, verified: 2, sweepVerified: 1, sweepExecuted: 1, failed: 3, recurred: 7, firstVerifiedAt: null };
     reads.mockImplementation((url) => (url.startsWith('/ai/agents/graduation') ? {
       version: 1, agentId: 'a1', ownerScope: 'organization', actOpReliability: [], promoteThreshold: 20, policyDecideEnabled: true,
       rows: [{ opKey: KEY, namespace: 'policy_key', state: 'promoted', window: seen, blockedReason: null, promotedAt: null, demotedAt: null, demoteReason: null }],
     } : { data: [] }));
     render(<AiAgentGraduationPanel orgId="org-1" kind="patch" isPartnerScope={false} />);
+  };
+  const grantReads = () => auth.fetchWithAuth.mock.calls.filter(([url, init]) => url.startsWith('/ai/agents/graduation?') && !init).length;
+  it.each([
+    ['already_revoked', 409, true], ['already_demoted', 409, true], ['no_promoted_grant', 404, true],
+    ['ambiguous_op_key', 409, false], ['broken', 500, false],
+  ])('the question about a grant after %s', async (error, status, goes) => {
+    showGrant();
+    await press(`ai-agent-graduation-revoke-${KEY}`);
+    type('ai-agent-graduation-revoke-reason', 'The customer asked for it');
+    const before = grantReads();
+    await act(async () => { fireEvent.click(screen.getByTestId('ai-agent-graduation-revoke-confirm')); });
+    await act(async () => answer(res({ error }, status)));
+    if (goes) expect(field('ai-agent-graduation-revoke-reason')).toBeNull();
+    else expect(field('ai-agent-graduation-revoke-reason')).toHaveValue('The customer asked for it');
+    expect(pageAsks()).toBe(!goes);
+    // "broken" may have happened all the same.
+    expect(grantReads() - before).toBe(error === 'ambiguous_op_key' ? 0 : 1);
+    reads.mockImplementation(() => ({ data: [] }));
+  });
+  it('the reason for taking a grant away', async () => {
+    showGrant();
     const asked = { openIt: () => press(`ai-agent-graduation-revoke-${KEY}`), field: 'ai-agent-graduation-revoke-reason', confirm: 'ai-agent-graduation-revoke-confirm' };
     await expectAsksItself(asked, 'The customer asked for it');
     await accept(asked, { revoked: true, orgAgentId: 'a1', state: 'demoted' });

@@ -42,7 +42,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from './useDiscardGuard';
 import { EmptyState } from '../shared/EmptyState';
 import { badgeClass, graduationTone } from '../aiAgents/statusBadge';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -74,6 +74,9 @@ const REVOKE_ERROR_COPY: Record<string, ((t: (key: string) => string) => string)
   already_revoked: (t) => t('aiAgentsPage.graduation.errors.alreadyRevoked'),
   ambiguous_op_key: (t) => t('aiAgentsPage.graduation.errors.ambiguousOpKey'),
 };
+
+/** The refusals after which the row on screen is old: there is no grant any more. */
+const NOTHING_LEFT_TO_REVOKE = new Set(['no_promoted_grant', 'already_demoted', 'already_revoked']);
 
 interface Props {
   /** The org whose evidence to read; null asks for the partner-wide grouping. */
@@ -303,7 +306,8 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
     const target = pendingRevoke;
     const reason = revokeReason.trim();
     setRevoking(true);
-    let revoked = false;
+    let settled = true;
+    let readAgain = true;
     try {
       await runAction({
         // Inline thunk: the no-silent-mutations guard is a lexical AST check,
@@ -322,22 +326,23 @@ export default function AiAgentGraduationPanel({ orgId, kind, isPartnerScope }: 
         friendly: (code) => REVOKE_ERROR_COPY[code]?.(t),
         onUnauthorized: UNAUTHORIZED,
       });
-      revoked = true;
     } catch (err) {
-      // The row survives a failure on purpose: every refusal means nothing
-      // was revoked, so the grant is still live and still revocable.
+      // The grant is gone already, or it is still live and still revocable.
+      settled = err instanceof ActionError && NOTHING_LEFT_TO_REVOKE.has((err.body as { error?: string } | null | undefined)?.error ?? '');
+      readAgain = settled || mayHaveHappened(err);
       handleActionError(err, t('aiAgentsPage.graduation.errors.revoke'));
     } finally {
       setRevoking(false);
     }
-    // After a refusal the question stays, with the reason.
-    if (!revoked) return;
-    setPendingRevoke(null);
-    setRevokeReason('');
+    // After any other refusal the question stays, with the reason.
+    if (settled) {
+      setPendingRevoke(null);
+      setRevokeReason('');
+    }
     // Outside the try: the reload re-reads the ledger so the row's state pill
     // and its new demotion cause come from the server, never from an
     // optimistic guess about what the executor wrote.
-    setReloadToken((token) => token + 1);
+    if (readAgain) setReloadToken((token) => token + 1);
   }, [kind, pendingRevoke, revokeReason, revoking, t]);
 
   /** Machine token → sentence. `operator` is the one with no evidence behind
