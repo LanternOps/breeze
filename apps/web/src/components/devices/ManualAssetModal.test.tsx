@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import ManualAssetModal from './ManualAssetModal';
 import type { Device } from './deviceTypes';
@@ -251,5 +252,77 @@ describe('ManualAssetModal — contacts load only when open', () => {
     rerender(element(true));
     await waitFor(() => expect(contactCalls()).toHaveLength(1));
     expect(String(contactCalls()[0]![0])).toBe(`/orgs/organizations/${ORG_ID}/contacts?limit=200`);
+  });
+});
+
+describe('ManualAssetModal asks before it closes', () => {
+  const window = (named: string, onClose: unknown) => ({ named, onClose: onClose as Mock, cancel: () => screen.getByRole('button', { name: 'Cancel' }) });
+  const type = (field: string, value: string) => fireEvent.change(screen.getByTestId(`manual-asset-${field}`), { target: { value } });
+  const answerLink = (link: () => Response | Promise<Response>) => fetchMock.mockImplementation(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/link')) return link();
+    if (String(input) !== '/devices/query') return jsonResponse({ data: [] });
+    return jsonResponse({ data: [{ rowId: 'agent:a-1', id: 'a-1', class: 'agent', hostname: 'near' }], pagination: { page: 1, pageSize: 25, total: 1 } });
+  });
+  const link = async () => {
+    await within(screen.getByTestId('manual-asset-link-device-select')).findByRole('option', { name: 'near' });
+    type('link-device-select', 'a-1');
+    fireEvent.click(screen.getByTestId('manual-asset-link-device-button'));
+  };
+
+  it('with something typed; the only site and a search for a contact do not count', async () => {
+    const { onClose } = renderModal();
+    const w = window('Add manual asset', onClose);
+    expect(screen.getByTestId('manual-asset-site')).toHaveValue(SITE_ID);
+    type('contact-search', 'dan');
+    fireEvent.keyDown(screen.getByTestId('manual-asset-contact-search'), { key: 'Tab' });
+    expectClosesFreely(w);
+    type('notes', 'In the cellar');
+    await expectAsks(w);
+  });
+
+  it('with a changed asset, and not with an unchanged one', async () => {
+    const { onClose } = renderModal({ existing: EXISTING });
+    const w = window('Edit manual asset', onClose);
+    expectClosesFreely(w);
+    type('location', 'Closet C');
+    await expectAsks(w);
+    type('location', 'Closet B');
+    expectClosesFreely(w);
+  });
+
+  it('stays while it saves, keeps the text after a refusal, and closes without a question after the save', async () => {
+    const { onClose } = renderModal({ existing: EXISTING });
+    const w = window('Edit manual asset', onClose);
+    type('location', 'Closet C');
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'No' }, false));
+    fireEvent.click(screen.getByTestId('manual-asset-submit'));
+    expectStays(w);
+    await waitFor(() => expect(screen.getByTestId('manual-asset-submit')).not.toHaveAttribute('aria-disabled'));
+    expect(screen.getByTestId('manual-asset-location')).toHaveValue('Closet C');
+    fireEvent.click(screen.getByTestId('manual-asset-submit'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(pageAsks()).toBe(false);
+  });
+
+  it('a link closes it, and asks first for what was typed below, also while the link was made', async () => {
+    let answer = (_: Response) => {};
+    answerLink(() => new Promise((resolve) => { answer = resolve; }));
+    const { onClose, onSaved } = renderModal({ existing: EXISTING });
+    await link();
+    type('location', 'Closet C');
+    await act(async () => answer(jsonResponse({ success: true })));
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a link closes it at once when nothing was typed', async () => {
+    answerLink(() => jsonResponse({ success: true }));
+    const { onClose } = renderModal({ existing: EXISTING });
+    await link();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
   });
 });

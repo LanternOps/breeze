@@ -1,3 +1,4 @@
+import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1498,5 +1499,55 @@ describe('ScriptPickerModal: a default that is not among the options', () => {
     expect([...field.options].map((option) => option.value)).toEqual(['', 'safe', 'fast']);
     fireEvent.click(screen.getByText('Run Script'));
     expect(onSelect.mock.calls[1]![2]).toEqual({ mode: 'safe' });
+  });
+});
+
+describe('ScriptPickerModal asks before it closes', () => {
+  const schedule = { blockFor: () => null, onSchedule: vi.fn(), busy: false, message: null };
+  const props = { isOpen: true, onSelect: vi.fn(), deviceHostname: 'ws', deviceOs: 'linux' as const };
+  const setUp = async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse(SCRIPTS_DATA));
+    const onClose = vi.fn();
+    const { rerender } = render(<ScriptPickerModal {...props} schedule={schedule} onClose={onClose} />);
+    fireEvent.click((await screen.findByText('With Params')).closest('button')!);
+    await screen.findByText('Configure Parameters');
+    return {
+      window: { named: 'Select Script', onClose, cancel: () => screen.getByRole('button', { name: 'Cancel' }) },
+      again: (over: object) => rerender(<ScriptPickerModal {...props} schedule={{ ...schedule, ...over }} onClose={onClose} />),
+    };
+  };
+  const message = () => screen.getByLabelText(/message/i);
+
+  it('with a typed value, and not with the values of the script', async () => {
+    const { window } = await setUp();
+    expectClosesFreely(window);
+    fireEvent.change(message(), { target: { value: 'hello' } });
+    await expectAsks(window);
+    fireEvent.change(message(), { target: { value: '' } });
+    expectClosesFreely(window);
+  });
+
+  it('a run closes it without a question', async () => {
+    const { window } = await setUp();
+    fireEvent.change(message(), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByText('Run Script', { selector: 'button' }));
+    expect(window.onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('Schedule… goes to the flow without a question, and the window asks again when it did not go', async () => {
+    const { window, again } = await setUp();
+    fireEvent.change(message(), { target: { value: 'hello' } });
+    expect(pageAsks()).toBe(true);
+    schedule.onSchedule.mockImplementationOnce(() => { expect(pageAsks()).toBe(false); });
+    fireEvent.click(screen.getByTestId('script-picker-schedule'));
+    expect(schedule.onSchedule).toHaveBeenCalledTimes(1);
+    again({ busy: true });
+    expect(pageAsks()).toBe(false);
+    expectStays(window);
+    again({ busy: false, message: 'Try again.' });
+    expect(message()).toHaveValue('hello');
+    await expectAsks(window);
   });
 });

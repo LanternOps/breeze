@@ -288,6 +288,7 @@ describe('HeldVersionsTab', () => {
     fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
     fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('hold-version-package')).toBeNull());
     fireEvent.click(screen.getByTestId('held-versions-hold-button'));
     expect((screen.getByTestId('hold-version-package') as HTMLInputElement).value).toBe('');

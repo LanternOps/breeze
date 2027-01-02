@@ -20,25 +20,17 @@ const SEARCH = 'the only text field is a search field';
 /** Paths under `components/`. */
 const NO_HOOK: Record<string, string> = {
   // In work, in a change of their own.
-  'devices/AddDeviceModal.tsx': IN_WORK,
-  'devices/DeviceCompare.tsx': IN_WORK,
   'devices/DeviceVulnerabilitiesTab.tsx': IN_WORK,
-  'devices/LinkGroupAddMemberDialog.tsx': IN_WORK,
-  'devices/ManualAssetModal.tsx': IN_WORK,
   'devices/MoveDeviceOrgDialog.tsx': IN_WORK,
-  'devices/ScriptPickerModal.tsx': IN_WORK,
-  'pam/PamRespondModal.tsx': IN_WORK,
-  'pam/PamRevokeModal.tsx': IN_WORK,
   'pam/PamRuleModal.tsx': IN_WORK,
-  'pam/PamSignerGroupsTab.tsx': IN_WORK,
-  'patches/HoldVersionDialog.tsx': IN_WORK,
-  'patches/PatchApprovalModal.tsx': IN_WORK,
   'remote/EventViewer.tsx': IN_WORK,
-  'remote/NewFolderDialog.tsx': IN_WORK,
   'vulnerabilities/VulnBulkActionModal.tsx': IN_WORK,
 
   // Nothing that a person would have to write again.
   'configurationPolicies/featureTabs/RemediationScriptPicker.tsx': SEARCH,
+  'devices/LinkGroupAddMemberDialog.tsx': SEARCH,
+  'devices/DeviceCompare.tsx': 'the only text field shows a link to copy',
+  'devices/AddDeviceModal.tsx': 'the only text field shows a link to copy; the rest are choices and a number of devices',
   'layout/CommandPalette.tsx': SEARCH,
   'scripts/ScriptsPage.tsx': SEARCH,
   'software/titles/AddToPolicyDialog.tsx': SEARCH,

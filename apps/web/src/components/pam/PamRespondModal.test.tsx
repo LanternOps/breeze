@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElevationRequest } from './types';
 
@@ -915,5 +916,60 @@ describe('PamRespondModal shows what a remediation approval covers', () => {
       />,
     );
     expect(screen.queryByTestId('pam-remediation-approval-stale')).toBeNull();
+  });
+});
+
+describe('PamRespondModal asks before it closes', () => {
+  const window = (onClose = vi.fn()) => ({ named: 'Respond to elevation request', onClose, cancel: () => screen.getByTestId('pam-respond-cancel') });
+  const reason = () => screen.getByTestId('pam-respond-reason');
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getApprovalAssertionMock.mockResolvedValue(proofFixture);
+  });
+
+  it('with a typed reason or another duration, and not without', async () => {
+    const w = window();
+    render(<PamRespondModal request={requestFixture()} onClose={w.onClose} onActioned={() => {}} />);
+    fireEvent.click(screen.getByTestId('pam-respond-deny-toggle'));
+    fireEvent.click(screen.getByTestId('pam-respond-approve-toggle'));
+    expectClosesFreely(w);
+    fireEvent.change(screen.getByTestId('pam-respond-duration'), { target: { value: '45' } });
+    await expectAsks(w);
+    fireEvent.change(screen.getByTestId('pam-respond-duration'), { target: { value: '15' } });
+    expectClosesFreely(w);
+    fireEvent.change(reason(), { target: { value: 'Checked by phone' } });
+    await expectAsks(w);
+  });
+
+  it('asks before the rule form takes its place', async () => {
+    const onCreateRule = vi.fn();
+    render(<PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} onCreateRule={onCreateRule} />);
+    fireEvent.change(reason(), { target: { value: 'Checked by phone' } });
+    fireEvent.click(screen.getByTestId('pam-respond-create-rule'));
+    expect(onCreateRule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onCreateRule).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while it is sent, keeps the reason after a refusal, and asks nothing once the request is settled', async () => {
+    const w = window();
+    const onActioned = vi.fn();
+    let answer = (_: Response) => {};
+    fetchWithAuthMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<PamRespondModal request={requestFixture()} onClose={w.onClose} onActioned={onActioned} />);
+    fireEvent.change(reason(), { target: { value: 'Checked by phone' } });
+    fireEvent.click(screen.getByTestId('pam-respond-submit'));
+    expectStays(w);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    await act(async () => answer(makeJsonResponse({ error: 'No' }, false)));
+    expect(reason()).toHaveValue('Checked by phone');
+    await expectAsks(w);
+
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ success: true, status: 'denied', enforcementStatus: 'refused', reason: 'unsigned' }));
+    fireEvent.click(screen.getByTestId('pam-respond-submit'));
+    await waitFor(() => expect(w.cancel()).toHaveTextContent('Close'));
+    expect(pageAsks()).toBe(false);
+    fireEvent.click(w.cancel());
+    expect(onActioned).toHaveBeenCalledTimes(1);
   });
 });

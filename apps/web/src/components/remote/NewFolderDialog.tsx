@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FolderPlus, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { validateFolderName } from './filePathUtils';
 import '@/lib/i18n';
 
@@ -40,14 +41,15 @@ export default function NewFolderDialog({
     if (canSubmit) onSubmit(trimmed);
   };
 
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && trimmed !== '', busy, onClose });
+
   const title = t('fileManager.newFolder.title');
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={requestClose}
       title={title}
       maxWidth="md"
       className="p-6"
@@ -92,7 +94,7 @@ export default function NewFolderDialog({
         <div className="mt-5 flex items-center justify-end gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={busy}
             className="rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
           >
@@ -110,5 +112,7 @@ export default function NewFolderDialog({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
