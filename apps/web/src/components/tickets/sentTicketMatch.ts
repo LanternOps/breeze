@@ -1,5 +1,9 @@
 import { renderFormResponses, type TicketFormField } from '@breeze/shared';
+import { holds } from '../../lib/findMade';
 import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
+
+/** The requester as it is sent: a contact, a login, or a name and an address. Empty: the server takes the person who sends it. */
+export interface SentRequester { requesterContactId?: string; submittedBy?: string; submitterName?: string; submitterEmail?: string }
 
 export interface SentTicket {
   orgId: string;
@@ -7,6 +11,10 @@ export interface SentTicket {
   subject: string;
   description: string;
   form?: { name: string; fields: TicketFormField[]; responses: Record<string, unknown> };
+  deviceId?: string;
+  requester: SentRequester;
+  /** Who sends it. Undefined: not known here. */
+  ownName?: string | null;
   pressedAt: number;
 }
 
@@ -31,20 +39,40 @@ function fits(sent: SentTicket, stored: string | null | undefined): 'made' | 'ma
   return all.length === start.length + end.length && sent.subject ? 'made' : 'maybe';
 }
 
+/** The stored ticket has the device and the requester that were sent. Not so, it can be the one of a colleague, or it was changed since. */
+function hasSameDetails({ deviceId, requester, ownName }: SentTicket, stored: object): boolean {
+  const { requesterContactId, submittedBy, submitterName, submitterEmail } = requester;
+  const manual = submitterName !== undefined || submitterEmail !== undefined;
+  return holds(stored, {
+    deviceId: deviceId ?? null,
+    submittedBy: submittedBy ?? null,
+    ...(requesterContactId ? { requesterContactId }
+      // The server adds the contact of a login by itself, and the contact that a typed person was saved as.
+      : submittedBy ? {}
+        : manual ? { submitterEmail: submitterEmail ?? null, ...(submitterName !== undefined ? { submitterName } : {}) }
+          : { requesterContactId: null, submitterEmail: null, ...(ownName !== undefined ? { submitterName: ownName } : {}) }),
+  });
+}
+
+/** What this tab has made already: none of them is the one whose answer was lost. */
+const madeHere = new Set<string>();
+export const noteMadeTicket = (id: string): void => { madeHere.add(id); };
+export const forgetMadeTickets = (): void => madeHere.clear();
+
 /** More tickets than this were not made in one organization since the press. */
 const MAX_READS = 10;
 
 /** Looks for a ticket whose answer was lost: first in the list, then in the tickets that can be it. */
 export async function findSentTicket(sent: SentTicket): Promise<TicketMatch> {
   const list: ServerRead<ListedTicket[]> = await readForCheck(`/tickets?orgId=${encodeURIComponent(sent.orgId)}&sort=newest&limit=100`);
-  const candidates = list.data.filter((row) => row.orgId === sent.orgId && row.source === 'manual' && list.since(row.createdAt, sent.pressedAt)
+  const candidates = list.data.filter((row) => !madeHere.has(row.id) && row.orgId === sent.orgId && row.source === 'manual' && list.since(row.createdAt, sent.pressedAt)
     && (!sent.subject || row.subject.trim() === sent.subject)).slice(0, MAX_READS);
   let maybe: ListedTicket | undefined;
   for (const row of candidates) {
     const { data } = await readForCheck<{ description?: string | null }>(`/tickets/${row.id}`);
     const fit = fits(sent, data.description);
-    if (fit === 'made') return { made: row };
-    if (fit === 'maybe') maybe ??= row;
+    if (fit === 'made' && hasSameDetails(sent, data)) return { made: row };
+    if (fit) maybe ??= row;
   }
   return { maybe };
 }

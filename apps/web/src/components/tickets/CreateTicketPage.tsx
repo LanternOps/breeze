@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
@@ -10,7 +10,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/watchOutcome';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { useFieldsLock } from '../../hooks/useFieldsLock';
-import { findSentTicket } from './sentTicketMatch';
+import { findSentTicket, noteMadeTicket, type SentRequester } from './sentTicketMatch';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
@@ -115,6 +115,7 @@ export default function CreateTicketPage() {
   const [saving, setSaving] = useState(false);
   // From the press until a refusal: a created ticket is never sent again, also while the next page loads.
   const sent = useRef(false);
+  const ownName = useAuthStore((state) => state.user?.name);
   const [loadError, setLoadError] = useState(false);
   const [deviceSearch, setDeviceSearch] = useState('');
   // The organization that waits for the answer to the question about what it clears.
@@ -332,6 +333,7 @@ export default function CreateTicketPage() {
     setNotFound(null);
     const open = (made: CreatedTicket) => {
       ticketCreated = true;
+      noteMadeTicket(made.id);
       // The ticket is saved: the way to it must not ask about unsaved work.
       flushSync(() => setCreated(true));
       const ticket = `/tickets#${made.internalNumber ?? made.id}`;
@@ -340,8 +342,16 @@ export default function CreateTicketPage() {
         void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: orgs.find((o) => o.id === orgId)?.name ?? '' }), ticket);
       } else void navigateTo(ticket);
     };
+    // A selected contact or login, or a free-text name and email. Left blank, the API
+    // defaults the requester to the creating staff member (legacy behaviour).
+    const contactId = requesters.find((option) => option.id === requesterId)?.contactId;
+    const isManual = requesterId === MANUAL_REQUESTER;
+    const requester: SentRequester = {
+      ...(contactId ? { requesterContactId: contactId } : requesterId && !isManual ? { submittedBy: requesterId } : {}),
+      ...(isManual && requesterName.trim() ? { submitterName: requesterName.trim() } : {}),
+      ...(isManual && requesterEmail.trim() ? { submitterEmail: requesterEmail.trim() } : {}),
+    };
     try {
-      const pickedRequester = requesters.find((option) => option.id === requesterId);
       const result = await runAction<{ data: CreatedTicket; requesterContactLinked?: boolean }>({
         request: outcome.sent(() => fetchWithAuth('/tickets', {
           method: 'POST',
@@ -350,16 +360,8 @@ export default function CreateTicketPage() {
             ...ticketDraftBody({ subject, description, categoryId, priority: priorityTouched ? priority : undefined }),
             deviceId: deviceId || undefined,
             ticketType,
-            // Requester: a selected contact/login or a free-text name/email. Omit
-            // everything when left blank — the API then defaults the requester to
-            // the creating staff member (legacy behaviour).
-            ...(pickedRequester?.contactId ? { requesterContactId: pickedRequester.contactId }
-              : requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
-            ...(requesterId === MANUAL_REQUESTER && requesterName.trim() ? { submitterName: requesterName.trim() } : {}),
-            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? {
-              submitterEmail: requesterEmail.trim(),
-              ...(saveRequesterContact ? { saveRequesterContact: true } : {}),
-            } : {}),
+            ...requester,
+            ...(requester.submitterEmail && saveRequesterContact ? { saveRequesterContact: true } : {}),
             ...(selectedForm ? { formId: selectedForm.id, formResponses: responses } : {})
           })
         })),
@@ -379,6 +381,7 @@ export default function CreateTicketPage() {
       // No answer came: the list says whether the ticket was made.
       const sentTicket = {
         orgId, subject: subject.trim().slice(0, SUBJECT_MAX), description, pressedAt,
+        deviceId: deviceId || undefined, requester, ownName,
         ...(selectedForm ? { form: { name: selectedForm.name, fields: selectedForm.fields, responses: responses ?? {} } } : {}),
       };
       const answer = await checkOutcome(() => findSentTicket(sentTicket), (found) => !!(found.made || found.maybe));
@@ -396,7 +399,7 @@ export default function CreateTicketPage() {
       sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [canSubmit, checkOutcome, holdFocus, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
+  }, [canSubmit, checkOutcome, holdFocus, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, ownName, orgScope.scope, orgScope.orgId, orgs, t]);
 
   if (loadError) {
     return (

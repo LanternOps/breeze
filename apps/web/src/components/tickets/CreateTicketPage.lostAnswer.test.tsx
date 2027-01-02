@@ -1,10 +1,10 @@
 // #14905: "Create ticket" whose answer was lost.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(), fetchAndApplyPreferences: vi.fn(async () => {}), registerOrgIdProvider: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', permissions: [] } }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', name: 'Me', permissions: [] } }),
 }));
 vi.mock('../../hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-a', org: null, error: null }),
@@ -17,6 +17,7 @@ vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p-1' }), loginPathWithNext: () => '/login',
 }));
 import CreateTicketPage from './CreateTicketPage';
+import { forgetMadeTickets } from './sentTicketMatch';
 import { fetchWithAuth } from '../../stores/auth';
 import { secondLook } from '../../lib/outcomeCheck';
 
@@ -30,6 +31,8 @@ const list = (...rows: unknown[]) => async () => json({ data: rows });
 let post: () => Promise<Response>;
 /** What a found ticket has as its description. */
 let stored: string | null;
+/** What else the found ticket has: made by this person, who chose nothing. */
+let details: Record<string, unknown>;
 let fields: unknown[];
 let read: () => Promise<Response>;
 const LIST = '/tickets?orgId=org-a&sort=newest&limit=100';
@@ -43,13 +46,16 @@ beforeEach(() => {
   post = lost;
   read = list();
   stored = null;
+  forgetMadeTickets();
+  details = { deviceId: null, submittedBy: null, requesterContactId: null, submitterName: 'Me', submitterEmail: null };
   fields = [];
   vi.mocked(fetchWithAuth).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === '/tickets' && init?.method === 'POST') return post();
     if (url === LIST) return read();
-    if (url === '/tickets/tk-9') return json({ data: { ...row(), description: stored } });
+    if (url === '/tickets/tk-9') return json({ data: { ...row(), ...details, description: stored } });
     if (url.startsWith('/orgs/organizations?')) return json({ data: [{ id: 'org-a', name: 'Org A' }] });
+    if (url.startsWith('/tickets/requesters')) return json({ data: [{ id: 'login-1', name: 'Ann', email: 'ann@example.com' }] });
     if (url.startsWith('/ticket-forms/available')) return json({ data: [{ id: 'form-1', name: 'Onboarding', description: null, categoryId: null, fields, defaultPriority: null, titleTemplate: null }] });
     return json({ data: [] });
   });
@@ -116,6 +122,72 @@ describe('a new ticket without an answer', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
     expect(screen.getByTestId('create-ticket-description-input')).toHaveValue(typed);
+  });
+
+  it.each([
+    ['a colleague made it', { submitterName: 'Colleague' }],
+    ['it has a device and none was sent', { deviceId: 'dev-1' }],
+    ['it has a contact as its requester and none was sent', { requesterContactId: 'c-1' }],
+    ['it has a login as its requester and none was sent', { submittedBy: 'login-1' }],
+  ])('the same subject and no text, but %s: the person decides', async (_name, has) => {
+    read = list(row());
+    details = { ...details, ...has };
+    await press();
+    expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('Check whether it is yours');
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(subject()).toHaveValue('Printer');
+  });
+
+  describe('with a requester', () => {
+    const pressFor = async (fill: () => void) => {
+      read = list(row());
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Onboarding' });
+      fireEvent.change(subject(), { target: { value: 'Printer' } });
+      await screen.findByRole('option', { name: /Ann/ });
+      fill();
+      await waitFor(() => expect(button()).toBeEnabled());
+      fireEvent.click(button());
+    };
+    const choose = (value: string) => fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value } });
+    const type = (field: string, value: string) => fireEvent.change(screen.getByTestId(`create-ticket-requester-${field}-input`), { target: { value } });
+    const manual = () => {
+      choose([...(screen.getByTestId('create-ticket-requester-input') as HTMLSelectElement).options].find((o) => /manual/i.test(o.value + o.text))!.value);
+      type('name', ' Bo ');
+      type('email', 'bo@example.com');
+    };
+
+    it.each([
+      ['the login that was chosen', () => choose('login-1'), { submittedBy: 'login-1', requesterContactId: 'c-1', submitterName: 'Ann', submitterEmail: 'ann@example.com' }],
+      ['the person that was typed', manual, { submitterName: 'Bo', submitterEmail: 'bo@example.com' }],
+    ])('%s: the one', async (_name, fill, has) => {
+      details = { ...details, ...has };
+      await pressFor(fill);
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/tickets#T-9'));
+    });
+
+    it.each([
+      ['a login', () => choose('login-1')],
+      ['a typed person', manual],
+    ])('%s was sent and the ticket has nobody: the person decides', async (_name, fill) => {
+      await pressFor(fill);
+      expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('Check whether it is yours');
+      expect(navigateTo).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a ticket that this tab made just before is not the lost one', async () => {
+    post = async () => json({ data: { id: 'tk-9', internalNumber: 'T-9' } });
+    await press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1));
+    cleanup();
+    vi.mocked(showToast).mockClear();
+    post = lost;
+    read = list(row());
+    await press();
+    expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('not in the list yet');
+    expect(navigateTo).toHaveBeenCalledTimes(1);
   });
 
   it('the found ticket cannot be read: not decided, and Retry reads it again', async () => {
