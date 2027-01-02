@@ -20,7 +20,8 @@ import {
 import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
-import { findMade } from '../../lib/findMade';
+import { useAuthStore } from '../../stores/auth';
+import { findMade, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
@@ -369,7 +370,8 @@ export default function DeliverableForm({
             pressedAt,
             // The whole list: this route has no pages.
             read: () => fetcher(`/orgs/${encodeURIComponent(orgId)}/deliverables?includeInactive=true`),
-            fits: (row) => row.name === sent.name && row.contractId === sent.contractId,
+            fits: (row) => row.name === sent.name && row.contractId === sent.contractId
+              && madeBy(row, useAuthStore.getState().user?.id),
           });
           return made && (() => {
             showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });

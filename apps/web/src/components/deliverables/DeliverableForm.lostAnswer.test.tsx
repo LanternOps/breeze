@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeliverableForm from './DeliverableForm';
 import { showToast } from '../shared/Toast';
+import { useAuthStore } from '../../stores/auth';
 
 vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -68,6 +69,14 @@ describe('DeliverableForm: a save without an answer', () => {
     save();
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(posts()).toBe(1);
+  });
+
+  it('a deliverable of the same name that a colleague made at this moment is not this one', async () => {
+    useAuthStore.setState({ user: { id: 'me' } as never });
+    create = async () => { list = [made({ createdBy: 'colleague' })]; throw new TypeError('Failed to fetch'); };
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('holds the button, with the reason, until the list could be read', async () => {
