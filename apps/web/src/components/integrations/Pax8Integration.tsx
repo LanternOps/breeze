@@ -15,6 +15,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { HttpError } from "../../lib/httpError";
 import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
@@ -706,7 +707,7 @@ export default function Pax8Integration() {
         actions={
           isConfigured && lastSyncFailed ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}
               data-testid="pax8-status-sync-failed"
             >
               <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -714,14 +715,14 @@ export default function Pax8Integration() {
             </span>
           ) : isConfigured ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
               data-testid="pax8-status-connected"
             >
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
               data-testid="pax8-status-disconnected"
             >
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}

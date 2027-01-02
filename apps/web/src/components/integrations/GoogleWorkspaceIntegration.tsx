@@ -22,6 +22,7 @@ import { StateRegion } from "../shared/states/StateRegion";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgRequiredGate } from "../shared/OrgRequiredGate";
@@ -275,11 +276,11 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
               <AlertTriangle className="h-3.5 w-3.5" /> {t("googleWorkspaceIntegration.needsAttention")}
             </span>
           ) : isConnected ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )

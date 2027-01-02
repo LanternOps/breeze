@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
 import { useJwtClaims } from "../../lib/authScope";
@@ -324,11 +325,11 @@ function M365ConnectionCard({
           </p>
         </div>
         {loadError ? null : isConnected ? (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
         ) : (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
             <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
           </span>
         )}
@@ -554,7 +555,7 @@ function M365ConnectionCard({
           </div>
         </div>
 
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+        <div className={`mt-3 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
           {t("m365Integration.readsLookupGroupsSignInsNeed")}
           <span className="font-medium">User.Read.All</span>,{" "}
           <span className="font-medium">Group.Read.All</span>,{" "}

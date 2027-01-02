@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { CHIP_TONE, SEVERITY_CHIP } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
@@ -114,17 +115,10 @@ type SyncState = {
   message?: string;
 };
 
-const severityStyles: Record<string, string> = {
-  critical: "border-rose-200 bg-rose-50 text-rose-700",
-  high: "border-orange-200 bg-orange-50 text-orange-700",
-  medium: "border-amber-200 bg-amber-50 text-amber-700",
-  low: "border-slate-200 bg-slate-50 text-slate-600",
-};
-
 function SeverityBadge({ severity }: { severity: string | null }) {
   const { t } = useTranslation("integrations");
   const label = severity || "unknown";
-  const style = severityStyles[label.toLowerCase()] ?? severityStyles.low;
+  const style = SEVERITY_CHIP[label.toLowerCase() as keyof typeof SEVERITY_CHIP] ?? CHIP_TONE.neutral;
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs capitalize ${style}`}
@@ -187,7 +181,7 @@ function syncStatusBadge(
 ) {
   if (!integration) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
         <Unplug className="h-3.5 w-3.5" />{" "}
         {t("connectionCard.notConnected")}
       </span>
@@ -195,14 +189,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "success") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
       </span>
     );
   }
   if (integration.lastSyncStatus === "running") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />{" "}
         {t("huntressIntegration.syncing")}
       </span>
@@ -210,14 +204,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "error") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
         <AlertTriangle className="h-3.5 w-3.5" />{" "}
         {t("huntressIntegration.error")}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
       <Activity className="h-3.5 w-3.5" /> {t("common:states.pending")}
     </span>
   );
@@ -854,7 +848,7 @@ export default function HuntressIntegration() {
         </div>
       )}
       {!isPartnerAdmin && !mappedForOrg && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className={`rounded-md border p-4 text-sm ${CHIP_TONE.warning}`}>
           {t("huntressIntegration.thisBreezeOrganizationIsNotMappedToA")}
         </div>
       )}
@@ -988,7 +982,7 @@ export default function HuntressIntegration() {
                 </button>
               </div>
               {generatedSecretNotice && (
-                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                <div className={`mt-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
                   <p className="font-medium">
                     {t(
                       "huntressIntegration.copyThisWebhookSecretNowThenClickUpdate",
@@ -1121,7 +1115,7 @@ export default function HuntressIntegration() {
           </div>
 
           {!integration.hasWebhookSecret && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <div className={`mt-3 flex items-start gap-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 {t("huntressIntegration.noWebhookSecretIsSetYetGenerateOr")}
@@ -1188,7 +1182,7 @@ export default function HuntressIntegration() {
               )}
               {integration.lastSyncStatus === "error" &&
                 integration.lastSyncError && (
-                  <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                  <div className={`rounded-md border p-3 text-xs ${CHIP_TONE.danger}`}>
                     <span className="font-medium">
                       {t("huntressIntegration.lastSyncFailed")}
                     </span>{" "}
@@ -1270,13 +1264,13 @@ export default function HuntressIntegration() {
               </p>
             </div>
             {unmappedCount > 0 && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+              <span className={`rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
                 {unmappedCount} {t("huntressIntegration.unmapped")}
               </span>
             )}
           </div>
           {mappingError && (
-            <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}>
               {mappingError}
             </div>
           )}
