@@ -170,7 +170,7 @@ describe('TicketEndpointPanel', () => {
     mockDevice(403);
     render(<TicketEndpointPanel {...baseProps} />);
     await waitFor(() => expect(screen.queryByTestId('ticket-endpoint-loading')).toBeNull());
-    expect(screen.getByTestId('ticket-workbench-device-link')).toHaveTextContent('e2e-windows.local');
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-endpoint-status')).toBeNull();
     expect(screen.queryByTestId('connect-desktop-mock')).toBeNull();
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
@@ -324,4 +324,11 @@ it('TicketEndpointPanel names an alert as text for a person who may not read ale
   expect(row.querySelector('a')).toBeNull();
   // The device, which they may read, stays a link.
   expect(screen.getByTestId('ticket-workbench-device-link')).toHaveAttribute('href', '/devices/dev-1');
+});
+
+it('TicketEndpointPanel names the device as text once its page was refused', async () => {
+  mockDevice(403);
+  render(<TicketEndpointPanel {...baseProps} />);
+  await waitFor(() => expect(screen.queryByTestId('ticket-workbench-device-link')).toBeNull());
+  expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
 });

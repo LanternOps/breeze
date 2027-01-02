@@ -113,7 +113,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
       <span className="block" title={name}>
         <EntityLink
           kind="device"
-          id={canReadDevice ? deviceId : ''}
+          id={live ? deviceId : ''}
           name={name}
           className="break-words text-sm font-medium [&>span]:line-clamp-2 [&>span]:whitespace-normal [&>span]:break-words"
           testId="ticket-workbench-device-link"

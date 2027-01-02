@@ -329,7 +329,7 @@ describe('TicketingSettingsTabs for a partner user who may not read organization
     expect(screen.queryByTestId('access-denied')).not.toBeInTheDocument();
     permissionsKnown.value = true;
     grantedActions.add('organizations:read');
-    rerender(<TicketingSettingsTabs key="known" />);
+    rerender(<TicketingSettingsTabs />);
     expect(screen.getByTestId('stub-time-tracking-card')).toBeInTheDocument();
     expect(screen.getByTestId('ticketing-tab-timeTracking')).toBeInTheDocument();
   });
