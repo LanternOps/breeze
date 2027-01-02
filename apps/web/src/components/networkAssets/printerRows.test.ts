@@ -32,6 +32,7 @@ describe('toPrinterRows', () => {
       printer: {
         serialNumber: 'SN1', state: 'ok', stateReason: 'failing', lastPolledAt: '2026-12-03T14:56:00Z', lifeCount: 187434,
         pages30d: 3214, pages30dPartial: false, errors: ['jam'], supplies: printer.supplies,
+        webPages: { state: 'unchecked', pages: [] },
       },
     }]);
   });

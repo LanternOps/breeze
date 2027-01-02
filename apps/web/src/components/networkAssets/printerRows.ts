@@ -1,6 +1,6 @@
 // The printers answer as rows of the shared list, and which of them a filter
 // and a search leave. The page has every row, so both are applied here.
-import type { FilterCondition, FilterConditionGroup, NetworkAssetListRow, PrinterFleetRow } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, NetworkAssetListRow, PrinterFleetRow, WebPages } from '@breeze/shared';
 import { soonestRunOut } from '../monitoring/printers/printerFilters';
 import { isGroup } from '../shared/filter/filterGroup';
 
@@ -11,6 +11,14 @@ export function toPrinterRows(printers: PrinterFleetRow[]): NetworkAssetListRow[
       id: assetId, name, orgId, orgName, siteId, siteName, ipAddress, manufacturer, model, facts: null, printer,
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/**
+ * The web pages of a row: of the asset read, or on Printers of the printers
+ * answer, which `toPrinterRows` leaves in `printer`. Undefined with an older API.
+ */
+export function webPagesOf({ facts, printer }: NetworkAssetListRow): WebPages | undefined {
+  return facts?.webPages ?? (printer as Partial<PrinterFleetRow> | undefined)?.webPages;
 }
 
 const lower = (value: unknown): string => String(value ?? '').toLowerCase();

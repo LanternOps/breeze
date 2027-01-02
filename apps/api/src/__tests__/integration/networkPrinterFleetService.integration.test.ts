@@ -5,7 +5,7 @@
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   detectReplacements,
@@ -190,6 +190,18 @@ describe('networkPrinterFleet service', () => {
 
   it('lists a discovered printer with no enrollment as not_monitored', async () => {
     expect(row('Epson')).toMatchObject({ state: 'not_monitored', supplies: [], pages30d: null });
+  });
+
+  it('gives the web pages that the scan of the ports left', async () => {
+    const pagesOf = async (openPorts: unknown) => {
+      await getTestDb().update(discoveredAssets).set({ openPorts }).where(eq(discoveredAssets.id, epsonAssetId));
+      const again = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+      return again.printers.find((p) => p.assetId === epsonAssetId)!.webPages;
+    };
+    expect(row('Epson').webPages).toEqual({ state: 'unchecked', pages: [] });
+    expect(await pagesOf([{ port: 9100, service: 'jetdirect' }, { port: 443, service: 'https', web: { scheme: 'https', tls: 'untrusted' } }]))
+      .toEqual({ state: 'found', pages: [{ port: 443, scheme: 'https', tls: 'untrusted', confirmed: true }] });
+    expect(await pagesOf([{ port: 9100, service: 'jetdirect' }])).toEqual({ state: 'none', pages: [] });
   });
 
   it('shows a paused enrollment with data as not_reporting with its last supplies', async () => {

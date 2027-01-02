@@ -176,6 +176,30 @@ describe('the columns of each page', () => {
       expect(await items('p-silent')).toEqual(['open', 'web-ui', 'settings', 'resume']);
     });
 
+    it('the menu offers a web page only where the scan leaves one possible', async () => {
+      const page = { port: 443, scheme: 'https' as const, confirmed: true };
+      const printers = [
+        printerRow({ assetId: 'p-page', name: 'A', webPages: { state: 'found', pages: [page] } }),
+        printerRow({ assetId: 'p-none', name: 'B', webPages: { state: 'none', pages: [] } }),
+        printerRow({ assetId: 'p-unchecked', name: 'C', webPages: { state: 'unchecked', pages: [] } }),
+        // The answer of an older API has no such field.
+        printerRow({ assetId: 'p-old', name: 'D', webPages: undefined }),
+      ];
+      show('', { ...props, source: { ...props.source, rows: toPrinterRows(printers) } as never });
+      await table();
+      const offered = async (id: string) => {
+        fireEvent.click(within(screen.getByTestId(`network-assets-table-row-${id}`)).getByTestId(`network-row-menu-${id}`));
+        const there = screen.queryByTestId(`network-row-web-ui-${id}`) !== null;
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        return there;
+      };
+      expect(await offered('p-page')).toBe(true);
+      expect(await offered('p-none')).toBe(false);
+      expect(await offered('p-unchecked')).toBe(true);
+      expect(await offered('p-old')).toBe(true);
+    });
+
     it('says in the cells that the supply history could not be read', async () => {
       show('', { ...props, supplyHistoryMissing: true });
       expect(await table()).toHaveTextContent('The supply history is too long to read');

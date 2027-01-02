@@ -18,6 +18,7 @@ import { networkAssetRowFacts } from './networkAssetBulkActions';
 import { assetRowLabel, DEFAULT_ASSET_COLUMNS, networkAssetColumns, type NetworkAssetPage } from './networkAssetColumns';
 import type { NetworkAssetQuery } from './networkAssetSource';
 import { NetworkAssetTiles, type AssetTile } from './NetworkAssetTiles';
+import { webPagesOf } from './printerRows';
 
 export type { AssetTile };
 
@@ -117,7 +118,7 @@ export default function NetworkAssetListView({
           <NetworkAssetRowActions
             asset={{ id: row.id, name: rowLabel(row), ipAddress: row.ipAddress }}
             // Ports that were not checked say nothing: the button then finds out on a press.
-            webPages={row.facts?.webPages.state === 'unchecked' ? undefined : row.facts?.webPages.pages}
+            webPages={webPagesOf(row)?.state === 'unchecked' ? undefined : webPagesOf(row)?.pages}
             snmp={snmpOf(row)}
             approvalStatus={row.facts?.approvalStatus}
             onViewDetails={onViewDetails && (() => onViewDetails(row))}

@@ -21,6 +21,7 @@ import {
   derivePrinterState,
   detectReplacements,
   estimateRunOutOfRun,
+  findWebPages,
   isRetiredSupply,
   pagesInWindow,
   supplyKind,
@@ -309,6 +310,7 @@ export async function loadPrinterFleet(
       ipAddress: discoveredAssets.ipAddress,
       manufacturer: discoveredAssets.manufacturer,
       model: discoveredAssets.model,
+      openPorts: discoveredAssets.openPorts,
     })
     .from(discoveredAssets)
     .innerJoin(organizations, eq(organizations.id, discoveredAssets.orgId))
@@ -489,6 +491,7 @@ export async function loadPrinterFleet(
       pages30dPartial: pages.partial,
       errors,
       supplies,
+      webPages: findWebPages(a.openPorts),
     };
   });
 
