@@ -431,6 +431,8 @@ describe("SecurityIntegration", () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+      // Whatever a sync has to say stands beside its button, and only there.
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     const startSync = async () => {
@@ -439,7 +441,7 @@ describe("SecurityIntegration", () => {
       fireEvent.change(screen.getByTestId("s1-name"), { target: { value: "Typed name" } });
       fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "typed-token" } });
       fireEvent.click(screen.getByTestId("s1-sync"));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
+      await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered"));
     };
     const syncEnds = async (next: typeof server) => {
       server = next;
@@ -475,11 +477,9 @@ describe("SecurityIntegration", () => {
       await wait(60_000);
       expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("The last try failed: Token expired. Breeze tries again.");
       expect(screen.getByTestId("s1-sync")).toHaveAttribute("aria-disabled", "true");
-      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
 
       await wait(60_000);
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
       expectReady(screen.getByTestId("s1-sync"));
     });
 
@@ -489,7 +489,6 @@ describe("SecurityIntegration", () => {
       await wait(20_000);
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:25.000Z" });
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:25.000Z"));
-      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
     it("does not report an old failure as the new one when the connection is saved meanwhile", async () => {
@@ -531,7 +530,7 @@ describe("SecurityIntegration", () => {
         server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
         if (fails) fetchWithAuth.mockImplementationOnce(async () => jsonResponse({ error: "busy" }, 503));
         fireEvent.click(screen.getByTestId("s1-sync"));
-        await waitFor(() => expect(showToast).toHaveBeenCalled());
+        await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered"));
         await wait(6100);
         expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered");
 
@@ -539,6 +538,16 @@ describe("SecurityIntegration", () => {
         expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
       },
     );
+
+    it("says a refused request once, beside its button", async () => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === "/s1/sync" ? jsonResponse({ error: "Too many syncs" }, 429) : base(url, init));
+      render(<SecurityIntegration />);
+      fireEvent.click(await screen.findByTestId("s1-sync"));
+      await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Too many syncs"));
+      expectReady(screen.getByTestId("s1-sync"));
+    });
 
     it("stops and says so when somebody else disconnected SentinelOne", async () => {
       await startSync();
@@ -600,12 +609,23 @@ describe("SecurityIntegration", () => {
       apiToken: "tok-123",
       isActive: true,
     });
-    expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "success" }),
-    );
+    await waitFor(() => expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Integration saved"));
+    expect(showToast).not.toHaveBeenCalled();
   });
 
-  it("surfaces a failed save to the user via an error toast", async () => {
+  it("says a warning of the save in place of the plain result", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/s1/integration" && init?.method === "POST" ? jsonResponse({ data: existingIntegration, warning: "Saved, but no sync could be queued" }) : base(url, init));
+    render(<SecurityIntegration />);
+    fireEvent.click(await screen.findByTestId("s1-save"));
+    await waitFor(() => expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Saved, but no sync could be queued"));
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("says a failed save once, beside the form", async () => {
     asPartnerAdmin();
     fetchWithAuth.mockImplementation(
       async (url: string, init?: RequestInit) => {
@@ -641,16 +661,11 @@ describe("SecurityIntegration", () => {
     fireEvent.click(screen.getByTestId("s1-save"));
 
     await waitFor(() =>
-      expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          message: "Invalid SentinelOne credentials",
-        }),
+      expect(screen.getByTestId("s1-save-message")).toHaveTextContent(
+        "Invalid SentinelOne credentials",
       ),
     );
-    expect(screen.getByTestId("s1-save-message")).toHaveTextContent(
-      "Invalid SentinelOne credentials",
-    );
+    expect(showToast).not.toHaveBeenCalled();
   });
   describe("disconnect", () => {
     const deleteCalls = () =>

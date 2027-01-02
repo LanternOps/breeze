@@ -26,7 +26,6 @@ import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable"
 import { SortableTh } from "../shared/SortableTh";
 import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
-import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
@@ -90,6 +89,9 @@ const SYNC_MESSAGE_CLASS: Record<SyncState["status"], string> = {
   warning: "text-warning-ink",
   error: "text-destructive-ink",
 };
+
+/** What a save or a sync has to say stands beside its button, and a toast would say it again. */
+const SAID_IN_ITS_REGION = () => true;
 
 const UNAUTHORIZED = () =>
   void navigateTo(loginPathWithNext(), { replace: true });
@@ -367,9 +369,7 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToSaveTheSentinelOneIntegration",
         ),
-        successMessage: integration
-          ? t("securityIntegration.integrationUpdated")
-          : t("securityIntegration.integrationConnected"),
+        suppressErrorToast: SAID_IN_ITS_REGION,
         onUnauthorized: UNAUTHORIZED,
       });
       if (syncBeforeRef.current && result?.data?.updatedAt)
@@ -387,10 +387,6 @@ export default function SecurityIntegration() {
       const message =
         err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSaveState({ status: "error", message });
-      handleActionError(
-        err,
-        t("securityIntegration.failedToSaveTheSentinelOneIntegration"),
-      );
     } finally {
       setSaving(false);
     }
@@ -426,7 +422,7 @@ export default function SecurityIntegration() {
         errorFallback: t(
           "securityIntegration.failedToScheduleASentinelOneSync",
         ),
-        successMessage: t("securityIntegration.sentineloneSyncTriggered"),
+        suppressErrorToast: SAID_IN_ITS_REGION,
         onUnauthorized: UNAUTHORIZED,
       });
       const waiting = () =>
@@ -479,10 +475,8 @@ export default function SecurityIntegration() {
       if (controller.signal.aborted) return;
       await load(true);
       if (controller.signal.aborted) return;
-      const say = (status: "done" | "warning" | "error", message: string) => {
+      const say = (status: "done" | "warning" | "error", message: string) =>
         setSyncState({ status, message });
-        showToast({ type: status === "done" ? "success" : status, message });
-      };
       if (seen.disconnected) {
         say("warning", t("securityIntegration.syncNotConnected"));
       } else if (seen.ended) {
@@ -503,10 +497,6 @@ export default function SecurityIntegration() {
       const message =
         err instanceof ActionError ? err.message : t("securityIntegration.networkError");
       setSyncState({ status: "error", message });
-      handleActionError(
-        err,
-        t("securityIntegration.failedToScheduleASentinelOneSync"),
-      );
     } finally {
       if (syncAbortRef.current === controller) {
         syncAbortRef.current = null;
