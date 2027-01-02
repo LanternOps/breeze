@@ -24,7 +24,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const toast = vi.mocked(showToast);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const EMAIL = 'new.person@example.com';
-const person = (inviteMail: string | null) => ({ id: 'u9', name: 'New Person', email: EMAIL, roleName: 'Technician', status: 'invited', inviteMail });
+const person = (inviteMail: string | null) => ({ id: 'u9', name: 'New Person', email: EMAIL, roleId: 'role-1', roleName: 'Technician', status: 'invited', inviteMail });
 
 /** What the server holds, and what comes back from it. */
 let list: object[];
@@ -51,7 +51,7 @@ describe('UsersPage: an invitation without an answer', () => {
     listFails = false;
     fetchMock.mockImplementation(async (url, init) => {
       if (url === '/users/invite') return invite();
-      if (url === '/users/roles') return json({ data: [{ id: 'role-1', name: 'Technician', scope: 'organization' }] });
+      if (url === '/users/roles') return json({ data: [{ id: 'role-1', name: 'Technician', scope: 'partner' }] });
       if (url === '/users' && !init?.method) return listFails ? json({}, 503) : json({ data: list });
       return json({});
     });
@@ -95,6 +95,18 @@ describe('UsersPage: an invitation without an answer', () => {
   it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
     list = [person('sent')];
     invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    expect(await screen.findByText(/was in the list already/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('invite-email-input')).toHaveValue(EMAIL);
+  });
+
+  it.each([
+    ['role', { roleId: 'role-2', roleName: 'Billing' }],
+    ['reach', { orgAccess: 'none', orgIds: null }],
+    ['organizations', { orgAccess: 'selected', orgIds: ['org-9'] }],
+  ])('a person whom a colleague added meanwhile with another %s is not this invitation', async (_, other) => {
+    invite = async () => { list = [{ ...person('sent'), orgAccess: 'all', ...other }]; throw new TypeError('Failed to fetch'); };
     await sendInvite();
     expect(await screen.findByText(/was in the list already/)).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
