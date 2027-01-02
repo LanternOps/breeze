@@ -122,3 +122,45 @@ describe('A save of the default verdict whose answer is lost', () => {
     expect(held()).toBe(false);
   });
 });
+
+describe('Retry of the default verdict keeps the focus', () => {
+  it('on Retry when it fails again, and in the setting once it is read', async () => {
+    getConfig = () => answer({ error: 'x' }, 500);
+    const user = userEvent.setup();
+    render(<PamRulesTab />);
+    const retry = () => screen.findByTestId('pam-default-verdict-retry');
+    (await retry()).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(configReads()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('pam-default-verdict-retry')).toHaveFocus());
+
+    let settle!: (r: Response) => void;
+    getConfig = () => new Promise((resolve) => { settle = resolve; });
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('pam-default-verdict-loading')).toBeInTheDocument();
+    const region = screen.getByRole('group', { name: 'Default verdict' });
+    await waitFor(() => expect(region).toHaveFocus());
+    await act(async () => settle(verdict('auto_deny')));
+    expect(await select()).toHaveValue('auto_deny');
+    expect(region).toHaveFocus();
+    expect(region).toContainElement(await select());
+    await user.tab();
+    expect(await select()).toHaveFocus();
+  });
+
+  it('after the Retry beside a choice that may be saved', async () => {
+    const user = userEvent.setup();
+    render(<PamRulesTab />);
+    await user.selectOptions(await select(), 'auto_deny');
+    putConfig = () => answer({ error: 'x' }, 503);
+    getConfig = () => answer({ error: 'x' }, 503);
+    await user.click(save());
+    const retry = await screen.findByTestId('pam-default-verdict-unsure-retry');
+    await idle();
+    getConfig = () => verdict('auto_deny');
+    retry.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('pam-default-verdict-unsure')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Default verdict' })).toHaveFocus());
+  });
+});

@@ -15,7 +15,7 @@ import { useListFocus } from '../shared/list/useListFocus';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
-import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
+import { ErrorState, OrgRequiredState, ReadRegion, StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { useLiveRead, type OnRead } from './useLiveRead';
 import RuleCriteria, { NamedById, type Names } from './RuleCriteria';
@@ -326,7 +326,10 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
       {orgRequired ? (
         <OrgRequiredState description={t('pamPamRulesTab.defaultVerdict.orgRequired')} />
       ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs">
+        <StateRegion
+          label={t('pamPamRulesTab.defaultVerdict.label')}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs"
+        >
           {defaultVerdict === null ? (
             <>
               <span className="text-sm font-medium">{t('pamPamRulesTab.defaultVerdict.label')}</span>
@@ -339,7 +342,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                   retryTestId="pam-default-verdict-retry"
                 />
               ) : (
-                <span className="text-sm text-muted-foreground" data-testid="pam-default-verdict-loading">
+                <span className="text-sm text-muted-foreground" data-state-loading="" data-testid="pam-default-verdict-loading">
                   {t('common:states.loading')}
                 </span>
               )}
@@ -406,7 +409,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
             })}
           </span>
           {siteLimited && canManage && <SiteLimitNotice about="defaultVerdict" />}
-        </div>
+        </StateRegion>
       )}
 
       <div ref={listRef}>
