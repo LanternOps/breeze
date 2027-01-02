@@ -916,6 +916,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     render(<OrgSettingsPage orgId="org-1" />);
     await screen.findByTestId('org-settings-header');
     await waitFor(() => expect(extensionRegistry.asked).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: /^extensions/i })).toBeInTheDocument();
     expect(screen.queryByTestId('org-settings-no-extensions')).toBeNull();
   });
 

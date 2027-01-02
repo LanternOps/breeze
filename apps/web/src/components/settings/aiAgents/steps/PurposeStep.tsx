@@ -163,24 +163,26 @@ export default function PurposeStep({
             {t('aiAgentsPage.editor.allOrgs')}{' '}
             <span className="text-muted-foreground">{t('aiAgentsPage.editor.allOrgsHint')}</span>
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="ai-agent-owner"
-              value="organization"
-              checked={draft.ownerScope === 'organization'}
-              disabled={!orgId}
-              aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
-              onChange={() => patch({ ownerScope: 'organization', kind: firstFreeKind(agents, 'organization', orgId) ?? draft.kind })}
-              data-testid="ai-agent-owner-org"
-            />
-            {t('aiAgentsPage.editor.thisOrg')}{' '}
+          <div className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ai-agent-owner"
+                value="organization"
+                checked={draft.ownerScope === 'organization'}
+                disabled={!orgId}
+                aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
+                onChange={() => patch({ ownerScope: 'organization', kind: firstFreeKind(agents, 'organization', orgId) ?? draft.kind })}
+                data-testid="ai-agent-owner-org"
+              />
+              {t('aiAgentsPage.editor.thisOrg')}
+            </label>
             {!orgId && (
               <span id="ai-agent-owner-org-needs-org" className="text-muted-foreground" data-testid="ai-agent-owner-org-needs-org">
                 {t('aiAgentsPage.editor.thisOrgNeedsOrg')}
               </span>
             )}
-          </label>
+          </div>
         </fieldset>
       )}
 

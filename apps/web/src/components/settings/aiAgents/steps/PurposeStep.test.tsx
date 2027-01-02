@@ -83,6 +83,8 @@ describe('PurposeStep — "This organization only"', () => {
     const choice = screen.getByTestId('ai-agent-owner-org');
     expect(choice).toBeDisabled();
     expect(choice).toHaveAccessibleDescription('Choose an organization in the header first.');
+    // Said once: not in the name as well.
+    expect(choice).toHaveAccessibleName('This organization only');
     choice.click();
     expect(patch).not.toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization' }));
   });
