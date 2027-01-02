@@ -10,7 +10,7 @@ const IDS = [
 ];
 
 describe('what a scan found has a name in words', () => {
-  it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])('in %s', async (locale) => {
+  it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const)('in %s', async (locale) => {
     await loadLocale(locale);
     await act(async () => { await i18n.changeLanguage(locale); });
     try {
