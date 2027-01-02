@@ -963,14 +963,17 @@
     "editor": {
       "loadError": "No se pudo cargar el editor de código. Intente actualizar la página.",
       "refreshPage": "Actualizar página",
+      "leaveHint": "En el editor, Tab agrega sangría. Presione {{shortcut}} para que Tab salga del editor, y otra vez para que agregue sangría.",
       "loading": "Cargando editor..."
     },
     "unsavedConfirm": "Tiene cambios sin guardar. ¿Dejar esta página?",
     "actions": {
       "saveScript": "Guardar script",
       "removeParameter": "Eliminar parámetro",
+      "removeParameterNamed": "Eliminar parámetro: {{name}}",
       "addParameter": "Agregar parámetro",
       "removeMapping": "Eliminar mapeo",
+      "removeMappingNamed": "Eliminar mapeo: código de salida {{code}}",
       "addExitCode": "Agregar código de salida"
     },
     "availability": {
@@ -1024,14 +1027,15 @@
       "exitCodeSeverity": "Gravedad del código de salida"
     },
     "ai": {
-      "toggleTitle": "Alternar Breeze AI (⌘⇧I)",
+      "toggleTitle": "Alternar Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Aún no hay parámetros. Los parámetros permiten a los usuarios proporcionar valores en tiempo de ejecución; haga referencia a ellos en su secuencia de comandos como",
       "emptyMiddle": "(PowerShell/Bash) o",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Origen del parámetro {{index}}"
+      "sourceAriaLabel": "Origen del parámetro {{index}}",
+      "rowLabel": "Parámetro {{index}}"
     },
     "execution": {
       "timeoutHint": "El script se elimina después de esta duración. Los 300 segundos (5 min) predeterminados son adecuados para la mayoría de las tareas. Máximo 3600s (1 hora).",

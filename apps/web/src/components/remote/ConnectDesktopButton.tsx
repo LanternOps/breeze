@@ -1148,7 +1148,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   // Shared fallback content for both compact and full modes.
   // When the VNC auto-fallback path times out we show a "Open in Browser / Cancel"
-  // card (blue, matching ConnectVncButton). When the WebRTC deep-link path times
+  // card (blue). When the WebRTC deep-link path times
   // out we show the existing "download viewer" card (amber).
   const downloadInfo = status === 'fallback' ? getViewerDownloadInfo() : null;
   const fallbackContent = status === 'fallback' ? (

@@ -109,13 +109,13 @@ Categories and tags travel by name and are created in the importing tenant when 
 
 2. **Enter script details.** Fill in the script name, select a category, choose the language (**PowerShell**, **Bash**, **Python**, or **CMD (Batch)**), and toggle the target operating systems (Windows, macOS, Linux).
 
-3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **Breeze AI** button (or Cmd+Shift+I / Ctrl+Shift+I) opens a side panel where the Breeze AI can help generate, explain, or refine your script.
+3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **Breeze AI** button (or Cmd+Shift+I / Ctrl+Shift+I) opens a side panel where the Breeze AI can help generate, explain, or refine your script. Tab indents in the editor. To leave it with the keyboard, press Ctrl+M (Ctrl+Shift+M on a Mac), then Tab.
 
 4. **Add parameters (optional).** Expand the **Parameters** section and click **Add parameter** to define runtime variables. Each parameter has a name, type (**Text**, **Number**, **Boolean**, or **Select**), source, default value, and required flag. See [Parameter sources](#parameter-sources). Reference parameters in your script as `{{paramName}}`.
 
 5. **Configure execution settings (optional).** Expand **Execution Settings** to set a custom timeout (default 300 seconds, at most 3600) and the run-as context (**System**, **Current User**, or **Elevated**). **Current User** is the context that the run dialogs call **Logged-in user**.
 
-6. **Save.** Click **Create Script**. The script is now available for execution. You can use keyboard shortcut Cmd+S (or Ctrl+S) to save quickly.
+6. **Save.** Click **Create Script**. The script is now available for execution. You can use keyboard shortcut Cmd+S (or Ctrl+S) to save quickly. If something is missing, the script is not saved and the cursor goes to the first field with an error.
 
 </Steps>
 

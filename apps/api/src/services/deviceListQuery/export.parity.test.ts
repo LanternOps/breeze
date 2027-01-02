@@ -4,8 +4,8 @@
  * number and date formats and blanks, so no spreadsheet built on today's file
  * changes when the server export replaces it.
  *
- * The expected file below is written by hand from the rules of today's web
- * exporter (`apps/web/src/components/devices/deviceCsvExport.ts`, `buildDevicesCsv`)
+ * The expected file below is written by hand from the rules of the former web
+ * exporter (`buildDevicesCsv`)
  * applied to the same fleet: one agent of each status shape, a network asset
  * and a manual asset.
  */

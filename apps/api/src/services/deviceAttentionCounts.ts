@@ -115,7 +115,7 @@ export async function readDeviceAttentionCounts(
 
 /**
  * One device's counts as the CSV writes them, the old Devices export's format
- * (`apps/web/src/components/devices/deviceCsvExport.ts` formatAttentionForCsv):
+ * (`formatAttentionForCsv` of the former web exporter):
  * `alerts: critical 2, low 1; tickets: 3`, empty when nothing is open.
  */
 export function formatAttentionCell(counts: DeviceAttentionCounts | undefined): string {

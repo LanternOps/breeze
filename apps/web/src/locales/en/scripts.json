@@ -963,14 +963,17 @@
     "editor": {
       "loadError": "Failed to load the code editor. Try refreshing the page.",
       "refreshPage": "Refresh page",
+      "leaveHint": "Tab indents in the editor. Press {{shortcut}} to let Tab move on from it, and again to indent.",
       "loading": "Loading editor..."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page?",
     "actions": {
       "saveScript": "Save script",
       "removeParameter": "Remove parameter",
+      "removeParameterNamed": "Remove parameter: {{name}}",
       "addParameter": "Add parameter",
       "removeMapping": "Remove mapping",
+      "removeMappingNamed": "Remove mapping: exit code {{code}}",
       "addExitCode": "Add exit code"
     },
     "availability": {
@@ -1024,14 +1027,15 @@
       "exitCodeSeverity": "Exit Code Severity"
     },
     "ai": {
-      "toggleTitle": "Toggle Breeze AI (⌘⇧I)",
+      "toggleTitle": "Toggle Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "No parameters yet. Parameters let users supply values at runtime — reference them in your script as",
       "emptyMiddle": "(PowerShell/Bash) or",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Source for parameter {{index}}"
+      "sourceAriaLabel": "Source for parameter {{index}}",
+      "rowLabel": "Parameter {{index}}"
     },
     "execution": {
       "timeoutHint": "Script is killed after this duration. Default 300s (5 min) is suitable for most tasks. Maximum 3600s (1 hour).",

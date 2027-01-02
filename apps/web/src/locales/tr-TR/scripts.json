@@ -963,14 +963,17 @@
     "editor": {
       "loadError": "Kod düzenleyici yüklenemedi. Sayfayı yenilemeyi deneyin.",
       "refreshPage": "Sayfayı yenile",
+      "leaveHint": "Düzenleyicide Tab girinti ekler. Tab ile düzenleyiciden çıkmak için {{shortcut}} tuşlarına basın, yeniden girinti eklemek için bir kez daha basın.",
       "loading": "Düzenleyici yükleniyor..."
     },
     "unsavedConfirm": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan ayrılmak mı istiyorsunuz?",
     "actions": {
       "saveScript": "Komut dosyasını kaydet",
       "removeParameter": "Parametreyi kaldır",
+      "removeParameterNamed": "Parametreyi kaldır: {{name}}",
       "addParameter": "Parametre ekle",
       "removeMapping": "Eşlemeyi kaldır",
+      "removeMappingNamed": "Eşlemeyi kaldır: çıkış kodu {{code}}",
       "addExitCode": "Çıkış kodunu ekleyin"
     },
     "availability": {
@@ -1024,14 +1027,15 @@
       "exitCodeSeverity": "Çıkış Kodu Önem Derecesi"
     },
     "ai": {
-      "toggleTitle": "Breeze AI'ı Aç/Kapat (⌘⇧I)",
+      "toggleTitle": "Breeze AI'ı Aç/Kapat ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; komut dosyanızda bunlara şu şekilde başvurun:",
       "emptyMiddle": "(PowerShell/Bash) veya",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "{{index}} parametresinin kaynağı"
+      "sourceAriaLabel": "{{index}} parametresinin kaynağı",
+      "rowLabel": "Parametre {{index}}"
     },
     "parameterBinding": {
       "variableLabel": "Değişken anahtarı",

@@ -3470,12 +3470,6 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/portal/BrandingProvider.tsx",
-      "docs": [
-        "features/branding.mdx"
-      ]
-    },
-    {
       "pattern": "agent/internal/collectors/change_tracker*.go",
       "docs": [
         "features/change-tracking.mdx"

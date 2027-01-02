@@ -93,10 +93,6 @@ components/reports/ReportBuilder.tsx ReportBuilder field 1
 components/reports/series/SeriesRecipientsSection.tsx SeriesRecipientsSection field 1
 components/scripts/GroupTargetPicker.tsx GroupTargetPicker field 1
 components/scripts/ScriptAiInput.tsx ScriptAiInput field 1
-components/scripts/ScriptAiPanel.tsx ScriptAiPanel control 1
-components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal control 1
-components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal field 3
-components/scripts/ScriptForm.tsx ScriptForm field 9
 components/scripts/ScriptsPage.tsx ScriptsPage field 2
 components/security/SecurityPolicyEditor.tsx SecurityPolicyEditor control 1
 components/security/SecurityPolicyEditor.tsx SecurityPolicyEditor field 7
@@ -114,7 +110,6 @@ components/settings/OrgRemoteAccessSettings.tsx OrgRemoteAccessSettings field 4
 components/settings/ProfilePage.tsx ProfilePage field 1
 components/settings/SsoProviderList.tsx SsoProviderList field 1
 components/settings/TdSynnexEcExpressPanel.tsx TdSynnexEcExpressPanel field 1
-components/settings/aiAgents/CapabilityPicker.tsx CapabilityPicker field 1
 components/settings/aiAgents/steps/PurposeStep.tsx PurposeStep field 1
 components/settings/aiAgents/steps/WhatItDoesStep.tsx WhatItDoesStep field 1
 components/setup/EnrollDeviceStep.tsx EnrollDeviceStep field 1

@@ -963,14 +963,17 @@
     "editor": {
       "loadError": "Impossible de charger l’éditeur de code. Essayez d’actualiser la page.",
       "refreshPage": "Actualiser la page",
+      "leaveHint": "Dans l’éditeur, Tab insère un retrait. Appuyez sur {{shortcut}} pour que Tab quitte l’éditeur, et de nouveau pour qu’il insère un retrait.",
       "loading": "Chargement de l’éditeur..."
     },
     "unsavedConfirm": "Vous avez des modifications non enregistrées. Quitter cette page ?",
     "actions": {
       "saveScript": "Enregistrer le script",
       "removeParameter": "Supprimer le paramètre",
+      "removeParameterNamed": "Supprimer le paramètre : {{name}}",
       "addParameter": "Ajouter un paramètre",
       "removeMapping": "Supprimer l’association",
+      "removeMappingNamed": "Supprimer l’association : code de sortie {{code}}",
       "addExitCode": "Ajouter un code de sortie"
     },
     "availability": {
@@ -1024,14 +1027,15 @@
       "exitCodeSeverity": "Sévérité des codes de sortie"
     },
     "ai": {
-      "toggleTitle": "Activer/désactiver Breeze AI (⌘⇧I)",
+      "toggleTitle": "Activer/désactiver Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Aucun paramètre pour l’instant. Les paramètres permettent aux utilisateurs de fournir des valeurs à l’exécution — référencez-les dans votre script comme",
       "emptyMiddle": "(PowerShell/Bash) ou",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Provenance du paramètre {{index}}"
+      "sourceAriaLabel": "Provenance du paramètre {{index}}",
+      "rowLabel": "Paramètre {{index}}"
     },
     "execution": {
       "timeoutHint": "Le script est arrêté après cette durée. La valeur par défaut 300s (5 min) convient à la plupart des tâches. Maximum 3600s (1 heure).",
