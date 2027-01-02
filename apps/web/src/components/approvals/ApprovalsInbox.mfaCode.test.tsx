@@ -172,6 +172,21 @@ describe('ApprovalsInbox — authenticator code after a second-factor refusal', 
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
+  it('Enter in the code field sends the approve with the code, once', async () => {
+    intentApprovalsMock.decide.mockRejectedValueOnce(MFA_REQUIRED());
+    render(<ApprovalsInbox />);
+    fireEvent.click(await screen.findByTestId('approval-approve-approval-1'));
+    const field = await screen.findByTestId('approval-mfa-code-approval-1');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(1);
+    intentApprovalsMock.decide.mockReturnValue(new Promise(() => {}));
+    fireEvent.change(field, { target: { value: '123456' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(2);
+    expect(intentApprovalsMock.decide.mock.calls[1]![4]).toMatchObject({ mfaCode: '123456' });
+  });
+
   it('a diagnostic read grant card: refused → enter a code → approve again with it', async () => {
     fetchMock.mockResolvedValue(
       response({

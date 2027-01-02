@@ -1,6 +1,6 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import {
@@ -51,6 +51,7 @@ import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
+import { useApproverDeviceState } from './useApproverDeviceState';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
 import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
 import {
@@ -1150,6 +1151,11 @@ export default function ApprovalsInbox() {
     return approval.riskTier === 'critical' && knownApprovalScope(approval.approvalScope) !== 'supervised';
   };
 
+  /** An approve that stops without an approver device, after the password was typed for it. */
+  const needsDeviceFirst = (approval: PendingApproval): boolean =>
+    takesReauth(approval) && knownApprovalScope(approval.approvalScope) !== 'supervised';
+  const approverDevice = useApproverDeviceState(approvals.some(needsDeviceFirst));
+
   const reauthModeFor = (id: string): ApprovalReauthMode => {
     const picked = reauthModes[id];
     if (picked && reauthModesAvailable.includes(picked)) return picked;
@@ -1785,8 +1791,12 @@ export default function ApprovalsInbox() {
     // #13133: the critical re-auth field (or, for an account with nothing to
     // re-authenticate with, the notice that says how to get a factor).
     const reauthEntry = takesReauth(approval);
+    // A person without an approver device is told so before a password is asked for.
+    const deviceState = needsDeviceFirst(approval) ? approverDevice : 'present';
+    const deviceMissingId = deviceState === 'missing' ? `approval-device-missing-${approval.id}` : undefined;
     const approveDisabled =
       actionsDisabled ||
+      deviceState !== 'present' ||
       ((takesCode || reauthEntry) && !codeValues[approval.id]?.trim()) ||
       (isOperatorPlanApproval(approval.actionToolName) && !isOperatorPlanReadable(approval.actionArguments));
     // W03 (#5612): only a run_script row fanned out from a proposal carries
@@ -1795,6 +1805,12 @@ export default function ApprovalsInbox() {
       approval.actionToolName === 'run_script' && typeof approval.actionArguments?.proposalId === 'string'
         ? (approval.actionArguments.proposalId as string)
         : null;
+    // Enter in the password or code field is the row's Approve: not where that one is
+    // left out for the ticks of the open proposal, and not again for a key held down.
+    const approveOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter' || event.repeat || !(event.target instanceof HTMLInputElement)) return;
+      if (!approveDisabled && reviewOpenId !== approval.id) void decide(approval, 'approve');
+    };
     // Sweep G2-4: the anchor a `#intent-<uuid>` deep link (RunDetailPage's
     // "View approval" trace link) targets, and the transient ring-highlight
     // once it's scrolled into view.
@@ -2071,35 +2087,42 @@ export default function ApprovalsInbox() {
                 )}
               </div>
             )}
-            {takesCode && (
-              <ApprovalMfaCodeField
-                approvalId={approval.id}
-                value={codeValues[approval.id] ?? ''}
-                spent={codeSpentIds.has(approval.id)}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-              />
+            {deviceMissingId && (
+              <p id={deviceMissingId} className="mt-3 text-sm text-muted-foreground" data-testid={deviceMissingId}>
+                {t('errors.noApproverDevice')} <RegisterApproverDeviceLink />
+              </p>
             )}
-            {reauthEntry && (
-              <ApprovalReauthEntry
-                approvalId={approval.id}
-                mode={reauthModeFor(approval.id)}
-                modes={reauthModesAvailable}
-                value={codeValues[approval.id] ?? ''}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-                onModeChange={(mode) => {
-                  setReauthModes((current) => ({ ...current, [approval.id]: mode }));
-                  // A password must never land in the code field, or the reverse.
-                  setCodeValues((current) => {
-                    if (!(approval.id in current)) return current;
-                    const next = { ...current };
-                    delete next[approval.id];
-                    return next;
-                  });
-                }}
-              />
-            )}
+            <div onKeyDown={approveOnEnter}>
+              {takesCode && (
+                <ApprovalMfaCodeField
+                  approvalId={approval.id}
+                  value={codeValues[approval.id] ?? ''}
+                  spent={codeSpentIds.has(approval.id)}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                />
+              )}
+              {reauthEntry && (deviceState === 'present' || reauthUnavailable) && (
+                <ApprovalReauthEntry
+                  approvalId={approval.id}
+                  mode={reauthModeFor(approval.id)}
+                  modes={reauthModesAvailable}
+                  value={codeValues[approval.id] ?? ''}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                  onModeChange={(mode) => {
+                    setReauthModes((current) => ({ ...current, [approval.id]: mode }));
+                    // A password must never land in the code field, or the reverse.
+                    setCodeValues((current) => {
+                      if (!(approval.id in current)) return current;
+                      const next = { ...current };
+                      delete next[approval.id];
+                      return next;
+                    });
+                  }}
+                />
+              )}
+            </div>
           </div>
 
           {/* While the script proposal is open its own buttons decide: they ask for the ticks. */}
@@ -2130,7 +2153,7 @@ export default function ApprovalsInbox() {
                 aria-disabled={approveDisabled}
                 aria-busy={isDeciding}
                 aria-label={t('approveNamed', { title })}
-                aria-describedby={rowErrorId}
+                aria-describedby={deviceMissingId ?? rowErrorId}
                 // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
                 // clears 4.5:1 in both themes (this button carries no dark:
                 // override — it is a solid fill, unaffected by page theme).
