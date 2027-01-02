@@ -90,6 +90,8 @@ export default function FindingDrawer({
       .then((detail) => {
         if (cancelled) return;
         setLoaded({ forId: findingId, detail });
+        // The runs came with it.
+        setRunsFailedFor(null);
         onLoadedRef.current?.(detail);
       })
       .catch((err: unknown) => {

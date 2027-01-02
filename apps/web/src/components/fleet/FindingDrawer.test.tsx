@@ -382,8 +382,23 @@ describe('reading the history of runs again', () => {
     fireEvent.click(screen.getByTestId('finding-runs-stale-retry'));
     expect(screen.getByTestId('finding-runs-stale-retry')).toHaveAttribute('aria-disabled', 'true');
     view.rerender(drawer(OTHER_ID, 1));
+    // What was known of this finding stands again until its own read is answered.
+    let answer!: (read: ReturnType<typeof detail>) => void;
+    getFindingMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    view.rerender(drawer(FINDING_ID, 1));
+    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
+    await act(async () => answer(detail()));
+    expect(screen.queryByTestId('finding-runs-stale')).toBeNull();
+  });
+
+  it('a finding that was read whole again does not say that its latest runs are missing', async () => {
+    const view = await failed();
+    view.rerender(drawer(OTHER_ID, 1));
+    await waitFor(() => expect(screen.queryByTestId('finding-runs-stale')).toBeNull());
+    await act(async () => {});
     view.rerender(drawer(FINDING_ID, 1));
     await screen.findByTestId(`finding-run-${RUN_ID}`);
-    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
+    await act(async () => {});
+    expect(screen.queryByTestId('finding-runs-stale')).toBeNull();
   });
 });
