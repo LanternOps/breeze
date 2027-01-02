@@ -2,11 +2,12 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { cn } from '@/lib/utils';
-import { formatDateTime } from './alertConfig';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 
-function untilText(t: TFunction<'alerts'>, suppressedUntil: string | null): string {
+function untilText(t: TFunction<'alerts'>, suppressedUntil: string | null, timeZone: string | undefined): string {
   if (!suppressedUntil) return t('alertActions.suppressedForever');
-  const date = formatDateTime(suppressedUntil);
+  const date = formatDateTime(suppressedUntil, { timeZone });
   // Between the end and the moment the server reopens the alert.
   return new Date(suppressedUntil).getTime() <= Date.now()
     ? t('alertActions.suppressionPassed', { date })
@@ -23,10 +24,11 @@ export default function AlertSuppressedUntil({ status, suppressedUntil, classNam
   className?: string;
 }) {
   const { t } = useTranslation('alerts');
+  const timeZone = useDeviceTimezone();
   if (status !== 'suppressed' || suppressedUntil === undefined) return null;
   return (
     <p data-testid="alert-suppressed-until" className={cn('text-xs text-muted-foreground', className)}>
-      {untilText(t, suppressedUntil)}
+      {untilText(t, suppressedUntil, timeZone)}
     </p>
   );
 }

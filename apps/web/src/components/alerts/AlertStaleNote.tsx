@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatDateTime } from './alertConfig';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 
 /** The two fields the API derives for an alert on an offline device; absent when the answer did not carry them. */
 export type AlertStaleFields = {
@@ -23,6 +24,7 @@ export default function AlertStaleNote({ status, stale, deviceOfflineSince, expl
   className?: string;
 }) {
   const { t } = useTranslation('alerts');
+  const timeZone = useDeviceTimezone();
   if (!stale || (status !== 'active' && status !== 'acknowledged')) return null;
   return (
     <div data-testid="alert-stale" className={cn('text-xs text-muted-foreground', className)}>
@@ -30,7 +32,7 @@ export default function AlertStaleNote({ status, stale, deviceOfflineSince, expl
         <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
         {t('alertStale.badge')}
       </span>
-      {deviceOfflineSince && <p className="mt-0.5">{t('alertStale.since', { date: formatDateTime(deviceOfflineSince) })}</p>}
+      {deviceOfflineSince && <p className="mt-0.5">{t('alertStale.since', { date: formatDateTime(deviceOfflineSince, { timeZone }) })}</p>}
       {explain && <p className="mt-0.5">{t('alertStale.explain')}</p>}
     </div>
   );

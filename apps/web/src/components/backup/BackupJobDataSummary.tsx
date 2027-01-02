@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { BackupJobDataAccounting } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import { formatBytes } from './backupDashboardHelpers';
 import '../../lib/i18n';
 
@@ -78,6 +79,7 @@ function Detail({
   inFlight?: boolean;
 }) {
   const { t } = useTranslation('backup');
+  const timeZone = useDeviceTimezone();
   const { protectedBytes, uploadedBytes, reusedBytes, processedBytes, runKind, fullRunReason } = accounting;
   const restorable = reusedBytes !== null;
 
@@ -125,6 +127,7 @@ function Detail({
         <p data-testid="backup-job-resumed" className="text-xs text-muted-foreground">
           {t('jobDataSummary.resumedAt', {
             time: formatDateTime(resumedAt, {
+              timeZone,
               fallback: '--',
               year: 'numeric',
               month: 'short',
