@@ -196,6 +196,14 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
     wasCreating.current = creating;
   }, [creating]);
 
+  // The secret is put away by a button that goes with it.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const hadSecret = useRef(false);
+  useLayoutEffect(() => {
+    if (secret === null && hadSecret.current && document.activeElement === document.body) (createRef.current ?? headingRef.current)?.focus();
+    hadSecret.current = secret !== null;
+  }, [secret]);
+
   const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null);
 
   if (state.status === 'loading') {
@@ -223,7 +231,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
   return (
     <section onClickCapture={notePressed} data-testid="portal-scim" className="space-y-3 rounded-lg border p-4">
       <div>
-        <h3 className="text-sm font-semibold">{t('portalScim.title')}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">{t('portalScim.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('portalScim.description')}</p>
         {refreshFailed && (
           <p data-testid="portal-scim-refresh-failed" className="mt-1 text-xs text-destructive">{t('portalScim.refreshFailed')}</p>
