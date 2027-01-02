@@ -167,6 +167,29 @@ describe('OrgsTab', () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Breeze AI for Office is not enabled' }, false, 404));
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
     await waitFor(() => expect(screen.getByTestId('ai-office-not-enabled')).toBeInTheDocument());
+    // An older server sends no code: the page says what it always said.
+    expect(screen.getByTestId('ai-office-not-enabled')).toHaveTextContent('CLIENT_AI_ENTRA_CLIENT_ID');
+  });
+
+  it.each([
+    ['client_ai_partner_not_enabled', 'Breeze AI for Office is turned off for your partner.', false],
+    ['client_ai_not_configured', 'Breeze AI for Office is not enabled on this instance.', true],
+  ])('says which switch is off (%s)', async (code, title, namesTheSetting) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Breeze AI for Office is not enabled', code }, false, 404));
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    const notice = await screen.findByTestId('ai-office-not-enabled');
+    expect(notice).toHaveTextContent(title);
+    expect(notice.textContent!.includes('CLIENT_AI_ENTRA_CLIENT_ID')).toBe(namesTheSetting);
+  });
+
+  it('a failure of the server is no switch: it offers another try', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'x' }, false, 500));
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    const retry = await screen.findByRole('button', { name: /try again|retry/i });
+    expect(screen.queryByTestId('ai-office-not-enabled')).toBeNull();
+    mockApi();
+    fireEvent.click(retry);
+    expect(await tableRow('Active Org')).toBeInTheDocument();
   });
 
   it('lets the steps of the set-up wrap on a phone, each in one line', async () => {

@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office bu örnekte etkin değil.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (Entra eklenti uygulaması kaydı) API üzerinde ayarlayın ve yeniden yükleyin."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office iş ortağınız için kapalı.",
+      "description": "Bu Breeze sunucusunun işletmecisi bunu her iş ortağı için ayrı ayrı açar. İşletmeciden açmasını isteyin, ardından bu sayfayı yeniden yükleyin."
+    },
     "title": "Müşteri kuruluşları",
     "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentileri dağıtın.",
     "object": "kuruluş",

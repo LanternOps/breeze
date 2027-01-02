@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office non è abilitato su questa istanza.",
       "description": "Imposta <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (la registrazione app Entra dell'add-in) sull'API e ricarica."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office è disattivato per il tuo partner.",
+      "description": "Il gestore di questo server Breeze lo attiva per ogni partner. Chiedigli di attivarlo, poi ricarica questa pagina."
+    },
     "title": "Organizzazioni clienti",
     "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci gli add-in.",
     "object": "organizzazioni",

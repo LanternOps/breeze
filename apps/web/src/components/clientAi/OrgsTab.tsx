@@ -18,6 +18,7 @@ import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
+import { loadErrorFromStatus } from "../shared/states/loadError";
 import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -79,6 +80,9 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
   notProvisioned: { tone: CHIP_TONE.neutral, icon: Unplug, testId: "ai-office-status-unprovisioned" },
 };
 
+/** The 404 of the admin group's gate while AI for Office is off for the partner; the other one is the server's setting. */
+const PARTNER_OFF = "client_ai_partner_not_enabled";
+
 const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
 
 export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
@@ -94,6 +98,11 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
     if (res.status === 401) void navigateTo("/login", { replace: true });
+    if (res.status === 404) {
+      const body: unknown = await res.json().catch(() => null);
+      // The code travels with the error, so a late answer for another organization cannot leave it behind.
+      throw { ...loadErrorFromStatus(404, body), code: (body as { code?: unknown } | null)?.code };
+    }
     return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
   });
   const { rows } = list.source;
@@ -206,23 +215,27 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     return [row.orgName, row.entraTenantId ?? ""].some((text) => text.toLowerCase().includes(needle));
   }, []);
 
-  // CLIENT_AI_ENTRA_CLIENT_ID dark-gate (Plan 1): the whole /client-ai/admin
-  // group 404s until the add-in app registration is configured on the API.
+  // The whole /client-ai/admin group 404s until the add-in app registration is
+  // configured on the API (CLIENT_AI_ENTRA_CLIENT_ID), and while AI for Office is
+  // off for the partner. An older API sends no code: then it is said as before.
   if (list.source.error?.kind === "notFound") {
+    const partnerOff = (list.source.error as { code?: unknown }).code === PARTNER_OFF;
     return (
       <div
         className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
         data-testid="ai-office-not-enabled"
       >
         <p className="font-medium text-foreground">
-          {t("orgsTab.notEnabled.title")}
+          {partnerOff ? t("orgsTab.notEnabledForPartner.title") : t("orgsTab.notEnabled.title")}
         </p>
         <p className="mt-1">
-          <Trans
-            i18nKey="orgsTab.notEnabled.description"
-            ns="ai"
-            components={{ code: <code className="rounded bg-muted px-1" /> }}
-          />
+          {partnerOff ? t("orgsTab.notEnabledForPartner.description") : (
+            <Trans
+              i18nKey="orgsTab.notEnabled.description"
+              ns="ai"
+              components={{ code: <code className="rounded bg-muted px-1" /> }}
+            />
+          )}
         </p>
       </div>
     );

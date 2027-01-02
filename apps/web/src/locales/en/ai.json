@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office is not enabled on this instance.",
       "description": "Set <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (the Entra add-in app registration) on the API and reload."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office is turned off for your partner.",
+      "description": "It is turned on per partner by the operator of this Breeze server. Ask the operator to turn it on, then reload this page."
+    },
     "title": "Client organizations",
     "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-ins.",
     "object": "organizations",
