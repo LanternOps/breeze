@@ -261,6 +261,10 @@ func (m *Manager) TrustedInstalledVersion() string {
 func (m *Manager) trustedInstalledVersion(trusted func(string) bool) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.trustedInstalledVersionLocked(trusted, installedAssistDigest)
+}
+
+func (m *Manager) trustedInstalledVersionLocked(trusted func(string) bool, digestOf func(string) (string, error)) string {
 	if !m.managesMachineInstall || m.pendingOwnershipMark != nil || !trusted(filepath.Join(m.baseDir, ownershipFileName)) {
 		return ""
 	}
@@ -268,11 +272,44 @@ func (m *Manager) trustedInstalledVersion(trusted func(string) bool) string {
 	if !ok || rec.BinarySHA256 == "" {
 		return ""
 	}
-	digest, err := installedAssistDigest(m.binaryPath)
+	digest, err := digestOf(m.binaryPath)
 	if err != nil || digest != rec.BinarySHA256 {
 		return ""
 	}
 	return rec.Version
+}
+
+// cachedDigest is the hash of a file, valid while its size and time are the same.
+type cachedDigest struct {
+	path    string
+	size    int64
+	modTime time.Time
+	sum     string
+}
+
+// recordedVersionLocked is the version in the agent's install record when that
+// record still describes the binary on disk, else "". Must be called with m.mu
+// held.
+func (m *Manager) recordedVersionLocked() string {
+	if m.recordTrusted == nil {
+		return ""
+	}
+	return m.trustedInstalledVersionLocked(m.recordTrusted, func(path string) (string, error) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", err
+		}
+		c := m.binaryDigest
+		if c.sum != "" && c.path == path && c.size == info.Size() && c.modTime.Equal(info.ModTime()) {
+			return c.sum, nil
+		}
+		sum, err := installedAssistDigest(path)
+		if err != nil {
+			return "", err
+		}
+		m.binaryDigest = cachedDigest{path: path, size: info.Size(), modTime: info.ModTime(), sum: sum}
+		return sum, nil
+	})
 }
 
 func (m *Manager) storeInstallMarkerLocked(marker ownershipMarker) {

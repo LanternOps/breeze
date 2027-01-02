@@ -290,7 +290,13 @@ type Manager struct {
 	binaryVersionFunc func(path string) (string, error)
 	// lastBinaryVersionErr dedupes the unreadable-version warning. Guarded by mu.
 	lastBinaryVersionErr string
-	agentVersion         string
+	// recordTrusted checks the install record's file before its version is
+	// used for a binary without version metadata; tests replace it.
+	recordTrusted func(path string) bool
+	// binaryDigest keeps the hash of the installed binary while the file is
+	// unchanged: the version is read on every heartbeat. Guarded by mu.
+	binaryDigest cachedDigest
+	agentVersion string
 	// manifestKeys and requireManifestSigningKeyID are PROVIDERS, not values:
 	// both underlying config fields are mutable at runtime and the verified
 	// downloader must re-read them on every download. See WithManifestKeys.
@@ -376,6 +382,7 @@ func New(ctx context.Context, serverURL func() string, authToken *secmem.SecureS
 		stopIfOursFunc:    stopByPIDIfOurs,
 		pinProcessFunc:    pinProcess,
 		binaryVersionFunc: readBinaryVersion,
+		recordTrusted:     trustedAssistReceipt,
 		readWebView2Func:  readInstalledWebView2,
 	}
 	for _, opt := range opts {
@@ -1304,6 +1311,14 @@ func (m *Manager) lastKnownVersionLocked() string {
 		}
 	} else {
 		m.lastBinaryVersionErr = ""
+		// Linux: the AppImage names no version, and the status files below are
+		// empty until a helper has run in a tracked session. The record of the
+		// agent's own install names it, for exactly that file (#14383).
+		if errors.Is(err, errBinaryVersionUnsupported) {
+			if v := m.recordedVersionLocked(); v != "" {
+				return v
+			}
+		}
 	}
 	for _, state := range m.sessions {
 		status, err := ReadStatus(state.configPath)
