@@ -773,7 +773,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                 rounded edge (same pattern as QuoteDetail's LineTable). The name of
                 a line stays in view beside them; the scroll padding keeps a field
                 that gets the focus from under it. */}
-            <div className="overflow-x-auto scroll-pl-44" role="region" aria-label={t('invoiceEditor.linesScrollAria')} tabIndex={0}>
+            <div className="overflow-x-auto scroll-pl-48" role="region" aria-label={t('invoiceEditor.linesScrollAria')} tabIndex={0}>
             <table className="w-full min-w-[40rem] text-sm" data-testid="invoice-editor-lines">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -1467,7 +1467,8 @@ function LineRow({
       </tr>
       {children.map((ch) => (
         <tr key={ch.id} className="border-t bg-muted/20 text-xs text-muted-foreground" data-testid={`invoice-line-child-${ch.id}`}>
-          <td className="px-3 py-1.5 pl-8"><span aria-hidden="true">↳ </span>{lineTitle(ch)}{!ch.customerVisible ? t('invoiceEditor.hiddenSuffix') : ''}</td>
+          {/* In view like the name of its bundle; the tint of the row lies on the card, so nothing shows through. */}
+          <td className="sticky left-0 z-[1] bg-card bg-linear-to-r from-muted/20 to-muted/20 px-3 py-1.5 pl-8"><span aria-hidden="true">↳ </span>{lineTitle(ch)}{!ch.customerVisible ? t('invoiceEditor.hiddenSuffix') : ''}</td>
           <td className="px-1 py-1.5 text-right">{quantityText(ch.quantity)}</td>
           <td className="px-1 py-1.5 text-right">{formatMoney(ch.unitPrice, currency)}</td>
           <td colSpan={4} />
