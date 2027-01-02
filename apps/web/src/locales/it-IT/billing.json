@@ -1859,6 +1859,7 @@
       },
       "additionalItems": "Elementi aggiuntivi",
       "contract": {
+        "attachedOnPaper": "Il documento “{{name}}” è allegato come file separato.",
         "unavailable": "File accordo non disponibile",
         "versionFooter": "{{name}} — v{{version}}"
       },

@@ -1859,6 +1859,7 @@
       },
       "additionalItems": "Zusätzliche Artikel",
       "contract": {
+        "attachedOnPaper": "Das Dokument „{{name}}“ ist als eigene Datei beigefügt.",
         "unavailable": "Vereinbarungsdatei nicht verfügbar",
         "versionFooter": "{{name}} — Version {{version}}"
       },

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QUOTE_DTO_FIXTURES, QUOTE_FIXTURE_IDS, type QuoteFixtureName } from '@breeze/shared/documents';
 
@@ -138,6 +138,30 @@ describe('web host components for a quote (authenticated routes)', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(filePath);
     expect(row.querySelector('iframe')?.getAttribute('title')).toBe('MSA (PDF)');
     expect(screen.getByTestId('quote-contract-download').textContent).toBe('Download agreement');
+  });
+
+  it('on paper a sentence names an uploaded agreement, also one that nobody opened, in place of the frame and the grey box', async () => {
+    Object.defineProperty(window.URL, 'createObjectURL', { value: vi.fn(() => 'blob:pdf'), configurable: true });
+    let answer!: (r: unknown) => void;
+    fetchWithAuth.mockImplementation((path: string) =>
+      path.endsWith('/customer-view') ? Promise.resolve(ok('agreements')) : new Promise((r) => { answer = r; }));
+    render(<QuoteDocumentPreview detail={detail()} />);
+    await screen.findByTestId('document-agreements');
+    const row = document.getElementById(`agreement-${id(40)}`) as HTMLDetailsElement;
+    const onPaper = () => {
+      const said = within(row).getByText('The document “MSA (PDF)” is attached as a file of its own.');
+      expect(said).toHaveClass('hidden', 'print:block');
+      for (const other of row.querySelectorAll('iframe, a, .animate-pulse')) expect(other.closest('.print\\:hidden')).not.toBeNull();
+    };
+    // The browser takes its picture as soon as this returns: the file is still on its way.
+    fireEvent(window, new Event('beforeprint'));
+    expect(row.querySelector('.animate-pulse')).not.toBeNull();
+    onPaper();
+    await act(async () => answer({ ok: true, status: 200, blob: async () => new Blob(['pdf']) }));
+    expect(row.querySelector('iframe')).not.toBeNull();
+    onPaper();
+    fireEvent(window, new Event('afterprint'));
+    expect(row.open).toBe(false);
   });
 
   it('a failed agreement fetch shows the unavailable text instead of a frame', async () => {
