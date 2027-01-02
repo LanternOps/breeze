@@ -1,2 +1,2 @@
 ## State
-Working: no point of T20 is done yet; the branch `fix/keys-scripts` stands at its base without changes. Running now: reading the guides and the code of the two files, then installing the packages. Nothing holds the work up.
+Working: the base is `fix/shared-parts-joined-38` now (reached by fast-forward, no merge commit). T20: the tests are written and seen red, no point is finished yet; running now: the changes in `ScriptForm.tsx` and `ScriptExecutionModal.tsx`. Nothing holds the work up.
