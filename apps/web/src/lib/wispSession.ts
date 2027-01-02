@@ -96,8 +96,12 @@ function isDefinitiveNo(err: unknown): boolean {
   return err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
 }
 
-/** The partner whose server said that Wisp is on: the welcome of a chat looks again every 30 seconds. */
-let wispOnFor: string | null = null;
+/**
+ * The partner for whom there is nothing more to ask: the server said that Wisp is
+ * on, or that it cannot say (403, or an answer without the field). The welcome of a
+ * chat looks again every 30 seconds.
+ */
+let wispAskedFor: string | null = null;
 
 /**
  * The caller's active Wisp grant for the header org: the org's own grant
@@ -111,12 +115,13 @@ export async function findActiveWispGrant(orgId: string | null): Promise<WispGra
     const { getJwtClaims } = await import('./authScope');
     const { scope: callerScope, partnerId } = getJwtClaims();
     if (callerScope !== 'partner') return { kind: 'none' };
-    if (!partnerId || wispOnFor !== partnerId) {
+    if (!partnerId || wispAskedFor !== partnerId) {
       const { getPartnersMe } = await import('./api/partnersMe');
       const me = await getPartnersMe().catch(() => null);
       const enabled = me?.ok ? (me.data as { wispEnabled?: unknown } | null)?.wispEnabled : undefined;
       if (enabled === false) return { kind: 'none' };
-      if (enabled === true) wispOnFor = partnerId;
+      // A server that is down, or an answer that cannot be read, is asked again.
+      if (me?.status === 403 || (me?.ok && me.data)) wispAskedFor = partnerId;
     }
     const { fetchWispThread } = await import('./wispGrant');
     for (const scope of orgId ? [orgId, null] : [null]) {

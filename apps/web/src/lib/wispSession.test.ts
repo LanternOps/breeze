@@ -80,6 +80,32 @@ describe('findActiveWispGrant', () => {
     expect(h.fetchWispThread).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['refuses to say', { ok: false, status: 403, data: null }],
+    ['does not say', { ok: true, status: 200, data: {} }],
+  ])('a server that %s whether Wisp is on is not asked again, for this partner', async (_name, me) => {
+    h.getPartnersMe.mockResolvedValue(me);
+    h.fetchWispThread.mockResolvedValue(active);
+    await findActiveWispGrant('org-a');
+    await expect(findActiveWispGrant('org-a')).resolves.toEqual({ kind: 'grant', grant: active });
+    expect(h.getPartnersMe).toHaveBeenCalledTimes(1);
+    expect(h.fetchWispThread).toHaveBeenCalledTimes(2);
+    h.partner += 1;
+    await findActiveWispGrant('org-a');
+    expect(h.getPartnersMe).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['is down', async () => ({ ok: false, status: 503, data: null })],
+    ['cannot be reached', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('a server that %s has not answered: the next look asks again, and hears "off"', async (_name, me) => {
+    h.getPartnersMe.mockImplementationOnce(me).mockResolvedValue({ ok: true, status: 200, data: { wispEnabled: false } });
+    h.fetchWispThread.mockResolvedValue(active);
+    await findActiveWispGrant('org-a');
+    await expect(findActiveWispGrant('org-a')).resolves.toEqual({ kind: 'none' });
+    expect(h.getPartnersMe).toHaveBeenCalledTimes(2);
+  });
+
   it('a non-partner token is never asked', async () => {
     h.scope = 'organization';
     await expect(findActiveWispGrant('org-a')).resolves.toEqual({ kind: 'none' });
