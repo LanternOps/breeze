@@ -21,7 +21,6 @@ vi.mock('@/components/wisp/WispTalkButton', () => ({
 import { useTranslation } from 'react-i18next';
 import { RecordHeader } from '@/components/shared/record';
 import { usePermissions } from '@/lib/permissions';
-import { useAuthStore } from '@/stores/auth';
 import { orgHeader, type OrgHeaderOptions } from './OrgRecordHeader';
 import { installAstroClientRouterStandIn } from '../../../__tests__/astroClientRouterStandIn';
 import type { OrgRecordOrg, OrgSummary } from './orgRecordFetch';
@@ -69,6 +68,7 @@ function renderHeader(props: Partial<React.ComponentProps<typeof OrgRecordHeader
 beforeEach(() => {
   granted.clear();
   granted.add('organizations:write');
+  granted.add('invoices:write');
 });
 
 describe('OrgRecordHeader for a person who may not change organizations', () => {
@@ -106,17 +106,17 @@ describe('OrgRecordHeader for a person who may not change organizations', () => 
     expect(screen.queryByTestId('org-record-billing-address-link')).toBeNull();
   });
 
-  it('a platform administrator of the system scope changes the billing address without the grant', () => {
+  // The form behind the link and its route ask for invoices:write, whatever else the person may change.
+  it.each([
+    ['invoices:write', true],
+    ['organizations:write', false],
+  ])('the link to add a billing address, with organizations:read and %s: %s', (grant, offered) => {
     granted.clear();
-    const user = useAuthStore.getState();
-    const token = `x.${btoa(JSON.stringify({ scope: 'system' }))}.x`;
-    useAuthStore.setState({ user: { id: 'u-1', isPlatformAdmin: true } as never, tokens: { accessToken: token } as never });
-    try {
-      renderHeader();
-      expect(screen.getByTestId('org-record-billing-address-link')).toBeInTheDocument();
-    } finally {
-      useAuthStore.setState({ user: user.user, tokens: user.tokens });
-    }
+    granted.add('organizations:read');
+    granted.add(grant);
+    renderHeader();
+    expect(screen.getByTestId('org-record-no-billing-address')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-record-billing-address-link') !== null).toBe(offered);
   });
 
   it('shows the contact of a site, without a link to set one for the organization', () => {

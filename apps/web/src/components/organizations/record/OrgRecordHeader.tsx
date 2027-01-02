@@ -5,8 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { RecordAction, RecordHeaderSpec } from '@/components/shared/record';
 import HashLink from '@/components/shared/HashLink';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
-import { useMayChangeOrganization } from '@/components/settings/PermissionFieldset';
-import { usePermissions } from '@/lib/permissions';
+import type { usePermissions } from '@/lib/permissions';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatAddress } from '@/lib/formatAddress';
@@ -149,12 +148,9 @@ function OrgLines({
   can,
 }: { org: OrgRecordOrg } & OrgHeaderOptions) {
   const { t } = useTranslation('organizations');
-  // What a contact and the billing address are saved with; without it the lines only state what is missing.
+  // What a contact is saved with, and the billing address; without it the line only states what is missing.
   const mayChange = can('organizations', 'write');
-  // The organization itself is also changed by a platform administrator without that grant.
-  const { permissions } = usePermissions();
-  const mayChangeOrganization = useMayChangeOrganization();
-  const mayChangeBilling = permissions !== undefined && mayChangeOrganization;
+  const mayChangeBilling = can('invoices', 'write');
   const primary = summary?.contacts?.primary ?? null;
   const sitePrimaries = summary?.contacts?.sitePrimaries ?? [];
   const sitePrimary = sitePrimaries[0];
