@@ -2539,8 +2539,8 @@
           "description": "Müşteriler portaldan destek bildirimleri açabilir ve takip edebilir."
         },
         "enableAssetCheckout": {
-          "label": "Varlık ödemesi",
-          "description": "Müşteriler cihazları kontrol edebilir ve tekrar giriş yapabilir."
+          "label": "Varlık ödünç alma",
+          "description": "Oturum açan kişiye ödünç verilmiş cihazları listeleyen, salt okunur bir “Equipment” sayfası ekler. Portalda henüz cihaz ödünç almak veya iade etmek mümkün değildir."
         },
         "enableSelfService": {
           "label": "Self servis",
@@ -2556,6 +2556,13 @@
       "title": "Görünürlük",
       "description": "Bu müşterinin portalda hangi hizmet bilgilerini görebileceğini seçin.",
       "enableAll": "Tüm görünürlüğü etkinleştir",
+      "notes": {
+        "needsOff": "Kapalı olan “{{parent}}” gerekir. Önce onu açın.",
+        "needs": "“{{parent}}” gerekir.",
+        "noEffect": "Açık, ancak “{{parent}}” kapalıyken etkisi yoktur.",
+        "alsoOff": "Buna ihtiyaç duydukları için bunlar da kapatıldı: {{names}}.",
+        "noPage": "Henüz görünür bir etkisi yok: müşteri portalında bunun için bir sayfa yok. Açık olduğu sürece portal girişleri bu verileri portalın arabirimi (API) üzerinden zaten okuyabilir."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Cihazlar",
@@ -2595,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Donanım sağlığı",
-          "description": "Müşterinizin makinelerindeki bileşen sağlığını, olayları, diskleri ve pil durumunu gösterir."
+          "description": "Müşterinizin makinelerindeki bileşen sağlığı, olaylar, diskler ve pil durumu."
         },
         "enableHardwareInventory": {
           "label": "Donanım envanteri",
-          "description": "Müşterinizin makineleri için üretici, model, işlemci, bellek, ağ bağdaştırıcıları ve bağlantı sayılarını gösterir."
+          "description": "Müşterinizin makinelerinin üreticisi, modeli, işlemcisi, belleği, ağ bağdaştırıcıları ve bağlantı sayıları."
         },
         "enablePerformanceMetrics": {
           "label": "Performans metrikleri",
-          "description": "Müşterinizin makineleri için CPU, bellek, disk ve ağ performansı eğilimlerini salt okunur olarak gösterir."
+          "description": "Müşterinizin makinelerinin salt okunur CPU, bellek, disk ve ağ performansı eğilimleri."
         },
         "enableSoftwareInventory": {
           "label": "Yazılım envanteri",
-          "description": "Müşterinizin cihazlarındaki yazılımların adını, sürümünü, sağlayıcısını, kurulum tarihini ve son görülme zamanını gösterir."
+          "description": "Müşterinizin cihazlarındaki yazılımların adı, sürümü, sağlayıcısı, kurulum tarihi ve son görülme zamanı."
         },
         "enableNetworkVisibility": {
           "label": "Ağ görünürlüğü",
@@ -2619,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Ağ uyarıları",
-          "description": "Müşteri portalında ağ varlıklarındaki etkin uyarı sayısını ve bağlı açık talepleri gösterir."
+          "description": "Ağ varlıklarının etkin uyarı sayısı ve bağlı açık talepleri."
         },
         "enablePatchDetail": {
           "label": "Yama ayrıntısı",
-          "description": "Bu kuruluşun tüm portal girişlerine her cihazın bekleyen, yüklenen ve başarısız yamalarını (başlık, önem derecesi, sürüm, KB bağlantısı) gösterir. Hangi makinelerde yama eksik olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
+          "description": "Her cihazın bekleyen, yüklenen ve başarısız yamaları (başlık, önem derecesi, sürüm, KB bağlantısı); bu kuruluşun tüm portal girişleri için. Hangi makinelerde yama eksik olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
         },
         "enableVulnerabilityDetail": {
           "label": "Güvenlik açığı ayrıntısı",
-          "description": "Bu kuruluşun her portal girişine, her cihazın CVE bulgularını ve önem derecesini gösterir (CVE kimliği, açıklama, önem derecesi, CVSS puanı, yama durumu, durum). Bu, hangi makinelerin savunmasız olduğunu ortaya çıkarır. Tüm görünürlüğü etkinleştir ile açılmaz."
+          "description": "Her cihazın CVE bulguları ve önem derecesi (CVE kimliği, açıklama, önem derecesi, CVSS puanı, yama durumu, durum); bu kuruluşun tüm portal girişleri için. Hangi makinelerin savunmasız olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
         },
         "enablePhysicalPlacement": {
           "label": "Fiziksel yerleşim",
@@ -2635,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Destek saatleri",
-          "description": "Müşterinin destek kullanımı bölümünde ön ödemeli saat paketinin kullanılan ve kalan saatlerini gösterir. Destek kullanımı gerektirir. Tüm görünürlüğü etkinleştirdiğinizde açılmaz."
+          "description": "Müşterinin destek kullanımı bölümünde ön ödemeli saat paketinin kullanılan ve kalan saatlerini gösterir. Tüm görünürlüğü etkinleştirdiğinizde açılmaz."
         }
       }
     },

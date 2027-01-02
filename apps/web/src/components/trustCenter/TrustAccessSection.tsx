@@ -2,17 +2,19 @@
 // The NDA text and the ticket switch are page settings saved with this section's Save (settings rule 7) through
 // PUT /trust-page; the NDA reaches the public page only when the page is next published (frozen config).
 // Mutations go through runAction (listed in no-silent-mutations TARGET_GLOBS).
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TRUST_NDA_MAX_CHARS } from '@breeze/shared';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { updateTrustPage, type TrustSectionProps } from '@/lib/api/trustPage';
+import { getTrustPage, updateTrustPage, type TrustPageDraft, type TrustSectionProps } from '@/lib/api/trustPage';
 import {
   approveTrustAccessRequest, denyTrustAccessRequest, resendTrustAccessGrant, revokeTrustAccessGrant,
   type TrustAccessRequestItem,
 } from '@/lib/api/trustPageAccess';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { useEmailConfigured } from '@/lib/useEmailConfigured';
+import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
+import { changedFields, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
 import TrustAccessRequestList, { type TrustAccessVerb } from './TrustAccessRequestList';
 
 const ERROR_KEYS: Record<string, string> = {
@@ -23,6 +25,10 @@ const ERROR_KEYS: Record<string, string> = {
   GRANT_EXPIRED: 'access.errors.grantExpired',
   REVISION_MISMATCH: 'errors.revisionMismatch',
 };
+
+interface AccessValues { nda: string; ticket: boolean }
+const accessOf = (page: TrustPageDraft): AccessValues => ({ nda: page.ndaText ?? '', ticket: page.accessRequestCreatesTicket });
+const sameAccess: SameField<AccessValues> = (key, a, b) => (key === 'nda' ? a.nda.trim() === b.nda.trim() : a[key] === b[key]);
 
 type Confirming = { kind: 'deny' | 'revoke'; request: TrustAccessRequestItem } | null;
 
@@ -36,10 +42,19 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   const page = state.page;
   // #9256: only an explicit `false` (server has no email transport) changes the toast copy.
   const emailConfigured = useEmailConfigured();
-  // Seeded once from the server page: other sections bump the revision and reload, which must not clobber edits here.
-  const [nda, setNda] = useState(page.ndaText ?? '');
-  const [ticket, setTicket] = useState(page.accessRequestCreatesTicket);
+  const { t: tc } = useTranslation('trustCenter');
+  const draft = useTrustDraft(sameAccess, () => ({ values: accessOf(page), revision: page.publicationRevision }));
+  useEffect(() => { draft.merge(accessOf(page), page.publicationRevision); }, [draft, page]);
+  const current = draft.get()!;
+  const { nda, ticket } = current.values;
+  const changed = changedFields(current, sameAccess);
+  // Only the terms can need a choice: two changes to an on/off setting always end at the same value.
+  const conflict = openConflicts(current, sameAccess).includes('nda');
   const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
+  const [askedBySave, setAskedBySave] = useState(false);
+  const tellOutcome = useSaveOutcomeToast(t('orgRecord.trust.access.title'));
+  const ndaField = useRef<HTMLTextAreaElement>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [acting, setActing] = useState<string | null>(null);
   const sending = useRef(new Set<string>());
@@ -50,26 +65,47 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   const hasGated = state.documents.some((d) => d.visibility === 'gated');
 
   const saveSettings = async () => {
-    if (!canWrite) return;
+    if (!canWrite || changed.length === 0 || conflict || savingNow.current) return;
+    savingNow.current = true;
     setSaving(true);
+    setAskedBySave(false);
     try {
-      await runAction({
-        request: () => updateTrustPage(orgFetch, orgId, {
-          ndaText: nda.trim() === '' ? null : nda.trim(),
-          accessRequestCreatesTicket: ticket,
-          expectedRevision: page.publicationRevision,
-        }),
-        successMessage: tr('access.saved'),
-        errorFallback: tr('access.saveFailed'),
-        friendly,
+      const outcome = await saveTrustDraft<AccessValues>({
+        draft,
+        same: sameAccess,
+        keys: changed,
+        send: async (sent, expectedRevision) => {
+          const saved = await runAction({
+            request: () => updateTrustPage(orgFetch, orgId, {
+              ...(sent.nda !== undefined ? { ndaText: sent.nda.trim() === '' ? null : sent.nda.trim() } : {}),
+              ...(sent.ticket !== undefined ? { accessRequestCreatesTicket: sent.ticket } : {}),
+              expectedRevision,
+            }),
+            parseSuccess: (d) => (d as { data?: { page?: TrustPageDraft } } | null)?.data?.page,
+            successMessage: tr('access.saved'),
+            errorFallback: tr('access.saveFailed'),
+            friendly,
+            suppressErrorToast: quietWhenStale,
+          });
+          return saved ? { values: accessOf(saved), revision: saved.publicationRevision } : null;
+        },
+        reread: async () => {
+          const fresh = (await getTrustPage(orgFetch, orgId)).page;
+          return { values: accessOf(fresh), revision: fresh.publicationRevision };
+        },
       });
-      await onReload();
+      if (outcome === 'conflict') setAskedBySave(true);
+      tellOutcome(outcome, tr('access.saved'));
+      if (outcome !== 'unread') await onReload();
     } catch (err) {
       handleActionError(err, tr('access.saveFailed'));
     } finally {
+      savingNow.current = false;
       setSaving(false);
     }
   };
+  /** After the choice its box is gone: the focus goes to the field it was about. */
+  const choose = (take: 'useSaved' | 'keepMine') => { draft[take]('nda'); ndaField.current?.focus(); };
 
   const act = async (id: string, request: () => Promise<Response>, successKey: string, failKey: string) => {
     if (sending.current.has(id)) return;
@@ -130,11 +166,16 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
       )}
 
       <div className="space-y-3">
+        <TrustTakenOver
+          fields={current.takenOver.map((key) => tr(key === 'nda' ? 'access.ndaLabel' : 'access.ticketLabel'))}
+          testId="trust-access-taken-over"
+        />
         <label className="block text-sm">
           <span className="font-medium">{tr('access.ndaLabel')}</span>
           <textarea
+            ref={ndaField}
             value={nda}
-            onChange={(e) => setNda(e.target.value)}
+            onChange={(e) => draft.edit({ nda: e.target.value })}
             maxLength={TRUST_NDA_MAX_CHARS}
             rows={5}
             disabled={!canWrite}
@@ -146,13 +187,25 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
             <span className="shrink-0">{tr('access.ndaCount', { count: nda.length, max: TRUST_NDA_MAX_CHARS })}</span>
           </span>
         </label>
+        {conflict && (
+          <TrustConflictChoice
+            field={tr('access.ndaLabel')}
+            saved={current.base.nda.trim() || tc('conflict.empty')}
+            own={nda.trim() || tc('conflict.empty')}
+            onUseSaved={() => choose('useSaved')}
+            onKeepMine={() => choose('keepMine')}
+            disabled={!canWrite || saving}
+            focus={askedBySave}
+            testId="trust-access-conflict-nda"
+          />
+        )}
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={ticket} disabled={!canWrite} onChange={(e) => setTicket(e.target.checked)} data-testid="trust-access-ticket" />
+          <input type="checkbox" checked={ticket} disabled={!canWrite} onChange={(e) => draft.edit({ ticket: e.target.checked })} data-testid="trust-access-ticket" />
           <span>{tr('access.ticketLabel')}</span>
         </label>
         <button
           type="button"
-          disabled={!canWrite || saving}
+          disabled={!canWrite || saving || changed.length === 0 || conflict}
           onClick={() => void saveSettings()}
           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
           data-testid="trust-access-save"

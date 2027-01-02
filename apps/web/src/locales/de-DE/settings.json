@@ -2540,7 +2540,7 @@
         },
         "enableAssetCheckout": {
           "label": "Asset-Ausleihe",
-          "description": "Kunden können Geräte aus- und wieder einchecken."
+          "description": "Fügt eine schreibgeschützte Seite „Equipment“ hinzu, die die Geräte auflistet, die auf die angemeldete Person ausgeliehen sind. Aus- und Einchecken ist im Portal noch nicht möglich."
         },
         "enableSelfService": {
           "label": "Selbstbedienung",
@@ -2556,6 +2556,13 @@
       "title": "Sichtbarkeit",
       "description": "Wählen Sie aus, welche Servicedaten dieser Kunde im Portal sehen kann.",
       "enableAll": "Alle Sichtbarkeiten aktivieren",
+      "notes": {
+        "needsOff": "Benötigt „{{parent}}“, das ausgeschaltet ist. Schalten Sie dies zuerst ein.",
+        "needs": "Benötigt „{{parent}}“.",
+        "noEffect": "Eingeschaltet, aber ohne Wirkung, solange „{{parent}}“ ausgeschaltet ist.",
+        "alsoOff": "Ebenfalls ausgeschaltet, weil sie dies benötigen: {{names}}.",
+        "noPage": "Noch keine sichtbare Wirkung: Das Kundenportal hat dafür keine Seite. Solange der Schalter ein ist, können Portal-Anmeldungen diese Daten aber bereits über die Schnittstelle (API) des Portals lesen."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Geräte",
@@ -2595,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Hardware-Zustand",
-          "description": "Zeigt Komponentenzustand, Ereignisse, Laufwerke und Akku der Geräte Ihres Kunden an."
+          "description": "Komponentenzustand, Ereignisse, Laufwerke und Akku der Geräte Ihres Kunden."
         },
         "enableHardwareInventory": {
           "label": "Hardware-Inventar",
-          "description": "Zeigt Hersteller, Modell, Prozessor, Arbeitsspeicher, Netzwerkadapter und Verbindungsanzahl der Geräte Ihres Kunden an."
+          "description": "Hersteller, Modell, Prozessor, Arbeitsspeicher, Netzwerkadapter und Verbindungsanzahl der Geräte Ihres Kunden."
         },
         "enablePerformanceMetrics": {
           "label": "Leistungsmetriken",
-          "description": "Zeigt schreibgeschützte Trends zur CPU-, Arbeitsspeicher-, Laufwerks- und Netzwerkleistung der Geräte Ihres Kunden an."
+          "description": "Schreibgeschützte Trends zur CPU-, Arbeitsspeicher-, Laufwerks- und Netzwerkleistung der Geräte Ihres Kunden."
         },
         "enableSoftwareInventory": {
           "label": "Software-Inventar",
-          "description": "Zeigt Name, Version, Anbieter, Installationsdatum und letzte Erfassung der Software auf den Geräten Ihres Kunden."
+          "description": "Name, Version, Anbieter, Installationsdatum und letzte Erfassung der Software auf den Geräten Ihres Kunden."
         },
         "enableNetworkVisibility": {
           "label": "Netzwerksichtbarkeit",
@@ -2619,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Netzwerkwarnungen",
-          "description": "Zeigt im Kundenportal die Anzahl aktiver Warnungen und verknüpfter offener Tickets für Netzwerk-Assets an."
+          "description": "Anzahl aktiver Warnungen und verknüpfte offene Tickets der Netzwerk-Assets."
         },
         "enablePatchDetail": {
           "label": "Patch-Details",
-          "description": "Zeigt allen Portal-Anmeldungen dieser Organisation die ausstehenden, installierten und fehlgeschlagenen Patches jedes Geräts (Titel, Schweregrad, Version, KB-Link). Dadurch ist sichtbar, auf welchen Rechnern Patches fehlen. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
+          "description": "Ausstehende, installierte und fehlgeschlagene Patches jedes Geräts (Titel, Schweregrad, Version, KB-Link) für alle Portal-Anmeldungen dieser Organisation. Dadurch ist erkennbar, auf welchen Rechnern Patches fehlen. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
         },
         "enableVulnerabilityDetail": {
           "label": "Schwachstellen-Details",
-          "description": "Zeigt allen Portal-Anmeldungen dieser Organisation die CVE-Funde jedes Geräts und deren Schweregrad (CVE-ID, Beschreibung, Schweregrad, CVSS-Wert, Patch-Verfügbarkeit, Status). Dadurch ist sichtbar, welche Rechner angreifbar sind. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
+          "description": "CVE-Funde jedes Geräts und deren Schweregrad (CVE-ID, Beschreibung, Schweregrad, CVSS-Wert, Patch-Verfügbarkeit, Status) für alle Portal-Anmeldungen dieser Organisation. Dadurch ist erkennbar, welche Rechner angreifbar sind. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
         },
         "enablePhysicalPlacement": {
           "label": "Physische Platzierung",
@@ -2635,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Support-Stunden",
-          "description": "Zeigt im Bereich Support-Nutzung des Kunden die verbrauchten und verbleibenden Stunden des vorausbezahlten Stundenkontingents an. Erfordert Support-Nutzung. Wird durch „Alle Sichtbarkeiten aktivieren“ nicht eingeschaltet."
+          "description": "Zeigt im Bereich Support-Nutzung des Kunden die verbrauchten und verbleibenden Stunden des vorausbezahlten Stundenkontingents an. Wird durch „Alle Sichtbarkeiten aktivieren“ nicht eingeschaltet."
         }
       }
     },

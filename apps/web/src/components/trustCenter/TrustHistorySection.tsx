@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { updateTrustPage, type TrustSectionProps } from '@/lib/api/trustPage';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { isStaleRevision } from './trustDraft';
 
 export default function TrustHistorySection({ orgId, orgFetch, state, canWrite, onReload }: TrustSectionProps) {
   const { t } = useTranslation('organizations');
@@ -11,6 +12,7 @@ export default function TrustHistorySection({ orgId, orgFetch, state, canWrite, 
     (key: string) => t(/* i18n-dynamic */ `orgRecord.trust.history.${key}`),
     [t],
   );
+  const { t: tc } = useTranslation('trustCenter');
   const [busy, setBusy] = useState(false);
   const checked = state.effective.values.showHistory;
   const source = state.effective.sources.showHistory;
@@ -23,10 +25,13 @@ export default function TrustHistorySection({ orgId, orgFetch, state, canWrite, 
         request: () => updateTrustPage(orgFetch, orgId, { showHistory: next, expectedRevision: state.page.publicationRevision }),
         successMessage: tr('saved'),
         errorFallback: tr('saveFailed'),
+        friendly: (code) => (code === 'REVISION_MISMATCH' ? tc('conflict.pageChanged') : undefined),
       });
       await onReload();
     } catch (err) {
       handleActionError(err, tr('saveFailed'));
+      // The switch shows the saved state; on an old page that has to be read first.
+      if (isStaleRevision(err)) await onReload();
     } finally {
       setBusy(false);
     }

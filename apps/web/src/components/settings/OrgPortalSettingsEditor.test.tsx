@@ -636,3 +636,97 @@ describe('OrgPortalSettingsEditor', () => {
     });
   });
 });
+
+describe('OrgPortalSettingsEditor: switches that need another one, and switches without a page', () => {
+  const box = (key: string) => screen.getByTestId(`org-portal-toggle-${key}`) as HTMLInputElement;
+  const open = async (over: Record<string, unknown> = {}) => {
+    mockApi({ ...SETTINGS, enableNetworkAlerts: false, ...over });
+    const onDirty = vi.fn();
+    render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={vi.fn()} />);
+    await screen.findByTestId('org-portal-settings');
+    return onDirty;
+  };
+  const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)));
+  const save = async () => {
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(patches().length).toBeGreaterThan(0));
+  };
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it.each([
+    ['enableLifecycle', 'enableReports', 'Reports'],
+    ['enableNetworkAlerts', 'enableNetworkVisibility', 'Network'],
+    ['enablePhysicalPlacement', 'enableNetworkVisibility', 'Network'],
+    ['enableHourBlock', 'enableSupportUsage', 'Support usage'],
+  ])('%s says it needs %s and cannot be turned on without it', async (child, parent, name) => {
+    await open();
+    expect(box(child)).toBeDisabled();
+    expect(box(child)).toHaveAccessibleDescription(expect.stringMatching(new RegExp(`Needs .*${name}.*off`)));
+    fireEvent.click(box(parent));
+    expect(box(child)).toBeEnabled();
+    fireEvent.click(box(child));
+    await save();
+    expect(patches()[0]).toEqual({ [parent]: true, [child]: true });
+  });
+
+  it('turning Network visibility off names what goes off with it, and turning it on again brings that back', async () => {
+    const onDirty = await open({ enableNetworkVisibility: true, enableNetworkAlerts: true, enablePhysicalPlacement: true });
+    const warning = screen.getByTestId('org-portal-dependents-enableNetworkVisibility');
+    expect(warning).toHaveAttribute('aria-live', 'polite');
+    expect(warning).toBeEmptyDOMElement();
+    fireEvent.click(box('enableNetworkVisibility'));
+    expect(warning).toHaveTextContent(/Network alerts.*Physical placement/);
+    expect(box('enableNetworkAlerts')).not.toBeChecked();
+    expect(box('enablePhysicalPlacement')).not.toBeChecked();
+    fireEvent.click(box('enableNetworkVisibility'));
+    expect(warning).toBeEmptyDOMElement();
+    expect(box('enableNetworkAlerts')).toBeChecked();
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+    fireEvent.click(box('enableNetworkVisibility'));
+    await save();
+    expect(patches()[0]).toEqual({ enableNetworkVisibility: false, enableNetworkAlerts: false, enablePhysicalPlacement: false });
+  });
+
+  it('"Enable all visibility" also brings back what a needed switch had taken down', async () => {
+    await open({ enableNetworkVisibility: true, enableNetworkAlerts: true });
+    fireEvent.click(box('enableNetworkVisibility'));
+    fireEvent.click(screen.getByTestId('org-portal-enable-all-visibility'));
+    expect(box('enableNetworkVisibility')).toBeChecked();
+    expect(box('enableNetworkAlerts')).toBeChecked();
+    expect(box('enablePhysicalPlacement')).not.toBeChecked();
+  });
+
+  it('Support hours that a save switched off is shown as off', async () => {
+    await open({ enableHourBlock: true });
+    fireEvent.click(box('enableDevices'));
+    await save();
+    await waitFor(() => expect(box('enableHourBlock')).not.toBeChecked());
+  });
+
+  it('a switch stored on without the one it needs is shown as it is, can be turned off, and another save leaves it alone', async () => {
+    const onDirty = await open({ enableLifecycle: true });
+    expect(onDirty).not.toHaveBeenCalledWith(true);
+    expect(box('enableLifecycle')).toBeChecked();
+    expect(box('enableLifecycle')).toBeEnabled();
+    expect(box('enableLifecycle')).toHaveAccessibleDescription(expect.stringContaining('no effect'));
+    fireEvent.click(box('enableDevices'));
+    await save();
+    expect(patches()[0]).toEqual({ enableDevices: true });
+  });
+
+  it.each([
+    'enableHardwareHealth', 'enableHardwareInventory', 'enablePerformanceMetrics', 'enableSoftwareInventory',
+    'enableNetworkAlerts', 'enablePatchDetail', 'enableVulnerabilityDetail',
+  ])('%s says that the portal has no page for it yet', async (key) => {
+    await open();
+    expect(box(key)).toHaveAccessibleDescription(expect.stringContaining('no page'));
+    expect(box(key).closest('label')!.textContent).not.toMatch(/Shows? /);
+  });
+
+  it('Asset checkout promises the read-only list only, not checking out and in', async () => {
+    await open();
+    const text = box('enableAssetCheckout').closest('label')!.textContent!;
+    expect(text).toContain('read-only');
+    expect(text).not.toContain('can check devices out');
+  });
+});
