@@ -1265,7 +1265,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       value={orgId}
                       chosenName={orgsStatus === 'loading' ? t('common:states.loading') : undefined}
                       onChange={(id) => { orgChosen.current = true; setOrgId(id); }}
-                      unchosen={t('contracts.contractEditor.schedule.selectOrganization')}
+                      first={{ id: '', name: t('contracts.contractEditor.schedule.selectOrganization') }}
                       className={`${baseInput} w-full`}
                     />
                   </div>

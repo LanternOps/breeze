@@ -51,4 +51,12 @@ describe('the organization of a script among 200', () => {
     expect(screen.getByLabelText('Organization')).toBeValid();
     expect(screen.queryByText('Choose an organization.')).toBeNull();
   });
+
+  it('can be taken back to none', () => {
+    render(<ScriptForm isNew defaultValues={{ ...draft, orgId: 'o-3' }} />);
+    expect(screen.getByLabelText('Organization')).toHaveTextContent('Customer 003');
+    fireEvent.click(screen.getByLabelText('Organization'));
+    fireEvent.click(screen.getByTestId('script-org-option-'));
+    expect(screen.getByLabelText('Organization')).not.toHaveTextContent('Customer');
+  });
 });

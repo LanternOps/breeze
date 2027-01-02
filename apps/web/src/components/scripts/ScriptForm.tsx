@@ -855,7 +855,7 @@ export default function ScriptForm({
                   settleOwner();
                   setValue('orgId', orgId, { shouldDirty: true });
                 }}
-                unchosen={t('scriptForm.availability.selectOrganization')}
+                first={{ id: '', name: t('scriptForm.availability.selectOrganization') }}
                 invalid={Boolean(ownerAtPicker)}
                 describedBy={ownerAtPicker ? 'script-org-error' : undefined}
               />

@@ -438,7 +438,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                 value={formOrgId}
                 chosenName={orgsStatus === 'loading' ? t('common:states.loading') : undefined}
                 onChange={setFormOrgId}
-                unchosen={orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}
+                first={{ id: '', name: orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg') }}
                 disabled={orgsStatus !== 'ready'}
               />
               {orgsStatus === 'error' && (

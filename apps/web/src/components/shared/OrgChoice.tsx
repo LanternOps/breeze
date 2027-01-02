@@ -15,7 +15,7 @@ export interface OrgChoiceProps {
   /** The visible label. The part draws it, so that it is always joined to the field. */
   label: string;
   labelClassName?: string;
-  /** Said while none is chosen, e.g. "Choose an organization". Not an entry to choose. */
+  /** Said while none is chosen, e.g. "Choose an organization". Not an entry to choose: where a choice can be taken back, give `first` the id ''. */
   unchosen?: string;
   /** An entry above the organizations, e.g. "All organizations", with the value that stands for it. */
   first?: OrgComboboxOption;
