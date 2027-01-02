@@ -232,3 +232,22 @@ describe('ContractEditor — catalog line pricing (#3775)', () => {
     })));
   });
 });
+
+describe('ContractEditor — another catalog item than the one before', () => {
+  it('takes the name of the new item, and keeps a description that somebody typed', async () => {
+    catalogRows.items = [catItem(), catItem({ id: 'cat-2', name: 'Managed server' })];
+    render(<ContractEditor detail={eurDraft} onChanged={vi.fn()} />);
+    const pick = async (id: string) => fireEvent.click(await screen.findByTestId(`pick-${id}`));
+    const clear = () => fireEvent.click(screen.getByRole('button', { name: /clear/i }));
+    const description = () => screen.getByTestId('contract-line-desc');
+    await pick('cat-1');
+    expect(description()).toHaveValue('Managed workstation');
+    clear();
+    await pick('cat-2');
+    expect(description()).toHaveValue('Managed server');
+    clear();
+    fireEvent.change(description(), { target: { value: 'Servers in the north' } });
+    await pick('cat-1');
+    expect(description()).toHaveValue('Servers in the north');
+  });
+});

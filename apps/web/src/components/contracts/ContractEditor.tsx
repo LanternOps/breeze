@@ -237,10 +237,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const canWrite = can('contracts', 'write');
   const isCreate = !detail;
   const contract = detail?.contract;
+  // Activated, and the contract on screen is still the draft from before it.
+  const [activatedOn, setActivatedOn] = useState<typeof contract | null>(null);
+  const isActivated = activatedOn != null && activatedOn === contract;
   // Schedule fields (billingTiming, intervalMonths, startDate) drive next_billing_at
   // and are draft-only server-side (PATCH 409s on a non-draft). Only offer them as
   // editable while creating or on a draft; otherwise render read-only.
-  const scheduleEditable = isCreate || contract?.status === 'draft';
+  const scheduleEditable = isCreate || (contract?.status === 'draft' && !isActivated);
 
   const [busy, setBusy] = useState(false);
   // #9303: Activate confirms first when another live contract in the org bills
@@ -516,17 +519,23 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     }
   }, [stableT]);
 
+  const estimateSeq = useRef(0);
   const loadEstimate = useCallback(async () => {
     if (!contract) return;
+    // An older answer that comes late says nothing any more.
+    const seq = ++estimateSeq.current;
     let res: Response;
     try {
       res = await getContractEstimate(contract.id);
     } catch {
-      setEstimateFailed(true); return;
+      if (seq === estimateSeq.current) setEstimateFailed(true);
+      return;
     }
     if (res.status === 401) return UNAUTHORIZED();
+    if (seq !== estimateSeq.current) return;
     if (!res.ok) { setEstimateFailed(true); return; }
     const body = (await res.json().catch(() => null)) as { data?: ContractEstimate } | null;
+    if (seq !== estimateSeq.current) return;
     setEstimateFailed(false);
     setLiveEstimate(body?.data ?? null);
   }, [contract]);
@@ -1139,10 +1148,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     }, t('contracts.contractEditor.errors.updateLine')),
   [runScoped, contract, refresh, t]);
 
-  // Activated, and the contract on screen is still the draft from before it.
-  const [activatedOn, setActivatedOn] = useState<typeof contract | null>(null);
   const [activeUnread, setActiveUnread] = useState(false);
-  const isActivated = activatedOn != null && activatedOn === contract;
   const readActivated = useCallback(async () => {
     if (await refresh() !== true) setActiveUnread(true);
   }, [refresh]);
@@ -1915,6 +1921,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           else editButtonRefs.current.delete(l.id);
                                         }}
                                         onClick={() => {
+                                          if (removedLines.current.has(l)) return;
                                           const snapshot: ContractLine = {
                                             ...l,
                                             deviceRoles: l.deviceRoles ? [...l.deviceRoles] : null,
@@ -1926,10 +1933,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           setEditingLineId(l.id);
                                         }}
                                         disabled={editingLineId !== null || isPending(`edit-${l.id}`)}
+                                        aria-disabled={removedLines.current.has(l) || undefined}
                                         aria-label={t('contracts.contractEditor.lines.editNamed', { item: l.description })}
                                         data-focus-first=""
                                         data-testid={`line-edit-${idx}`}
-                                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                       >
                                         {t('contracts.contractEditor.lines.edit')}
                                       </button>
@@ -2307,7 +2315,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                             // No client-side price copy: the server resolves the
                             // contract-currency price (and taxable) from the catalog.
                             setLineCatalogItem(it);
-                            if (!lineDesc.trim()) { setLineDesc(it.name); filledDesc.current = it.name; }
+                            // The name of an item that was picked before is nobody's text.
+                            if (!lineDesc.trim() || lineDesc.trim() === filledDesc.current.trim()) { setLineDesc(it.name); filledDesc.current = it.name; }
                             setAddFocus({ on: 'quantity' });
                           }}
                           testId="contract-line-catalog-picker"
@@ -2428,7 +2437,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                   <button
                     type="button"
                     onClick={() => { setActivateUnread(false); setActivateAsked(true); }}
-                    disabled={busy || activateAsked || isActivated || lines.length === 0}
+                    disabled={busy || activateAsked || isActivated || lines.every((l) => removedLines.current.has(l))}
                     data-testid="activate-contract-btn"
                     className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                   >

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractEditor from './ContractEditor';
@@ -507,5 +507,46 @@ describe('ContractEditor — a refused notice and the auto-renew above it', () =
     type(screen.getByTestId('contract-renewal-term'), '12');
     fireEvent.blur(notice());
     await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12 }]));
+  });
+});
+
+describe('ContractEditor — answers that come late, and reads that fail', () => {
+  it('an older estimate that answers last does not replace the newer one', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    (api.getContractEstimate as any).mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const total = (periodTotal: string) => resp({ data: { currencyCode: 'USD', periodTotal, lines: [], uncoveredDevices: null, overages: [] } });
+    const view = render(<ContractEditor detail={draftDetail} onChanged={vi.fn()} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    view.rerender(<ContractEditor detail={{ ...draftDetail, contract: { ...draftDetail.contract } }} onChanged={vi.fn()} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]!(total('700.00')); });
+    expect(screen.getByTestId('contract-editor')).toHaveTextContent('$700.00');
+    await act(async () => { answers[0]!(total('600.00')); });
+    expect(screen.getByTestId('contract-editor')).toHaveTextContent('$700.00');
+    expect(screen.getByTestId('contract-editor')).not.toHaveTextContent('$600.00');
+  });
+
+  it('a line that was removed is not edited while the contract could not be read after that', async () => {
+    render(<ContractEditor detail={draftDetail} onChanged={vi.fn().mockResolvedValue(false)} />);
+    fireEvent.click(await screen.findByTestId('line-remove-0'));
+    fireEvent.click(await screen.findByTestId('contract-line-remove-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('contract-line-remove-confirm')).toBeNull());
+    expect(screen.getByTestId('line-edit-0')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('line-edit-0'));
+    expect(screen.queryByTestId('line-edit-save-0')).toBeNull();
+    // It was the only line, and a contract without one cannot be activated.
+    expect(screen.getByTestId('activate-contract-btn')).toBeDisabled();
+  });
+
+  it('the schedule of a draft is locked once it was activated, also when the contract could not be read after that', async () => {
+    (api.contractTransition as any).mockResolvedValue(resp({ data: {} }));
+    render(<ContractEditor detail={draftDetail} onChanged={vi.fn().mockResolvedValue(false)} />);
+    expect(await screen.findByTestId('contract-form-start')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('activate-contract-btn'));
+    await screen.findByTestId('contract-active-unread');
+    expect(screen.getByTestId('contract-form-start')).toBeDisabled();
+    expect(screen.getByTestId('contract-form-timing')).toBeDisabled();
+    // The server takes these of an active contract too.
+    expect(screen.getByTestId('contract-form-name')).toBeEnabled();
   });
 });
