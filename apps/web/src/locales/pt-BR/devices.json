@@ -4663,7 +4663,7 @@
   },
   "hardwareHealth": {
     "title": "Armazenamento e RAID",
-    "hardware": "Equipamento",
+    "hardware": "Hardware",
     "ok": "Saudável",
     "warning": "Aviso",
     "critical": "Crítico",

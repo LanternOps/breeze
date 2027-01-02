@@ -1345,3 +1345,12 @@ describe('DeviceReliabilityPanel baselines (#5876)', () => {
     expect(await screen.findByTestId('reliability-baseline-banner')).toHaveTextContent('a technician');
   });
 });
+
+// The column of the device list that says whether the disks and the memory are well.
+describe('the word for the hardware of a device', () => {
+  const files = import.meta.glob<{ hardwareHealth: { hardware: string } }>('/src/locales/*/devices.json', { eager: true, import: 'default' });
+  it.each([['de-DE', 'Hardware'], ['es-419', 'Hardware'], ['fr-CA', 'Matériel'], ['fr-FR', 'Matériel'], ['it-IT', 'Hardware'], ['pt-BR', 'Hardware'], ['tr-TR', 'Donanım']])(
+    'is not the word for a device in %s', (locale, word) => {
+      expect(files[`/src/locales/${locale}/devices.json`]!.hardwareHealth.hardware).toBe(word);
+    });
+});

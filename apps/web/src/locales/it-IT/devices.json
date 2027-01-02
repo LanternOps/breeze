@@ -4663,7 +4663,7 @@
   },
   "hardwareHealth": {
     "title": "Archiviazione e RAID",
-    "hardware": "Dispositivi",
+    "hardware": "Hardware",
     "ok": "Integro",
     "warning": "Avviso",
     "critical": "Critico",
