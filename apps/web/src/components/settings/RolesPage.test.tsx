@@ -49,7 +49,7 @@ const roleRow = async (name: string) =>
 /** An action of a role: the button in its row, or the entry in its menu. */
 async function act(name: string, action: 'Edit' | 'Clone') {
   const row = await roleRow(name);
-  const inline = within(row).queryByRole('button', { name: action });
+  const inline = within(row).queryByRole('button', { name: `${action}: ${name}` });
   if (inline) return fireEvent.click(inline);
   fireEvent.click(within(row).getByRole('button', { name: `Actions for ${name}` }));
   fireEvent.click(await screen.findByRole('menuitem', { name: action }));
@@ -646,7 +646,7 @@ describe('RolesPage — the users of a role', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    fireEvent.click(within(await roleRow('Ops')).getByRole('button', { name: '1 user' }));
+    fireEvent.click(within(await roleRow('Ops')).getByRole('button', { name: '1 user: Ops' }));
 
     expect(await screen.findByTestId('role-users-error')).toBeInTheDocument();
     expect(screen.queryByText('No users are assigned to this role')).toBeNull();

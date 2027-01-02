@@ -76,7 +76,7 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
   async function cloneSystemRole(flipToggle: boolean) {
     render(<RolesPage />);
     await screen.findAllByText('Partner Admin');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Clone' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Clone: / })[0]);
 
     await screen.findByPlaceholderText('e.g., Technician');
     await waitForFormSeeded('Copy of Partner Admin');
@@ -109,7 +109,7 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
   it('edit: PATCH body carries the toggle value', async () => {
     render(<RolesPage />);
     await screen.findAllByText('Technician');
-    fireEvent.click(within(screen.getByTestId('roles-list-table')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(screen.getByTestId('roles-list-table')).getByRole('button', { name: 'Edit: Technician' }));
 
     await screen.findByRole('checkbox', TOGGLE);
     await waitForFormSeeded();
@@ -133,6 +133,6 @@ describe('RolesPage — force-MFA toggle wiring (#5317)', () => {
     render(<RolesPage />);
     await screen.findAllByText('Partner Admin');
     // One Edit button — the custom role's. The system row offers Clone only.
-    expect(within(screen.getByTestId('roles-list-table')).getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    expect(within(screen.getByTestId('roles-list-table')).getAllByRole('button', { name: /^Edit: / })).toHaveLength(1);
   });
 });

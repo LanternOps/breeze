@@ -205,7 +205,7 @@ describe('RolesPage — the permissions of a role', () => {
 describe('RolesPage — the users of a role', () => {
   const openUsers = async (id: string, count: string) => {
     await openPage();
-    fireEvent.click(within(row(id)).getByRole('button', { name: count }));
+    fireEvent.click(within(row(id)).getByRole('button', { name: new RegExp(`^${count}: `) }));
     return screen.findByText('Kim');
   };
 
@@ -242,7 +242,7 @@ describe('RolesPage — the users of a role', () => {
   it('are plain text for someone who may not open the users', async () => {
     session.granted = ['roles:read'];
     await openPage();
-    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users' }));
+    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users: Front office' }));
     expect(await screen.findByText('Kim')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Kim' })).toBeNull();
   });
@@ -306,7 +306,7 @@ describe('RolesPage — a late answer', () => {
     await openPage();
     let late = (_: Response) => {};
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
-    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/roles/desk'));
     fireEvent.click(screen.getByRole('button', { name: 'Create Role' }));
     const dialog = await screen.findByRole('dialog');
@@ -321,7 +321,7 @@ describe('RolesPage — after an action', () => {
   it('the list and its search stay', async () => {
     await openPage();
     search('Service');
-    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
     await screen.findByRole('dialog');
     const save = screen.getByRole('button', { name: 'Save Changes' });
     await waitFor(() => expect(save).toBeEnabled());
@@ -380,7 +380,7 @@ describe('RolesPage — saved, and the list is still being read', () => {
   it('the next window can be saved while the first read still runs, and that read does not count any more', async () => {
     await openHeld();
     for (const round of [1, 2]) {
-      fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+      fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
       await screen.findByRole('dialog');
       const save = screen.getByRole('button', { name: 'Save Changes' });
       await waitFor(() => expect(save).toBeEnabled());
