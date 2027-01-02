@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { approvalFriendly, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
+import { approvalFriendly, readApprovalSummary, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
 import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from '../../lib/timerActions';
+import { useOnWindowReturn } from '../../hooks/useOnWindowReturn';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -19,27 +20,14 @@ export interface HeldEntry {
   approvalRequestId?: string | null;
 }
 
-type RequestState = Pick<ApprovalRequest, 'id' | 'status'>;
-
-/** The reads of this tick: a ticket's held entries, each with its chip and Write off, ask for the same answer together. */
-const readsOfTick = new Map<string, Promise<RequestState[] | null>>();
-
 /** The approval requests of a ticket, or null when they could not be read. */
-function readRequests(ticketId: string): Promise<RequestState[] | null> {
-  const shared = readsOfTick.get(ticketId);
-  if (shared) return shared;
-  const read = (async () => {
-    try {
-      const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/approval-summary`);
-      const body = res.ok ? ((await res.json()) as { data?: { requests?: RequestState[] } }) : null;
-      return Array.isArray(body?.data?.requests) ? body.data.requests : null;
-    } catch {
-      return null;
-    }
-  })();
-  readsOfTick.set(ticketId, read);
-  setTimeout(() => { if (readsOfTick.get(ticketId) === read) readsOfTick.delete(ticketId); }, 0);
-  return read;
+async function readRequests(ticketId: string, onReturn: boolean): Promise<ApprovalRequest[] | null> {
+  try {
+    const { data } = await readApprovalSummary(ticketId, { onReturn });
+    return Array.isArray(data?.requests) ? data.requests : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -50,21 +38,25 @@ function readRequests(ticketId: string): Promise<RequestState[] | null> {
 function useRequestOf({ ticketId, approvalRequestId }: HeldEntry): { named: boolean; read: boolean; status?: ApprovalStatus } {
   const key = ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
   const [known, setKnown] = useState<{ key: string; status?: ApprovalStatus } | null>(null);
+  const readAgain = useRef<((onReturn: boolean) => void) | null>(null);
+  // The customer answers elsewhere.
+  useOnWindowReturn(() => readAgain.current?.(true));
   useEffect(() => {
     if (key === null) return undefined;
     let newest = 0;
-    const read = () => {
+    const read = (onReturn = false) => {
       const mine = ++newest;
-      void readRequests(ticketId!).then((requests) => {
+      void readRequests(ticketId!, onReturn).then((requests) => {
         if (mine !== newest) return;
         const status = requests?.find((r) => r.id === approvalRequestId)?.status;
         setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, status }));
       });
     };
     read();
+    readAgain.current = read;
     // The approvals of the ticket are read again on the same two.
-    const offs = [onBillingChanged(read), onTimerChanged(read)];
-    return () => { newest = -1; offs.forEach((off) => off()); };
+    const offs = [onBillingChanged(() => read()), onTimerChanged(() => read())];
+    return () => { newest = -1; readAgain.current = null; offs.forEach((off) => off()); };
   }, [key, ticketId, approvalRequestId]);
   const read = key !== null && known?.key === key;
   return { named: key !== null, read, status: read ? known.status : undefined };
