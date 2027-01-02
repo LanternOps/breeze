@@ -1,6 +1,3 @@
-## State
-Working: astro check is clean; pnpm pre-pr and the last run of the web tests are on their way.
-
 # The organization switcher and the Trust Center after a walk in the browser
 
 Branch `fix/header-and-trust-after-the-walk`, from `origin/fix/shared-parts-joined-44` (`d2e301851f`). No pull request, no migration, no API change.
@@ -31,7 +28,15 @@ One commit for each point, and one for what the review found.
 
 ## Checks
 
-@@CHECKS@@
+| Check | Result |
+|---|---|
+| Web tests: `layout`, `trustCenter`, `organizations/record`, `settings/partnerSettings`, `lib/i18n`, and the 226 files that read the source from disk | 365 of 365 files passed (of 3,699 web test files); 7,267 tests passed, 1 todo |
+| `npx astro check` in `apps/web` | 0 errors, 0 warnings |
+| `pnpm pre-pr` | 79 passed, 1 failed: `golangci-lint` |
+| Production build of `apps/web` | passed |
+| Review by one reviewer, one round | 6 findings: 5 fixed, 1 under "Decisions for the owner" |
+
+`golangci-lint` could not compile the packet capture package, because the header `pcap.h` is missing on the machine. This branch changes no Go file, so CI has to give that answer.
 
 API tests, contract tests and integration tests: none run, because no route, service, schema or shared package changed.
 
@@ -57,15 +62,15 @@ The built application before and after, Chromium, with the made-up answers of `e
 | Settings of an organization under "All organizations" | "choose one to continue", 16 of 16 | no line |
 | The same with another organization chosen, 360 px | names the other organization, 4 of 4 | no line |
 | Trust tab in German, status | English, 8 of 8 | German, 8 of 8 |
-| Publish window | no heading, 242 px high (302 at 360 px) | heading; 286 px high (346 to 374 at 360 px); fits |
+| Publish window | no heading, 242 px high (302 at 360 px) | heading; 282 px high (342 to 366 at 360 px); fits |
 | Trust tab, "Try again" works | focus on `body` | on the heading "Trust Center" |
 | Trust tab, it fails again | focus on the button | on the button |
 | Trust tab, notice above the sections | focus on `body` | on the heading of the status card |
 | Typed text in the settings, then the switcher and Enter | no switch, no question | asks; Stay keeps text and organization |
 
-Width: nothing is wider than before. Two pages were too wide before and are so still, both outside this package: the Trust tab at 360 px (135 px) and the settings of an organization at 360 px (21 to 57 px).
+Width: nothing is wider than before. Three pages were too wide before and are so still, with these long names: the Trust tab (135 px at 360 px, 10 px at 1280 px in German), the partner's Trust Center settings (110 px at 360 px) and the settings of an organization (21 to 57 px at 360 px). None of the points is about that.
 
-@@PARTNER@@
+Settings, Partner, Trust Center: "1,307 / 5,000" in both languages before; "1,307 of 5,000 characters, formatting included" and "1.307 von 5.000 Zeichen, Formatierung eingerechnet" after, 16 of 16. In one German cell the words were still English 200 ms after the line appeared, while the language file loaded; with a longer wait they were German.
 
 ## To look at in a browser
 
