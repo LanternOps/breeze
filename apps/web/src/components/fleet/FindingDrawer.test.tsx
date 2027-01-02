@@ -332,3 +332,17 @@ describe('FindingDrawer for a person with fewer permissions', () => {
     expect(screen.queryByTestId('finding-dismiss-confirm')).toBeNull();
   });
 });
+
+describe('the fix of a run', () => {
+  it.each([
+    ['command', 'restart_service', 'Restart a service'],
+    ['command', 'reboot', 'Reboot devices'],
+    ['script', null, 'Run a script'],
+    ['command', 'made_up_later', 'made_up_later'],
+  ])('%s %s reads "%s" in the history', async (actionKind, commandType, words) => {
+    const [run] = detail().runs;
+    getFindingMock.mockResolvedValue(detail({ runs: [{ ...run!, actionKind, commandType } as never] }));
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    expect(await screen.findByTestId(`finding-run-${RUN_ID}`)).toHaveTextContent(words);
+  });
+});

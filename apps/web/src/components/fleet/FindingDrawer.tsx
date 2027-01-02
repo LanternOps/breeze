@@ -13,6 +13,7 @@ import {
   RESOLUTION_REASON_LABEL_KEYS,
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
+import { fixWords } from './fixWords';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { FindingEvidence } from './FindingEvidence';
 import { FindingMembersList } from './FindingMembersList';
@@ -346,7 +347,7 @@ export default function FindingDrawer({
                           {t(/* i18n-dynamic */ RUN_STATUS_LABEL_KEYS[run.status])}
                         </span>
                         <span className="text-muted-foreground">
-                          {run.commandType ?? run.actionKind}
+                          {fixWords(t, run)}
                         </span>
                         <span className="text-muted-foreground">
                           {t('longTail.fleet.FindingDrawer.runCounts', {
