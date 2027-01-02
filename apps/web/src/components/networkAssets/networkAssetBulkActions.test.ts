@@ -85,9 +85,18 @@ describe.each([
     await action(id).run(targets('o1'));
     expect(toasts()).toEqual([
       ['success', `1 asset ${done}`],
-      ['success', `1 of 3 assets ${done}. The others were not changed.`],
+      ['warning', `1 of 3 assets ${done}. The others were not changed.`],
       ['success', `The selected assets were ${done}`],
     ]);
+  });
+
+  it('fewer than sent: the answer names none, so the message says that and all ticks stay', async () => {
+    fetchMock.mockResolvedValue(answer(200, { [count]: 1 }));
+    await action(id).run(targets('o1', 'o1', 'o1'));
+    expect(toast).toHaveBeenCalledExactlyOnceWith({
+      type: 'warning', message: `1 of 3 assets ${done}. The others were not changed.`, detail: 'The answer does not say which ones. Your selection stays as it is.',
+    });
+    expect(onChanged.mock.calls).toEqual([['unknown']]);
   });
 
   it.each([403, 404, 409])('a refusal (%i) says so and leaves list and ticks alone', async (status) => {

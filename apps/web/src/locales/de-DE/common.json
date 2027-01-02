@@ -3662,7 +3662,8 @@
       "stillSelected_one": "Der nicht erledigte Eintrag ist weiterhin ausgewählt.",
       "stillSelected_other": "Die {{count}} nicht erledigten Einträge sind weiterhin ausgewählt.",
       "someStillSelected_one": "{{count}} der {{failed}} nicht erledigten Einträge ist weiterhin ausgewählt.",
-      "someStillSelected_other": "{{count}} der {{failed}} nicht erledigten Einträge sind weiterhin ausgewählt."
+      "someStillSelected_other": "{{count}} der {{failed}} nicht erledigten Einträge sind weiterhin ausgewählt.",
+      "notNamed": "Die Antwort sagt nicht, welche. Ihre Auswahl bleibt unverändert."
     }
   },
   "stateParts": {

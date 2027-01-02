@@ -3662,7 +3662,8 @@
       "stillSelected_one": "The one not done is still selected.",
       "stillSelected_other": "The {{count}} not done are still selected.",
       "someStillSelected_one": "{{count}} of the {{failed}} not done is still selected.",
-      "someStillSelected_other": "{{count}} of the {{failed}} not done are still selected."
+      "someStillSelected_other": "{{count}} of the {{failed}} not done are still selected.",
+      "notNamed": "The answer does not say which ones. Your selection stays as it is."
     }
   },
   "stateParts": {

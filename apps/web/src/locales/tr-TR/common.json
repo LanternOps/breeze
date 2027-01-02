@@ -3662,7 +3662,8 @@
       "stillSelected_one": "Tamamlanmayan öğe hâlâ seçili.",
       "stillSelected_other": "Tamamlanmayan {{count}} öğe hâlâ seçili.",
       "someStillSelected_one": "Tamamlanmayan {{failed}} öğeden {{count}} tanesi hâlâ seçili.",
-      "someStillSelected_other": "Tamamlanmayan {{failed}} öğeden {{count}} tanesi hâlâ seçili."
+      "someStillSelected_other": "Tamamlanmayan {{failed}} öğeden {{count}} tanesi hâlâ seçili.",
+      "notNamed": "Yanıt hangileri olduğunu belirtmiyor. Seçiminiz olduğu gibi kalır."
     }
   },
   "stateParts": {

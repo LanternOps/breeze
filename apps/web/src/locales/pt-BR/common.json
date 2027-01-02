@@ -3662,7 +3662,8 @@
       "stillSelected_one": "O não concluído continua selecionado.",
       "stillSelected_other": "Os {{count}} não concluídos continuam selecionados.",
       "someStillSelected_one": "{{count}} dos {{failed}} não concluídos continua selecionado.",
-      "someStillSelected_other": "{{count}} dos {{failed}} não concluídos continuam selecionados."
+      "someStillSelected_other": "{{count}} dos {{failed}} não concluídos continuam selecionados.",
+      "notNamed": "A resposta não informa quais. Sua seleção permanece como está."
     }
   },
   "stateParts": {

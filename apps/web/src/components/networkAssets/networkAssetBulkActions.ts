@@ -21,7 +21,7 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm: askF
   t: TFunction;
   /**
    * Read list and numbers again. `done`: the server changed the ticked assets, so
-   * the page clears the ticks. `unknown`: no clear answer came, so they stay.
+   * the page clears the ticks. `unknown`: no answer, or one that does not say which were changed, so they stay.
    */
   onChanged(outcome: 'done' | 'unknown'): void;
   orgNameOf(id: string): string;
@@ -45,7 +45,7 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm: askF
     const approve = decision === 'approve';
     const path = approve ? '/discovery/assets/bulk-approve' : '/discovery/assets/bulk-dismiss';
     try {
-      await runAction<{ approvedCount?: number; dismissedCount?: number } | null>({
+      const data = await runAction<{ approvedCount?: number; dismissedCount?: number } | null>({
         request: () => fetchWithAuth(orgId ? `${path}?orgId=${encodeURIComponent(orgId)}` : path, {
           method: 'POST',
           body: JSON.stringify({ assetIds: ids }),
@@ -54,17 +54,24 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm: askF
         errorFallback: approve ? t('networkAssets:actions.approveFailed') : t('networkAssets:actions.dismissFailed'),
         // Without a clear answer it may be done: that is said below, not "failed".
         suppressErrorToast: (status) => status === 0 || status >= 500,
-        // The number the server changed, which can be less than the number sent.
-        successMessage: (data) => {
-          const count = approve ? data?.approvedCount : data?.dismissedCount;
-          if (typeof count !== 'number') return approve ? t('networkAssets:actions.approvedUncounted') : t('networkAssets:actions.dismissedUncounted');
-          if (count < ids.length) {
-            const some = { changed: count, total: ids.length };
-            return approve ? t('networkAssets:actions.approvedSome', some) : t('networkAssets:actions.dismissedSome', some);
-          }
-          return approve ? t('networkAssets:actions.approved', { count }) : t('networkAssets:actions.dismissed', { count });
-        },
       });
+      // The number the server changed, which can be less than the number sent.
+      const count = approve ? data?.approvedCount : data?.dismissedCount;
+      if (typeof count === 'number' && count < ids.length) {
+        const some = { changed: count, total: ids.length };
+        showToast({
+          type: 'warning',
+          message: approve ? t('networkAssets:actions.approvedSome', some) : t('networkAssets:actions.dismissedSome', some),
+          // It does not name the others: no tick goes, rather than one of an asset that was refused.
+          detail: t('common:list.bulkResult.notNamed'),
+        });
+        onChanged('unknown');
+        return;
+      }
+      const done = typeof count !== 'number'
+        ? (approve ? t('networkAssets:actions.approvedUncounted') : t('networkAssets:actions.dismissedUncounted'))
+        : (approve ? t('networkAssets:actions.approved', { count }) : t('networkAssets:actions.dismissed', { count }));
+      showToast({ type: 'success', message: done });
     } catch (err) {
       if (mayHaveHappened(err)) {
         showToast({ type: 'warning', message: approve ? t('networkAssets:actions.approveUnknown') : t('networkAssets:actions.dismissUnknown') });

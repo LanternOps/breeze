@@ -3662,7 +3662,8 @@
       "stillSelected_one": "Quello non completato è ancora selezionato.",
       "stillSelected_other": "I {{count}} non completati sono ancora selezionati.",
       "someStillSelected_one": "{{count}} dei {{failed}} non completati è ancora selezionato.",
-      "someStillSelected_other": "{{count}} dei {{failed}} non completati sono ancora selezionati."
+      "someStillSelected_other": "{{count}} dei {{failed}} non completati sono ancora selezionati.",
+      "notNamed": "La risposta non indica quali. La selezione resta com’è."
     }
   },
   "stateParts": {

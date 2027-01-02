@@ -3662,7 +3662,8 @@
       "stillSelected_one": "El elemento sin completar sigue seleccionado.",
       "stillSelected_other": "Los {{count}} sin completar siguen seleccionados.",
       "someStillSelected_one": "{{count}} de los {{failed}} sin completar sigue seleccionado.",
-      "someStillSelected_other": "{{count}} de los {{failed}} sin completar siguen seleccionados."
+      "someStillSelected_other": "{{count}} de los {{failed}} sin completar siguen seleccionados.",
+      "notNamed": "La respuesta no indica cuáles. Su selección se mantiene como está."
     }
   },
   "stateParts": {
