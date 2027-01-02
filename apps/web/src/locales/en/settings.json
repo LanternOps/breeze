@@ -10286,7 +10286,7 @@
   "remoteToolSettings": {
     "title": "Preferred remote tool",
     "description": "Which remote-access tool Connect uses for you. Only affects your own sessions.",
-    "loadFailed": "Couldn't load the available remote tools. Reload the page to try again.",
+    "loadFailed": "Couldn't load the available remote tools.",
     "noneConfigured": "No remote tools are configured for your organization yet.",
     "useDefault": "Use organization default",
     "useDefaultNamed": "Use organization default ({{name}})",

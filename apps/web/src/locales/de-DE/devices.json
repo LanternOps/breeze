@@ -4303,7 +4303,8 @@
     "reattach": "Neu verknüpfen",
     "reattachPending": "Eine Neuverknüpfung mit dem alten Eintrag steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
     "reviewPending": "Eine mögliche Neuinstallation wartet auf die Prüfung durch den Partner.",
-    "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab."
+    "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab.",
+    "oldDeviceUnread": "Der alte Geräteeintrag konnte nicht geladen werden."
   },
   "fleetPosture": {
     "securityUnavailable": "Sicherheitsbefunde zum Fernzugriff konnten für diese Ansicht nicht geladen werden.",
@@ -4954,7 +4955,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Sie können Geräte nur Organisationen zuweisen, die Sie verwalten.",
       "PARTNER_WIDE_WRITE_DENIED": "Die Techniker-Triage wurde für Ihren Partner ausgeschaltet. Bitten Sie einen vollständigen Partneradministrator, dieses Gerät zuzuweisen."
-    }
+    },
+    "orgsFailed": "Die Organisationen konnten nicht geladen werden."
   },
   "timeFleet": {
     "title": "Zeitsynchronisierung",
@@ -5694,7 +5696,6 @@
     "title": "Herstellerupdates",
     "refreshState": "Aktualisieren",
     "loadError": "Herstellerupdates für dieses Gerät konnten nicht geladen werden.",
-    "retryLoad": "Erneut versuchen",
     "empty": "Auf diesem Gerät wurde noch kein Herstellerupdate ausgeführt.",
     "state": {
       "upToDate": "Auf dem neuesten Stand",

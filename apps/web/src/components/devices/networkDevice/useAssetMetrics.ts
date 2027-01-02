@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 export type MetricRange = '24h' | '7d' | '30d';
 export type MetricBucket = '5m' | '1h' | '1d';
@@ -81,17 +82,19 @@ export function useAssetMetrics({
     void (async () => {
       try {
         const response = await fetchWithAuth(`/monitoring/assets/${assetId}/metrics?${params.toString()}`);
-        const body = (await response.json().catch(() => null)) as { series?: MetricSeries[]; truncatedSeries?: boolean; error?: string } | null;
-        if (seq !== seqRef.current) return;
         if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          if (seq !== seqRef.current) return;
           // The 400 carries the cap in its message (§14) — showing it is the
           // whole point; a silent empty chart reads as "no data".
           setError(typeof body?.error === 'string' ? body.error : stableT('networkDeviceDetailPage.charts.loadFailed'));
           setSeries([]);
           return;
         }
-        setSeries(Array.isArray(body?.series) ? body.series : []);
-        setTruncatedSeries(body?.truncatedSeries === true);
+        const body = await readJsonBody<{ series?: MetricSeries[]; truncatedSeries?: boolean }>(response);
+        if (seq !== seqRef.current) return;
+        setSeries(Array.isArray(body.series) ? body.series : []);
+        setTruncatedSeries(body.truncatedSeries === true);
       } catch {
         if (seq !== seqRef.current) return;
         setError(stableT('networkDeviceDetailPage.charts.loadFailed'));

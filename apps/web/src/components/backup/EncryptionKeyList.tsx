@@ -13,6 +13,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ function EncryptionKeyListBody() {
         const data = await response.json().catch(() => null);
         throw new Error(extractApiError(data, ''));
       }
-      const payload = await response.json();
+      const payload = await readJsonBody(response);
       const data = asList(payload);
       setKeys(Array.isArray(data) ? data : []);
       setLoadFailed(false);

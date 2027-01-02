@@ -65,7 +65,9 @@
       "description": "Joignez les moniteurs intégrés à une politique de configuration.",
       "notAttachedFor": "Non joints pour : {{names}}",
       "notAttachedForMore_one": "Non joints pour : {{names}} et {{formatted}} autre organisation",
-      "notAttachedForMore_other": "Non joints pour : {{names}} et {{formatted}} autres organisations"
+      "notAttachedForMore_other": "Non joints pour : {{names}} et {{formatted}} autres organisations",
+      "notAttachedUnnamed_one": "Non joints pour {{formatted}} organisation ; impossible de charger son nom.",
+      "notAttachedUnnamed_other": "Non joints pour {{formatted}} organisations ; impossible de charger leurs noms."
     },
     "attachedOne_one": "Il est rattaché à {{formatted}} politique de configuration : ses alertes s'arrêtent sur les appareils de cette politique.",
     "attachedOne_other": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",

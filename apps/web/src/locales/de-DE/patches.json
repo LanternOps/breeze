@@ -990,7 +990,8 @@
       "alreadyQueued": "Eine frühere Neuinstallation oder erneute Prüfung dieser App ist auf dem Gerät noch nicht abgeschlossen. Warten Sie auf das Ergebnis.",
       "notSent": "Nicht gesendet, weil Ihre Sitzung gerade nicht erneuert werden konnte. Sie sind weiterhin angemeldet: Versuchen Sie es gleich noch einmal."
     },
-    "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+    "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet.",
+    "region": "Fehlende Apps"
   },
   "heldVersions": {
     "loading": "Gesperrte Versionen werden geladen",

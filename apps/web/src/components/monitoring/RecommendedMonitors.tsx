@@ -56,12 +56,19 @@ export default function RecommendedMonitors<Row extends Recommendation>({
   if (ready && read.attachments !== attachments) setRead({ attachments, times: read.times + 1 });
   const coverage = useMonitorCoverage({ monitors: 'recommended', enabled: ready && attachable.length > 0, refreshToken: read.times });
   const organizations = useOrgStore((s) => s.organizations);
-  const without = coverage.rows
-    .filter((row) => row.watched === 'no')
-    .map(({ orgId }) => organizations.find((org) => org.id === orgId)?.name ?? t('monitoring:deploy.unknownOrganization'))
+  // Without its list an organization has no name here: then the strip gives a number.
+  const organizationsUnread = useOrgStore((s) => !s.organizationsLoaded);
+  const organizationsFailed = useOrgStore((s) => s.organizationsFailure !== null);
+  const without = coverage.rows.filter((row) => row.watched === 'no');
+  const known = without
+    .flatMap(({ orgId }) => {
+      const name = organizations.find((org) => org.id === orgId)?.name;
+      return name ? [name] : organizationsUnread || organizationsFailed ? [] : [t('monitoring:deploy.unknownOrganization')];
+    })
     .sort((a, b) => a.localeCompare(b));
-  const names = without.slice(0, NAMED).join(', ');
-  const more = without.length - NAMED;
+  const named = known.slice(0, NAMED);
+  const names = named.join(', ');
+  const more = without.length - named.length;
   const candidates = builtIns.filter((row) => row.attachmentCount === 0 || (without.length > 0 && attachable.includes(row)));
   const hidden = isShown ? candidates.filter((row) => !isShown(row)).length : 0;
   // As they were when the dialog opened: the list may be read again under it.
@@ -77,7 +84,12 @@ export default function RecommendedMonitors<Row extends Recommendation>({
             {t('monitoring:list.recommended.title')}
           </h2>
           <p className="text-sm text-muted-foreground">{t('monitoring:list.recommended.description')}</p>
-          {without.length > 0 && (
+          {without.length > 0 && named.length === 0 && organizationsFailed && (
+            <p className="break-words text-sm" data-testid="recommended-not-attached">
+              {t('monitoring:list.recommended.notAttachedUnnamed', { count: without.length, formatted: formatNumber(without.length) })}
+            </p>
+          )}
+          {named.length > 0 && (
             <p className="break-words text-sm" data-testid="recommended-not-attached">
               {more > 0
                 ? t('monitoring:list.recommended.notAttachedForMore', { count: more, names, formatted: formatNumber(more) })

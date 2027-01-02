@@ -704,8 +704,8 @@
     }
   },
   "linkSubscriptionPicker": {
-    "couldNotLoadContractsForThisOrganizationClose": "Bu kuruluş için sözleşmeler yüklenemedi. Kapatıp yeniden deneyin.",
-    "couldNotLoadThisContractsLinesPickThe": "Bu sözleşmenin satırları yüklenemedi. Yeniden denemek için sözleşmeyi tekrar seçin.",
+    "couldNotLoadContractsForThisOrganizationClose": "Bu kuruluş için sözleşmeler yüklenemedi.",
+    "couldNotLoadThisContractsLinesPickThe": "Bu sözleşmenin satırları yüklenemedi.",
     "couldNotCreateTheContractLine": "Sözleşme satırı oluşturulamadı.",
     "couldNotLinkTheSubscription": "Abonelik bağlanamadı.",
     "mfaRequiredHint": "Bu değişiklik MFA gerektirir. Profilinizde MFA'yı kurun veya doğrulayın, ardından yeniden deneyin.",

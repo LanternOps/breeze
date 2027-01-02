@@ -1,8 +1,12 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { runAction } from '../../lib/runAction';
+import { throwIfNotOk } from '../../lib/httpError';
+import { readJsonBody } from '../../lib/readJsonBody';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth } from '../../stores/auth';
 
 type LinkOption = { id: string; name: string; type: string; linked: boolean };
@@ -35,29 +39,29 @@ export default function ConnectSsoCard() {
   // SsoProvidersPage separates `hadError` from a legitimately-empty list.
   const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchWithAuth('/sso/link/options')
-      .then((r) => {
-        if (r.ok) return r.json();
-        console.error('[connect-sso] failed to load link options', r.status);
-        if (!cancelled) setLoadError(true);
-        return { data: [] };
-      })
-      .then((body) => {
-        if (!cancelled) setOptions(Array.isArray(body?.data) ? body.data : []);
-      })
-      .catch((err) => {
-        console.error('[connect-sso] failed to load link options', err);
-        if (!cancelled) {
-          setLoadError(true);
-          setOptions([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+  // Once the read failed, the place stays: Retry can find nothing to link, and the focus must not go with the card.
+  const [hasFailed, setHasFailed] = useState(false);
+
+  const readRef = useRef(0);
+  const load = useCallback(async () => {
+    const read = ++readRef.current;
+    try {
+      const body = await readJsonBody<{ data?: LinkOption[] }>(throwIfNotOk(await fetchWithAuth('/sso/link/options')));
+      if (!Array.isArray(body.data)) throw new Error('no list of providers');
+      if (read !== readRef.current) return;
+      setOptions(body.data);
+      setLoadError(false);
+    } catch (err) {
+      console.error('[connect-sso] failed to load link options', err);
+      if (read !== readRef.current) return;
+      setLoadError(true);
+      setHasFailed(true);
+    }
   }, []);
+  useEffect(() => {
+    void load();
+    return () => { readRef.current += 1; };
+  }, [load]);
 
   // Surface the callback's result banner (redirects back with ?ssoLinked=1 on
   // success or ?ssoLinkError=<reason> on failure) and take it out of the
@@ -103,10 +107,12 @@ export default function ConnectSsoCard() {
 
   // Genuinely empty (no error) — nothing to show. A load failure with an
   // empty list still renders below so the failure isn't invisible.
-  if (options.length === 0 && !notice && !loadError) return null;
+  const nothingToShow = options.length === 0 && !notice && !loadError;
+  if (nothingToShow && !hasFailed) return null;
 
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-6 shadow-xs" data-testid="connect-sso-card">
+    <StateRegion label={t('connectSsoCard.singleSignOn')} className={nothingToShow ? 'sr-only' : undefined}>
+    {!nothingToShow && <section className="space-y-4 rounded-lg border bg-card p-6 shadow-xs" data-testid="connect-sso-card">
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">{t('connectSsoCard.singleSignOn')}</h2>
         <p className="text-sm text-muted-foreground">
@@ -114,8 +120,12 @@ export default function ConnectSsoCard() {
       </div>
 
       {loadError && options.length === 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="connect-sso-load-error">
-          {t('connectSsoCard.couldnTCheckForAvailableSSOProviders')}</p>
+        <ReadFailed
+          message={t('connectSsoCard.couldnTCheckForAvailableSSOProviders')}
+          onRetry={load}
+          testId="connect-sso-load-error"
+          retryTestId="connect-sso-load-retry"
+        />
       )}
 
       {notice && (
@@ -153,6 +163,7 @@ export default function ConnectSsoCard() {
           ))}
         </ul>
       )}
-    </section>
+    </section>}
+    </StateRegion>
   );
 }

@@ -4303,7 +4303,8 @@
     "reattach": "Yeniden bağla",
     "reattachPending": "Eski kayda bekleyen bir yeniden bağlama var: yeni kurulum, ajanı bağlandığında işlemi tamamlar. İstek {{expiresAt}} tarihinde sona erer.",
     "reviewPending": "Olası bir yeniden kurulum iş ortağı incelemesini bekliyor.",
-    "reattachPendingOther": "Bu cihaz için bekleyen bir yeniden bağlama var. İstek {{expiresAt}} tarihinde sona erer."
+    "reattachPendingOther": "Bu cihaz için bekleyen bir yeniden bağlama var. İstek {{expiresAt}} tarihinde sona erer.",
+    "oldDeviceUnread": "Eski cihaz kaydı yüklenemedi."
   },
   "fleetPosture": {
     "securityUnavailable": "Bu görünüm için uzaktan erişim güvenliği bulguları yüklenemedi.",
@@ -4954,7 +4955,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Cihazları yalnızca yönettiğiniz kuruluşlara atayabilirsiniz.",
       "PARTNER_WIDE_WRITE_DENIED": "İş ortağınız için teknisyen ayıklaması kapatıldı. Bu cihazı atamasını tam yetkili bir iş ortağı yöneticisinden isteyin."
-    }
+    },
+    "orgsFailed": "Kuruluşlar yüklenemedi."
   },
   "timeFleet": {
     "title": "Saat eşitleme",
@@ -5694,7 +5696,6 @@
     "title": "Üretici güncellemeleri",
     "refreshState": "Yenile",
     "loadError": "Bu cihaz için üretici güncellemeleri yüklenemedi.",
-    "retryLoad": "Yeniden dene",
     "empty": "Bu cihazda henüz hiç üretici güncellemesi çalıştırılmadı.",
     "state": {
       "upToDate": "Güncel",

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { listBrokenInstalls, type BrokenInstall } from '@/lib/api/brokenInstalls';
 import { usePermissions } from '@/lib/permissions';
 import {
@@ -29,6 +31,8 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
   const canAct = permissions === undefined || can(BROKEN_INSTALL_PERMISSION.resource, BROKEN_INSTALL_PERMISSION.action);
   const [records, setRecords] = useState<BrokenInstall[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Once a read failed, the place stays: Retry can find that nothing is missing, and the focus must not go with the notice.
+  const [hasFailed, setHasFailed] = useState(false);
   // The record with a request in flight, and which button sent it: the server
   // de-duplicates nothing, so every button of that record is disabled meanwhile.
   const [busy, setBusy] = useState<{ id: string; action: BrokenInstallAction } | null>(null);
@@ -49,7 +53,10 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
       setLoadFailed(false);
     } catch (err) {
       console.error('broken installs read failed', err);
-      if (mounted.current && seq === readSeq.current) setLoadFailed(true);
+      if (mounted.current && seq === readSeq.current) {
+        setLoadFailed(true);
+        setHasFailed(true);
+      }
     }
   }, [deviceId]);
 
@@ -57,6 +64,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     mounted.current = true;
     setRecords([]);
     setLoadFailed(false);
+    setHasFailed(false);
     void load();
     return () => {
       mounted.current = false;
@@ -81,18 +89,19 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     }
   };
 
-  if (loadFailed && records.length === 0) {
-    return (
-      <p data-testid="broken-install-load-failed" className="text-sm text-muted-foreground">
-        {t('brokenInstall.loadFailed')}
-      </p>
-    );
-  }
-  if (records.length === 0) return null;
+  if (records.length === 0 && !hasFailed) return null;
 
   return (
-    <>
-      <div className="space-y-3" data-testid="broken-install-banners">
+    <StateRegion label={t('brokenInstall.region')} className={records.length === 0 && !loadFailed ? 'sr-only' : undefined}>
+      {loadFailed && records.length === 0 && (
+        <ReadFailed
+          message={t('brokenInstall.loadFailed')}
+          onRetry={load}
+          testId="broken-install-load-failed"
+          retryTestId="broken-install-load-retry"
+        />
+      )}
+      {records.length > 0 && <div className="space-y-3" data-testid="broken-install-banners">
         {records.map((record) => {
           // The app's name when the record has one (#14618); the winget id then shows beneath it.
           const displayName = record.displayName?.trim() || null;
@@ -174,11 +183,16 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
             </div>
           );
         })}
-      </div>
-      {loadFailed && (
-        <p data-testid="broken-install-refresh-failed" className="mt-2 text-sm text-muted-foreground">
-          {t('brokenInstall.refreshFailed')}
-        </p>
+      </div>}
+      {loadFailed && records.length > 0 && (
+        <div className="mt-2">
+          <ReadFailed
+            message={t('brokenInstall.refreshFailed')}
+            onRetry={load}
+            testId="broken-install-refresh-failed"
+            retryTestId="broken-install-refresh-retry"
+          />
+        </div>
       )}
       <ConfirmDialog
         open={confirmDismiss !== null}
@@ -194,6 +208,6 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
         variant="warning"
         confirmTestId="broken-install-dismiss-confirm"
       />
-    </>
+    </StateRegion>
   );
 }

@@ -10286,7 +10286,7 @@
   "remoteToolSettings": {
     "title": "Herramienta remota preferida",
     "description": "La herramienta de acceso remoto que «Conectar» usa para usted. Solo afecta a sus propias sesiones.",
-    "loadFailed": "No se pudieron cargar las herramientas remotas disponibles. Vuelva a cargar la página para intentarlo de nuevo.",
+    "loadFailed": "No se pudieron cargar las herramientas remotas disponibles.",
     "noneConfigured": "Aún no hay herramientas remotas configuradas para su organización.",
     "useDefault": "Usar la opción predeterminada de la organización",
     "useDefaultNamed": "Usar la opción predeterminada de la organización ({{name}})",

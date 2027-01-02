@@ -1,6 +1,6 @@
 import '@/lib/i18n';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { fetchMock, mintMock, sitesMock, toastMock, orgState } = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ const { fetchMock, mintMock, sitesMock, toastMock, orgState } = vi.hoisted(() =>
       { id: 'org-a', name: 'Acme', status: 'active' },
       { id: 'org-archived', name: 'Old Co', status: 'archived' },
     ],
+    organizationsLoaded: true,
+    organizationsFailure: null as 'denied' | 'failed' | null,
     fetchOrganizations: vi.fn(async () => undefined),
   },
 }));
@@ -308,4 +310,63 @@ it('stays open on Escape while its request is under way', async () => {
   expect(fetchMock).toHaveBeenCalled();
   await user.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('AssignParkedDeviceDialog: no organizations to choose from', () => {
+  const loaded = orgState.organizations;
+  const set = (organizations: typeof loaded, organizationsLoaded: boolean, failure: 'denied' | 'failed' | null) =>
+    Object.assign(orgState, { organizations, organizationsLoaded, organizationsFailure: failure });
+  afterEach(() => { set(loaded, true, null); });
+  const dialog = () => (
+    <AssignParkedDeviceDialog open devices={[deviceA]} passkeyCount={0} mfaMethod="totp" onClose={vi.fn()} onCompleted={vi.fn()} />
+  );
+
+  it('says that the list could not be read, and Retry reads it and leads on into the form', async () => {
+    set([], false, 'failed');
+    const view = render(dialog());
+    expect(screen.queryByTestId('assign-parked-no-orgs')).toBeNull();
+    expect(screen.getByTestId('assign-parked-orgs-error')).toHaveTextContent('could not be loaded');
+    let done: () => void = () => {};
+    orgState.fetchOrganizations.mockClear();
+    orgState.fetchOrganizations.mockImplementationOnce(() => new Promise<undefined>((resolve) => { done = () => resolve(undefined); }));
+    const user = userEvent.setup();
+    const retry = screen.getByTestId('assign-parked-orgs-retry');
+    await user.click(retry);
+    await user.click(retry);
+    expect(orgState.fetchOrganizations).toHaveBeenCalledTimes(1);
+    set(loaded, true, null);
+    view.rerender(dialog());
+    await act(async () => { done(); });
+    expect(screen.getByTestId('assign-parked-target-org')).toBeTruthy();
+    // The part itself, not only the dialog, which takes back a lost focus too.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Organization'));
+  });
+
+  it('does not say that there are none when an empty list could not be read again', () => {
+    set([], true, 'failed');
+    render(dialog());
+    expect(screen.getByTestId('assign-parked-orgs-retry')).toBeTruthy();
+    expect(screen.queryByTestId('assign-parked-no-orgs')).toBeNull();
+  });
+
+  it('offers no Retry when the person may not read the list', () => {
+    set([], false, 'denied');
+    render(dialog());
+    expect(screen.getByTestId('assign-parked-orgs-denied')).toBeTruthy();
+    expect(screen.queryByTestId('assign-parked-orgs-retry')).toBeNull();
+    expect(screen.queryByTestId('assign-parked-no-orgs')).toBeNull();
+  });
+
+  it('claims nothing while the list is still being read', () => {
+    set([], false, null);
+    render(dialog());
+    expect(screen.getByTestId('assign-parked-orgs-loading')).toBeTruthy();
+    expect(screen.queryByTestId('assign-parked-no-orgs')).toBeNull();
+  });
+
+  it('says that there are none when the list was read', () => {
+    set([], true, null);
+    render(dialog());
+    expect(screen.getByTestId('assign-parked-no-orgs')).toBeTruthy();
+  });
 });

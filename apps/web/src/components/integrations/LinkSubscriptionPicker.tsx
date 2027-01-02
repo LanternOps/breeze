@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
@@ -13,6 +13,10 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
 import { useUnsavedForm } from "../settings/unsavedForms";
+import { readJsonBody } from "@/lib/readJsonBody";
+import { throwIfNotOk } from "@/lib/httpError";
+import ReadFailed from "../shared/ReadFailed";
+import { StateRegion } from "../shared/states/StateRegion";
 
 const NEW_LINE = "__new__";
 const MONEY_RE = /^\d+(\.\d{1,2})?$/;
@@ -73,51 +77,58 @@ export default function LinkSubscriptionPicker({
   // The line this picker added, while it is not linked yet.
   const [createdLineId, setCreatedLineId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Which of the two reads failed. */
+  const [failed, setFailed] = useState<"contracts" | "lines" | null>(null);
 
-  useEffect(() => {
-    void (async () => {
-      const res = await listContracts({ orgId: subscription.orgId });
-      if (!res.ok) {
-        // Load-bearing read: an empty dropdown must not be mistaken for "no contracts".
-        setError(
-          t(
-            "linkSubscriptionPicker.couldNotLoadContractsForThisOrganizationClose",
-          ),
-        );
-        return;
-      }
-      const body = (await res.json().catch(() => null)) as {
-        data?: ContractSummary[];
-      } | null;
+  // Load-bearing reads: an empty dropdown must not be mistaken for "no contracts",
+  // and an empty line list would invite a duplicate of a line that exists.
+  const contractsRead = useRef(0);
+  const loadContracts = useCallback(async () => {
+    const read = ++contractsRead.current;
+    try {
+      const res = throwIfNotOk(await listContracts({ orgId: subscription.orgId }));
+      const body = await readJsonBody<{ data?: ContractSummary[] }>(res);
+      if (read !== contractsRead.current) return;
       setContracts(
-        (body?.data ?? []).filter(
+        (body.data ?? []).filter(
           (c) => c.status !== "cancelled" && c.status !== "expired",
         ),
       );
-    })();
+      setFailed(null);
+    } catch (err) {
+      if (read !== contractsRead.current) return;
+      console.error("[LinkSubscriptionPicker] contracts read failed", err);
+      setFailed("contracts");
+    }
   }, [subscription.orgId]);
+  useEffect(() => {
+    void loadContracts();
+    return () => { contractsRead.current += 1; };
+  }, [loadContracts]);
 
-  const onContract = useCallback(async (id: string) => {
+  const linesRead = useRef(0);
+  const loadLines = async (id: string) => {
+    const read = ++linesRead.current;
+    try {
+      const res = throwIfNotOk(await getContract(id));
+      const body = await readJsonBody<{ data?: { lines?: ContractLine[] } }>(res);
+      if (read !== linesRead.current) return;
+      setLines((body.data?.lines ?? []).filter((l) => l.lineType === "manual"));
+      setFailed(null);
+    } catch (err) {
+      if (read !== linesRead.current) return;
+      console.error("[LinkSubscriptionPicker] contract lines read failed", err);
+      setFailed("lines");
+    }
+  };
+  const onContract = async (id: string) => {
+    linesRead.current += 1;
     setContractId(id);
     setLineId("");
     setLines([]);
-    setError(null);
-    if (!id) return;
-    const res = await getContract(id);
-    if (!res.ok) {
-      // Surface the failure: an empty line list would otherwise invite a duplicate
-      // manual line for one that exists but failed to load.
-      setError(
-        t("linkSubscriptionPicker.couldNotLoadThisContractsLinesPickThe"),
-      );
-      return;
-    }
-    const body = (await res.json().catch(() => null)) as {
-      data?: { lines?: ContractLine[] };
-    } | null;
-    setLines((body?.data?.lines ?? []).filter((l) => l.lineType === "manual"));
-  }, []);
+    setFailed(null);
+    if (id) await loadLines(id);
+  };
 
   const newPriceValid = MONEY_RE.test(newPrice.trim());
   const newQuantityValue = newQuantity.trim();
@@ -217,13 +228,20 @@ export default function LinkSubscriptionPicker({
       className="mt-2 rounded-md border bg-background/40 p-3 text-sm"
       data-testid="pax8-link-picker"
     >
-      {error && (
-        <p
-          className="mb-2 text-xs text-destructive"
-          data-testid="pax8-link-error"
-        >
-          {error}
-        </p>
+      <StateRegion label={t("linkSubscriptionPicker.contract")}>
+      {failed && (
+        <div className="mb-2">
+          <ReadFailed
+            // Another read: what the one before is still waiting for does not hold this Retry.
+            key={failed}
+            message={failed === "contracts"
+              ? t("linkSubscriptionPicker.couldNotLoadContractsForThisOrganizationClose")
+              : t("linkSubscriptionPicker.couldNotLoadThisContractsLinesPickThe")}
+            onRetry={() => (failed === "contracts" ? loadContracts() : loadLines(contractId))}
+            testId="pax8-link-error"
+            retryTestId="pax8-link-error-retry"
+          />
+        </div>
       )}
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1">
@@ -267,7 +285,8 @@ export default function LinkSubscriptionPicker({
                   {l.description}
                 </option>
               ))}
-              {mayAddLine && (
+              {/* Not under lines that could not be read: the line may be there already. */}
+              {mayAddLine && (failed !== "lines" || lineId === NEW_LINE) && (
                 <option value={NEW_LINE}>
                   {t("linkSubscriptionPicker.newManualLine")}
                 </option>
@@ -276,6 +295,7 @@ export default function LinkSubscriptionPicker({
           </label>
         )}
       </div>
+      </StateRegion>
 
       {!busy && createdLineId !== null && lineId === createdLineId && (
         <p role="status" className="mt-2 text-xs text-warning" data-testid="pax8-link-line-created">

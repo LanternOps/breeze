@@ -6,6 +6,9 @@ import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
 import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
+import { readJsonBody } from '@/lib/readJsonBody';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { showToast } from '../shared/Toast';
 import { draftPrompt, stashScriptDraft } from '../../lib/scriptDraftHandoff';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
@@ -79,9 +82,10 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
   const research = useResearchStatus(sourceQuery, onResearchTerminal);
   const fetchSuggestionsRef = useRef<(silent?: boolean, includeList?: boolean) => Promise<void>>(async () => undefined);
 
+  // A late answer must not replace the list of a newer read, of a Generate since then or of another source.
+  const listRead = useRef(0);
   const fetchSuggestions = useCallback(async (silent = false, includeList = true) => {
     if (!silent) setLoading(true);
-    setError(undefined);
     const query = sourceQueryRef.current;
     // Memory and research are best-effort: a failure of either must never blank the list.
     const loadMemory = fetchWithAuth(`/remediation-suggestions/memory?${query}`)
@@ -90,14 +94,19 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
     const loadResearch = fetchWithAuth(`/remediation-suggestions/research?${query}`)
       .then(async (r) => (r.ok ? (await r.json())?.data : null))
       .catch(() => null);
+    const read = includeList ? ++listRead.current : 0;
     try {
       if (!includeList) return;
       const params = new URLSearchParams({ sourceType, sourceId, limit: '5' });
       const response = await fetchWithAuth(`/remediation-suggestions?${params.toString()}`);
       if (!response.ok) throw new Error(t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
-      const json = await response.json();
-      setSuggestions(Array.isArray(json?.data) ? json.data : []);
+      const json = await readJsonBody<{ data?: RemediationSuggestion[] }>(response);
+      if (read !== listRead.current) return;
+      setSuggestions(Array.isArray(json.data) ? json.data : []);
+      // Not when the read begins: until its answer the list is still not known.
+      setError(undefined);
     } catch (err) {
+      if (read !== listRead.current) return;
       setError(err instanceof Error ? err.message : t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
     } finally {
       const [mem, researchLoaded] = await Promise.all([loadMemory, loadResearch]);
@@ -141,7 +150,12 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
           ? t('longTail.remediation.RemediationSuggestionsPanel.messages.disabled')
           : t('longTail.remediation.RemediationSuggestionsPanel.messages.generated'),
       });
-      setSuggestions(Array.isArray(result.data) ? result.data : []);
+      // Skipped (the feature is off): the server did not look, so the answer says nothing about the list.
+      if (!result.skipped) {
+        listRead.current += 1;
+        setSuggestions(Array.isArray(result.data) ? result.data : []);
+        setError(undefined);
+      }
       research.noteOutcome(result.research);
       // The response already carries the list; only memory needs a re-read (Generate may have attached rows).
       void fetchSuggestions(true, false);
@@ -532,9 +546,19 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
         />
       </div>
 
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      <StateRegion label={t('longTail.remediation.RemediationSuggestionsPanel.title')}>
+      {error && (
+        <div className="mt-3">
+          <ReadFailed
+            message={error}
+            onRetry={() => { research.restartPolling(); return fetchSuggestions(true); }}
+            testId="suggestions-error"
+            retryTestId="suggestions-error-retry"
+          />
+        </div>
+      )}
 
-      {everyGroupEmpty && (panelState.kind === 'idle' || panelState.kind === 'done') && (
+      {!error && everyGroupEmpty && (panelState.kind === 'idle' || panelState.kind === 'done') && (
         <div data-testid="suggestions-empty" className="mt-3 text-sm text-muted-foreground">
           <p>{t('longTail.remediation.RemediationSuggestionsPanel.empty')}</p>
           <p>{t('longTail.remediation.RemediationSuggestionsPanel.emptyHint')}</p>
@@ -555,6 +579,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
           <div className="mt-2 space-y-2">{groups.legacy.map(renderSuggestion)}</div>
         </details>
       )}
+      </StateRegion>
     </div>
   );
 }

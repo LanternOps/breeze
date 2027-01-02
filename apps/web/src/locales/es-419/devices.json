@@ -4303,7 +4303,8 @@
     "reattach": "Volver a vincular",
     "reattachPending": "Hay una revinculación pendiente con el registro anterior: la nueva instalación la completa cuando su agente se conecte. La solicitud vence el {{expiresAt}}.",
     "reviewPending": "Una posible reinstalación espera la revisión del socio.",
-    "reattachPendingOther": "Hay una revinculación pendiente de este dispositivo. La solicitud vence el {{expiresAt}}."
+    "reattachPendingOther": "Hay una revinculación pendiente de este dispositivo. La solicitud vence el {{expiresAt}}.",
+    "oldDeviceUnread": "No se pudo cargar el registro del dispositivo antiguo."
   },
   "fleetPosture": {
     "securityUnavailable": "No se pudieron cargar los hallazgos de seguridad de acceso remoto para esta vista.",
@@ -4954,7 +4955,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Solo puede asignar dispositivos a las organizaciones que administra.",
       "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos se apagó para su partner. Pida a un administrador completo del partner que asigne este dispositivo."
-    }
+    },
+    "orgsFailed": "No se pudieron cargar las organizaciones."
   },
   "timeFleet": {
     "title": "Sincronización de hora",
@@ -5694,7 +5696,6 @@
     "title": "Actualizaciones del fabricante",
     "refreshState": "Actualizar",
     "loadError": "No se pudieron cargar las actualizaciones del fabricante de este dispositivo.",
-    "retryLoad": "Intentar de nuevo",
     "empty": "Todavía no se ha ejecutado ninguna actualización del fabricante en este dispositivo.",
     "state": {
       "upToDate": "Al día",

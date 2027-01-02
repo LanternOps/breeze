@@ -15,6 +15,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatList } from '@/lib/i18n/format';
 import type { McpPartnerClientToolListMode } from '@breeze/shared';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 interface AuthorizedPerson {
   id: string;
@@ -143,7 +144,7 @@ export default function ConnectedAppsList() {
         fail(body?.message ?? t('connectedAppsList.requestFailed', { status: res.status }));
         return;
       }
-      const body = (await res.json()) as { clients: ConnectedApp[] };
+      const body = await readJsonBody<{ clients: ConnectedApp[] }>(res);
       if (read !== readRef.current) return;
       setStatus({ kind: 'ready', apps: body.clients ?? [] });
     } catch (err) {

@@ -96,6 +96,18 @@ it('says that the profiles could not be loaded, with Retry, not that there are n
   expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
 });
 
+it('takes an answer that is not JSON for a failed read, with Retry', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  let broken = true;
+  fetchMock.mockImplementation(async () => (broken ? new Response('<!doctype html>', { status: 200 }) : makeJsonResponse({ data: [] })));
+  render(<BackupProfilesTab />);
+  const failed = await screen.findByTestId('backup-profiles-error');
+  expect(screen.queryByText('No backup profiles yet')).toBeNull();
+  broken = false;
+  fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
+});
+
 /** The list as a table; the phone's cards hold the same rows again. */
 const table = async () => within(await screen.findByTestId('backup-profiles-table'));
 

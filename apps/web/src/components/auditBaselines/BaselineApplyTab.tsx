@@ -28,6 +28,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { APPROVAL_FILTERS, BaselineListTools, BaselineTable, useBaselineListView } from './baselineListView';
 import { RequestDevices, useRequestDeviceNames, useRequesterName } from './applyRequestParties';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 type ApplyApproval = {
   id: string;
@@ -210,7 +211,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
         const data = await response.json().catch(() => null);
         throw new Error(extractApiError(data, t('auditBaselinesBaselineApplyTab.messages.dryRunFailed')));
       }
-      const data = await response.json();
+      const data = await readJsonBody<{ skipped?: NonNullable<typeof dryRunResult>['skipped'] }>(response);
       setDryRunResult({ skipped: data.skipped ?? [] });
       setStep('preview');
     } catch (err) {

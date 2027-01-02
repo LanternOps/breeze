@@ -296,6 +296,22 @@ describe('CustomFieldsPage reading and searching', () => {
     expect(screen.queryByTestId('custom-fields-error')).toBeNull();
   });
 
+  it.each([
+    ['is not JSON', () => new Response('<!doctype html><html></html>', { status: 200 })],
+    ['holds no list', () => jsonResponse({ error: 'maintenance' })],
+  ])('an answer that %s is a failure with Retry, not "no custom fields"', async (_what, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockedFetchWithAuth.mockResolvedValueOnce(answer());
+    render(<CustomFieldsPage />);
+    const retry = await screen.findByTestId('custom-fields-error-retry');
+    expect(screen.queryByText(/No custom fields defined yet/)).toBeNull();
+
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    fireEvent.click(retry);
+    expect((await screen.findAllByText('Building'))[0]).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-fields-error')).toBeNull();
+  });
+
   it('typing in the search filters the loaded fields and keeps the box', async () => {
     mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
     render(<CustomFieldsPage />);

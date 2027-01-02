@@ -23,14 +23,16 @@ const MIGRATION_DOCS_URL = 'https://docs.breezermm.com/agents/self-host-migratio
  * decision):
  *  1. self-hosted deployment — no billing and no support feature, the same
  *     proxy Header.tsx uses for its hosted-only menu items. Gated on the
- *     /config fetch having resolved so a hosted instance never flashes it.
+ *     /config fetch having answered so a hosted instance never shows it, not
+ *     even while /config fails.
  *  2. admin — holds the `*:*` grant (PERMISSION_GRANTS.ADMIN_ALL); nobody else
  *     can act on a fleet-wide agent migration.
  *  3. at least one device reporting `migrationRequired`.
  */
 export default function MigrationRequiredBanner() {
   const features = useFeaturesStore((s) => s.features);
-  const featuresLoaded = useFeaturesStore((s) => s.loaded);
+  // Not `loaded`, which a failed /config sets as well: the defaults it leaves look like a self-hosted server.
+  const configOk = useFeaturesStore((s) => s.configOk);
   const loadFeatures = useFeaturesStore((s) => s.load);
   const { can } = usePermissions();
 
@@ -45,7 +47,7 @@ export default function MigrationRequiredBanner() {
 
   // The stats fetch lives in the child so the two cheap gates short-circuit it:
   // hosted instances and non-admins never hit /devices/stats for this banner.
-  if (!featuresLoaded || !isSelfHosted || !isAdmin) return null;
+  if (!configOk || !isSelfHosted || !isAdmin) return null;
 
   return <MigrationRequiredBannerBody />;
 }

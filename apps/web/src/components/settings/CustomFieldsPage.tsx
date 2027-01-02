@@ -18,7 +18,8 @@ import { setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
 import type { CustomFieldDefinition, CustomFieldType, CustomFieldOptions } from '@breeze/shared';
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
+import { readJsonBody } from '@/lib/readJsonBody';
 import HelpTooltip from '../shared/HelpTooltip';
 import RmmCustomFieldImport from '../devices/RmmCustomFieldImport';
 import { runAction, ActionError } from '@/lib/runAction';
@@ -155,12 +156,14 @@ export default function CustomFieldsPage() {
       setError(null);
       // The server returns every field; search and type filter what is loaded.
       const response = await fetchWithAuth('/custom-fields');
-      const data = await response.json().catch(() => null);
-      if (read !== readRef.current) return;
       if (!response.ok) {
-        setError(loadErrorFromStatus(response.status, data));
+        const refusal = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        if (read === readRef.current) setError(refusal);
         return;
       }
+      const data = await readJsonBody(response);
+      if (read !== readRef.current) return;
+      if (!hasList(data)) throw new Error('GET /custom-fields answered without a list');
       setFields(asList(data));
       setLoaded(true);
     } catch (err) {

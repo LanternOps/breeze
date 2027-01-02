@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { readJsonBody } from '../../lib/readJsonBody';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { useUnsavedForm } from './unsavedForms';
 
 const KEY_PATTERN = /^[A-Za-z0-9]{30}$/;
@@ -18,21 +21,28 @@ export default function TicketPushoverSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [success, setSuccess] = useState<string | undefined>();
+  const [loadFailed, setLoadFailed] = useState(false);
 
+  // Counted up by a save as well: what was read before it is no answer any more.
+  const readRef = useRef(0);
+  const load = useCallback(async () => {
+    const read = ++readRef.current;
+    try {
+      const res = await fetchWithAuth('/users/me/ticket-pushover');
+      if (!res.ok) throw new Error(String(res.status));
+      const body = await readJsonBody<{ userKeySet?: unknown }>(res);
+      if (typeof body.userKeySet !== 'boolean') throw new Error('unexpected response');
+      if (read !== readRef.current) return;
+      setKeySet(body.userKeySet);
+      setLoadFailed(false);
+    } catch {
+      if (read === readRef.current) setLoadFailed(true);
+    }
+  }, []);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetchWithAuth('/users/me/ticket-pushover');
-        if (!res.ok) throw new Error(String(res.status));
-        const body = (await res.json()) as { userKeySet: boolean };
-        if (!cancelled) setKeySet(body.userKeySet);
-      } catch {
-        if (!cancelled) setError(t('ticketPushover.loadFailed'));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [t]);
+    void load();
+    return () => { readRef.current += 1; };
+  }, [load]);
 
   const save = async (method: 'PUT' | 'DELETE') => {
     setError(undefined);
@@ -57,7 +67,9 @@ export default function TicketPushoverSettings() {
           return { userKeySet: v.userKeySet };
         },
       });
+      readRef.current += 1;
       setKeySet(body.userKeySet);
+      setLoadFailed(false);
       setDraft('');
       setSuccess(body.userKeySet ? t('ticketPushover.saved') : t('ticketPushover.removed'));
     } catch (err) {
@@ -71,9 +83,20 @@ export default function TicketPushoverSettings() {
     <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="ticket-pushover-settings">
       <h2 className="text-lg font-semibold">{t('ticketPushover.title')}</h2>
       <p className="text-sm text-muted-foreground mt-1 mb-4">{t('ticketPushover.description')}</p>
-      <p className="text-sm mb-3" data-testid="ticket-pushover-status">
-        {keySet === null ? '' : keySet ? t('ticketPushover.statusSet') : t('ticketPushover.statusNotSet')}
-      </p>
+      <StateRegion label={t('ticketPushover.title')} className="mb-3">
+        {loadFailed ? (
+          <ReadFailed
+            message={t('ticketPushover.loadFailed')}
+            onRetry={load}
+            testId="ticket-pushover-load-error"
+            retryTestId="ticket-pushover-load-retry"
+          />
+        ) : (
+          <p className="text-sm" data-testid="ticket-pushover-status">
+            {keySet === null ? '' : keySet ? t('ticketPushover.statusSet') : t('ticketPushover.statusNotSet')}
+          </p>
+        )}
+      </StateRegion>
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
           type="password"

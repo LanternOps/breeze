@@ -65,7 +65,9 @@
       "description": "Adjunte los monitores integrados a una política de configuración.",
       "notAttachedFor": "Sin adjuntar para: {{names}}",
       "notAttachedForMore_one": "Sin adjuntar para: {{names}} y {{formatted}} organización más",
-      "notAttachedForMore_other": "Sin adjuntar para: {{names}} y {{formatted}} organizaciones más"
+      "notAttachedForMore_other": "Sin adjuntar para: {{names}} y {{formatted}} organizaciones más",
+      "notAttachedUnnamed_one": "Sin adjuntar para {{formatted}} organización; no se pudo cargar su nombre.",
+      "notAttachedUnnamed_other": "Sin adjuntar para {{formatted}} organizaciones; no se pudieron cargar sus nombres."
     },
     "attachedOne_one": "Está adjunto a {{formatted}} política de configuración: sus alertas se detienen en los dispositivos de esa política.",
     "attachedOne_other": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",

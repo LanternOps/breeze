@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { MonitorSmartphone } from 'lucide-react';
@@ -7,6 +7,9 @@ import type { UserPreferences } from '../../stores/auth';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { saveUserPreferences } from '@/lib/userPreferences';
+import { readJsonBody } from '@/lib/readJsonBody';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 
 /** Mirrors GET /remote/providers — id/name/enabled only, never a template or password. */
 type ProviderSummary = { id: string; name: string; enabled: boolean };
@@ -41,23 +44,28 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
     setSelected(preferences?.remoteAccessProviderId ?? USE_DEFAULT);
   }, [preferences?.remoteAccessProviderId]);
 
+  const readRef = useRef(0);
+  const load = useCallback(async () => {
+    const read = ++readRef.current;
+    try {
+      const res = await fetchWithAuth('/remote/providers');
+      if (!res.ok) throw new Error(String(res.status));
+      const body = await readJsonBody<ProviderDirectory>(res);
+      if (!Array.isArray(body.providers)) throw new Error('no list of providers');
+      if (read !== readRef.current) return;
+      setDirectory(body);
+      setLoadFailed(false);
+    } catch {
+      // A failed load must not silently render as "no tools configured" —
+      // that reads as a tenant misconfiguration rather than a fetch problem.
+      if (read === readRef.current) setLoadFailed(true);
+    }
+  }, []);
   useEffect(() => {
     if (!mayUseRemoteAccess) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetchWithAuth('/remote/providers');
-        if (!res.ok) throw new Error(String(res.status));
-        const body = (await res.json()) as ProviderDirectory;
-        if (!cancelled) setDirectory(body);
-      } catch {
-        // A failed load must not silently render as "no tools configured" —
-        // that reads as a tenant misconfiguration rather than a fetch problem.
-        if (!cancelled) setLoadFailed(true);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [mayUseRemoteAccess]);
+    void load();
+    return () => { readRef.current += 1; };
+  }, [mayUseRemoteAccess, load]);
 
   const handleChange = useCallback(async (value: string) => {
     const previous = selected;
@@ -103,10 +111,14 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
         {t('remoteToolSettings.description')}
       </p>
 
+      <StateRegion label={t('remoteToolSettings.title')}>
       {loadFailed ? (
-        <p className="text-sm text-destructive">
-          {t('remoteToolSettings.loadFailed')}
-        </p>
+        <ReadFailed
+          message={t('remoteToolSettings.loadFailed')}
+          onRetry={load}
+          testId="remote-tool-load-error"
+          retryTestId="remote-tool-load-retry"
+        />
       ) : !directory ? (
         <p className="text-sm text-muted-foreground">{t('common:states.loading')}</p>
       ) : enabled.length === 0 ? (
@@ -142,6 +154,7 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
           )}
         </>
       )}
+      </StateRegion>
 
       {success && (
         <div className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">

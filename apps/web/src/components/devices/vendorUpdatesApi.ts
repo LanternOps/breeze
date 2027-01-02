@@ -1,4 +1,5 @@
 import type { OemCategory, OemLane, OemNotRunReason, OemOutcome, OemUpdateRunResult } from '@breeze/shared';
+import { readJsonBody } from '@/lib/readJsonBody';
 import { fetchWithAuth } from '../../stores/auth';
 
 /** GET /devices/:id/oem-updates/status (apps/api/src/routes/devices/oemUpdates.ts). */
@@ -94,8 +95,12 @@ export async function readOemStatus(deviceId: string): Promise<OemStatusRead> {
   if (!response) return { kind: 'error' };
   if (response.status === 403 || response.status === 404) return { kind: 'hidden' };
   if (!response.ok) return { kind: 'error' };
-  const body: unknown = await response.json().catch(() => null);
-  return isStatusView(body) ? { kind: 'ok', view: body } : { kind: 'hidden' };
+  try {
+    const body = await readJsonBody(response);
+    return isStatusView(body) ? { kind: 'ok', view: body } : { kind: 'hidden' };
+  } catch {
+    return { kind: 'error' };
+  }
 }
 
 /** The action lives in the page header and the section on a tab: this is how the section hears. */

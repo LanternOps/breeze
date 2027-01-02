@@ -418,6 +418,27 @@ describe('DeviceVendorUpdatesSection', () => {
     expect(await section()).toBeInTheDocument();
   });
 
+  it('an answer that is not JSON says so and can retry, and the focus stays with the section', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<!doctype html>', { status: 200 }));
+    fetchMock.mockImplementation(async (path: string) =>
+      path.includes('/oem-updates/status') ? ok(statusBody()) : ok({ runs: [], total: 0 }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    await userEvent.click(await screen.findByTestId('vendor-updates-retry'));
+    expect(await section()).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('Vendor updates'));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('keeps the focus in its place when Retry finds that no lane applies', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as Response);
+    answer(statusBody({ lane: null, status: null }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    await userEvent.click(await screen.findByTestId('vendor-updates-retry'));
+    await waitFor(() => expect(screen.queryByTestId('vendor-updates-error')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('vendor-updates-loading')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Vendor updates'));
+  });
+
   it.each([403, 404])('a %i renders nothing: not this user\'s to see', async (status) => {
     fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({}) } as Response);
     const { container } = render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);

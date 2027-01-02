@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { readJsonBody } from '../../lib/readJsonBody';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import { runAction, handleActionError } from '../../lib/runAction';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
 import ReattachDeviceDialog from './ReattachDeviceDialog';
@@ -90,10 +93,13 @@ export default function PossibleReplacementBanner({
   } | null>(null);
 
   const [oldDevice, setOldDevice] = useState<OldDeviceSummary | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  /** Why there is no old device to show: it is gone (404), or it could not be read. */
+  const [unavailable, setUnavailable] = useState<'gone' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const mountedRef = useRef(true);
+  // A late answer for the device viewed before must not land on this one.
+  const readRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -103,24 +109,26 @@ export default function PossibleReplacementBanner({
   }, []);
 
   const fetchOldDevice = useCallback(async () => {
+    const read = ++readRef.current;
     if (!oldDeviceId) return;
+    const isCurrent = () => mountedRef.current && read === readRef.current;
     try {
       const response = await fetchWithAuth(`/devices/${oldDeviceId}`);
       if (!response.ok) {
-        if (!mountedRef.current) return;
+        if (!isCurrent()) return;
         setOldDevice(null);
-        setUnavailable(true);
+        setUnavailable(response.status === 404 ? 'gone' : 'failed');
         return;
       }
-      const data = (await response.json()) as OldDeviceSummary | null;
-      if (!mountedRef.current) return;
-      setOldDevice(data ?? null);
-      setUnavailable(data == null);
+      const data = await readJsonBody<OldDeviceSummary>(response);
+      if (!isCurrent()) return;
+      setOldDevice(data);
+      setUnavailable(null);
     } catch (err) {
       console.debug('[PossibleReplacementBanner] Error fetching old device:', err);
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       setOldDevice(null);
-      setUnavailable(true);
+      setUnavailable('failed');
     }
   }, [oldDeviceId]);
 
@@ -128,7 +136,7 @@ export default function PossibleReplacementBanner({
     // Clear state from a previously viewed device before the new fetch lands,
     // so the banner never shows the wrong hostname mid-navigation.
     setOldDevice(null);
-    setUnavailable(false);
+    setUnavailable(null);
     setBusy(false);
     setConfirmOpen(false);
     setReattachTarget(null);
@@ -205,7 +213,7 @@ export default function PossibleReplacementBanner({
       className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3"
     >
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
-      <div className="min-w-0">
+      <StateRegion label={t('possibleReplacementBanner.title')} className="min-w-0">
         <p className="text-sm font-medium text-foreground">
           {t('possibleReplacementBanner.title')}
         </p>
@@ -255,13 +263,21 @@ export default function PossibleReplacementBanner({
               {t('possibleReplacementBanner.oldDeviceDecommissioned')}
             </span>
           )}
-          {unavailable && (
+          {unavailable === 'gone' && (
             <span
               data-testid="possible-replacement-unavailable"
               className="text-sm text-muted-foreground"
             >
               {t('possibleReplacementBanner.oldDeviceUnavailable')}
             </span>
+          )}
+          {unavailable === 'failed' && (
+            <ReadFailed
+              message={t('possibleReplacementBanner.oldDeviceUnread')}
+              onRetry={fetchOldDevice}
+              testId="possible-replacement-unread"
+              retryTestId="possible-replacement-unread-retry"
+            />
           )}
         </div>
         {reattachPending && (
@@ -276,7 +292,7 @@ export default function PossibleReplacementBanner({
             {t('possibleReplacementBanner.reviewPending')}
           </p>
         )}
-      </div>
+      </StateRegion>
       {dialogSource && dialogCandidate && (
         <ReattachDeviceDialog
           open

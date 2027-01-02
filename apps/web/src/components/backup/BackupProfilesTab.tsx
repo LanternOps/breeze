@@ -20,6 +20,7 @@ import { BackupProfileEditor } from "./BackupProfileEditor";
 import { BackupProfilePolicies } from "./BackupProfilePolicies";
 import { createTemplates, selectionChips, type BackupProfile, type Template } from "./backupProfileDraft";
 import { LinkNotFound, useLinkNotFound } from "./LinkNotFound";
+import { readJsonBody } from "@/lib/readJsonBody";
 
 export { createTemplates, selectionChips, type BackupProfile } from "./backupProfileDraft";
 
@@ -128,14 +129,15 @@ export default function BackupProfilesTab() {
     setLoadError(null);
     try {
       const response = await fetchWithAuth("/backup/profiles?includeInactive=true");
-      const payload = await response.json().catch(() => null);
-      if (mine !== latest.current) return; // a newer read answers for this one
       if (!response.ok) {
-        setLoadError(loadErrorFromStatus(response.status, payload));
+        const refusal = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        if (mine === latest.current) setLoadError(refusal);
         return;
       }
-      setWritable(payload?.canWrite !== false);
-      setProfiles(Array.isArray(payload?.data) ? payload.data : []);
+      const payload = await readJsonBody<{ canWrite?: boolean; data?: BackupProfile[] }>(response);
+      if (mine !== latest.current) return; // a newer read answers for this one
+      setWritable(payload.canWrite !== false);
+      setProfiles(Array.isArray(payload.data) ? payload.data : []);
     } catch (err) {
       console.error("Failed to load backup profiles", err);
       if (mine === latest.current) setLoadError(loadErrorFromThrown(err));

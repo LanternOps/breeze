@@ -10286,7 +10286,7 @@
   "remoteToolSettings": {
     "title": "Outil à distance préféré",
     "description": "L’outil d’accès à distance que « Se connecter » utilise pour vous. Ne concerne que vos propres sessions.",
-    "loadFailed": "Impossible de charger les outils à distance disponibles. Rechargez la page pour réessayer.",
+    "loadFailed": "Impossible de charger les outils à distance disponibles.",
     "noneConfigured": "Aucun outil à distance n’est encore configuré pour votre organisation.",
     "useDefault": "Utiliser l’outil par défaut de l’organisation",
     "useDefaultNamed": "Utiliser l’outil par défaut de l’organisation ({{name}})",

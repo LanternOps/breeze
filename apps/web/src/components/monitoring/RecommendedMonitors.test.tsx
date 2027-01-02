@@ -172,3 +172,36 @@ describe('an organization in view has none of them', () => {
     expect(asked()).toHaveLength(2);
   });
 });
+
+describe('the names of the organizations are not known', () => {
+  const attached = { ...monitor, attachmentCount: 2, enabled: true };
+  const withoutThem = (...ids: string[]) => fetchMock.mockImplementation(async (input: string) =>
+    json({ data: input.startsWith('/monitor-definitions/coverage') ? ids.map((orgId) => ({ orgId, watched: 'no' })) : [] }));
+  const line = () => screen.findByTestId('recommended-not-attached');
+
+  it('says how many there are when the list could not be read, and no "Unknown organization"', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' });
+    withoutThem('a', 'b');
+    const view = render(<RecommendedMonitors rows={[attached]} onAttached={vi.fn()} />);
+    expect(await line()).toHaveTextContent('Not attached for 2 organizations; their names could not be loaded.');
+    view.unmount();
+    withoutThem('a');
+    render(<RecommendedMonitors rows={[attached]} onAttached={vi.fn()} />);
+    expect(await line()).toHaveTextContent('Not attached for 1 organization; its name could not be loaded.');
+  });
+
+  it('names those it knows and counts the others', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'a', name: 'Alpha' }] as never, organizationsLoaded: false, organizationsFailure: 'failed' });
+    withoutThem('a', 'b', 'c');
+    render(<RecommendedMonitors rows={[attached]} onAttached={vi.fn()} />);
+    expect(await line()).toHaveTextContent('Not attached for: Alpha and 2 more');
+  });
+
+  it('says nothing yet while the list is being read', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: null });
+    withoutThem('a');
+    render(<RecommendedMonitors rows={[attached]} onAttached={vi.fn()} />);
+    expect(await screen.findByTestId('library-recommended')).toBeInTheDocument();
+    expect(screen.queryByTestId('recommended-not-attached')).toBeNull();
+  });
+});

@@ -8,6 +8,8 @@ import {
   type TrustSettingValues,
 } from '@breeze/shared';
 import StatusPill from '@/components/billing/shared/StatusPill';
+import ReadFailed from '@/components/shared/ReadFailed';
+import { StateRegion } from '@/components/shared/states/StateRegion';
 import { showToast } from '@/components/shared/Toast';
 import type { OrgFetch } from '@/components/organizations/record/orgRecordFetch';
 import { getTrustPage, updateTrustPage, type TrustControlsState, type TrustPageDraft, type TrustPageState } from '@/lib/api/trustPage';
@@ -198,8 +200,14 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
         <ResetToInheritedButton source={sourceOf('hiddenControlIds')} disabled={!canWrite || busy} onReset={() => reset('hiddenControlIds')} testId="trust-reset-hiddenControlIds" />
       </div>
 
+      <StateRegion label={tr('sections.controlsHeading')} className="space-y-4">
       {controls === null ? (
-        <p className="text-sm text-muted-foreground" data-testid="trust-controls-unavailable">{tr('controls.unavailable')}</p>
+        <ReadFailed
+          message={tr('controls.unavailable')}
+          onRetry={onReload}
+          testId="trust-controls-unavailable"
+          retryTestId="trust-controls-retry"
+        />
       ) : (
         grouped.map(({ category, rows }) => (
           <div key={category} data-testid={`trust-controls-group-${category}`}>
@@ -245,6 +253,7 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
           </div>
         ))
       )}
+      </StateRegion>
     </section>
   );
 }

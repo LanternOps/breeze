@@ -990,7 +990,8 @@
       "alreadyQueued": "Uma reinstalação ou verificação anterior deste app ainda não terminou no dispositivo. Aguarde o resultado.",
       "notSent": "Não enviado, porque sua sessão não pôde ser renovada agora. Você continua conectado: tente novamente em instantes."
     },
-    "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
+    "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado.",
+    "region": "Apps ausentes"
   },
   "heldVersions": {
     "loading": "Carregando versões retidas",

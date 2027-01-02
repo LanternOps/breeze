@@ -65,7 +65,9 @@
       "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen.",
       "notAttachedFor": "Nicht angehängt für: {{names}}",
       "notAttachedForMore_one": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisation",
-      "notAttachedForMore_other": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisationen"
+      "notAttachedForMore_other": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisationen",
+      "notAttachedUnnamed_one": "Nicht angehängt für {{formatted}} Organisation; ihr Name konnte nicht geladen werden.",
+      "notAttachedUnnamed_other": "Nicht angehängt für {{formatted}} Organisationen; ihre Namen konnten nicht geladen werden."
     },
     "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
     "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",

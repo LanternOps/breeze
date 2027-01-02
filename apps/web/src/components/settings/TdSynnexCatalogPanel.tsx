@@ -15,6 +15,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { computeMarginBreakdown, markupApplies, startPrice, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 const MASKED = '********';
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -298,7 +299,9 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
         UNAUTHORIZED();
         return;
       }
-      const body = await res.json().catch(() => null) as { data?: TdSynnexProduct[]; error?: string } | null;
+      const body: { data?: TdSynnexProduct[]; error?: string } | null = res.ok
+        ? await readJsonBody<{ data?: TdSynnexProduct[]; error?: string }>(res)
+        : await res.json().catch(() => null);
       // Honor the runAction failure contract: a non-2xx status OR an HTTP-200
       // { success:false } body both count as failures (CLAUDE.md no-silent-mutations).
       if (isApiFailure(body, res.status)) {

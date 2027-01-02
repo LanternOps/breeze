@@ -10286,7 +10286,7 @@
   "remoteToolSettings": {
     "title": "Tercih edilen uzak araç",
     "description": "“Bağlan” komutunun sizin için kullandığı uzaktan erişim aracı. Yalnızca kendi oturumlarınızı etkiler.",
-    "loadFailed": "Kullanılabilir uzak araçlar yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
+    "loadFailed": "Kullanılabilir uzak araçlar yüklenemedi.",
     "noneConfigured": "Kuruluşunuz için henüz uzak araç yapılandırılmadı.",
     "useDefault": "Kuruluş varsayılanını kullan",
     "useDefaultNamed": "Kuruluş varsayılanını kullan ({{name}})",

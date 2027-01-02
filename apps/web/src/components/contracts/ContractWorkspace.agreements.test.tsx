@@ -164,3 +164,20 @@ describe.each(['active', 'draft'])('the address of a %s contract', (status) => {
     expect(scrolledTo).not.toHaveBeenCalled();
   });
 });
+
+it('keeps "From quote" when the agreements are read again and the answer is not JSON', async () => {
+  show('active');
+  api.listContractDocuments.mockResolvedValue(resp({ data: [{
+    id: 'd1', orgId: 'org-1', contractId: 'ct-1', templateId: 't1', templateVersionId: 'v1', templateName: 'MSA', templateVersionNumber: 3,
+    sourceKind: 'quote', quoteId: 'q-7', quoteNumber: 'Q-7', signerName: 'Dana Buyer', signedAt: '2026-10-01T00:00:00Z', createdAt: '2026-10-01T00:00:00Z',
+  }] }));
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findByTestId('contract-from-quote-pill');
+  const unreadable = vi.fn().mockRejectedValue(new SyntaxError('Unexpected token <'));
+  api.listContractDocuments.mockResolvedValue({ ok: true, status: 200, json: unreadable });
+  fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
+  fireEvent.click(await screen.findByTestId('stub-sent'));
+  await waitFor(() => expect(unreadable).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByTestId('contract-from-quote-pill')).toBeInTheDocument();
+});

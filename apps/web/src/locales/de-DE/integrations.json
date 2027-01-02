@@ -704,8 +704,8 @@
     }
   },
   "linkSubscriptionPicker": {
-    "couldNotLoadContractsForThisOrganizationClose": "Die Verträge für diese Organisation konnten nicht geladen werden. Schließen und erneut versuchen.",
-    "couldNotLoadThisContractsLinesPickThe": "Die Zeilen dieses Vertrags konnten nicht geladen werden. Wählen Sie den Vertrag erneut aus, um es erneut zu versuchen.",
+    "couldNotLoadContractsForThisOrganizationClose": "Die Verträge für diese Organisation konnten nicht geladen werden.",
+    "couldNotLoadThisContractsLinesPickThe": "Die Zeilen dieses Vertrags konnten nicht geladen werden.",
     "couldNotCreateTheContractLine": "Die Vertragsposition konnte nicht erstellt werden.",
     "couldNotLinkTheSubscription": "Das Abonnement konnte nicht verknüpft werden.",
     "mfaRequiredHint": "Diese Änderung erfordert MFA. Richten Sie MFA in Ihrem Profil ein oder überprüfen Sie es und versuchen Sie es dann erneut.",

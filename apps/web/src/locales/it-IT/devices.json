@@ -4303,7 +4303,8 @@
     "reattach": "Ricollega",
     "reattachPending": "Un ricollegamento al vecchio record è in sospeso: la nuova installazione lo completa quando il suo agente si collega. La richiesta scade il {{expiresAt}}.",
     "reviewPending": "Una possibile reinstallazione attende la revisione del partner.",
-    "reattachPendingOther": "Un ricollegamento di questo dispositivo è in sospeso. La richiesta scade il {{expiresAt}}."
+    "reattachPendingOther": "Un ricollegamento di questo dispositivo è in sospeso. La richiesta scade il {{expiresAt}}.",
+    "oldDeviceUnread": "Impossibile caricare la scheda del vecchio dispositivo."
   },
   "fleetPosture": {
     "securityUnavailable": "Impossibile caricare i rilievi di sicurezza sull'accesso remoto per questa vista.",
@@ -4954,7 +4955,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Puoi assegnare dispositivi solo alle organizzazioni che gestisci.",
       "PARTNER_WIDE_WRITE_DENIED": "Lo smistamento da parte dei tecnici è stato disattivato per il tuo partner. Chiedi a un amministratore completo del partner di assegnare questo dispositivo."
-    }
+    },
+    "orgsFailed": "Impossibile caricare le organizzazioni."
   },
   "timeFleet": {
     "title": "Sincronizzazione dell’ora",
@@ -5694,7 +5696,6 @@
     "title": "Aggiornamenti del produttore",
     "refreshState": "Aggiorna",
     "loadError": "Impossibile caricare gli aggiornamenti del produttore per questo dispositivo.",
-    "retryLoad": "Riprova",
     "empty": "Su questo dispositivo non è ancora stato eseguito alcun aggiornamento del produttore.",
     "state": {
       "upToDate": "Aggiornato",
