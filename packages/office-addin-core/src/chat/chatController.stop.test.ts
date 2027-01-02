@@ -69,6 +69,45 @@ describe('when Stop is offered', () => {
   });
 });
 
+describe('which answer Stop names when the chat is open in two windows', () => {
+  it('the one of the history, also when words of it came while the history was read', async () => {
+    const reading = deferred<SessionHistory>();
+    const getSession = vi.fn<() => Promise<SessionHistory>>(async () => { throw new TypeError('Failed to fetch'); });
+    const { controller, api, streams } = setup({
+      api: { getSession, sendMessage: vi.fn(async () => ({ accepted: true as const, turnId: 'turn-1' })) },
+    });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    // The other window has asked since.
+    getSession.mockImplementation(() => reading.promise);
+    const reconnected = streams[0]!.onReconnect?.();
+    controller.handleEvent(words('The answer to'));
+    reading.resolve(historyOf([question()], { running: true, turnId: 'turn-2' }));
+    await reconnected;
+    await controller.stop();
+    expect(vi.mocked(api.stopSession).mock.calls[0]![1]?.turnId).toBe('turn-2');
+  });
+
+  it('a history that is older than the question does not rename its answer', async () => {
+    const reading = deferred<SessionHistory>();
+    let n = 0;
+    const { controller, api, streams } = setup({
+      api: {
+        getSession: vi.fn(() => reading.promise),
+        sendMessage: vi.fn(async () => ({ accepted: true as const, turnId: `turn-${++n}` })),
+      },
+    });
+    await controller.send('q1');
+    controller.handleEvent(end);
+    const reconnected = streams[0]!.onReconnect?.();
+    await controller.send('q2');
+    reading.resolve(historyOf([question()], { running: true, turnId: 'turn-1' }));
+    await reconnected;
+    await controller.stop();
+    expect(vi.mocked(api.stopSession).mock.calls[0]![1]?.turnId).toBe('turn-2');
+  });
+});
+
 describe('Stop', () => {
   it('stays busy until the answer has ended, keeps the text, and says so once', async () => {
     const { controller, stopped, state, api } = await answering();

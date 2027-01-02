@@ -83,7 +83,7 @@ async function toolCall(p: Person, id: string, answer: 'success' | 'rejected' | 
   );
   await vi.waitFor(() => {
     if (answer === 'stop') expect(failPendingForSession(p.sessionId, STOPPED_RESULT)).toBe(1);
-    else expect(resolveClientToolResult(p.sessionId, id, { status: answer, output: { error: 'sheet is protected' } })).toBe(true);
+    else expect(resolveClientToolResult(p.sessionId, id, { status: answer, output: answer === 'success' ? { written: true } : { error: 'sheet is protected' } })).toBe(true);
   });
   await done;
 }
@@ -117,6 +117,16 @@ describe('toolStatus', () => {
     expect((await history(me)).body.messages.map((r) => r.toolStatus)).toEqual([null, null, null]);
     expect(await note()).toContain('write_range');
     await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'user', content: 'go on' });
+    await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'assistant', content: 'Done.' });
+    expect(await note()).toBeNull();
+  });
+
+  it('a change that was stored as done is noted until the assistant has spoken after it', async () => {
+    const scope = { scope: 'organization' as const, orgId: me.orgId, accessibleOrgIds: [me.orgId] };
+    const note = () => withDbAccessContext(scope, () => stoppedChangeNote(me.sessionId));
+    await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'assistant', content: 'I will fill it.' });
+    await toolCall(me, 'tu-done', 'success');
+    expect(await note()).toContain('write_range');
     await getTestDb().insert(aiMessages).values({ sessionId: me.sessionId, role: 'assistant', content: 'Done.' });
     expect(await note()).toBeNull();
   });

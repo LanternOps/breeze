@@ -210,7 +210,7 @@ export async function listSessions(
 }
 
 /**
- * POST /client-ai/sessions/:id/messages → 202 { accepted: true, writeApproval? };
+ * POST /client-ai/sessions/:id/messages → 202 { accepted: true, writeApproval?, turnId? };
  * the turn streams over GET /events.
  */
 export async function sendMessage(
@@ -220,11 +220,12 @@ export async function sendMessage(
 ): Promise<SendMessageAccepted> {
   const res = await conversationFetch(sessionId, '/messages', { method: 'POST', body: JSON.stringify(message) }, fetchImpl);
   const body = await expectOk(res);
-  const writeApproval =
-    body && typeof body === 'object' ? (body as { writeApproval?: unknown }).writeApproval : undefined;
-  return writeApproval === 'ask' || writeApproval === 'allow_auto'
-    ? { accepted: true, writeApproval }
-    : { accepted: true };
+  const { writeApproval, turnId } = (body ?? {}) as { writeApproval?: unknown; turnId?: unknown };
+  return {
+    accepted: true,
+    ...(writeApproval === 'ask' || writeApproval === 'allow_auto' ? { writeApproval } : {}),
+    ...(typeof turnId === 'string' ? { turnId } : {}),
+  };
 }
 
 /** POST /client-ai/sessions/:id/tool-results — resolves a parked tool_request server-side. */

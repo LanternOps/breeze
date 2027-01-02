@@ -319,6 +319,27 @@ describe('a connection lost in the middle of an answer', () => {
     expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer']);
   });
 
+  it('nor when the history cannot be read that second time; a rest that is new stays', async () => {
+    const all = [question(), answer('The whole answer')];
+    const getSession = vi.fn(async () => historyOf(all, { running: false }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'The ' });
+    await streams[0]!.onReconnect?.();
+    getSession.mockRejectedValue(new TypeError('Failed to fetch'));
+    controller.handleEvent({ type: 'message_delta', text: 'answer' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(controller.getState()).toMatchObject({ busy: false, streamingText: '' });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer']);
+
+    await controller.send('q2');
+    controller.handleEvent({ type: 'message_delta', text: 'answer' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer', 'q2', 'answer']);
+  });
+
   it('a connection that came back between two answers costs no second reading', async () => {
     const getSession = vi.fn(async () => historyOf([question(), answer('a1')], { running: false }));
     const { controller, streams } = setup({ api: { getSession } });
@@ -347,8 +368,8 @@ describe('a connection lost in the middle of an answer', () => {
     expect(texts(controller.getState().thread)).toEqual(['q1', 'a1']);
   });
 
-  it('a question in a chat that has ended gets the same sentence', async () => {
-    const { controller } = setup({ api: { sendMessage: vi.fn(async () => { throw new ApiError(410, 'Session is no longer active'); }) } });
+  it.each([[410, 'Session is no longer active'], [404, 'Session not found']])('a question in a chat that has ended (%i) gets the same sentence', async (status, code) => {
+    const { controller } = setup({ api: { sendMessage: vi.fn(async () => { throw new ApiError(status, code); }) } });
     await controller.send('q1');
     expect(controller.getState()).toMatchObject({ busy: false, banner: { text: 'This chat has ended. Start a new chat to go on.' } });
   });

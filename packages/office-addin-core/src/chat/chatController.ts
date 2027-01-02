@@ -1007,9 +1007,11 @@ export class ChatController {
     this.stopLooking();
     this.update({ ...patch, waiting: null });
     this.closeCards(patch.banner?.text);
-    await this.resync();
+    const turn = await this.resync();
     if (chat !== this.chat) return;
     this.endingChat = null;
+    // An earlier history had the whole answer already, and this one did not come.
+    if (turn === 'failed' && this.isShown(this.state.streamingText)) this.update({ streamingText: '' });
     // The history came, but not with the answer: the rest is better than nothing.
     const last = this.state.thread.filter((m) => m.kind !== 'tool').at(-1);
     if (rest && !this.state.streamingText && last?.kind === 'user') {
@@ -1017,6 +1019,17 @@ export class ChatController {
       this.update({ streamingText: rest });
     }
     this.endTurn({});
+  }
+
+  /** Whether the answer in the thread ends with `rest`. */
+  private isShown(rest: string): boolean {
+    const { thread } = this.state;
+    const answer = thread.slice(thread.map((m) => m.kind).lastIndexOf('user') + 1);
+    return answer
+      .flatMap((m) => (m.kind === 'assistant' ? [m.text] : []))
+      .join('\n\n')
+      .trimEnd()
+      .endsWith(rest.trimEnd());
   }
 
   /** The end of an answer that runs may have been missed: without an event, look again. */
@@ -1233,7 +1246,7 @@ export class ChatController {
    * the turn.
    */
   private async resync(): Promise<'done' | 'running' | 'unknown' | 'failed'> {
-    const { sessionId, chat, epoch } = this;
+    const { sessionId, chat, epoch, turnId } = this;
     if (!sessionId) return 'failed';
     let history: SessionHistory;
     try {
@@ -1244,6 +1257,9 @@ export class ChatController {
     }
     if (chat !== this.chat) return 'failed';
     this.applyWriteApproval(history.writeApproval === 'allow_auto' ? 'allow_auto' : 'ask');
+    // Another window may have asked since. A question of this pane that Breeze took meanwhile is newer.
+    if (history.running && history.turnId && this.state.busy && !this.sending && turnId === this.turnId)
+      this.turnId = history.turnId;
     if (this.sending || epoch !== this.epoch) {
       this.missed = true;
       return 'running';

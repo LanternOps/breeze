@@ -240,7 +240,20 @@ describe('POST /client-ai/sessions/:id/messages', () => {
       expect((await sentAfter([row('user'), closed, row('user')])).sent).toContain('may already be in the document');
     });
 
+    const done = { role: 'tool_result', toolName: 'write_range', toolOutput: { written: true } };
+    const call = row('assistant', { contentBlocks: [{ type: 'tool_use' }], content: null });
+
+    it('a change that was stored as done, but the answer went no further: the assistant may not know', async () => {
+      const { sent } = await sentAfter([done, call, row('user')]);
+      expect(sent).toContain('write_range');
+      expect(sent).toContain('may already be in the document');
+      // Two changes asked for at once: the request of the second is not a word about the first.
+      expect((await sentAfter([call, done, call, row('user')])).sent).toContain('write_range');
+    });
+
     it.each([
+      ['the assistant spoke after the change', [row('assistant', { content: 'Done.' }), done, call, row('user')]],
+      ['a read was the last thing', [{ ...done, toolName: 'read_range' }, call, row('user')]],
       ['it was told with an earlier question', [row('assistant'), row('user'), closed, row('user')]],
       ['only a read was open', [{ ...closed, toolName: 'read_range' }, row('user')]],
       ['the change failed by itself', [{ ...closed, toolOutput: { error: 'sheet is protected' } }, row('user')]],

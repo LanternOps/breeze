@@ -104,7 +104,7 @@ export function errorSentence(err: unknown): string {
     return 'Something went wrong. Try again.';
   }
   if (isTooLong(err)) return TOO_LONG;
-  if (err.status === 410) return CHAT_ENDED;
+  if (err.status === 410 || (err.status === 404 && err.code === 'Session not found')) return CHAT_ENDED;
   const sentence = serverSentence(err);
   if (sentence) return withLocalTimes(sentence);
   return SENTENCES[err.code] ?? (err.status >= 500 ? CANNOT_ANSWER : 'Breeze refused this. Contact your IT provider.');
