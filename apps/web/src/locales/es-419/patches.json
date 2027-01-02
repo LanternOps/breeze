@@ -729,11 +729,13 @@
       "noDeadline": "Sin fecha límite"
     },
     "help": {
-      "rolloutOrder": "Los números más bajos aparecen primero."
+      "rolloutOrder": "Solo define el lugar del anillo en la lista. Para que un anillo espere más que otro, asígnele una espera más larga después del lanzamiento.",
+      "deadlineDays": "Días después de que termina la espera. Luego, un parche aprobado que aún falta cuenta como vencido en el cumplimiento de parches. Sin un valor, cuenta en cuanto termina la espera. Nada se instala por sí solo cuando pasan los días.",
+      "rebootGraceHours": "Se guarda con el anillo, pero aún no se usa. Cuánto tiempo puede un usuario posponer un reinicio se define en la configuración de parches de la política de configuración."
     },
     "installEnforcement": {
       "title": "Instalar aplicación",
-      "description": "Cuánto tiempo tienen los dispositivos para aplicar parches aprobados y cuánto tiempo un usuario puede posponer el reinicio. El comportamiento de reinicio en sí se establece según la política en la pestaña Parche."
+      "description": "Cuándo los parches aprobados cuentan como vencidos y qué versiones se retienen. Cuándo se instalan los parches y se reinician los dispositivos se define en la configuración de parches de la política de configuración."
     },
     "featureUpdates": {
       "title": "Actualizaciones de funciones de Windows",

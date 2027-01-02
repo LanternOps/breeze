@@ -541,8 +541,8 @@ export default function UpdateRingForm({
         </div>
         <div>
           <label htmlFor="ring-order" className={labelClass}>{t('updateRingForm.fields.rolloutOrder')}</label>
-          <input id="ring-order" type="number" min={0} max={MAX_RING_ORDER} {...register('ringOrder')} className={cn(inputClass, 'mt-1.5')} />
-          <p className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.help.rolloutOrder')}</p>
+          <input id="ring-order" type="number" min={0} max={MAX_RING_ORDER} {...register('ringOrder')} aria-describedby="ring-order-help" className={cn(inputClass, 'mt-1.5')} />
+          <p id="ring-order-help" className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.help.rolloutOrder')}</p>
         </div>
       </div>
 
@@ -575,11 +575,14 @@ export default function UpdateRingForm({
               })}
               className={cn(inputClass, 'mt-1.5')}
               placeholder={t('updateRingForm.placeholders.noDeadline')}
+              aria-describedby="ring-deadline-days-help"
             />
+            <p id="ring-deadline-days-help" className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.help.deadlineDays')}</p>
           </div>
           <div>
             <label htmlFor="ring-grace-period-hours" className={labelClass}>{t('updateRingForm.fields.rebootGraceHours')}</label>
-            <input id="ring-grace-period-hours" type="number" min={0} max={168} {...register('gracePeriodHours')} className={cn(inputClass, 'mt-1.5')} />
+            <input id="ring-grace-period-hours" type="number" min={0} max={168} {...register('gracePeriodHours')} aria-describedby="ring-grace-period-hours-help" className={cn(inputClass, 'mt-1.5')} />
+            <p id="ring-grace-period-hours-help" className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.help.rebootGraceHours')}</p>
           </div>
         </div>
 

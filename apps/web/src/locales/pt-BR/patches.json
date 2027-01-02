@@ -729,11 +729,13 @@
       "noDeadline": "Sem prazo"
     },
     "help": {
-      "rolloutOrder": "Números menores são implantados primeiro."
+      "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, dê a ele uma espera maior após o lançamento.",
+      "deadlineDays": "Dias após o fim da espera. Depois disso, um patch aprovado que ainda falta conta como atrasado na conformidade de patches. Sem um valor, ele conta assim que a espera termina. Nada é instalado sozinho quando os dias passam.",
+      "rebootGraceHours": "Salvo com o anel, mas ainda não usado. Por quanto tempo um usuário pode adiar uma reinicialização é definido nas configurações de patches da política de configuração."
     },
     "installEnforcement": {
       "title": "Obrigatoriedade de instalação",
-      "description": "Quanto tempo os dispositivos têm para instalar patches aprovados e por quanto tempo um usuário pode adiar a reinicialização. O comportamento de reinicialização em si é definido por política na aba Patch."
+      "description": "Quando os patches aprovados contam como atrasados e quais versões são retidas. Quando os patches são instalados e os dispositivos reiniciados é definido nas configurações de patches da política de configuração."
     },
     "featureUpdates": {
       "title": "Atualizações de recursos do Windows",
