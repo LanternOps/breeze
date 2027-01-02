@@ -841,6 +841,8 @@
     "noMatches": "Nessuna corrispondenza.",
     "orEnterAPackageIDManually": "Oppure inserisci manualmente un ID pacchetto",
     "removeRuleFor": "Rimuovi regola per {{application}}",
+    "ruleAdded": "Regola aggiunta per {{application}}. Salva l’anello per applicarla.",
+    "ruleExists": "{{application}} ha già una regola.",
     "ruleFor": "Regola per {{application}}",
     "maxVersionFor": "Versione massima di {{application}}",
     "scopeNote": "Queste regole si applicano a ogni dispositivo il cui criterio di configurazione è collegato a questo anello.",

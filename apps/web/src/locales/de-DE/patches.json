@@ -841,6 +841,8 @@
     "noMatches": "Keine Übereinstimmungen.",
     "orEnterAPackageIDManually": "Oder geben Sie manuell eine Paket-ID ein",
     "removeRuleFor": "Regel für {{application}} entfernen",
+    "ruleAdded": "Regel für {{application}} hinzugefügt. Sie gilt, sobald der Ring gespeichert ist.",
+    "ruleExists": "Für {{application}} gibt es bereits eine Regel.",
     "ruleFor": "Regel für {{application}}",
     "maxVersionFor": "Höchstversion für {{application}}",
     "scopeNote": "Diese Regeln gelten für jedes Gerät, dessen Konfigurationsrichtlinie mit diesem Ring verknüpft ist.",

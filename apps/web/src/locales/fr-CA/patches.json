@@ -841,6 +841,8 @@
     "noMatches": "Pas d’allumettes.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
+    "ruleAdded": "Règle ajoutée pour {{application}}. Enregistrez l’anneau pour l’appliquer.",
+    "ruleExists": "{{application}} a déjà une règle.",
     "ruleFor": "Règle pour {{application}}",
     "maxVersionFor": "Version maximale de {{application}}",
     "scopeNote": "Ces règles s'appliquent à chaque appareil dont la politique de configuration est liée à cet anneau.",
