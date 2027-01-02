@@ -182,8 +182,12 @@ describe('GET /devices/:id/events by category', () => {
     });
 
     it('takes the queued commands as a whole', async () => {
-      await getTestDb().insert(auditLogs).values([audit(mine, 'agent.command.result.submit')]);
-      expect(await found(`search=Warteschlange&searchActions=${encodeURIComponent('agent.command.*')}`)).toEqual(['agent.command.install_patches']);
+      await getTestDb().insert(auditLogs).values([
+        audit(mine, 'agent.command.result.submit'),
+        // A type that the search has no name for.
+        audit(mine, 'agent.command.registry_get'),
+      ]);
+      expect(await found(`search=Warteschlange&searchActions=${encodeURIComponent('agent.command.*')}`)).toEqual(['agent.command.install_patches', 'agent.command.registry_get']);
     });
 
     it('refuses more than 100 codes', async () => {

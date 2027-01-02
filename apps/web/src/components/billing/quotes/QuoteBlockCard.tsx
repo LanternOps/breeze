@@ -183,6 +183,9 @@ export function BlockCard({
   // overwrite a number the user typed mid-search.
   const costRef = useRef(cost); costRef.current = cost;
   const priceRef = useRef(price); priceRef.current = price;
+  // Goes up with every line sent: an AI answer asked for before then is for that line, not for the form.
+  const lineForm = useRef(0);
+  const askedFor = lineForm.current;
   const deriveMarkup = (nextPrice: string, nextCost: string) => {
     // A zero/empty price is the form's pristine state, not a -100% pricing
     // decision — show no markup rather than a misleading negative.
@@ -403,6 +406,7 @@ export function BlockCard({
     if (wrong) { manualField(wrong)?.focus(); return; }
     if (descriptorIncomplete) return;
     const from = document.activeElement;
+    lineForm.current += 1;
     const ok = await onAddManual(block.id, {
       name, description: desc, ...(deviceSetOn ? {} : { quantity: qty }), unitPrice: price, cost, sku, partNumber, taxable, recurrence, saveToCatalog,
       ...(deviceSetOn ? {
@@ -857,6 +861,7 @@ export function BlockCard({
                         }
                         guidanceSuffix={null}
                         onApply={(result) => {
+                          if (lineForm.current !== askedFor) return;
                           const d = result.draft;
                           setName(d.name);
                           setDesc(d.description ?? '');
@@ -887,6 +892,7 @@ export function BlockCard({
                     )}
                     {(name.trim() || desc.trim()) && (
                       <PolishButton
+                        key={askedFor}
                         idSuffix={`quote-manual-${block.id}`}
                         disabled={addLineBusy}
                         label={t('quotes.editor.line.tidyWithAi')}

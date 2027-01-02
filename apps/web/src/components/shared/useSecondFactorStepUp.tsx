@@ -123,6 +123,7 @@ export function useSecondFactorStepUp(): {
   const live = useRef(true);
   const current = useRef<Pending | null>(null);
   const codeField = useRef<HTMLInputElement>(null);
+  const promptBox = useRef<HTMLDivElement | null>(null);
   /** The last grant minted here and not yet known to be spent. */
   const lastGrant = useRef<{ id: string; at: number } | null>(null);
   /** Advanced by every host close, so a run that started before it opens no prompt. */
@@ -148,6 +149,7 @@ export function useSecondFactorStepUp(): {
    * of method keeps the same element, so it does not move the page again.
    */
   const reveal = useCallback((node: HTMLDivElement | null) => {
+    promptBox.current = node;
     if (!node) return;
     scrollWithinNearest(node, { block: 'center' });
     node.focus({ preventScroll: true });
@@ -270,10 +272,13 @@ export function useSecondFactorStepUp(): {
     } finally {
       if (live.current) {
         setBusy(false);
-        // Wrong or used: no answer leaves a code that can be sent again.
+        // Wrong, used, or perhaps used when no answer came: a code is not sent twice.
         setCode('');
         // Sent with the button, which goes off without a code: the next thing to do is to type one.
-        if (current.current === active) codeField.current?.focus();
+        // Not if the person has gone on to something outside the prompt.
+        const at = document.activeElement;
+        const stayed = !at || at === document.body || promptBox.current?.contains(at);
+        if (current.current === active && stayed) codeField.current?.focus();
       }
     }
   };

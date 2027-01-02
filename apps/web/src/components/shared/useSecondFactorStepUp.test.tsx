@@ -479,3 +479,17 @@ it('a host close while the first submit is still running settles the caller unco
   await expect(outcome).resolves.toEqual({ confirmed: false });
   expect(screen.queryByTestId('second-factor-stepup')).toBeNull();
 });
+
+it('leaves the focus with a person who has gone on to another control while the code was checked', async () => {
+  let refuse!: (e: Error) => void;
+  h.mint.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  render(<Harness submit={async (grant) => { if (!grant) throw stepUpError(); return 'done'; }} />);
+  fireEvent.click(screen.getByTestId('go'));
+  const code = await screen.findByTestId('second-factor-stepup-code');
+  fireEvent.change(code, { target: { value: '123456' } });
+  fireEvent.keyDown(code, { key: 'Enter' });
+  act(() => screen.getByTestId('host-cancel').focus());
+  await act(async () => refuse(new Error('no')));
+  expect(code).toHaveValue('');
+  expect(screen.getByTestId('host-cancel')).toHaveFocus();
+});

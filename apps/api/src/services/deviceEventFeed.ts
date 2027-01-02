@@ -256,7 +256,7 @@ export async function queryDeviceEventFeed(
       or(
         matchesAction((action) => ilike(action, term)),
         ilike(auditLogs.resourceName, term),
-        ...namedActionConditions(search, knownActions(searchActions ?? [])),
+        ...namedActionConditions(search, searchActions ?? []),
       )!
     );
   }
@@ -753,8 +753,6 @@ const shownCommandNames: Record<string, string> = {
 };
 for (const [type, name] of Object.entries(shownCommandNames)) shownNames[`agent.command.${type}`] = `Queued command: ${name}`;
 
-const QUEUED_COMMAND_ACTIONS: ReadonlySet<string> = new Set(Object.keys(shownCommandNames).map((type) => `agent.command.${type}`));
-
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The words of an action for the search: of its label, its code and its shown name. */
@@ -770,26 +768,21 @@ export function actionsNamed(search: string): string[] {
     .map(([action]) => action);
 }
 
-/**
- * The codes that the search knows, of those a page sends with it. Another is
- * passed over: the page may be newer. `agent.command.*`, the page's entry for
- * the queued commands without a name of their own, stands for all of them.
- */
+/** The codes that the search knows, of those a page sends with it. Another is passed over: the page may be newer. */
 function knownActions(codes: string[]): string[] {
-  if (codes.length === 0) return [];
   const asked = new Set(codes);
-  const allCommands = asked.has('agent.command.*');
-  return searchableNames
-    .map(([action]) => action)
-    .filter((action) => asked.has(action) || (allCommands && QUEUED_COMMAND_ACTIONS.has(action)));
+  return asked.size === 0 ? [] : searchableNames.map(([action]) => action).filter((action) => asked.has(action));
 }
+
+/** The page's entry for the queued commands without a name of their own (`agent.command.<type>`); stands for all of them. */
+const ALL_QUEUED_COMMANDS = 'agent.command.*';
 
 /** The words "Queued command", under which the list shows `agent.command.<type>`. */
 const QUEUED_COMMAND = /^\s*queued\s+command\b/i;
 
-function namedActionConditions(search: string, alsoNamed: string[]): SQL[] {
+function namedActionConditions(search: string, searchActions: string[]): SQL[] {
   const conditions: SQL[] = [];
-  const actions = [...new Set([...actionsNamed(search), ...alsoNamed])];
+  const actions = [...new Set([...actionsNamed(search), ...knownActions(searchActions)])];
   if (actions.length > 0) conditions.push(matchesAction((action) => sql`${action} in ${actions}`));
   if (QUEUED_COMMAND.test(search)) {
     const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
@@ -797,6 +790,10 @@ function namedActionConditions(search: string, alsoNamed: string[]): SQL[] {
       sql`${action} LIKE ${likePrefixPattern('agent.command.')}`,
       ...types.map((word) => ilike(action, `%${word}%`)),
     )!));
+  }
+  if (searchActions.includes(ALL_QUEUED_COMMANDS)) {
+    // The result that an agent sends back is no queued command, and the list does not call it one.
+    conditions.push(matchesAction((action) => sql`(${action} LIKE ${likePrefixPattern('agent.command.')} AND ${action} <> 'agent.command.result.submit')`));
   }
   return conditions;
 }

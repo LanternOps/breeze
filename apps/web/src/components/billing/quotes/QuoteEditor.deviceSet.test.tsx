@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { i18n, loadLocale } from '../../../lib/i18n';
 import QuoteEditor from './QuoteEditor';
+import { enrichCatalogItemRequest, polishTextRequest } from '../../../lib/api/catalog';
 import { addManualLine } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
 import { expectReadable } from '../../../testUtils/themeContrast';
@@ -19,6 +20,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/api/catalog', async (original) => ({
   ...(await original<typeof import('../../../lib/api/catalog')>()),
   listCatalog: vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ data: [] }) }),
+  enrichCatalogItemRequest: vi.fn(), polishTextRequest: vi.fn(),
 }));
 vi.mock('../../../lib/api/quotes', async (original) => ({
   ...(await original<typeof import('../../../lib/api/quotes')>()),
@@ -135,6 +137,39 @@ describe('QuoteEditor device-set lines', () => {
     expect(name).toHaveValue('Next');
     await user.selectOptions(screen.getByTestId('quote-manual-recurrence-b1'), 'annual');
     expect(screen.getByTestId('quote-manual-recurrence-b1')).toHaveValue('annual');
+  });
+
+  it.each(['while it is added', 'after it was added'])('an AI answer that comes %s does not fill the form of the next line', async (when) => {
+    let added!: (r: Response) => void;
+    let filled!: (r: Response) => void;
+    let tidied!: (r: Response) => void;
+    vi.mocked(addManualLine).mockImplementation(() => new Promise((resolve) => { added = resolve; }));
+    vi.mocked(enrichCatalogItemRequest).mockImplementation(() => new Promise((resolve) => { filled = resolve; }));
+    vi.mocked(polishTextRequest).mockImplementation(() => new Promise((resolve) => { tidied = resolve; }));
+    const draft = { name: 'From the lookup', description: 'Late', itemType: 'hardware', unitOfMeasure: 'each', taxable: true, taxCategory: null };
+    const late = async () => {
+      await act(async () => filled(ok({ draft, priceGuidance: null, estimatedCost: 80, provenance: {} })));
+      await act(async () => tidied(ok({ name: 'Tidied', description: null, changed: true, factChanges: null })));
+    };
+    mount();
+    fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
+    fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
+    const name = screen.getByTestId('quote-manual-name-b1');
+    fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
+    fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
+    fireEvent.click(screen.getByTestId('polish-btn-quote-manual-b1'));
+    fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
+    if (when === 'while it is added') {
+      await late();
+      expect(name).toHaveValue('servers');
+    }
+    await act(async () => added(ok({})));
+    await waitFor(() => expect(name).toHaveValue(''));
+    if (when === 'after it was added') await late();
+    expect(name).toHaveValue('');
+    expect(screen.getByTestId('quote-manual-cost-b1')).toHaveValue(null);
+    expect(screen.queryByTestId('polish-apply-quote-manual-b1')).toBeNull();
   });
 
   it('renders live-count drift and orphaned-reference chips', async () => {
