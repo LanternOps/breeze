@@ -313,6 +313,7 @@
       "error": "Error",
       "mailbox_error": "Error de buzón",
       "poll_failing": "Falla la consulta periódica",
+      "rebaseline_required": "Se requiere nueva línea base",
       "needs_consent": "Se requiere consentimiento",
       "degraded": "Degradada",
       "suspended": "Suspendida",

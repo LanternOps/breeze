@@ -597,8 +597,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           ? [{ id: pinnedOrgId, name: pinnedOrgName }]
           : asList(await readBody(await fetchWithAuth('/orgs', { signal })), 'orgs')),
         read<Site>('sites', () => fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit })),
+        // The filter chip and the Admit dialog name groups from this list, so it
+        // must hold every group the Groups menu can apply — partner-wide groups
+        // included, which the API's default `organization` scope leaves out (#14022).
         read<DeviceGroup>('groups', async () =>
-          asList(await readBody(await fetchWithAuth('/device-groups', { signal, ...pinnedReadInit })), 'groups')),
+          asList(await readBody(await fetchWithAuth('/device-groups?ownerScope=all', { signal, ...pinnedReadInit })), 'groups')),
       ]);
       if (signal.aborted) return;
       if (orgsList) setOrgs(orgsList);

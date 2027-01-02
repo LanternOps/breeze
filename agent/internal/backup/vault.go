@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -39,6 +40,7 @@ type VaultManager struct {
 	config  VaultConfig
 	primary providers.BackupProvider
 	vault   providers.BackupProvider // LocalProvider pointed at VaultPath
+	free    extsort.FreeSpace        // A test seam: nil measures the drive.
 }
 
 // vaultMu serializes the vault's mutations (sync and retention) within the
@@ -103,7 +105,7 @@ func NewVaultManager(cfg VaultConfig, primary providers.BackupProvider) (*VaultM
 func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error) {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	return v.syncSnapshotFrom(v.primary, snapshotID)
+	return v.syncSnapshotFrom(v.primary, snapshotID, nil)
 }
 
 // syncSnapshotFrom copies snapshotID from primary into the vault:
@@ -115,6 +117,10 @@ func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error)
 //     or in the vault (checkSnapshotDirectories).
 //  3. Copy each object the vault lacks, at the same key.
 //  4. Only when every object is in the vault, upload the manifest.
+//  5. Run retain, which may be nil. Its error is returned with the result.
+//  6. Replace the copies the vault already held that an earlier version cut
+//     (replaceCutCopies). Last, because each needs room for a second, larger
+//     copy: retention has made some, and this snapshot no longer needs any.
 //
 // Any object that cannot be copied fails the sync and the manifest is not
 // uploaded, so the vault never presents a snapshot it cannot restore. The
@@ -124,7 +130,7 @@ func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error)
 // every spelling (vaultKeyFold), so no complete vault snapshot references
 // them. Anything not proven absent is left: an orphan costs space, a wrong
 // delete costs a backup.
-func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapshotID string) (*VaultSyncResult, error) {
+func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapshotID string, retain func() error) (*VaultSyncResult, error) {
 	if primary == nil {
 		return nil, errors.New("primary provider is required")
 	}
@@ -267,7 +273,23 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 
 	slog.Info("vault sync completed", "snapshotId", snapshotID,
 		"objects", len(held), "referencedObjects", manifest.externalRefs)
-	return syncResult, nil
+
+	// 5. and 6. Only copies from before this run can be cut.
+	var retainErr error
+	if retain != nil {
+		retainErr = retain()
+	}
+	for key := range manifest.large {
+		if _, exists := inVault.exact[key]; !exists {
+			delete(manifest.large, key)
+		}
+	}
+	if v.replaceCutCopies(primary, snapshotID, manifest.large) {
+		if totalSize, ok := v.vaultSizeOf(held); ok {
+			syncResult.TotalBytes = totalSize
+		}
+	}
+	return syncResult, retainErr
 }
 
 // vaultPartKey recognizes the reserved directory under any snapshot ID.
@@ -499,8 +521,8 @@ func (v *VaultManager) enforceRetention() error {
 	keep := vaultKeepSet{keys: map[string]struct{}{}, ids: map[string]struct{}{}}
 	for _, snap := range kept {
 		keep.ids[vaultKeyFold(snap.id)] = struct{}{}
-		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(key string, _ objectkey.Parsed) {
-			keep.keys[vaultKeyFold(key)] = struct{}{}
+		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(f *SnapshotFile, _ objectkey.Parsed) {
+			keep.keys[vaultKeyFold(f.BackupPath)] = struct{}{}
 		})
 		if err != nil {
 			return fmt.Errorf("vault retention deleted nothing: kept snapshot %s could not be read again: %w", snap.id, err)
@@ -632,16 +654,13 @@ func (v *VaultManager) SyncAfterBackupFrom(primary providers.BackupProvider, sna
 	defer release()
 	run := *v
 	run.scratch = dir
-	result, err := run.syncSnapshotFrom(primary, snapshotID)
-	if err != nil {
-		return result, err
-	}
-	if err := run.enforceRetention(); err != nil {
+	result, err := run.syncSnapshotFrom(primary, snapshotID, run.enforceRetention)
+	if err != nil && result != nil {
 		// The command still fails (as a retention error always has), but the
 		// message says the snapshot itself reached the vault.
 		return result, fmt.Errorf("snapshot %s was copied to the vault, but %w", snapshotID, err)
 	}
-	return result, nil
+	return result, err
 }
 
 // GetStatus returns the current vault status including snapshot count and

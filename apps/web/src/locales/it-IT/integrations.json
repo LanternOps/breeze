@@ -313,6 +313,7 @@
       "error": "Errore",
       "mailbox_error": "Errore della casella di posta",
       "poll_failing": "Polling non riuscito",
+      "rebaseline_required": "Riancoraggio necessario",
       "needs_consent": "Consenso necessario",
       "degraded": "Prestazioni ridotte",
       "suspended": "Sospesa",

@@ -2092,11 +2092,24 @@
   },
   "imapMailbox": {
     "title": "IMAP posta kutuları",
-    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Kaydedildikten sonra gelen e-postalar ticket olur.",
     "changeNeedsPartnerWide": "Bir posta kutusunu eklemek, değiştirmek veya devre dışı bırakmak için iş ortağı kuruluşlarına tam erişim gerekir.",
+    "status": {
+      "pending_consent": "Beklemede",
+      "connected": "Bağlandı",
+      "error": "İlgilenmesi gerekiyor",
+      "reauth_required": "Yeniden kimlik doğrulama gerekli",
+      "disabled": "Devre Dışı"
+    },
     "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
     "loadFailed": "IMAP posta kutuları yüklenemedi.",
     "verified": "Bağlantı doğrulandı",
+    "paused": "Tarama duraklatıldı",
+    "pausedNotice": "Klasör e-posta sunucusunda yeniden dizineklendi, bu yüzden kaydedilen okuma konumu artık geçerli değil.",
+    "rebaseline": "Yeniden hizala",
+    "rebaselineDescription": "Tarama, klasörün mevcut postalarının altına devam eder: klasörde zaten olan postalar içe aktarılmaz (duraklama sırasında gelenler dahil) ve yalnızca bundan sonra gelenler ticket olur.",
+    "rebaselined": "IMAP posta kutusu yeniden hizalandı.",
+    "rebaselineFailed": "IMAP posta kutusu yeniden hizalanamadı.",
     "add": "IMAP posta kutusu ekle",
     "edit": "Bağlantıyı düzenle",
     "address": "Posta kutusu adresi",
@@ -4086,6 +4099,38 @@
         "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
         "truncated": "En yoğun 100 satır gösteriliyor.",
         "unknownOrganization": "Bilinmeyen kuruluş"
+      },
+      "spend": {
+        "title": "Harcama nereye gitti",
+        "scope": "Yalnızca ajan çalıştırmaları. Breeze AI konuşmaları ve betik araçları bu tutara dahil değildir.",
+        "usageLink": "Tüm yapay zeka kullanımını gör",
+        "error": "Harcama dökümü yüklenemedi",
+        "empty": "Bu dönemde hiçbir ajan çalışmadı.",
+        "columns": {
+          "work": "İş türü",
+          "runs": "Çalıştırmalar",
+          "cost": "Maliyet",
+          "share": "Harcamadaki pay"
+        },
+        "work": {
+          "assessment": "Wisp değerlendirmeleri",
+          "alertInvestigation": "Uyarı incelemeleri",
+          "full": "Diğer incelemeler",
+          "verdict": "Uyarı kararları",
+          "patch": "Yama planlaması",
+          "analysis": "Veri analizi",
+          "fixResearch": "Çözüm araştırması",
+          "deviceTroubleshooting": "Cihaz sorun giderme"
+        },
+        "wispHeading": "Wisp değerlendirmelerinin sonuçları",
+        "concernsRaised": "Bildirilen endişeler",
+        "nudgesSent": "Gönderilen hatırlatmalar",
+        "noResult": "Hiçbir şey kaydetmeyen değerlendirmeler",
+        "noResultValue": "{{none}} / {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Hiçbir şey değişmediği için ücretsiz atlananlar",
+        "wispControl": "Wisp’i kendi sayfasında duraklatabilir veya günlük bütçesini düşürebilirsiniz.",
+        "wispLink": "Wisp’i aç",
+        "pdfRow": "LLM harcaması: {{work}} (çalıştırma: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5699,7 +5744,8 @@
       "kindCard": {
         "runsWhenPrefix": "Çalıştığı zaman:",
         "recommendedPrefix": "Önerilen:",
-        "taken": "Bu sahip için zaten kullanımda"
+        "taken": "Bu sahip için zaten kullanımda",
+        "replaced": "{{previous}} bu sahip için kullanılamıyor. Tür artık {{current}}."
       }
     },
     "scripts": {

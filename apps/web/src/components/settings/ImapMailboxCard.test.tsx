@@ -53,6 +53,14 @@ describe('IMAP mailbox settings', () => {
       rerender(<ImapMailboxCard />);
       isOff('Test and save');
     });
+
+    it('Re-baseline is off, with the reason, while polling is paused for it', async () => {
+      account.canManagePartnerWide = false;
+      fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [{ ...row, status: 'rebaseline_required' }] }));
+      render(<ImapMailboxCard />);
+      await screen.findByText('Polling paused');
+      isOff('Re-baseline');
+    });
   });
 
   it('does not offer mailbox setup when the operator has not enabled it', async () => {
@@ -61,6 +69,20 @@ describe('IMAP mailbox settings', () => {
     expect(await screen.findByText('help@example.com')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add IMAP mailbox' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disable mailbox' })).toBeInTheDocument();
+  });
+
+  // #10952 review: every non-connected, non-paused status has its own label —
+  // a failed sign-in must not read as "Mailbox disabled".
+  it.each([
+    ['error', 'Needs attention'],
+    ['reauth_required', 'Re-auth required'],
+    ['disabled', 'Disabled'],
+  ])('labels a %s mailbox with its own status text', async (status, label) => {
+    fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [{ ...row, status }] }));
+    render(<ImapMailboxCard />);
+    await screen.findByText('help@example.com');
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText('Mailbox disabled')).not.toBeInTheDocument();
   });
 
   it('tests and saves the credentials, then refreshes without filling the password back in', async () => {
@@ -85,6 +107,22 @@ describe('IMAP mailbox settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit connection' }));
     expect(screen.getByLabelText('IMAP app password')).toHaveValue('');
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+  });
+
+  it('pauses polling and re-baselines the mailbox in one action when the folder was re-indexed', async () => {
+    fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [{ ...row, status: 'rebaseline_required' }] }))
+      .mockResolvedValueOnce(Response.json({ ok: true, status: 'connected' }))
+      .mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [row] }));
+    render(<ImapMailboxCard />);
+    expect(await screen.findByText('Polling paused')).toBeInTheDocument();
+    expect(screen.getByText('The folder was re-indexed on the mail server, so the saved read position is no longer valid.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-baseline' }));
+    expect(await screen.findByText(/mail already in the folder stays un-imported \(including mail that arrived during the pause\)/)).toBeInTheDocument();
+    const confirms = screen.getAllByRole('button', { name: 'Re-baseline' });
+    fireEvent.click(confirms[confirms.length - 1]);
+    expect(await screen.findByText('Connection verified')).toBeInTheDocument();
+    expect(fetchWithAuth).toHaveBeenCalledWith(`/tickets/mailbox/connections/${id}/imap/rebaseline`, expect.objectContaining({ method: 'POST' }));
+    expect(screen.queryByRole('button', { name: 'Re-baseline' })).not.toBeInTheDocument();
   });
 
   it('offers Retry when the mailboxes cannot be read, and shows them after it', async () => {

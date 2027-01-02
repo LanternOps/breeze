@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -82,6 +82,28 @@ export type DRGroupForm = {
   restorePayload?: Record<string, unknown>;
 };
 
+/** The fields of a step's `payload` that name what it restores from; mirrors
+ *  `resolveDrGroupAuthorizationRefs` on the API, which refuses to start a group
+ *  without one (`no_recovery_source`). */
+const RECOVERY_SOURCE_FIELDS = [
+  'snapshotId',
+  'sourceSnapshotId',
+  'restoreJobId',
+  'recoveryTokenId',
+  'mediaArtifactId',
+  'bootMediaArtifactId',
+] as const;
+
+/** True when the step can never start because it names no recovery source.
+ *  The rebuild step finds its own: each device's latest restorable snapshot. */
+export function lacksRecoverySource(group: Pick<DRGroupForm, 'stepType' | 'restorePayload'>): boolean {
+  if (!group.stepType || group.stepType === 'BARE_METAL_REBUILD') return false;
+  return !RECOVERY_SOURCE_FIELDS.some((field) => {
+    const value = group.restorePayload?.[field];
+    return typeof value === 'string' && value.trim() !== '';
+  });
+}
+
 type DRPlanGroupCardProps = {
   group: DRGroupForm;
   index: number;
@@ -106,6 +128,7 @@ export default function DRPlanGroupCard({
   onRemove,
   onCanSubmitChange,
 }: DRPlanGroupCardProps) {
+  const fieldId = useId();
   const { t } = useTranslation('backup');
   // These two step types belong to hidden features in the feature maturity registry.
   const { available: vmRestoreAvailable } = useFeatureAvailable('backup_vm_restore_new');
@@ -123,6 +146,7 @@ export default function DRPlanGroupCard({
     includeIds: group.deviceIds,
   });
   const isRebuild = group.stepType === 'BARE_METAL_REBUILD';
+  const noSource = lacksRecoverySource(group);
   // Rebuild hosts (W06d): Linux or Windows — never macOS — one OS at a time,
   // filtered server-side and only loaded once the step needs one. The group's
   // devices' snapshot platform is not knowable here, so the operator picks the
@@ -210,8 +234,9 @@ export default function DRPlanGroupCard({
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,280px)_160px_200px_minmax(0,1fr)]">
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
+            <label htmlFor={`${fieldId}-groupName`} className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
             <input
+              id={`${fieldId}-groupName`}
               value={group.name}
               onChange={(event) => {
                 const name = event.target.value;
@@ -231,6 +256,7 @@ export default function DRPlanGroupCard({
             <select
               id={`dr-group-step-type-${group.localId}`}
               data-testid="dr-group-step-type"
+              aria-describedby={noSource ? `dr-group-no-source-${group.localId}` : undefined}
               value={group.stepType}
               onChange={(event) => {
                 const value = event.target.value;
@@ -248,13 +274,23 @@ export default function DRPlanGroupCard({
                 </option>
               ))}
             </select>
+            {noSource && (
+              <p
+                id={`dr-group-no-source-${group.localId}`}
+                data-testid="dr-group-no-source"
+                className="mt-1 text-xs font-medium text-foreground"
+              >
+                {t('dRPlanGroupCard.noRecoverySource')}
+              </p>
+            )}
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.estimatedDuration')}</label>
+          <label htmlFor={`${fieldId}-estimatedDuration`} className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.estimatedDuration')}</label>
           <div className="relative">
             <Clock3 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
+              id={`${fieldId}-estimatedDuration`}
               type="number"
               min={0}
               value={group.estimatedDurationMinutes}

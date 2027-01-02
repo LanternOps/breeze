@@ -23,8 +23,8 @@ Start a check on the device's **Backup** tab. **Backup > Device Backup > Verific
 
 | Type | Duration | What it checks | Impact |
 |------|----------|----------------|--------|
-| **Integrity check** | Depends on snapshot size and download speed | File sizes and available SHA-256 checksums against the manifest, plus file counts and manifest consistency | Downloads file contents without restoring them |
-| **Test restore** | Medium (10+ min) | Extracts the full snapshot to a temporary location, verifies each object against the manifest, and measures restore time | Low — uses temp space, no production impact |
+| **Integrity check** | Depends on snapshot size and download speed | File sizes and available SHA-256 checksums against the manifest, plus file counts and manifest consistency | Downloads file contents without writing them to a drive |
+| **Test restore** | Medium (10+ min) | Writes every file in the snapshot to a temporary location, verifies it against the manifest, removes it again, and measures restore time | Low — uses temp space, no production impact |
 
 <Aside type="note">
   Both checks genuinely detect corruption — an object whose bytes or length no longer match the manifest fails verification (reported as **Failed** or **Partial** with the specific file listed), rather than passing on a presence check alone. Snapshots taken before checksums were recorded still verify via the size comparison.
@@ -33,6 +33,14 @@ Start a check on the device's **Backup** tab. **Backup > Device Backup > Verific
 <Aside type="note" title="Attested snapshots (v0.120.0+)">
   For a snapshot with an attestation, a v0.120.0 or later backup helper also checks the manifest itself against the attestation, and every file must match its manifest entry exactly. A snapshot that already failed its integrity check cannot be verified or test-restored: the command fails with `This backup did not match its integrity record and cannot be read from storage.` A new verification of such a snapshot fails straight away, and one already waiting fails as soon as the snapshot is marked. An unattested snapshot still verifies, with an advisory **Unattested snapshot** warning. See [Integrity checks on restore](/backup/restoring/#integrity-checks-on-restore).
 </Aside>
+
+### Free space on the device
+
+A test restore writes files to the drive that holds the Breeze data folder. It keeps 5% of that drive free, but at least 10 GB and at most 50 GB, or 10% on a drive smaller than 100 GB. It needs room for the files it is working on, not for the whole snapshot.
+
+An integrity check only writes the list of files. It needs room for that list and up to 2 GB more, so it also runs on a drive with little free space.
+
+A file that does not fit is not checked. It does not count as failed. The verification ends as **Partial**, and the history says how many files were left out and why. Free up space on the drive, then run the verification again.
 
 ### Running a Verification
 

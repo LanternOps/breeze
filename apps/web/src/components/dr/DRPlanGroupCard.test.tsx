@@ -315,3 +315,12 @@ describe('DRPlanGroupCard: a group without a name, in another language', () => {
     expect(screen.getByRole('option', { name: '1. Wiederherstellungsgruppe 1' })).toBeInTheDocument();
   });
 });
+
+describe('DRPlanGroupCard accessible names (#12858)', () => {
+  it('ties the group name, estimated duration and dependency to their labels', () => {
+    renderCard(makeGroup());
+    expect(screen.getByLabelText('Group name').tagName).toBe('INPUT');
+    expect(screen.getByLabelText(/^Estimated duration/)).toHaveAttribute('type', 'number');
+    expect(screen.getByLabelText('Dependency').tagName).toBe('SELECT');
+  });
+});

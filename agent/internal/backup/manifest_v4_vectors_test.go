@@ -427,7 +427,7 @@ func checkManifestReaders(t *testing.T, vectors []vector, segmented bool) {
 			}
 			vault := vectorStore{}
 			manager := VaultManager{vault: vault}
-			result, err := manager.syncSnapshotFrom(store, "s1")
+			result, err := manager.syncSnapshotFrom(store, "s1", nil)
 			if err != nil || result.FileCount != len(store) || !reflect.DeepEqual(store, vault) {
 				t.Fatalf("vault %+v %v", result, err)
 			}
@@ -610,7 +610,7 @@ func TestLegacyManifestLocation(t *testing.T) {
 					t.Fatal("unexpected retained bytes, file or eager digest", err)
 				}
 			case "verify":
-				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{}, listReserve)
 				if err != nil || failure != "" {
 					t.Fatal(failure, err)
 				}
@@ -652,12 +652,12 @@ func TestManifestPartFailures(t *testing.T) {
 			case "disk":
 				p.partErr = providers.CheckManifestSpace(t.TempDir(), 1<<62)
 			}
-			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts)
+			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts, listReserve)
 			want := manifestDownloadError(ctx, opts, p.partErr)
-			if mode == "disk" {
-				want = p.partErr.Error()
+			if mode == "disk" { // this computer's problem: not a failed backup
+				want = ""
 			}
-			if code != "" || err != nil || msg != want {
+			if code != "" || isNoRoom(err) != (mode == "disk") || err != nil && mode != "disk" || msg != want {
 				t.Errorf("verify %q %q %v want %q", code, msg, err, want)
 			}
 			r, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)
@@ -681,7 +681,7 @@ func TestLegacyWorkDirs(t *testing.T) {
 		dir := t.TempDir()
 		p := &manifestProbe{vectorStore: vectorStore{vectorKey: []byte(`{"files":[]}`)}}
 		if verify {
-			_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+			_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{}, listReserve)
 			if err != nil || msg != "" {
 				t.Fatal(msg, err)
 			}
@@ -721,8 +721,8 @@ func TestSingleRootDiskFull(t *testing.T) {
 	if err == nil || err.Error() != "download manifest: download manifest: "+syscall.ENOSPC.Error() {
 		t.Errorf("restore: %v", err)
 	}
-	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
-	if err != nil || msg != "failed to download snapshot manifest: "+syscall.ENOSPC.Error() {
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{}, listReserve)
+	if !isNoRoom(err) || msg != "" {
 		t.Errorf("verify: %q %v", msg, err)
 	}
 }
@@ -730,9 +730,12 @@ func TestSingleRootDiskFull(t *testing.T) {
 func TestSegmentDiskFullMessage(t *testing.T) {
 	v := committedVector(t, "one")
 	p := &manifestProbe{vectorStore: v.store(), partErr: syscall.ENOSPC}
-	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
-	if err != nil || !strings.HasPrefix(msg, "disk_full: ") || !strings.Contains(msg, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(msg, "bytes free") {
-		t.Errorf("verify: %q %v", msg, err)
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{}, listReserve)
+	if msg != "" || !isNoRoom(err) {
+		t.Fatalf("verify: %q %v", msg, err)
+	}
+	if detail := err.Error(); !strings.HasPrefix(detail, "disk_full: ") || !strings.Contains(detail, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(detail, "bytes free") {
+		t.Errorf("verify: %q", detail)
 	}
 }
 

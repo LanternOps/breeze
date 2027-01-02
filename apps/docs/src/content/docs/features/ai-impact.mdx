@@ -46,6 +46,29 @@ Three more sections follow, for the same window. They are not in the PDF.
 - **Helpdesk drafts and approvals** shows what technicians did with AI reply drafts, and how long approvals on ticket runs took.
 - **What Wisp proposed** shows what [Wisp](/features/wisp/) proposed in one organization and whether the fixes held. Select an organization first.
 
+## Where the spend went
+
+The counters above cover only part of what agents do, so the page also splits the LLM spend by **kind of work**: runs, cost and share of the spend, most expensive first. The rows add up to the **LLM spend** figure.
+
+| Kind of work | What it is |
+|---|---|
+| **Wisp assessments** | The checks [Wisp](/features/wisp/) runs on a schedule and when something happens at a customer. |
+| **Alert investigations** | Full runs that an alert started. |
+| **Other investigations** | Full runs started any other way. |
+| **Alert verdicts** | The short runs behind **Alerts judged**. |
+| The rest | Ticket triage and ticket work, fix research, patch planning, device troubleshooting, sweeps, weekly reports, fleet design and data analysis. |
+
+When Wisp ran, the section also shows what its assessments led to:
+
+- **Concerns raised**: new concerns about a customer. Notes about Wisp's own setup are not counted.
+- **Nudges sent**: messages Wisp sent to a technician about a concern.
+- **Assessments that recorded nothing**: runs that finished without a concern, an update to one, a nudge, a proposal or a request for a specialist, and what they cost.
+- **Skipped at no cost, nothing had changed**: assessments Breeze did not run.
+
+None of these add to **Estimated time saved**. To spend less on Wisp, pause it or lower its daily budget on the Wisp page.
+
+This section covers agent runs only. Breeze AI conversations and the script tools are under **Settings → AI Usage**. It is read when you open the page, so it needs no rebuild. Someone whose access is limited to certain sites does not see it.
+
 ## Estimated time saved
 
 **Estimated time saved is an estimate, and Breeze never presents it as anything else.** It is not measured. Breeze credits each outcome with a fixed allowance of human time and adds them up. The tile is labelled *Estimated time saved*, **How is this estimated?** below the tiles lists the allowance behind every line, and it sits beside the LLM spend tile — which is the actual figure, not an estimate — on purpose.
@@ -85,8 +108,8 @@ When an agent has operations with enough clean evidence to be pre-authorized, a 
 
 Breeze rebuilds the report nightly rather than computing it on every page load, so the page reports what it has and tells you how old that is.
 
-- Every day is a **complete UTC day**. **Data freshness**, beside the window buttons, reads *"Data through &lt;date&gt; (UTC) · rebuilt &lt;time&gt;"*.
-- **Today is never included.** The most recent day you can see is yesterday, in UTC. That is deliberate — a partial day would make every trend line dip at the right-hand edge.
+- Every day is a **complete UTC day**. **Data freshness**, beside the window buttons, reads *"Data through &lt;date&gt; (UTC) · rebuilt &lt;time&gt;"*: the newest day that has figures, and when that day was rebuilt.
+- **Today is never included.** The most recent day you can see is yesterday, in UTC, once the nightly pass has run; until then it is the day before. That is deliberate — a partial day would make every trend line dip at the right-hand edge.
 - The nightly pass rebuilds the **last 7 complete days** for each organization, which is what picks up late-arriving facts. The first time it runs for an organization it rebuilds the full **90 days**, so the 30- and 90-day windows are complete from the start rather than filling in over three months.
 - **Refresh** (the round arrow icon beside the freshness line) rebuilds the last 90 complete days on demand. It needs the `ai_agents:write` permission. The icon spins while it waits, and a message tells you when the new figures are in. A rebuild covering more than 200 organizations is refused — narrow to a single organization in the switcher and try again. Pressing it twice is harmless.
 
@@ -96,7 +119,7 @@ Breeze rebuilds the report nightly rather than computing it on every page load, 
 
 ## Exporting a PDF
 
-**Export PDF** appears once the window has at least one outcome. It produces a report of the current window containing all eleven counters, the estimated time saved, the actual LLM spend, the window and its through-date, when the figures were last rebuilt, and the six weights the estimate was priced with. Dates in the export are UTC. Recording the weights alongside the numbers is what makes an exported report reproducible after somebody re-tunes the estimate model.
+**Export PDF** appears once the window has something to report. It produces a report of the current window containing all eleven counters, the estimated time saved, the actual LLM spend and where it went, the window and its through-date, when the figures were last rebuilt, and the six weights the estimate was priced with. Dates in the export are UTC. Recording the weights alongside the numbers is what makes an exported report reproducible after somebody re-tunes the estimate model.
 
 ## If everything reads zero
 

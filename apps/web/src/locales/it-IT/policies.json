@@ -2022,6 +2022,27 @@
       "copyToOrganization": "Copia in una organizzazione",
       "changeWithCopy": "Copia con un proprietario o un criterio padre diverso",
       "droppedSincePreview": "Copiato, ma queste funzionalità non sono state copiate perché qualcosa è cambiato dopo il controllo: {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Disinstallare il software non presente nell’elenco?",
+      "reportTitle": "Segnalare il software non presente nell’elenco?",
+      "thisSoftwarePolicy": "questo criterio software",
+      "uninstallUpTo_one": "Il software non presente in {{policy}} verrà disinstallato da un massimo di {{count}} dispositivo.",
+      "uninstallUpTo_other": "Il software non presente in {{policy}} verrà disinstallato da un massimo di {{count}} dispositivi.",
+      "uninstallAtLeast_one": "Il software non presente in {{policy}} verrà disinstallato da almeno {{count}} dispositivo.",
+      "uninstallAtLeast_other": "Il software non presente in {{policy}} verrà disinstallato da almeno {{count}} dispositivi.",
+      "uninstallUnknownCount": "Il software non presente in {{policy}} verrà disinstallato dai dispositivi raggiunti.",
+      "reportUpTo_one": "Il software non presente in {{policy}} verrà segnalato come non autorizzato su un massimo di {{count}} dispositivo. Nulla viene rimosso automaticamente.",
+      "reportUpTo_other": "Il software non presente in {{policy}} verrà segnalato come non autorizzato su un massimo di {{count}} dispositivi. Nulla viene rimosso automaticamente.",
+      "reportAtLeast_one": "Il software non presente in {{policy}} verrà segnalato come non autorizzato su almeno {{count}} dispositivo. Nulla viene rimosso automaticamente.",
+      "reportAtLeast_other": "Il software non presente in {{policy}} verrà segnalato come non autorizzato su almeno {{count}} dispositivi. Nulla viene rimosso automaticamente.",
+      "reportUnknownCount": "Il software non presente in {{policy}} verrà segnalato come non autorizzato sui dispositivi raggiunti. Nulla viene rimosso automaticamente.",
+      "allows_one": "L’elenco consente {{count}} titolo.",
+      "allows_other": "L’elenco consente {{count}} titoli.",
+      "unread": "Non è stato possibile leggere il criterio software, quindi viene trattato come uno che disinstalla.",
+      "countUnreadable": "Non è stato possibile leggere il numero di dispositivi raggiunti.",
+      "retry": "Riprova",
+      "typeCount": "Digita {{count}} per confermare"
     }
   },
   "software": {
@@ -2779,6 +2800,18 @@
       "requiredVariables": "Variabili richieste",
       "uninstallCommand": "Comando di disinstallazione",
       "managedByBreezeHint": "Gestito da Breeze. Questo pacchetto non può essere modificato né eliminato, e qui non è possibile aggiungere nuove versioni."
+    },
+    "addToPolicy": {
+      "action": "Aggiungi a un criterio esistente",
+      "title": "Aggiungi a un criterio software",
+      "meaning": "Scegli un criterio. Si apre con i titoli selezionati aggiunti e nulla cambia finché non lo salvi.",
+      "search": "Cerca criteri",
+      "none": "Nessun criterio software può ricevere questi titoli. Creane uno nuovo.",
+      "noMatch": "Nessun criterio corrisponde alla ricerca.",
+      "open": "Apri criterio",
+      "readFailed": "Impossibile caricare i criteri software",
+      "added": "Titoli aggiunti alle regole qui sotto: {{formatted}}. Controllali, poi salva il criterio.",
+      "already": "Già in questo criterio, non aggiunti di nuovo: {{names}}"
     },
     "softwareInventory": {
       "allowed": "Consentito",

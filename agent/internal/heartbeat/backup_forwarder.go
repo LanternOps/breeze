@@ -155,6 +155,7 @@ func forwardToBackupHelperWithin(h *Heartbeat, cmd Command, forwardTimeout func(
 	}
 	env, err := broker.ForwardBackupCommand(cmd.ID, cmd.Type, payload, timeout, async, queueAsync)
 	if err != nil {
+		go h.clearBackupLeftovers() // the helper may have been killed
 		return tools.NewErrorResult(fmt.Errorf("backup command failed: %w", err), time.Since(start).Milliseconds())
 	}
 

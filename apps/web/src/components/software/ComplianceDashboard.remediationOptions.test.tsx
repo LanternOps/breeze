@@ -184,7 +184,7 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
 
   it("a policy created with enforcement off stores the 24 hours for when it is turned on", async () => {
     serve(policy(null));
-    render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
+    render(<ComplianceDashboard prefill={{ titles: [{ name: "Zoom", vendor: "Zoom Inc" }], mode: "blocklist" }} />);
     await screen.findByText("Create Software Policy");
     expect(await save("POST")).toEqual({ gracePeriod: 24 });
   });
@@ -196,7 +196,7 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
 
   it("a policy created in the editor still gets an explicit 24 hours", async () => {
     serve(policy(null));
-    render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
+    render(<ComplianceDashboard prefill={{ titles: [{ name: "Zoom", vendor: "Zoom Inc" }], mode: "blocklist" }} />);
     await screen.findByText("Create Software Policy");
     fireEvent.click(screen.getByLabelText("Enforce (auto-remediate)"));
     expect(grace()).toHaveValue(24);

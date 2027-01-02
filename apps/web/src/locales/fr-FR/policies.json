@@ -2022,6 +2022,27 @@
       "copyToOrganization": "Copier vers une organisation",
       "changeWithCopy": "Copier avec un autre propriétaire ou une autre politique parente",
       "droppedSincePreview": "Copiée, mais ces fonctionnalités n'ont pas été copiées, car quelque chose a changé depuis la vérification : {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Désinstaller les logiciels absents de la liste ?",
+      "reportTitle": "Signaler les logiciels absents de la liste ?",
+      "thisSoftwarePolicy": "cette politique logicielle",
+      "uninstallUpTo_one": "Les logiciels absents de {{policy}} seront désinstallés de {{count}} appareil au maximum.",
+      "uninstallUpTo_other": "Les logiciels absents de {{policy}} seront désinstallés de {{count}} appareils au maximum.",
+      "uninstallAtLeast_one": "Les logiciels absents de {{policy}} seront désinstallés d’au moins {{count}} appareil.",
+      "uninstallAtLeast_other": "Les logiciels absents de {{policy}} seront désinstallés d’au moins {{count}} appareils.",
+      "uninstallUnknownCount": "Les logiciels absents de {{policy}} seront désinstallés des appareils concernés.",
+      "reportUpTo_one": "Les logiciels absents de {{policy}} seront signalés comme non autorisés sur {{count}} appareil au maximum. Rien n’est supprimé automatiquement.",
+      "reportUpTo_other": "Les logiciels absents de {{policy}} seront signalés comme non autorisés sur {{count}} appareils au maximum. Rien n’est supprimé automatiquement.",
+      "reportAtLeast_one": "Les logiciels absents de {{policy}} seront signalés comme non autorisés sur au moins {{count}} appareil. Rien n’est supprimé automatiquement.",
+      "reportAtLeast_other": "Les logiciels absents de {{policy}} seront signalés comme non autorisés sur au moins {{count}} appareils. Rien n’est supprimé automatiquement.",
+      "reportUnknownCount": "Les logiciels absents de {{policy}} seront signalés comme non autorisés sur les appareils concernés. Rien n’est supprimé automatiquement.",
+      "allows_one": "La liste autorise {{count}} titre.",
+      "allows_other": "La liste autorise {{count}} titres.",
+      "unread": "La politique logicielle n’a pas pu être lue ; elle est donc traitée comme une politique qui désinstalle.",
+      "countUnreadable": "Le nombre d’appareils concernés n’a pas pu être lu.",
+      "retry": "Réessayer",
+      "typeCount": "Saisissez {{count}} pour confirmer"
     }
   },
   "software": {
@@ -2779,6 +2800,18 @@
       "requiredVariables": "Variables requises",
       "uninstallCommand": "Commande de désinstallation",
       "managedByBreezeHint": "Géré par Breeze. Ce package ne peut être ni modifié ni supprimé, et aucune nouvelle version ne peut lui être ajoutée ici."
+    },
+    "addToPolicy": {
+      "action": "Ajouter à une politique existante",
+      "title": "Ajouter à une politique logicielle",
+      "meaning": "Choisissez une politique. Elle s’ouvre avec les titres sélectionnés ajoutés, et rien ne change avant son enregistrement.",
+      "search": "Rechercher des politiques",
+      "none": "Aucune politique logicielle ne peut recevoir ces titres. Créez-en plutôt une nouvelle.",
+      "noMatch": "Aucune politique ne correspond à la recherche.",
+      "open": "Ouvrir la politique",
+      "readFailed": "Impossible de charger les politiques logicielles",
+      "added": "Titres ajoutés aux règles ci-dessous : {{formatted}}. Vérifiez-les, puis enregistrez la politique.",
+      "already": "Déjà dans cette politique, non ajoutés à nouveau : {{names}}"
     },
     "softwareInventory": {
       "allowed": "Autorisé",

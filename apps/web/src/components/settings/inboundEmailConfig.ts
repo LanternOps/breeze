@@ -54,8 +54,7 @@ export interface AssigneeOption {
  * Whether email-to-ticket is on, as the newest read or save says it, for the
  * cards that show it beside the one that edits it (the connected mailboxes).
  * `enabled` is undefined until a read succeeded: nothing is claimed then.
- * `saving` holds every control of the setting, because a save replaces the
- * whole inbound object.
+ * `saving` holds every control of the setting until the answer is there.
  */
 interface InboundSwitch {
   enabled: boolean | undefined;

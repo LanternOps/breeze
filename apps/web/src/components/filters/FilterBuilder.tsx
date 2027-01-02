@@ -102,6 +102,7 @@ export function FilterBuilder({
           <div className="flex min-w-0 max-w-full items-center gap-2">
             <span className="text-sm font-medium">{t('filters.match')}</span>
             <select
+              aria-label={t('filters.match')}
               value={value.operator}
               onChange={(e) => handleOperatorChange(e.target.value as 'AND' | 'OR')}
               className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"

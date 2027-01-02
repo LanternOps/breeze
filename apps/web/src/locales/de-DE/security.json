@@ -2497,6 +2497,13 @@
       "high": "hoch",
       "critical": "kritisch"
     },
+    "failedOnly": "Nur fehlgeschlagene anzeigen",
+    "status": {
+      "fail": "Fehlgeschlagen",
+      "error": "Nicht ausgewertet",
+      "notApplicable": "Nicht zutreffend",
+      "pass": "Bestanden"
+    },
     "noFailedFindings": "Keine fehlgeschlagenen Feststellungen.",
     "scanFailed": "Scan fehlgeschlagen",
     "nothingEvaluated": "Der Scan hat keine Prüfung ausgewertet.",

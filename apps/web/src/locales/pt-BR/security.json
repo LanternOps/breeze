@@ -2497,6 +2497,13 @@
       "high": "alta",
       "critical": "crítica"
     },
+    "failedOnly": "Mostrar somente reprovadas",
+    "status": {
+      "fail": "Reprovada",
+      "error": "Não avaliada",
+      "notApplicable": "Não se aplica",
+      "pass": "Aprovada"
+    },
     "noFailedFindings": "Nenhuma constatação com falha.",
     "scanFailed": "A verificação falhou",
     "nothingEvaluated": "A verificação não avaliou nenhum controle.",

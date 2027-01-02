@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SoftwarePolicyTab from './SoftwarePolicyTab';
 import { useOrgStore } from '../../../stores/orgStore';
 import type { FeatureLink, FeatureTabProps } from './types';
+import { FeaturePolicyContext, type FeaturePolicyInfo } from './featurePolicyContext';
 
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
 const removeMock = vi.fn(async () => true);
@@ -203,5 +204,51 @@ describe('SoftwarePolicyTab — Save with no policy chosen', () => {
     expect(saveMock).not.toHaveBeenCalled();
     rerender(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('chosen')} />);
     await waitFor(() => expect(screen.queryByText('Choose a policy to link first.')).toBeNull());
+  });
+});
+
+describe('SoftwarePolicyTab: default-deny allowlist (#3381)', () => {
+  const active: FeaturePolicyInfo = {
+    reach: { status: 'active', reach: { direct: 4, throughChildren: 0, organizations: 1 }, childPolicyCount: 0 },
+    parent: null,
+  };
+  const ownLink: FeatureLink = { id: 'link-own', featureType: 'software_policy', featurePolicyId: 'blocklist-1', inlineSettings: null };
+
+  beforeEach(() => {
+    saveMock.mockClear();
+    removeMock.mockClear();
+    fetchWithAuthMock.mockImplementation((async (url: string) => {
+      const body = url.endsWith('/reach')
+        ? { direct: 4, throughChildren: 0, organizations: 1 }
+        : url.startsWith('/software-policies/')
+          ? { data: { name: 'Approved apps', mode: 'allowlist', enforceMode: true, remediationOptions: { autoUninstall: true }, rules: { software: [] } } }
+          : {};
+      return { ok: true, json: async () => body };
+    }) as never);
+  });
+
+  const renderTab = (info: FeaturePolicyInfo) =>
+    render(
+      <FeaturePolicyContext.Provider value={info}>
+        <SoftwarePolicyTab {...baseProps} existingLink={ownLink} parentLink={parentLink('allowlist-1')} />
+      </FeaturePolicyContext.Provider>,
+    );
+
+  it('asks before Reset to parent brings an allowlist back, and Cancel removes nothing', async () => {
+    renderTab(active);
+    fireEvent.click(screen.getByRole('button', { name: /reset to parent|revert to parent/i }));
+    fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
+    expect(await screen.findByTestId('allowlist-confirm-effect')).toHaveTextContent('from up to 4 devices');
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByTestId('allowlist-confirm')).toBeNull());
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing on a policy that applies nowhere', async () => {
+    renderTab({ ...active, reach: { status: 'inactive', reach: null, childPolicyCount: 0 } });
+    fireEvent.click(screen.getByRole('button', { name: /reset to parent|revert to parent/i }));
+    fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('allowlist-confirm')).toBeNull();
   });
 });
