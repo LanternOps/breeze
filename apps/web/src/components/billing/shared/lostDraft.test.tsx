@@ -216,6 +216,46 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it.each([[-900_000], [900_000]])('goes by the clock of the server when it is %i ms off', async (skew) => {
+    serverSkew = skew;
+    answers = ['lost after'];
+    await open();
+    press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
+  });
+});
+
+it('New quote: a draft found after another title was typed is said, and the dialog stays with the new text', async () => {
+  answers = ['lost after'];
+  await surfaces[0]!.open();
+  listWorks = false;
+  fireEvent.click(screen.getByTestId('quotes-create-submit'));
+  await waitFor(() => expect(within(screen.getByTestId('quotes-create-lost')).getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
+  fireEvent.change(screen.getByTestId('quotes-create-title'), { target: { value: 'Another one' } });
+  listWorks = true;
+  act(() => { window.dispatchEvent(new Event('online')); });
+  await waitFor(() => expect(messages()).toEqual([{ type: 'success', message: 'Draft quote created' }]));
+  expect(navigateTo).not.toHaveBeenCalled();
+  expect(screen.getByTestId('quotes-create-title')).toHaveValue('Another one');
+});
+
+it('Duplicate: the page is left before the lost answer, and a message says that it is not known', async () => {
+  let lose!: () => void;
+  const wired = fetchMock.getMockImplementation()!;
+  await surfaces[1]!.open();
+  fetchMock.mockImplementation((input, init) => (init?.method === 'POST'
+    ? new Promise((_resolve, reject) => { lose = () => reject(new TypeError('Failed to fetch')); })
+    : wired(input, init)));
+  fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
+  listWorks = false;
+  document.body.innerHTML = '';
+  const { cleanup } = await import('@testing-library/react');
+  cleanup();
+  await act(async () => lose());
+  await waitFor(() => expect(messages()).toEqual([expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })]));
+});
+
+describe('a draft that is found when its window or its page is gone', () => {
   it.each([['New quote', 0], ['Blank invoice', 2]] as const)('%s: left while the answer was on its way, a draft that is found opens over nothing', async (_n, index) => {
     const surface = surfaces[index]!;
     await surface.open();
@@ -260,42 +300,4 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     expect(messages()).toHaveLength(2);
     expect(navigateTo).not.toHaveBeenCalled();
   });
-
-  it.each([[-900_000], [900_000]])('goes by the clock of the server when it is %i ms off', async (skew) => {
-    serverSkew = skew;
-    answers = ['lost after'];
-    await open();
-    press();
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
-  });
-});
-
-it('New quote: a draft found after another title was typed is said, and the dialog stays with the new text', async () => {
-  answers = ['lost after'];
-  await surfaces[0]!.open();
-  listWorks = false;
-  fireEvent.click(screen.getByTestId('quotes-create-submit'));
-  await waitFor(() => expect(within(screen.getByTestId('quotes-create-lost')).getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
-  fireEvent.change(screen.getByTestId('quotes-create-title'), { target: { value: 'Another one' } });
-  listWorks = true;
-  act(() => { window.dispatchEvent(new Event('online')); });
-  await waitFor(() => expect(messages()).toEqual([{ type: 'success', message: 'Draft quote created' }]));
-  expect(navigateTo).not.toHaveBeenCalled();
-  expect(screen.getByTestId('quotes-create-title')).toHaveValue('Another one');
-});
-
-it('Duplicate: the page is left before the lost answer, and a message says that it is not known', async () => {
-  let lose!: () => void;
-  const wired = fetchMock.getMockImplementation()!;
-  await surfaces[1]!.open();
-  fetchMock.mockImplementation((input, init) => (init?.method === 'POST'
-    ? new Promise((_resolve, reject) => { lose = () => reject(new TypeError('Failed to fetch')); })
-    : wired(input, init)));
-  fireEvent.click(within(screen.getByTestId('quotes-table')).getByTestId('quotes-duplicate-old-1'));
-  listWorks = false;
-  document.body.innerHTML = '';
-  const { cleanup } = await import('@testing-library/react');
-  cleanup();
-  await act(async () => lose());
-  await waitFor(() => expect(messages()).toEqual([expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })]));
 });

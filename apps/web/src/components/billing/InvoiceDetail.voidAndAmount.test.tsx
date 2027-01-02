@@ -218,7 +218,7 @@ describe('InvoiceDetail: the void window and the typed reason', () => {
     fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
 
     let askedOnLeaving: boolean | null = null;
-    vi.mocked(navigateTo).mockImplementation(async () => { askedOnLeaving = pageAsks(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnLeaving = pageAsks(); return 'soft'; });
     fireEvent.click(screen.getByTestId('invoice-void-submit'));
     await act(async () => {});
     await act(async () => answer(json({ data: { invoice: { id: 'inv-2' } } })));

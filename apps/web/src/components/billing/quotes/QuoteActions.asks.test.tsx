@@ -137,7 +137,7 @@ describe('a copy of a quote', () => {
     expect(screen.getByTestId('quote-clone-title')).toHaveValue('Firewall, second site');
 
     let askedOnLeaving: boolean | null = null;
-    vi.mocked(navigateTo).mockImplementation(async () => { askedOnLeaving = pageAsks(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnLeaving = pageAsks(); return 'soft'; });
     post = () => json({ data: { id: 'q-2' } });
     fireEvent.click(screen.getByTestId('quote-clone-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-2'));

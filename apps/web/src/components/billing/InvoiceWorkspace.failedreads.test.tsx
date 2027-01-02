@@ -311,6 +311,16 @@ describe('InvoiceWorkspace — an invoice that may be old is not issued or sent'
     expect(posts('/invoices/inv-1/send')).toHaveLength(1);
   });
 
+  it('reads the invoice after a page of a gateway with status 200, before the button is offered again', async () => {
+    server.detail = invoice({ sentAt: null });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-resend');
+    server.mutation = async () => { server.detail = invoice(); return json('<html>'); };
+    await compose('invoice-resend', 'invoice-send-confirm');
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-confirm')).toBeNull());
+    expect(posts('/invoices/inv-1/send')).toHaveLength(1);
+  });
+
   it('reads the invoice after a send without an answer, so that a sent one is not sent a second time', async () => {
     server.detail = invoice({ sentAt: null });
     render(<InvoiceWorkspace id="inv-1" />);
