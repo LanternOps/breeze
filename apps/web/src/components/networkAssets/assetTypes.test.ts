@@ -118,6 +118,10 @@ it.each(Object.entries(typeConfig))('the colour of the type %s can be read in bo
   expectReadable(type, color, [], ['page', 'card']);
 });
 
+it.each(Object.entries(approvalStatusConfig))('the colour of the approval %s, beside it, can be read too', (status, { color }) => {
+  expectReadable(status, color, [], ['page', 'card']);
+});
+
 it('typeConfig and approvalStatusConfig hold the values of the shared contract', () => {
   expect(Object.keys(typeConfig).sort()).toEqual([...NETWORK_ASSET_TYPES].sort());
   expect(Object.keys(approvalStatusConfig)).toEqual([...NETWORK_ASSET_APPROVALS]);

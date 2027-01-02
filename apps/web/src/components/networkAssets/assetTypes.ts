@@ -116,9 +116,9 @@ export const typeConfig: Record<DiscoveredAssetType, { labelKey: string; color: 
 };
 
 export const approvalStatusConfig: Record<DiscoveredAssetApprovalStatus, { labelKey: string; color: string }> = {
-  pending:   { labelKey: 'discovery:approvalStatus.pending',   color: 'bg-amber-500/20 text-amber-700 border-amber-500/40' },
-  approved:  { labelKey: 'discovery:approvalStatus.approved',  color: 'bg-success/15 text-success border-success/30' },
-  dismissed: { labelKey: 'discovery:approvalStatus.dismissed', color: 'bg-muted text-muted-foreground border-muted' }
+  pending:   { labelKey: 'discovery:approvalStatus.pending',   color: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40' },
+  approved:  { labelKey: 'discovery:approvalStatus.approved',  color: 'bg-success/15 text-success-ink border-success/30' },
+  dismissed: { labelKey: 'discovery:approvalStatus.dismissed', color: 'bg-muted text-foreground/70 dark:text-muted-foreground border-muted' }
 };
 
 const assetTypeMap: Record<string, DiscoveredAssetType> = {
