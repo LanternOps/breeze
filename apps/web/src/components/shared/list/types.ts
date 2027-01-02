@@ -174,6 +174,15 @@ export type ActionTargets<Q> =
   | { mode: 'ids'; ids: string[]; facts: RowFacts[] }
   | { mode: 'matching'; query: Q; excluded: string[] };
 
+/**
+ * The ticks an action was run on, for when its answer comes, which can be long
+ * after `run` (a question, an Undo). Without a call every tick stays.
+ */
+export interface RowTicks<Q> {
+  /** `done` lose their tick, on whatever page. How many of `refusedIds` are ticked still; 0 once the list is gone. */
+  finish(done: SettledRows<Q>, refusedIds?: readonly string[]): number;
+}
+
 export interface ObjectAction<Row, Q> {
   id: string;
   label: string;
@@ -208,8 +217,9 @@ export interface ObjectAction<Row, Q> {
   /**
    * `rows` are the rows of `targets`, as the list has them: the one of a row menu, or the ticked ones, also of
    * other pages. Absent for "all matching", and from a caller that has ids only (a record's header).
+   * `ticks`: from the bulk bar of an `ObjectList`.
    */
-  run: (targets: ActionTargets<Q>, rows?: readonly Row[]) => Promise<void>;
+  run: (targets: ActionTargets<Q>, rows?: readonly Row[], ticks?: RowTicks<Q>) => Promise<void>;
   /** The page a row's entry opens: it is a real link then, and `run` runs as it is followed. `opensPage` gives both. */
   href?: (row: Row) => string;
   /** What the entry does, one muted line under its name in the row menu. The reason stands there instead while it does not apply. */

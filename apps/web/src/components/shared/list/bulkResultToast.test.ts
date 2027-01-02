@@ -107,6 +107,43 @@ describe('bulkResultMessage with the action and the names', () => {
   });
 });
 
+describe('the ticks after a bulk result', () => {
+  const answer = result({
+    total: 5, succeeded: 1, unchanged: 1, skipped: 2, failed: 1, skippedReasons: { NOT_FOUND: 1, GOVERNED_BY_OTHER_POLICY: 1 },
+    results: [
+      { id: 'done', outcome: 'succeeded' }, { id: 'so', outcome: 'unchanged' }, { id: 'gone', outcome: 'skipped', code: 'NOT_FOUND' },
+      { id: 'other', outcome: 'skipped', code: 'GOVERNED_BY_OTHER_POLICY' }, { id: 'broken', outcome: 'failed' },
+    ],
+  });
+  beforeEach(() => showToastMock.mockReset());
+
+  it('takes those of the done rows and of the ones no second try can change, and says how many stay', () => {
+    const finish = vi.fn(() => 2);
+    showBulkResult(answer, labels, { final: ['NOT_FOUND'], finish });
+    expect(finish).toHaveBeenCalledExactlyOnceWith(['done', 'so', 'gone'], ['other', 'broken']);
+    expect(showToastMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: 'warning', detail: expect.stringMatching(/ · 2 of the 3 that failed are still selected\.$/),
+    }));
+  });
+
+  it('says nothing of ticks when none is left, or none was refused', () => {
+    showBulkResult(answer, labels, { finish: () => 0 });
+    expect(showToastMock.mock.lastCall![0].detail).not.toContain('selected');
+    showBulkResult(result({ total: 1, succeeded: 1, results: [{ id: 'done', outcome: 'succeeded' }] }), labels, { finish: () => 0 });
+    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '1 changed' });
+  });
+
+  it('names fewer rows under each reason when long names would make the message higher than a phone', () => {
+    const skipped = (id: string, code: Code) => ({ id, outcome: 'skipped', code });
+    const out = bulkResultMessage(result({
+      total: 4, skipped: 4, skippedReasons: { NOT_FOUND: 2, GOVERNED_BY_OTHER_POLICY: 2 },
+      results: [skipped('a', 'NOT_FOUND'), skipped('b', 'NOT_FOUND'), skipped('c', 'GOVERNED_BY_OTHER_POLICY'), skipped('d', 'GOVERNED_BY_OTHER_POLICY')],
+    }), labels, { nameOf: (id) => `${id}${'x'.repeat(70)}` });
+    expect(out.details[0]).toMatch(/\(ax+ and 1 more\)$/);
+    expect(out.details[1]).toMatch(/\(cx+ and 1 more\)$/);
+  });
+});
+
 describe('showBulkResult', () => {
   beforeEach(() => showToastMock.mockReset());
 

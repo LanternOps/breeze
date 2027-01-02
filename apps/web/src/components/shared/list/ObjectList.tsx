@@ -33,6 +33,7 @@ import type {
   ObjectAction,
   RowFacts,
   RowLayout,
+  RowTicks,
 } from './types';
 import { parseListHash, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
@@ -611,6 +612,24 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   }, [pageRows, layoutById]);
   const leftOutKey = leftOut.map((row) => getRowIdRef.current(row)).join('\u0000');
   const { untickRows, settle } = selection;
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  /** Reads the selection as it is when the answer comes, not as it was when the action ran. */
+  const ticks: RowTicks<Q> = {
+    finish: (done, refusedIds = []) => {
+      if (!here.current) return 0;
+      settle(done);
+      const now = selection.snapshot();
+      if (now.mode === 'matching') {
+        return now.query === done.matching?.query ? refusedIds.filter((id) => !now.excluded.includes(id)).length : 0;
+      }
+      const ticked = new Set(now.rows.map(({ row }) => getRowIdRef.current(row)));
+      return refusedIds.filter((id) => ticked.has(id)).length;
+    },
+  };
   useEffect(() => {
     if (settledRows) settle(settledRows);
   }, [settledRows, settle]);
@@ -992,10 +1011,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const runBulk = async (action: ObjectAction<Row, Q>) => {
     const targets = selection.targets();
-    if (targets.mode === 'matching') return action.run(targets);
+    if (targets.mode === 'matching') return action.run(targets, undefined, ticks);
     // A row read again since it was ticked is given as it is now.
     const read = new Map((staticRows ?? pageRows).map((row) => [getRowId(row), row]));
-    await action.run(targets, [...selection.tickedRows()].map(([id, ticked]) => read.get(id) ?? ticked.row));
+    await action.run(targets, [...selection.tickedRows()].map(([id, ticked]) => read.get(id) ?? ticked.row), ticks);
   };
 
   // What the last change of page, filter or search brought, for the live region. Not the first

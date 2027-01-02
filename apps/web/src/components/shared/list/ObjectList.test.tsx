@@ -727,7 +727,7 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,213 matching selected');
     fireEvent.click(screen.getByTestId('fruit-list-bulk-action-Peel'));
     await waitFor(() =>
-      expect(peel.run).toHaveBeenCalledWith({ mode: 'matching', query: calls[0]!.query, excluded: ['f3'] }),
+      expect(peel.run).toHaveBeenCalledWith({ mode: 'matching', query: calls[0]!.query, excluded: ['f3'] }, undefined, expect.anything()),
     );
   });
 
@@ -1389,7 +1389,7 @@ describe('ObjectList: a static source the page loads', () => {
     rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(2, 1) }} />);
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
     fireEvent.click(screen.getByTestId('fruit-list-bulk-action-peel'));
-    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] }), [expect.objectContaining({ id: 'f2' })]));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] }), [expect.objectContaining({ id: 'f2' })], expect.anything()));
   });
 
   it('the toolbar reads the ticked row ids also when the list gives no row facts', () => {

@@ -3658,7 +3658,11 @@
         "disabled": "{{changed}} von {{total}} deaktiviert",
         "moved": "{{changed}} von {{total}} in die Kategorie verschoben"
       },
-      "namesMore": "{{names}} und {{more}} weitere"
+      "namesMore": "{{names}} und {{more}} weitere",
+      "stillSelected_one": "Der fehlgeschlagene Eintrag ist weiterhin ausgewählt.",
+      "stillSelected_other": "Die {{count}} fehlgeschlagenen Einträge sind weiterhin ausgewählt.",
+      "someStillSelected_one": "{{count}} der {{failed}} fehlgeschlagenen Einträge ist weiterhin ausgewählt.",
+      "someStillSelected_other": "{{count}} der {{failed}} fehlgeschlagenen Einträge sind weiterhin ausgewählt."
     }
   },
   "stateParts": {
