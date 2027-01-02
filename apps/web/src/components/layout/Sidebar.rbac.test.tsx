@@ -248,6 +248,22 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     });
   });
 
+  // Each entry asks for what the reads of its page ask for.
+  it.each<[string, Perm[], Perm[], string]>([
+    ['/security/user-risk', [{ resource: 'users', action: 'read' }], [{ resource: 'devices', action: 'read' }], '/security'],
+    ['/c2c', [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }], [{ resource: 'backup', action: 'read' }], '/backup'],
+    ['/logs', [{ resource: 'devices', action: 'read' }], [{ resource: 'audit', action: 'read' }], '/audit'],
+  ])('%s is there for somebody who can read it, and for nobody else', async (href, enough, tooLittle, neighbour) => {
+    state.user.permissions = enough;
+    const shown = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(has(shown.container, href)).toBe(true));
+    shown.unmount();
+    state.user.permissions = tooLittle;
+    const { container } = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(has(container, neighbour)).toBe(true));
+    expect(has(container, href)).toBe(false);
+  });
+
   // #6498: the Wisp entry (was "AI Assistant" at /workspace; W08 #9921) points at /wisp, whose every API call
   // requires ai_sessions:use (#6396). Without the gate a devices:read-only role
   // navigated straight into a composer that 403s on send.
