@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { usePageHistory } from "@/lib/usePageHistory";
 import { BarChart3, Building2, FileText, Loader2, MessagesSquare } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
 import { usePermissions } from "@/lib/permissions";
 import MaturityBadge from "@/components/shared/MaturityBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -58,9 +59,19 @@ export function getStateFromHash(fullHash: string): TabState {
   return { tab: "orgs" };
 }
 
+/**
+ * What another organization at the top keeps of the address: the tab. An open
+ * session, a policy and the page or filter of a list belong to the one before.
+ */
+export function hashAcrossOrgSwitch(fullHash: string): SimpleTab {
+  const { tab } = getStateFromHash(fullHash.replace(/^#/, ""));
+  return tab === "policy" ? "orgs" : tab;
+}
+
 export default function AiForOfficePage() {
   usePageHistory();
   const { t } = useTranslation("ai");
+  useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
   // The policy editor's unsaved edits. Its own guard covers links and leaving
   // the page; the tabs and the browser's Back swap it out here.
   const policyDirtyRef = useRef(false);

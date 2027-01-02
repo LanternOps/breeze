@@ -12,7 +12,9 @@ const {
   txEvents,
   testAuth,
   busyPatterns,
+  env,
 } = vi.hoisted(() => ({
+  env: { CLIENT_AI_ENTRA_CLIENT_ID: '00000000-aaaa-bbbb-cccc-000000000001' },
   dbSelectMock: vi.fn(),
   dbInsertMock: vi.fn(),
   dbDeleteMock: vi.fn(),
@@ -81,7 +83,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 vi.mock('../../config/env', () => ({
-  CLIENT_AI_ENTRA_CLIENT_ID: '00000000-aaaa-bbbb-cccc-000000000001',
+  get CLIENT_AI_ENTRA_CLIENT_ID() { return env.CLIENT_AI_ENTRA_CLIENT_ID; },
 }));
 
 vi.mock('../../db', () => ({
@@ -139,6 +141,7 @@ beforeEach(() => {
   busyPatterns.clear();
   txEvents.length = 0;
   testAuth.ceiling = null;
+  env.CLIENT_AI_ENTRA_CLIENT_ID = '00000000-aaaa-bbbb-cccc-000000000001';
   dbExecuteMock.mockImplementation(async () => []);
   dbSelectMock.mockImplementation(() => selectChain([MAPPING_ROW]));
   dbInsertMock.mockImplementation(() => ({
@@ -165,6 +168,15 @@ describe('client-ai admin — tenant mapping', () => {
       headers: AUTHED,
     });
     expect(res.status).toBe(404);
+    // An older page knows the sentence only, so it stays; the code says which switch it is.
+    expect(await res.json()).toEqual({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_partner_not_enabled' });
+  });
+
+  it('404s with a code of its own when the server has no app registration', async () => {
+    env.CLIENT_AI_ENTRA_CLIENT_ID = '';
+    const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/tenant-mapping`, { headers: AUTHED });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_not_configured' });
   });
 
   it('404s for an org outside the caller scope (no existence oracle)', async () => {

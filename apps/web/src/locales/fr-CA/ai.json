@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office n’est pas activé sur cette instance.",
       "description": "Définissez <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (l’inscription de l’application complémentaire Entra) dans l’API, puis rechargez."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office est désactivé pour votre partenaire.",
+      "description": "L’exploitant de ce serveur Breeze l’active individuellement pour chaque partenaire. Demandez-lui de l’activer, puis rechargez cette page."
+    },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le locataire Entra, accordez le consentement administrateur, activez la politique et déployez les compléments.",
     "object": "organisations",

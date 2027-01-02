@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office ist auf dieser Instanz nicht aktiviert.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (die Entra-App-Registrierung für das Add-In) in der API festlegen und neu laden."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office ist für Ihren Partner ausgeschaltet.",
+      "description": "Der Betreiber dieses Breeze-Servers schaltet es für jeden Partner einzeln ein. Bitten Sie den Betreiber darum, und laden Sie diese Seite dann neu."
+    },
     "title": "Kundenorganisationen",
     "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-Ins verteilen.",
     "object": "Organisationen",

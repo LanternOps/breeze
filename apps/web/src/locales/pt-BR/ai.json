@@ -291,6 +291,10 @@
       "title": "A IA para Office do Breeze não está habilitada nesta instância.",
       "description": "Defina <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (o registro do aplicativo de suplemento do Entra) na API e recarregue."
     },
+    "notEnabledForPartner": {
+      "title": "A IA para Office do Breeze está desativada para o seu parceiro.",
+      "description": "O operador deste servidor do Breeze a ativa individualmente para cada parceiro. Peça a ele que a ative e recarregue esta página."
+    },
     "title": "Organizações clientes",
     "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, habilite a política e implante os suplementos.",
     "object": "organizações",
