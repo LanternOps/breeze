@@ -177,6 +177,8 @@ describe('NetworkTopologyMap', () => {
     expect(screen.getByTestId('topology-adjacency-note').textContent).toMatch(
       /appear only where real adjacency is measured/i
     );
+    // Outside the map, whose legend and palette would lie over it.
+    expect(screen.getByTestId('topology-canvas-wrap')).not.toContainElement(screen.getByTestId('topology-adjacency-note'));
   });
 
   it('groups nodes into subnet compound parents on the canvas', async () => {
