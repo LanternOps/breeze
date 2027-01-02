@@ -169,6 +169,11 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
         </p>
       ) : (
         <>
+        {/* `w-0 min-w-full`: as wide as the card, and the table inside never widens the page. */}
+        <div
+          className="w-0 min-w-full overflow-x-auto focus-visible:-outline-offset-2"
+          role="region" aria-label={t('contracts.hourBlock.history.title')} tabIndex={0}
+        >
         <table className="w-full text-sm" data-testid="hour-block-history">
           <thead>
             <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -203,6 +208,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
             ))}
           </tbody>
         </table>
+        </div>
         {moreFailed && (
           <p className="border-t px-3 py-2 text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-history-error">
             {t('contracts.hourBlock.detail.loadFailed')}
