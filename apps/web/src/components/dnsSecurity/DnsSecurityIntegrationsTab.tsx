@@ -105,7 +105,9 @@ export default function DnsSecurityIntegrationsTab() {
   const rowsAreHere = read?.scope === scopeKey;
   const integrations = rowsAreHere ? read.rows : NO_ROWS;
   const [requesting, setLoading] = useState(true);
-  const [error, setError] = useState<LoadError | null>(null);
+  // With its selection as well: a late end of the former one's read shows nothing under this one.
+  const [failed, setFailed] = useState<{ scope: string; error: LoadError } | null>(null);
+  const error = failed?.scope === scopeKey ? failed.error : null;
   // Rows that are here stay while they are read again, so that the place in the list is kept.
   const loading = (requesting && integrations.length === 0) || (!rowsAreHere && !error);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
@@ -164,7 +166,7 @@ export default function DnsSecurityIntegrationsTab() {
       if (!Array.isArray(payload)) throw new Error('[DnsSecurityIntegrationsTab] the answer holds no list');
       const rows = payload as Integration[];
       setRead({ scope, rows });
-      setError(null);
+      setFailed(null);
       if (!quiet) setPollEpoch((n) => n + 1);
       const present = new Set(rows.map((r) => r.id));
       for (const [id, name] of deletesStartedHere.current) {
@@ -184,7 +186,7 @@ export default function DnsSecurityIntegrationsTab() {
         ended = true;
         return 'unauthorized';
       }
-      setError(failure);
+      setFailed({ scope, error: failure });
       // The rows of an earlier answer stay under the notice, but not after a refusal.
       if (failure.kind === 'forbidden') setRead({ scope, rows: [] });
       return 'failed';
@@ -374,8 +376,8 @@ export default function DnsSecurityIntegrationsTab() {
               {integrations.map((it) => {
                 // Not `disabled`, which would drop the focus of the button that was pressed.
                 const off = busyIds.has(it.id) || isDeleting(it);
-                const named = (action: 'editRetention' | 'syncNow' | 'deleteIntegration') => {
-                  const name = `${t(`dnsSecurityDnsSecurityIntegrationsTab.actions.${action}`)}: ${it.name}`;
+                const named = (action: string) => {
+                  const name = `${action}: ${it.name}`;
                   return { title: name, 'aria-label': name };
                 };
                 return (
@@ -446,7 +448,7 @@ export default function DnsSecurityIntegrationsTab() {
                           type="button"
                           onClick={() => { if (!off) setRetentionTarget(it); }}
                           aria-disabled={off}
-                          {...named('editRetention')}
+                          {...named(t('dnsSecurityDnsSecurityIntegrationsTab.actions.editRetention'))}
                           className={`${ROW_BUTTON} text-muted-foreground hover:bg-muted hover:text-foreground`}
                         >
                           <Clock className="h-4 w-4" />
@@ -455,7 +457,7 @@ export default function DnsSecurityIntegrationsTab() {
                           type="button"
                           onClick={() => { if (!off) void handleSync(it); }}
                           aria-disabled={off}
-                          {...named('syncNow')}
+                          {...named(t('dnsSecurityDnsSecurityIntegrationsTab.actions.syncNow'))}
                           className={`${ROW_BUTTON} text-muted-foreground hover:bg-muted hover:text-foreground`}
                         >
                           <RefreshCw className={`h-4 w-4 ${busyIds.has(it.id) ? 'animate-spin' : ''}`} />
@@ -464,7 +466,7 @@ export default function DnsSecurityIntegrationsTab() {
                           type="button"
                           onClick={() => { if (!off) setDeleteTarget(it); }}
                           aria-disabled={off}
-                          {...named('deleteIntegration')}
+                          {...named(t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration'))}
                           className={`${ROW_BUTTON} text-destructive hover:bg-destructive/10`}
                         >
                           <Trash2 className="h-4 w-4" />

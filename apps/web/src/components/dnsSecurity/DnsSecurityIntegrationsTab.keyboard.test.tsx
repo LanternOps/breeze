@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -29,6 +29,8 @@ beforeEach(() => {
   list = () => answer({ data: [row('a', 'DNS A'), row('b', 'DNS B')] });
   fetchMock.mockImplementation(async (url, init) => (String(url) === LIST && !init?.method ? list() : answer({ success: true })));
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 const held = () => {
   let settle!: (r: Response) => void;
@@ -76,7 +78,8 @@ it('the end of one sync does not free the row of another', async () => {
 });
 
 it('after a delete the focus stays in the row, and goes to the next one when the row is gone', async () => {
-  const user = userEvent.setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(<DnsSecurityIntegrationsTab />);
   const remove = await screen.findByRole('button', { name: 'Delete integration: DNS A' });
   await tabTo(user, remove);
@@ -89,10 +92,10 @@ it('after a delete the focus stays in the row, and goes to the next one when the
   await user.keyboard('{Enter}');
   expect(screen.queryByRole('dialog')).toBeNull();
 
+  // The background job removes it, and the poll brings the list without it.
   list = () => answer({ data: [row('b', 'DNS B')] });
-  await user.click(screen.getByRole('button', { name: 'Sync now: DNS B' }));
-  await waitFor(() => expect(screen.queryByText('DNS A')).toBeNull());
-  expect(screen.getByRole('button', { name: 'Sync now: DNS B' })).toHaveFocus();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Stored data: DNS B' })).toHaveFocus());
 });
 
 it('a row that goes under the focus gives it to the next row, and the last one to the heading', async () => {
@@ -142,4 +145,24 @@ it('Retry after a failed read of an empty list shows that it reads, not that the
   expect(screen.queryByText('No DNS integrations configured')).toBeNull();
   expect(screen.getByTestId('dns-integrations-loading')).toBeInTheDocument();
   await again.settle(answer({ data: [] }));
+});
+
+it('an error of the former organization is not shown under the new one', async () => {
+  const user = userEvent.setup();
+  const { useOrgStore } = await import('../../stores/orgStore');
+  act(() => useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false }));
+  list = () => answer({}, 500);
+  render(<DnsSecurityIntegrationsTab />);
+  const retry = await screen.findByRole('button', { name: /retry|try again/i });
+  const late = held();
+  list = () => late.promise;
+  await user.click(retry);
+  const next = held();
+  list = () => next.promise;
+  act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+  await late.settle(answer({}, 500));
+  expect(screen.queryByTestId('dns-integrations-error')).toBeNull();
+  expect(screen.getByTestId('dns-integrations-loading')).toBeInTheDocument();
+  await next.settle(answer({ data: [row('c', 'DNS C')] }));
+  expect(screen.getByText('DNS C')).toBeInTheDocument();
 });

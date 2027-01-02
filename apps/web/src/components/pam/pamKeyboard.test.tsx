@@ -236,7 +236,11 @@ describe('The pager', () => {
     const onNext = vi.fn();
     const user = userEvent.setup();
     render(<Pager page={1} totalPages={3} onPrev={onPrev} onNext={onNext} prevLabel="Previous" nextLabel="Next" pageLabel="1/3" />);
-    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    await tabTo(user, previous);
+    await user.keyboard('{Enter}');
+    expect(previous).toHaveFocus();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(onPrev).not.toHaveBeenCalled();
     expect(onNext).toHaveBeenCalledTimes(1);
