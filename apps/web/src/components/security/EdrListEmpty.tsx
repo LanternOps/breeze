@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { useMayConnectIntegration } from "@/lib/connectIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 import ReadFailed from "../shared/ReadFailed";
 import { EmptyState, LoadingState, NoMatchState, readBody, useRead } from "../shared/states";
@@ -21,6 +22,7 @@ interface Props {
 /** An empty provider list: a filter without a match, no connection, or a connected provider that found nothing. */
 export default function EdrListEmpty({ id, provider, statusUrl, integrationHref, object, noneText, filtered, onClearFilters }: Props) {
   const { t } = useTranslation("security");
+  const mayConnect = useMayConnectIntegration();
   const status = useRead(filtered ? null : statusUrl, async (url, signal) =>
     readBody<{ integration?: { id: string } | null }>(await fetchWithAuth(url, { signal })));
   if (filtered) return <NoMatchState object={object} onClearFilters={onClearFilters} testId={`${id}-no-match`} />;
@@ -30,9 +32,9 @@ export default function EdrListEmpty({ id, provider, statusUrl, integrationHref,
     return (
       <EmptyState
         title={t("securityEdrPage.notConnectedTitle", { provider })}
-        description={t("securityEdrPage.notConnectedDescription", { provider })}
+        description={mayConnect ? t("securityEdrPage.notConnectedDescription", { provider }) : undefined}
         testId={`${id}-not-connected`}
-        action={
+        action={mayConnect ? (
           <a
             href={integrationHref}
             data-testid={`${id}-connect`}
@@ -40,7 +42,7 @@ export default function EdrListEmpty({ id, provider, statusUrl, integrationHref,
           >
             {t("securityEdrPage.connectProvider", { provider })}
           </a>
-        }
+        ) : undefined}
       />
     );
   return (

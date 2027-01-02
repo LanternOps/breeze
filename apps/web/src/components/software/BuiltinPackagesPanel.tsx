@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useMayConnectIntegration } from "@/lib/connectIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, runAction } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
@@ -93,11 +94,13 @@ function AvailableRow({
  *
  * Rendered by SoftwareCatalog for partner scope only; org scope never sees it
  * (the API is partner/system only). Provisioning is gated server-side on full
- * partner access, devices.execute and MFA; the button always renders and a
- * denial is toasted. Permissions are not pre-computed client-side.
+ * partner access, devices.execute and MFA. The button that adds a package
+ * follows `canAdd`, the link that connects an integration
+ * `useMayConnectIntegration`; the rows are there for everyone.
  */
 export default function BuiltinPackagesPanel({ providersInCatalog, canAdd = true, onProvisioned, onPackagesLoaded }: Props) {
   useTranslation("policies");
+  const mayConnect = useMayConnectIntegration();
   const [rows, setRows] = useState<BuiltinPackageRow[]>([]);
   const [failure, setFailure] = useState<LoadError | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -270,7 +273,7 @@ export default function BuiltinPackagesPanel({ providersInCatalog, canAdd = true
               requirement={i18n.t("policies:software.builtinPackagesPanel.addedWhenConnected", {
                 provider: branding.label,
               })}
-              action={
+              action={mayConnect ? (
                 <a
                   href={branding.setupHref}
                   data-testid={`builtin-package-connect-${provider}`}
@@ -278,7 +281,7 @@ export default function BuiltinPackagesPanel({ providersInCatalog, canAdd = true
                 >
                   {i18n.t("policies:software.builtinPackagesPanel.connectInIntegrations")}
                 </a>
-              }
+              ) : null}
             />
           );
         })}

@@ -9,7 +9,14 @@ const h = vi.hoisted(() => ({
   scope: {} as Record<string, unknown>,
   fleet: { eligible: false, active: false } as { eligible: boolean; active: boolean; pending?: boolean },
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: { canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
