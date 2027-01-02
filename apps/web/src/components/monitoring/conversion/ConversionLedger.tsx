@@ -14,7 +14,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
   orgId?: string; policyId?: string; sourceTable?: ConversionLedgerEntry['sourceTable']; revision?: number; onChanged?: () => void;
 }) {
   const { t } = useTranslation(['monitoring', 'common']);
-  // POST /conversion/:id/revert; the history itself is for readers too.
+  // What POST /conversion/:id/revert asks for.
   const mayUndo = usePermissions().can('alerts', 'write');
   const [rows, setRows] = useState<ConversionLedgerEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);

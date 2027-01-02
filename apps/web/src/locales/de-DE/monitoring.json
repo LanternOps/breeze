@@ -462,8 +462,7 @@
     "levels": {
       "organization": "diese Organisation",
       "site": "einen Standort",
-      "device_group": "eine Gerätegruppe",
-      "partner": "alle Organisationen"
+      "device_group": "eine Gerätegruppe"
     },
     "selectPolicy": "Konfigurationsrichtlinie",
     "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",

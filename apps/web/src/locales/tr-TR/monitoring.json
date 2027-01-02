@@ -462,8 +462,7 @@
     "levels": {
       "organization": "bu kuruluş",
       "site": "bir site",
-      "device_group": "bir cihaz grubu",
-      "partner": "tüm kuruluşlar"
+      "device_group": "bir cihaz grubu"
     },
     "selectPolicy": "Yapılandırma politikası",
     "attachToPolicy": "Yapılandırma politikasına ekle…",

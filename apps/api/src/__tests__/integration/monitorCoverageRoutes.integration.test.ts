@@ -1,14 +1,14 @@
 /**
  * The way of a new customer through the REAL routes (authMiddleware -> handler)
  * on real Postgres, with minted tokens: nothing is watched, one monitor is
- * attached for all organizations, everything is watched.
+ * attached to a policy for all organizations, everything is watched.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
-import { configPolicyAssignments, devices, monitorDefinitions, partnerUsers } from '../../db/schema';
+import { configPolicyAssignments, configurationPolicies, devices, monitorDefinitions, partnerUsers } from '../../db/schema';
 import { shutdownPeripheralJobs } from '../../jobs/peripheralJobs';
 import { shutdownPolicyEvaluationWorker } from '../../jobs/policyEvaluationWorker';
 import { monitorDefinitionRoutes } from '../../routes/monitorDefinitions';
@@ -74,15 +74,12 @@ describe('coverage and a policy for all organizations, through the routes', () =
     expect(await answers(await call(technician, 'GET', '/coverage'))).toEqual({ [a]: 'no' });
     expect((await call(person, 'GET', `/coverage?orgId=${b}`)).status).toBe(403);
 
-    const attach = (who: string) => call(who, 'POST', `/${monitor!.id}/attachments`, { createPolicyFor: { level: 'partner', name: 'For all' } });
+    const [policy] = await getTestDb().insert(configurationPolicies).values({ partnerId: partner.id, name: 'For all' }).returning();
+    await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'partner', targetId: partner.id, priority: 0 });
+    const attach = (who: string) => call(who, 'POST', `/${monitor!.id}/attachments`, { configPolicyId: policy!.id });
     expect((await attach(technician)).status).toBe(403);
     expect((await attach(person)).status).toBe(403);
-    const response = await attach(owner);
-    expect(response.status).toBe(201);
-    const { data } = await response.json() as { data: { configPolicyId: string } };
-    expect(await getTestDb().select({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
-      .from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, data.configPolicyId)))
-      .toEqual([{ level: 'partner', targetId: partner.id }]);
+    expect((await attach(owner)).status).toBe(201);
 
     expect(await answers(await call(owner, 'GET', '/coverage'))).toEqual({ [a]: 'yes', [b]: 'yes' });
     expect(await answers(await call(person, 'GET', '/coverage'))).toEqual({ [a]: 'yes' });

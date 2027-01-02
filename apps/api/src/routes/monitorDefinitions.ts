@@ -389,26 +389,21 @@ const attachSchema = z.union([
     overrides: z.record(z.string(), z.unknown()).nullable().optional(),
   }),
   z.object({
-    createPolicyFor: z.discriminatedUnion('level', [
-      z.object({
-        level: z.enum(['organization', 'site', 'device_group']),
-        targetId: z.string().uuid(),
-        name: z.string().min(1).max(255).optional(),
-      }),
-      // All organizations. The target is always the partner that owns the monitor, never one from the request.
-      z.object({ level: z.literal('partner'), name: z.string().min(1).max(255).optional() }),
-    ]),
+    createPolicyFor: z.object({
+      level: z.enum(['organization', 'site', 'device_group']),
+      targetId: z.string().uuid(),
+      name: z.string().min(1).max(255).optional(),
+    }),
     enabled: z.boolean().optional(),
     overrides: z.record(z.string(), z.unknown()).nullable().optional(),
   }),
 ]);
 
-/** The organization of an assignment target; null for the partner and for a device group of the partner. */
+/** The organization of an assignment target; null for a device group of the partner. */
 async function organizationOfTarget(
-  level: 'partner' | 'organization' | 'site' | 'device_group',
+  level: 'organization' | 'site' | 'device_group',
   targetId: string,
 ): Promise<string | null> {
-  if (level === 'partner') return null;
   if (level === 'organization') return targetId;
   const table = level === 'site' ? sites : deviceGroups;
   const [target] = await db.select({ orgId: table.orgId }).from(table).where(eq(table.id, targetId)).limit(1);
@@ -473,11 +468,7 @@ monitorDefinitionRoutes.post(
         return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
       }
 
-      const { level } = body.createPolicyFor;
-      if (level === 'partner' && !owner.partnerId) {
-        return c.json({ error: 'A monitor of one organization cannot be deployed to all organizations' }, 400);
-      }
-      const targetId = body.createPolicyFor.level === 'partner' ? owner.partnerId as string : body.createPolicyFor.targetId;
+      const { level, targetId } = body.createPolicyFor;
 
       // The assignment target is client-supplied: validate it against the
       // policy's own ownership axis and against the caller's site allowlist,

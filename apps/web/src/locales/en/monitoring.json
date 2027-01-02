@@ -462,8 +462,7 @@
     "levels": {
       "organization": "this organization",
       "site": "a site",
-      "device_group": "a device group",
-      "partner": "all organizations"
+      "device_group": "a device group"
     },
     "selectPolicy": "Configuration policy",
     "attachToPolicy": "Attach to configuration policy…",
