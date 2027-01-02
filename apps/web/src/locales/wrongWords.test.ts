@@ -66,6 +66,10 @@ describe('words taken in the wrong sense', () => {
     ['tr-TR', 'Bitiş', ['security:pamPamAuditTab.filters.to', 'billing:invoicesPage.dialog.to', 'policies:software.deploymentList.to', 'settings:billablesExport.to', 'ai:sessionsTab.to']],
     ['de-DE', 'Einpassen', ['discovery:networkTopologyMap.actions.fit']],
     ['tr-TR', 'Sığdır', ['discovery:networkTopologyMap.actions.fit']],
+    ['de-DE', 'Befunde', ['common:nav.findings', 'common:longTail.fleet.FleetOrchestrationPage.title', 'pages:titles.fleet', 'common:fleetFindingFilters.object']],
+    ['de-DE', 'Metrikanomalie', ['common:longTail.fleet.FindingsFeed.kinds.metricAnomalyPattern', 'common:longTail.fleet.FindingDrawer.sourceKinds.metric_anomaly_episode']],
+    ['de-DE', 'Protokollkorrelation', ['common:longTail.fleet.FindingsFeed.kinds.logCorrelation', 'common:longTail.fleet.FindingDrawer.sourceKinds.log_correlation']],
+    ['tr-TR', 'Metrik anomalisi', ['common:longTail.fleet.FindingsFeed.kinds.metricAnomalyPattern', 'common:longTail.fleet.FindingDrawer.sourceKinds.metric_anomaly_episode']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });

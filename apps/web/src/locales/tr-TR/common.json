@@ -2444,7 +2444,7 @@
         "title": "Filo Bulguları",
         "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
         "kinds": {
-          "metricAnomalyPattern": "Metrik anormallik",
+          "metricAnomalyPattern": "Metrik anomalisi",
           "logCorrelation": "Günlük korelasyonu",
           "reliabilityOffenders": "Güvenilirlik suçluları"
         },
