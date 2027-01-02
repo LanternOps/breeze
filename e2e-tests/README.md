@@ -143,6 +143,21 @@ test.afterAll(async ({ workerStorageState }) => {
 test('login round-trip', async ({ cleanPage }) => { ... });
 ```
 
+Both fixtures mark the product tour as seen. A spec that opens its own context calls `skipProductTour(ctx)`
+(`helpers/skipProductTour.ts`) before its first page, otherwise the tour covers the page under test.
+
+### Specs share one stack
+
+The whole folder runs on one seeded stack with several workers, in any order, and more than once:
+
+- **Other specs leave rows behind.** Look a row up by search or by its id, never by its place in the list. Name the
+  organization in a request: the seeded partner soon has more than one.
+- **A setting that exists once per installation** (the platform admin flag, the AI models) is taken with
+  `claimSpecLock(name)` from `helpers/specLock.ts`, so that two workers do not change it under each other.
+- **The sign-out test uses its own user**: signing out ends every session of that user, also those of the other workers.
+- `test.fail(true, reason)` marks a test that is right about a page that is wrong. It turns red when the page is
+  repaired; then the line goes.
+
 ## Configuration
 
 Set in the parent `.env` file. Playwright reads via `process.env`:

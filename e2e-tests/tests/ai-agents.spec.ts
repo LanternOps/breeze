@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { AiAgentsPage } from '../pages/AiAgentsPage';
 import { waitForLoginFormReady } from '../pages/hydration';
+import { sql } from '../helpers/devicesListPreview';
 import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
@@ -117,6 +118,8 @@ test.afterAll(async () => {
     await page.request.delete(`/api/v1/ai/agents/${createdAgentId}`, {
       headers: { authorization: `Bearer ${token}` },
     });
+    // Deleting only disables it, and a disabled agent keeps its kind: each run would use one up.
+    sql(`DELETE FROM ai_agents WHERE id = '${createdAgentId}';`);
     createdAgentId = null;
   }
   await ctx?.close();

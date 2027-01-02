@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { PortalVisibilityPage } from '../pages/PortalVisibilityPage';
 import { test, expect } from '../fixtures';
 import { AutopayEnrollmentPage } from '../pages/AutopayEnrollmentPage';
-import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
+import { startInAllOrganizations } from '../helpers/orgScope';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function fixtureSql(sql: string): string {
@@ -32,7 +32,6 @@ test('bulk requests, unasked banner and skipped-recipient feedback', async ({ au
   await page.sendNowConfirm().click();
   await expect(page.bulkResult()).toContainText('No billing contact email is available. Add an email or enter a recipient.');
   await expect(page.bulkResult()).not.toContainText('no_billing_contact');
-  await forgetOrganizationInView(authedPage);
 });
 test('ACH-preferred is selected, fees visible, and explicit authorization required', async ({ cleanPage }) => {
   await cleanPage.route('**/api/v1/autopay/public/test-token', route => route.fulfill({ json: setup }));

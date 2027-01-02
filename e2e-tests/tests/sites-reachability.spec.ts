@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures';
 import { persistStorageState } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
-import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
+import { startInAllOrganizations } from '../helpers/orgScope';
 import { waitForLoginFormReady } from '../pages/hydration';
 import { skipProductTour } from '../helpers/skipProductTour';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -264,7 +264,6 @@ test.describe('Sites reachability', () => {
       page = await ctx.newPage();
     });
     test.afterAll(async ({ workerStorageState }) => {
-      if (page) await forgetOrganizationInView(page);
       if (ctx) await persistStorageState(ctx, workerStorageState);
       await ctx?.close();
     });

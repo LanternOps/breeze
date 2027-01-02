@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitForLoginFormReady } from './pages/hydration';
@@ -283,11 +283,15 @@ export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'reques
 }
 
 /**
- * Write a context's current cookies back to its worker's state file so the
+ * Write a context's current COOKIES back to its worker's state file so the
  * NEXT context on this worker starts from the latest rotation instead of the
  * one the login produced. Skipped (with a warning) when the context has lost
  * its refresh cookie — persisting a logged-out state would poison every later
  * test on the worker.
+ *
+ * The storage of the pages stays as the login left it: the organization in
+ * view, the language and the like are the choices of one test, and the next
+ * one would start in them.
  *
  * With a `tracker` (from `trackRefreshes(ctx)`), the context must be closed
  * right after: every new POST /auth/refresh is held so it never reaches the
@@ -318,6 +322,7 @@ export async function persistStorageState(
     console.warn(`[auth-state] not persisting ${path.basename(statePath)}: context has no refresh cookie`);
     return false;
   }
-  writeFileSync(statePath, JSON.stringify(state, null, 2));
+  const origins = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')).origins : state.origins;
+  writeFileSync(statePath, JSON.stringify({ ...state, origins }, null, 2));
   return true;
 }

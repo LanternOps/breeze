@@ -96,11 +96,14 @@ export function clearLoginRateLimit() {
   }
 }
 
-/** Clear what each user has used of the topology investigations of this hour (10), so that a second run has its own. */
-export function clearTopologyAiQuota() {
+/**
+ * Clear a limit that counts over an hour or a day, so that a second run on the same stack has its own share.
+ * `E2E_MODE` stands down only the limits on signing in and refreshing.
+ */
+export function clearUsedLimit(pattern: 'topology-ai:*:user:*' | 'rl:sending-domains:*') {
   try {
-    deleteRedisKeys(['topology-ai:*:user:*']);
+    deleteRedisKeys([pattern]);
   } catch (err) {
-    console.warn('[test-helpers] clearTopologyAiQuota failed (is redis running?):', err);
+    console.warn(`[test-helpers] clearing ${pattern} failed (is redis running?):`, err);
   }
 }

@@ -26,13 +26,24 @@ function pgContainer(): string {
   return 'breeze-postgres';
 }
 
-/** Runs `statement` in one transaction at system scope (RLS is forced on these tables). */
+/**
+ * Runs `statement` in one transaction at system scope (RLS is forced on these tables). A transaction that
+ * Postgres ends for a deadlock has written nothing and runs again: the jobs of the stack work on the same rows.
+ */
 export function sql(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8',
-    input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
+        '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
+      });
+      return;
+    } catch (err) {
+      if (attempt === 3 || !String((err as { stderr?: unknown }).stderr).includes('deadlock detected')) throw err;
+    }
+  }
 }
 
 /** Runs `query` at system scope and returns its single value (the last line psql prints). */

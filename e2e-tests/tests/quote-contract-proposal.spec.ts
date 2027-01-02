@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AgreementsPage } from '../pages/AgreementsPage';
 import { waitForHydration } from '../pages/hydration';
-import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
+import { startInAllOrganizations } from '../helpers/orgScope';
 
 // Full proposal-with-contract lifecycle (Task 19): a partner-wide contract
 // template is authored + published, a quote is built around it (cover page,
@@ -19,7 +19,6 @@ import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/or
 // public accept link must never carry the admin's session.
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.afterEach(({ authedPage }) => forgetOrganizationInView(authedPage));
 
 test.describe('quote + contract proposal lifecycle', () => {
   test('template authoring, send, public accept, executed document', async ({ authedPage: page, browser }) => {

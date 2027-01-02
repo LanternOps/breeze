@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { clearRefreshState } from '../test-helpers';
+import { clearRefreshState, clearUsedLimit } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerSendingDomainsPage } from '../pages/PartnerSendingDomainsPage';
 import { skipProductTour } from '../helpers/skipProductTour';
@@ -42,6 +42,8 @@ test.describe('Partner sending domains', () => {
   let authedPage: Page;
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
+    // 5 new domains a day for one partner.
+    clearUsedLimit('rl:sending-domains:*');
     ctx = await browser.newContext({ storageState: workerStorageState });
     await skipProductTour(ctx);
     authedPage = await ctx.newPage();

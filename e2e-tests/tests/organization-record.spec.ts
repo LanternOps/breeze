@@ -3,7 +3,6 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { waitForAppReady, waitForHydration } from '../pages/hydration';
 import { OrganizationRecordPage } from '../pages/OrganizationRecordPage';
-import { forgetOrganizationInView } from '../helpers/orgScope';
 
 /**
  * Organization record page (#5075) — the four browser-reachable scenarios
@@ -27,7 +26,6 @@ import { forgetOrganizationInView } from '../helpers/orgScope';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.afterEach(({ authedPage }) => forgetOrganizationInView(authedPage));
 
 /** Recover the access token the app itself is using (see multi-currency.spec.ts
  *  for why: the durable credential is an httpOnly refresh cookie, and minting a
