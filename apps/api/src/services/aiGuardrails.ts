@@ -2224,13 +2224,12 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   },
   generate_report: {
     list: { resource: 'reports', action: 'read' },
-    // routes/reports/generate.ts:24 gates POST /reports/generate on
-    // REPORTS_EXPORT, not REPORTS_WRITE — rendering a report materialises org
-    // data into a downloadable artifact. The seeded `Org Technician` holds
-    // reports:read/reports:write and NOT reports:export (db/seed.ts:444), so
-    // the old mapping let a seeded role generate reports it cannot generate
-    // over HTTP (2026-09-17 audit §2.5).
-    generate: { resource: 'reports', action: 'export' },
+    // POST /reports/:id/generate (routes/reports/runs.ts), which this action
+    // does, requires REPORTS_WRITE. REPORTS_EXPORT, the gate of
+    // POST /reports/generate, is required on top (TOOL_ACTION_EXTRA_PERMISSIONS):
+    // rendering a report materialises org data into a downloadable artifact, and
+    // the seeded `Org Technician` holds no reports:export (2026-09-17 audit §2.5).
+    generate: { resource: 'reports', action: 'write' },
     data: { resource: 'reports', action: 'export' }, // GET /reports/data/* (routes/reports/data.ts)
     create: { resource: 'reports', action: 'write' },
     update: { resource: 'reports', action: 'write' },
@@ -3174,6 +3173,10 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
   // POST /software-inventory/stop-removing requires devices:write and devices:execute (#14640).
   manage_software_inventory: {
     keep_removing_off: [{ resource: 'devices', action: 'execute' }],
+  },
+  // Generating a saved report also produces the export that POST /reports/generate gates (#15334).
+  generate_report: {
+    generate: [{ resource: 'reports', action: 'export' }],
   },
   // Full-control W18 PR B (#6789, Decision 5): a recipient add or convert is a scheduled delivery of report data out
   // of Breeze, the bulk output reports:export gates on the download and generate paths (recipientGate.ts). REST

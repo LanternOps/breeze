@@ -675,7 +675,10 @@ const BINDINGS: readonly Binding[] = [
   },
 
   // §2.5 — report generation is an EXPORT, not a report read.
-  { tool: 'generate_report', action: 'generate', routeFile: 'reports/generate.ts', method: 'post', path: '/generate' },
+  {
+    tool: 'generate_report', action: 'generate', routeFile: 'reports/runs.ts', method: 'post', path: '/:id/generate',
+    toolOnly: { extra: ['reports:export'], reason: 'The answer leads to a downloadable run, the output POST /reports/generate gates on the export grant.' },
+  },
   { tool: 'generate_report', action: 'data', routeFile: 'reports/data.ts', method: 'get', path: '/data/device-inventory' },
 
   // §2.5 — the vault cluster: reads are organizations:read, configure WRITES.

@@ -262,7 +262,7 @@ Scheduled runs fire in the organization's local time zone (falling back to the p
 A newly saved recurring report first runs at its first scheduled occurrence **after** it was saved -- a monthly report for the 1st that is saved on the 21st first runs (and emails its recipients) on the next 1st. To get a copy straight away, use **Generate now** on the report (`POST /reports/:id/generate`).
 
 <Aside>
-  The `lastGeneratedAt` timestamp on the report record is updated each time a generation run is triggered, regardless of whether the run ultimately succeeds or fails.
+  The `lastGeneratedAt` timestamp on the report record is the time when the last successful run started. A run that you start with **Generate now** and that fails does not change it. A scheduled run sets it when it starts, whether it succeeds or fails.
 </Aside>
 
 ### Email Delivery

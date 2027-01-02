@@ -146,6 +146,9 @@ import {
 } from './automationRuntime';
 import { scanProjectedAutomationRuns } from './automationReadProjection';
 import { assertReportExecutionPreflight } from './reportGenerationService';
+import { isPortalSelfServiceLocked, isSystemManagedReportDefinition } from './reportDefinitionLocks';
+import { ReportDeviceGroupUnavailableError, ReportTooManyRowsError, REPORT_GROUP_UNAVAILABLE_MESSAGE } from './reportErrors';
+import { runSavedReportNow } from './reportRunNow';
 import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
 import { aiQueueCommandForExecution } from './aiDispatch';
@@ -601,6 +604,16 @@ export function requireOrgOwnedReportRow<T extends { orgId: string | null; partn
 async function aiReportTypeHiddenByPermission(auth: AuthContext, type: string): Promise<boolean> {
   if (!reportTypeRequiresPermissions(type)) return false;
   return reportTypeHiddenByPermission(type, await aiCallerPermissions(auth));
+}
+
+const REPORT_GENERATE_NEEDS_SAVED_MESSAGE =
+  'Only a saved report can be generated. Nothing was started. Use action data to read the figures directly, or save the report with action create and then generate it by reportId.';
+
+/** What the assistant is told about a failed run. The run row holds the full reason. */
+function reportRunFailureMessage(error: unknown): string {
+  if (error instanceof ReportTooManyRowsError) return error.message;
+  if (error instanceof ReportDeviceGroupUnavailableError) return REPORT_GROUP_UNAVAILABLE_MESSAGE;
+  return 'Report generation failed. The run is stored as failed in the history of this report.';
 }
 
 async function aiReportDefinitionAccess(
@@ -3341,14 +3354,14 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'reports: list, generate, data, create, update, delete, history, download',
     definition: {
       name: 'generate_report',
-      description: 'Manage reports: list saved definitions, generate on-demand, get report data directly, download a completed report run, create/update/delete report definitions, or view generation history.',
+      description: 'Manage reports: list saved definitions, generate a saved report now and wait for the result, get report data directly, download a completed report run, create/update/delete report definitions, or view generation history.',
       input_schema: {
         type: 'object' as const,
         properties: {
           action: { type: 'string', enum: ['list', 'generate', 'data', 'create', 'update', 'delete', 'history', 'download'], description: 'The action to perform' },
-          reportId: { type: 'string', description: 'Report UUID (for generate/update/delete/history)' },
+          reportId: { type: 'string', description: 'Report UUID (required for generate/update/delete/history)' },
           reportRunId: { type: 'string', description: 'Report run UUID (required for download)' },
-          reportType: { type: 'string', enum: [...GENERATE_REPORT_TYPES], description: 'Report type (for generate/data/create). Business types are MSP-staff only and refused for site-restricted callers.' },
+          reportType: { type: 'string', enum: [...GENERATE_REPORT_TYPES], description: 'Report type (for data/create). Business types are MSP-staff only and refused for site-restricted callers.' },
           name: { type: 'string', description: 'Report name (for create/update)' },
           config: { type: 'object', description: 'Report configuration (filters, options)' },
           schedule: { type: 'string', enum: ['one_time', 'daily', 'weekly', 'monthly'], description: 'Schedule (for create/update)' },
@@ -3463,116 +3476,107 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // its site — deny with a reason instead of leaking (#6096).
         if (auth.allowedDeviceIds) return JSON.stringify({ error: DEVICE_SCOPE_REPORT_DENIED_MESSAGE });
         if (!input.reportId && !input.reportType) return JSON.stringify({ error: 'reportId or reportType is required' });
-        if (!orgId) return JSON.stringify({ error: 'Organization context required' });
-        // #9222: ad-hoc business type — audience + permission gate before any authority lookup.
+        // #15334: a run row, and with it a file to download, needs a saved definition.
         if (!input.reportId) {
           const refusal = await businessReportTypeRefusal(input.reportType, auth);
           if (refusal) return JSON.stringify(refusal);
+          return JSON.stringify({ error: REPORT_GENERATE_NEEDS_SAVED_MESSAGE });
         }
 
-        let reportDef;
-        let executionAuthority: ReportExecutionAuthority | null = null;
-        if (input.reportId) {
-          const access = await aiReportDefinitionAccess(
-            auth,
-            input.reportId as string,
-            'read',
-          );
-          if (!access) return JSON.stringify({ error: 'Report not found or access denied' });
-          reportDef = access.report;
-          // #3198 W02 (ruling P8 + F1): the stored type's underlying read
-          // permissions, from the caller's LIVE permission set, before any run
-          // row — the HTTP generate route's gate. Only a type that lists extra
-          // permissions pays the lookup. (Org-scope callers never get here with
-          // an msp_staff type, and since ruling P8b nobody gets here without
-          // the type's permissions: aiReportDefinitionAccess hid it. Kept as
-          // defense in depth.)
-          if (reportTypeDef(reportDef.type).requiredPermissions.length > 0) {
-            const permissions = await aiCallerPermissions(auth);
-            if (
-              reportTypeHiddenFromCaller(reportDef.type, auth)
-              || missingReportTypePermission(reportDef.type, permissions)
-            ) {
-              return JSON.stringify({ error: 'Insufficient permissions' });
-            }
+        const access = await aiReportDefinitionAccess(
+          auth,
+          input.reportId as string,
+          'read',
+        );
+        if (!access) return JSON.stringify({ error: 'Report not found or access denied' });
+        const reportDef = access.report;
+        // The two refusals of the page's Generate now (routes/reports/runs.ts).
+        if (isSystemManagedReportDefinition(reportDef)) {
+          return JSON.stringify({ error: 'This report is generated by Breeze on its own schedule and cannot be started here.' });
+        }
+        if (await isPortalSelfServiceLocked(db, reportDef)) {
+          return JSON.stringify({ error: 'This is the report the customer generates in the portal. It cannot be started here while the portal shows reports.' });
+        }
+        // #3198 W02 (ruling P8 + F1): the stored type's underlying read
+        // permissions, from the caller's LIVE permission set, before any run
+        // row — the HTTP generate route's gate. Only a type that lists extra
+        // permissions pays the lookup. (Org-scope callers never get here with
+        // an msp_staff type, and since ruling P8b nobody gets here without
+        // the type's permissions: aiReportDefinitionAccess hid it. Kept as
+        // defense in depth.)
+        if (reportTypeDef(reportDef.type).requiredPermissions.length > 0) {
+          const permissions = await aiCallerPermissions(auth);
+          if (
+            reportTypeHiddenFromCaller(reportDef.type, auth)
+            || missingReportTypePermission(reportDef.type, permissions)
+          ) {
+            return JSON.stringify({ error: 'Insufficient permissions' });
           }
-          try {
-            const persistedScope = decodeSiteScope(
-              reportDef as unknown as PersistedSiteScopeColumns,
-              reportDef.orgId,
-            );
-            const effectiveScope = intersectSiteScopes(
-              persistedScope,
-              access.authority.scope,
-            );
-            if (
-              !effectiveScope
-              || effectiveScope.kind === 'legacy_unscoped'
-              || (effectiveScope.kind === 'restricted' && effectiveScope.siteIds.length === 0)
-            ) {
-              return JSON.stringify({ error: 'Report not found or access denied' });
-            }
-            executionAuthority = {
-              principalKind: 'user',
-              scope: effectiveScope,
-              principalUserId: access.authority.principalUserId,
-              capturedAt: access.authority.capturedAt,
-              fingerprint: siteScopeFingerprint(effectiveScope),
-            };
-          } catch {
+        }
+        let executionAuthority: ReportExecutionAuthority;
+        try {
+          const persistedScope = decodeSiteScope(
+            reportDef as unknown as PersistedSiteScopeColumns,
+            reportDef.orgId,
+          );
+          const effectiveScope = intersectSiteScopes(
+            persistedScope,
+            access.authority.scope,
+          );
+          if (
+            !effectiveScope
+            || effectiveScope.kind === 'legacy_unscoped'
+            || (effectiveScope.kind === 'restricted' && effectiveScope.siteIds.length === 0)
+          ) {
             return JSON.stringify({ error: 'Report not found or access denied' });
           }
-        } else {
-          executionAuthority = await aiLiveReportAuthority(auth, orgId, 'read');
-          if (
-            !executionAuthority
-            || executionAuthority.scope.kind === 'legacy_unscoped'
-            || (executionAuthority.scope.kind === 'restricted'
-              && executionAuthority.scope.siteIds.length === 0)
-          ) {
-            return JSON.stringify({ error: 'Access to report scope denied' });
-          }
-        }
-
-        // #9222: a business type has no site axis — refuse a site-restricted run
-        // (stored definition or ad hoc) rather than mint an unmeasured placeholder.
-        if (
-          isBusinessReportType(reportDef?.type ?? input.reportType)
-          && executionAuthority.scope.kind === 'restricted'
-        ) {
-          return JSON.stringify({ error: BUSINESS_REPORT_SITE_RESTRICTED_MESSAGE });
-        }
-
-        const reportConfig = (reportDef?.config ?? input.config ?? {}) as Record<string, unknown>;
-        try {
-          assertReportExecutionPreflight(orgId, reportConfig, executionAuthority);
+          executionAuthority = {
+            principalKind: 'user',
+            scope: effectiveScope,
+            principalUserId: access.authority.principalUserId,
+            capturedAt: access.authority.capturedAt,
+            fingerprint: siteScopeFingerprint(effectiveScope),
+          };
         } catch {
           return JSON.stringify({ error: 'Report not found or access denied' });
         }
 
-        // Only create a run record if we have a saved report definition
-        const reportId = reportDef?.id ?? null;
-        let runId: string | null = null;
-
-        if (reportId && reportDef) {
-          const [run] = await db.insert(reportRuns).values({
-            reportId,
-            ...reportRunOwnerColumns(reportDef),
-            status: 'pending',
-            requestedByKind: 'user',
-            requestedByUserId: auth.user.id,
-            requestedByPortalUserId: null,
-            ...persistedSiteScopeValues(executionAuthority),
-          }).returning();
-          runId = run?.id ?? null;
-          await db.update(reports).set({ lastGeneratedAt: new Date() }).where(eq(reports.id, reportId));
+        // #9222: a business type has no site axis — refuse a site-restricted run
+        // rather than mint an unmeasured placeholder.
+        if (isBusinessReportType(reportDef.type) && executionAuthority.scope.kind === 'restricted') {
+          return JSON.stringify({ error: BUSINESS_REPORT_SITE_RESTRICTED_MESSAGE });
         }
 
+        const reportConfig = (reportDef.config ?? {}) as Record<string, unknown>;
+        try {
+          assertReportExecutionPreflight(reportDef.orgId, reportConfig, executionAuthority);
+        } catch {
+          return JSON.stringify({ error: 'Report not found or access denied' });
+        }
+
+        const outcome = await runSavedReportNow({
+          report: reportDef,
+          owner: reportOwnerOf(reportDef),
+          config: reportConfig,
+          authority: executionAuthority,
+          requestedByUserId: auth.user.id,
+        });
+        if (!outcome) return JSON.stringify({ error: 'Failed to create report run' });
+        if (outcome.status === 'failed') {
+          return JSON.stringify({
+            error: reportRunFailureMessage(outcome.error),
+            runId: outcome.runId,
+            status: 'failed',
+            reportType: reportDef.type,
+          });
+        }
         return JSON.stringify({
           success: true,
-          runId,
-          reportType: reportDef?.type ?? input.reportType,
-          message: reportId ? 'Report generation initiated' : 'Ad-hoc report generation initiated',
+          runId: outcome.runId,
+          status: 'completed',
+          rowCount: outcome.rowCount,
+          reportType: reportDef.type,
+          message: 'Report generated and stored in the history of this report. Action download with this runId as reportRunId gives a link for the user, not the content.',
         });
       }
 
@@ -3694,7 +3698,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ reportType, data: rows });
         }
 
-        return JSON.stringify({ reportType, data: [], message: `Report type "${reportType}" data retrieval — use generate action for full report` });
+        return JSON.stringify({ reportType, data: [], message: `Report type "${reportType}" is not available as data: save the report with action create, then use action generate` });
       }
 
       if (action === 'create') {

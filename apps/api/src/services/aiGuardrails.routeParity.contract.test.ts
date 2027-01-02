@@ -59,8 +59,8 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
     expect(flat.some((g) => g.startsWith('backup:'))).toBe(false);
   });
 
-  // §2.5 — generate_report `generate` vs routes/reports/generate.ts:24 (REPORTS_EXPORT).
-  it('cannot run generate_report `generate` (route requires reports:export)', () => {
+  // §2.5 — generate_report `generate` needs reports:write (routes/reports/runs.ts) and reports:export.
+  it('cannot run generate_report `generate` (it also requires reports:export)', () => {
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'generate' })).toBe(false);
   });
   it('cannot read generate_report `data` (routes/reports/data.ts requires reports:export)', () => {
@@ -72,7 +72,9 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'download' })).toBe(true);
   });
   it('a role holding reports:export may generate', () => {
-    expect(allows(parseGrants(['reports:read', 'reports:export']), 'generate_report', { action: 'generate' })).toBe(true);
+    expect(allows(parseGrants(['reports:read', 'reports:write', 'reports:export']), 'generate_report', { action: 'generate' })).toBe(true);
+    // The route of a saved report requires reports:write (#15334).
+    expect(allows(parseGrants(['reports:read', 'reports:export']), 'generate_report', { action: 'generate' })).toBe(false);
   });
 
   // §2.5 — vault cluster vs routes/backup/vault.ts:100/371 (ORGS_READ) and 135/186/231 (ORGS_WRITE).

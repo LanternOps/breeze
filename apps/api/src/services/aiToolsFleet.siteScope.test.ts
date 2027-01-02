@@ -76,6 +76,8 @@ vi.mock('./reportGenerationService', async (importOriginal) => {
   return {
     ...actual,
     assertReportExecutionPreflight: (...args: unknown[]) => reportPreflightMock(...args),
+    generateReport: async () => ({ rows: [], rowCount: 0 }),
+    previousBaselineFor: async () => null,
   };
 });
 vi.mock('./siteScope', () => reportScopeMocks);
