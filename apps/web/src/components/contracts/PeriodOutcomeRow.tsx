@@ -115,7 +115,7 @@ export default function PeriodOutcomeRow({
             aria-expanded={open}
             aria-label={t('contracts.contractDetail.billingHistory.outcomeToggle')}
             data-testid={`period-outcome-toggle-${period.id}`}
-            className="text-xs text-primary hover:underline"
+            className="print:hidden text-xs text-primary hover:underline"
           >
             {open ? '−' : '+'}
           </button>

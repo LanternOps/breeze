@@ -210,7 +210,7 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
                         data-testid={`device-monitor-reset-${row.monitorId}`}
                         disabled={resetting}
                         onClick={() => setAsked(row)}
-                        className="mt-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                        className="mt-1 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 print:hidden"
                       >
                         {t('monitoring:activity.reset.button')}
                       </button>

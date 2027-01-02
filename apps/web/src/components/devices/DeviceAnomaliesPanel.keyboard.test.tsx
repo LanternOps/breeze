@@ -153,6 +153,7 @@ describe('the buttons of an anomaly', () => {
   it('the detections say whether they are open', async () => {
     const user = await open(episode('cpu'));
     const chip = screen.getByTestId('anomaly-episode-chip-detections');
+    expect(chip).toHaveAttribute('data-print', 'keep');
     expect(chip).toHaveAttribute('aria-expanded', 'false');
     chip.focus();
     await user.keyboard('{Enter}');

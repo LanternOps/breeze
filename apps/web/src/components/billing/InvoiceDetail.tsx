@@ -711,6 +711,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                   <button
                     ref={dueDateButtonRef}
                     type="button"
+                    data-print="keep"
                     onClick={() => { dueDateFocus.current = 'field'; setDueDateEditing(true); }}
                     data-testid="invoice-due-date-edit"
                     className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"

@@ -40,6 +40,7 @@ describe('InvoiceDetail: the keyboard keeps its place while the due date is chan
   async function openField() {
     const user = userEvent.setup();
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    expect(edit()).toHaveAttribute('data-print', 'keep'); // The date stands nowhere else on the page.
     act(() => edit().focus());
     await user.keyboard('{Enter}');
     return user;
