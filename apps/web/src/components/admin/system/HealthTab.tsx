@@ -96,7 +96,8 @@ function relativeTime(iso: string, locale: string): string {
   for (const [unit, ms] of units) {
     if (Math.abs(diff) >= ms) return rtf.format(Math.round(diff / ms), unit);
   }
-  return rtf.format(0, 'minute');
+  // "now", not "in 0 minutes".
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'second');
 }
 
 export default function HealthTab() {
@@ -208,7 +209,7 @@ export default function HealthTab() {
                     </div>
                     {detail(q.detailCode)}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {q.counts ? (
                       <dl className="flex gap-3 text-xs text-muted-foreground">
                         {COUNT_KEYS.map((k) => (
