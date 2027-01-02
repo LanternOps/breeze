@@ -176,4 +176,65 @@ describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
       expect(button).toHaveAttribute('title', 'Choose an organization to change its software lists');
     }
   });
+
+  describe('the policy editor for several titles (#15264)', () => {
+    const POLICIES = [
+      { id: 'p-mine', name: 'Banned apps', mode: 'blocklist', orgId: ORG_A },
+      { id: 'p-wide', name: 'Everywhere', mode: 'allowlist', orgId: null },
+      { id: 'p-other', name: 'Of another organization', mode: 'audit', orgId: ORG_B },
+      { id: 'p-managed', name: 'Written by a configuration policy', mode: 'audit', orgId: ORG_A, managedByLinkId: 'l-1' },
+    ];
+    const run = async (id: string) => {
+      await act(async () => { fireEvent.click(await screen.findByTestId('software-titles-bulk-more')); });
+      await act(async () => { fireEvent.click(await screen.findByTestId(`software-titles-bulk-action-${id}`)); });
+    };
+    const titles = [{ name: 'Zoom', vendor: 'Vendor' }, { name: 'Teams', vendor: 'Vendor' }];
+    const servePolicies = (answer: () => Response) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url: string, init?: { body?: string }) =>
+        url.startsWith('/software-policies') ? Promise.resolve(answer()) : base(url, init));
+    };
+
+    it('Create policy hands over every ticked title', async () => {
+      const open = vi.fn();
+      render(<SoftwareInventory onSwitchToPolicies={open} />);
+      await tick('Zoom');
+      await tick('Teams');
+      await run('createPolicy');
+      expect(open.mock.calls).toEqual([[{ titles, mode: 'blocklist' }]]);
+    });
+
+    it('Add to existing policy offers the policies that can take them, and hands over the chosen one', async () => {
+      servePolicies(() => json({ data: POLICIES, pagination: { total: 4 } }));
+      const open = vi.fn();
+      render(<SoftwareInventory onSwitchToPolicies={open} />);
+      await tick('Zoom');
+      await tick('Teams');
+      await run('addToPolicy');
+      const choice = await screen.findByTestId('add-to-policy-choice-p-mine');
+      expect(screen.queryByText('Of another organization')).toBeNull();
+      expect(screen.queryByText('Written by a configuration policy')).toBeNull();
+      // Partner-wide, and this person belongs to one organization.
+      expect(screen.queryByText('Everywhere')).toBeNull();
+      expect(screen.getByTestId('add-to-policy-submit')).toBeDisabled();
+      fireEvent.click(choice);
+      // A chosen policy that the search hides is not sent.
+      fireEvent.change(screen.getByTestId('add-to-policy-search'), { target: { value: 'zzz' } });
+      expect(screen.getByTestId('add-to-policy-none')).toHaveTextContent('No policy matches the search.');
+      expect(screen.getByTestId('add-to-policy-submit')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('add-to-policy-search'), { target: { value: 'BANNED' } });
+      fireEvent.click(screen.getByTestId('add-to-policy-submit'));
+      expect(open.mock.calls).toEqual([[{ titles, policyId: 'p-mine' }]]);
+      expect(screen.queryByTestId('add-to-policy')).toBeNull();
+    });
+
+    it('a failed read is an error with Retry, not an empty list', async () => {
+      servePolicies(() => json({ error: 'x' }, 500));
+      render(<SoftwareInventory onSwitchToPolicies={vi.fn()} />);
+      await tick('Zoom');
+      await run('addToPolicy');
+      expect(await screen.findByTestId('add-to-policy-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('add-to-policy-none')).toBeNull();
+    });
+  });
 });

@@ -52,7 +52,7 @@ import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { gateBulkAction } from '../../shared/list/BulkBar';
 import { usePolicyListTitleActions } from './policyListActions';
-import { useCreatePolicyTitleAction } from './createPolicyAction';
+import { usePolicyEditorTitleActions } from './createPolicyAction';
 import { SOFTWARE_TITLE_ACTION_PROVIDERS, type SoftwareTitleActionContext } from './registry';
 import { titleRowId, type SoftwareTitleRow } from './types';
 import {
@@ -86,7 +86,7 @@ function json(body: unknown, status = 200): Response {
 
 function actionsFor(c: SoftwareTitleActionContext) {
   const list = renderHook(() => usePolicyListTitleActions(c)).result.current.actions;
-  const create = renderHook(() => useCreatePolicyTitleAction(c)).result.current.actions;
+  const create = renderHook(() => usePolicyEditorTitleActions(c)).result.current.actions;
   return [...list, ...create];
 }
 
@@ -124,9 +124,10 @@ describe('software title row actions', () => {
       ['deny', 'Deny'],
       ['clear', 'Clear Status'],
       ['createPolicy', 'Create Policy'],
+      ['addToPolicy', 'Add to existing policy'],
     ]);
     for (const action of actionsFor(c)) expect(action.surfaces).toContain('row');
-    expect(SOFTWARE_TITLE_ACTION_PROVIDERS.slice(0, 2)).toEqual([usePolicyListTitleActions, useCreatePolicyTitleAction]);
+    expect(SOFTWARE_TITLE_ACTION_PROVIDERS.slice(0, 2)).toEqual([usePolicyListTitleActions, usePolicyEditorTitleActions]);
   });
 
   it('Clear is hidden unless the row is allowed or blocked', () => {
@@ -293,9 +294,9 @@ describe('software title row actions', () => {
   it('Create policy opens the policy editor with the title as a blocklist entry', async () => {
     const c = ctx();
     await runOn(c, 'createPolicy', row());
-    expect(c.openPolicies).toHaveBeenCalledWith({ name: 'Zoom', vendor: 'Zoom Video', mode: 'blocklist' });
+    expect(c.openPolicies).toHaveBeenCalledWith({ titles: [{ name: 'Zoom', vendor: 'Zoom Video' }], mode: 'blocklist' });
     await runOn(c, 'createPolicy', row({ vendor: null }));
-    expect(c.openPolicies).toHaveBeenLastCalledWith({ name: 'Zoom', vendor: undefined, mode: 'blocklist' });
+    expect(c.openPolicies).toHaveBeenLastCalledWith({ titles: [{ name: 'Zoom', vendor: null }], mode: 'blocklist' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -427,7 +428,7 @@ describe('software title bulk actions', () => {
 
   it('with one organization the bar offers Approve, Deny, Clear', () => {
     const bulk = actionsFor(ctx({ orgId: ORG_A })).filter((a) => a.surfaces.includes('bulk'));
-    expect(bulk.map((a) => a.id)).toEqual(['approve', 'deny', 'clear']);
+    expect(bulk.map((a) => a.id)).toEqual(['approve', 'deny', 'clear', 'createPolicy', 'addToPolicy']);
     for (const action of bulk) {
       expect(action.blockedReason).toBeUndefined();
       const gate = gateBulkAction(action, {
@@ -436,8 +437,8 @@ describe('software title bulk actions', () => {
       });
       expect(gate.reason).toBeNull();
     }
-    // Create policy opens one title in the editor: never a bulk action.
-    expect(byId(ctx(), 'createPolicy').surfaces).toEqual(['row']);
+    // The policy editor draws every title: ticked rows only, and a list a person can read (#15264).
+    for (const id of ['createPolicy', 'addToPolicy']) expect(byId(ctx(), id)).toMatchObject({ matching: false, maxTargets: 100 });
   });
 
   it('maxTargets is SOFTWARE_TITLE_BULK_MAX', () => {
