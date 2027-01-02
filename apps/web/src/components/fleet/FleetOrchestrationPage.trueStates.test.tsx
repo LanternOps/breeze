@@ -41,7 +41,11 @@ function serve(url: string): Response {
     case '/patches/compliance': return json({ data: { summary: { total: 9, pending: 6, installed: 3, failed: 0, missing: 0 } } });
     case '/alerts/summary': return json({ total: 3, bySeverity: { critical: 1 } });
     case '/automations': return json({ data: rows(70), pagination: { page: 1, limit: 50, total: 70 } });
-    case '/maintenance/windows': return json({ data: [{ status: 'active' }, { status: 'scheduled' }] });
+    // A stored window is 'scheduled' or 'cancelled'; what is open now is in the answer about its dates.
+    case '/maintenance/windows': return json({ data: [{ id: 'w1', status: 'scheduled' }, { id: 'w2', status: 'scheduled' }, { id: 'w3', status: 'cancelled' }] });
+    case '/maintenance/active': return json({ data: [
+      { id: 'o1', windowId: 'w1', status: 'scheduled' }, { id: 'o2', windowId: 'w1', status: 'active' }, { id: 'o3', windowId: 'w2', status: 'scheduled' },
+    ] });
     case '/groups': return json({ data: [{}, {}], total: 2 });
     case '/reports': return json({ data: rows(55), pagination: { page: 1, limit: 50, total: 55 } });
     default: return json({}, 404);
@@ -83,7 +87,7 @@ describe('fleet figures', () => {
     vi.mocked(fetchWithAuth).mockImplementation(async (url) => serve(String(url)));
     await show();
     expect(Object.fromEntries(FIGURES.map((id) => [id, figure(id)]))).toEqual({
-      policies: '80', deployments: '52', patches: '6', alerts: '3', groups: '2', automations: '70', maintenance: '1', reports: '55',
+      policies: '80', deployments: '52', patches: '6', alerts: '3', groups: '2', automations: '70', maintenance: '2', reports: '55',
     });
     expect(setPageContext.mock.calls[0]![0].data).toMatchObject({ policyCount: 80, activePolicies: 61, activeDeployments: 52 });
   });
@@ -107,6 +111,21 @@ describe('fleet figures', () => {
       [{ limit: '1' }, { skipOrgIdInjection: true }],
       [{ status: 'active', limit: '1' }, { skipOrgIdInjection: true }],
     ]);
+  });
+
+  it('no window that is open now is 0, and all organizations at once have no such number', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => (
+      String(url).startsWith('/maintenance/active') ? json({ data: [] }) : serve(String(url))
+    ));
+    await show();
+    expect(figure('maintenance')).toBe('0');
+
+    cleanup();
+    vi.mocked(fetchWithAuth).mockClear();
+    scope.current = { scope: 'all' };
+    await show();
+    expect(figure('maintenance')).toBe('—');
+    expect(vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).includes('maintenance'))).toEqual([]);
   });
 
   it('an alert summary without a total is "—", not 0', async () => {
