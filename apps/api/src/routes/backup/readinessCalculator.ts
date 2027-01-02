@@ -25,7 +25,7 @@ import {
 // listBackupVerifications is only called at function invocation time, not at module evaluation.
 // Import values from ./constants: one read from here while this module loads is not set yet.
 import { listBackupVerifications } from './verificationService';
-import { isCriticalBackupDevice } from './criticality';
+import { findCriticalBackupDevices } from './criticality';
 import { evaluateLowReadinessInMemory, evaluateLowReadinessInRedis } from './readinessLowState';
 import { sharedStateUsesRedis } from '../../services/sharedStateBackend';
 import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
@@ -677,14 +677,16 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
   );
   const failedLast24h = last24h.filter((row) => row.status === 'failed');
   const lowReadiness = readiness.filter((row) => row.readinessScore < BACKUP_LOW_READINESS_THRESHOLD);
-  const criticalFailures: typeof failedLast24h = [];
-  for (const row of failedLast24h) {
-    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalFailures.push(row);
-  }
-  const criticalReadinessRisk: typeof lowReadiness = [];
-  for (const row of lowReadiness) {
-    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalReadinessRisk.push(row);
-  }
+  // The whole org's list, not `assigned`: the rows are already limited to the caller's
+  // sites, and a failed site lookup empties `assigned`.
+  const criticalDevices = await findCriticalBackupDevices(
+    orgId,
+    [...failedLast24h, ...lowReadiness].map((row) => row.deviceId),
+    assignedResult.assigned,
+    onDbReadFailure,
+  );
+  const criticalFailures = failedLast24h.filter((row) => criticalDevices.has(row.deviceId));
+  const criticalReadinessRisk = lowReadiness.filter((row) => criticalDevices.has(row.deviceId));
 
   const averageScore = readiness.length > 0
     ? Math.round((readiness.reduce((sum, row) => sum + row.readinessScore, 0) / readiness.length) * 10) / 10

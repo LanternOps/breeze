@@ -48,6 +48,7 @@
       "selectedRing": "(adsız)",
       "messageRingOne": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
       "messageRingMany": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
+      "messageRingUncounted": "“{{patch}}”, {{ring}} halkasındaki tüm cihazlar için tüm kuruluşlarda onaylansın mı?",
       "messagePartnerWide": "“{{patch}}”, iş ortağınızın altındaki tüm kuruluşlar için onaylansın mı?"
     },
     "checkingAccess": "Erişiminiz kontrol ediliyor..."

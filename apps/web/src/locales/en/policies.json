@@ -2424,6 +2424,7 @@
       "deploymentsStartedSplit": "{{count}} deployments started",
       "loadingDeploymentOptions": "Loading deployment options...",
       "tryAgain": "Try again",
+      "recordedAsFailed": "Nothing was sent to the devices. The deployment is in the list as Failed.",
       "deploymentCreated": "Deployment Created",
       "yourDeploymentHasBeenQueuedSuccessfully": "Your deployment has been queued successfully.",
       "yourDeploymentsWereSplitAndQueuedSuccessfully": "Your deployment was split into {{count}} deployments across platforms and queued successfully.",

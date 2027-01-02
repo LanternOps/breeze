@@ -48,6 +48,7 @@
       "selectedRing": "(unbenannt)",
       "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
       "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingUncounted": "„{{patch}}“ für alle Geräte im Ring {{ring}} in allen Organisationen freigeben?",
       "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."

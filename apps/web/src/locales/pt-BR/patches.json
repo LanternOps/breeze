@@ -48,6 +48,7 @@
       "selectedRing": "(sem nome)",
       "messageRingOne": "Aprovar “{{patch}}” em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
       "messageRingMany": "Aprovar “{{patch}}” em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
+      "messageRingUncounted": "Aprovar “{{patch}}” para todos os dispositivos do anel {{ring}}, em todas as organizações?",
       "messagePartnerWide": "Aprovar “{{patch}}” para todas as organizações do seu parceiro?"
     },
     "checkingAccess": "Verificando seu acesso..."

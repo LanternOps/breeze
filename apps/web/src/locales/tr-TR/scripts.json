@@ -522,7 +522,6 @@
       "runAgain": "Tekrar çalıştır"
     },
     "title": "Yürütme Ayrıntıları",
-    "partial": "Bu yürütmenin bazı ayrıntıları yüklenemedi.",
     "statusDescription": {
       "running": "Komut dosyası şu anda yürütülüyor...",
       "completed": "Komut dosyası başarıyla tamamlandı",

@@ -2424,6 +2424,7 @@
       "deploymentsStartedSplit": "{{count}} Bereitstellungen gestartet",
       "loadingDeploymentOptions": "Bereitstellungsoptionen werden geladen...",
       "tryAgain": "Versuchen Sie es erneut",
+      "recordedAsFailed": "An die Geräte wurde nichts gesendet. Die Bereitstellung steht als fehlgeschlagen in der Liste.",
       "deploymentCreated": "Bereitstellung erstellt",
       "yourDeploymentHasBeenQueuedSuccessfully": "Ihre Bereitstellung wurde erfolgreich in die Warteschlange gestellt.",
       "yourDeploymentsWereSplitAndQueuedSuccessfully": "Ihre Bereitstellung wurde in {{count}} plattformspezifische Bereitstellungen aufgeteilt und erfolgreich in die Warteschlange gestellt.",
