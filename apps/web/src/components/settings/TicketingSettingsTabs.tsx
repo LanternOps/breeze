@@ -123,6 +123,9 @@ export default function TicketingSettingsTabs() {
     ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS.filter(({ id }) => id !== 'timeTracking' || canReadOrgs) : []),
   ].map(({ id, labelKey }) => ({ id, label: t(/* i18n-dynamic */ labelKey), icon: null }));
 
+  // Opened by a link, a tab that this person is not offered has no name to take from the strip.
+  const hiddenTab = TABS.some(({ id }) => id === activeTab) ? undefined : PARTNER_ONLY_TABS.find(({ id }) => id === activeTab);
+
   const switchTab = (tab: TicketingHubTab) => {
     const show = () => {
       window.location.hash = tab;
@@ -147,7 +150,8 @@ export default function TicketingSettingsTabs() {
       <div
         role="tabpanel"
         id={overflowPanelId(activeTab, TAB_PREFIX)}
-        aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}
+        aria-labelledby={hiddenTab ? undefined : overflowTabId(activeTab, TAB_PREFIX)}
+        aria-label={hiddenTab && t(/* i18n-dynamic */ hiddenTab.labelKey)}
         tabIndex={-1}
       >
       {((inboundAccess === 'unresolved' && PARTNER_ONLY_TAB_IDS.includes(activeTab))
