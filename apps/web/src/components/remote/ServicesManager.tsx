@@ -298,17 +298,16 @@ export default function ServicesManager({
           <Monitor className="h-5 w-5 text-muted-foreground" />
           <div>
             <h2 className="text-lg font-semibold">{t('servicesManager.title')}</h2>
-            <p className="text-sm text-muted-foreground">
-              {/* A failed fetch must not report counts that were never
-                  actually fetched (same fix as ProcessManager's tiles, #4935). */}
-              {cut && !unknown
-                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device })
-                : t('servicesManager.summary', {
-                    shown: unknown ? '-' : filteredServices.length,
-                    total: unknown ? '-' : services.length,
-                    device
-                  })}
-            </p>
+            {/* A failed fetch must not report counts that were never
+                actually fetched (same fix as ProcessManager's tiles, #4935):
+                the table says what is the matter. */}
+            {!unknown && (
+              <p className="text-sm text-muted-foreground">
+                {cut
+                  ? t('servicesManager.summaryCut', { shown: filteredServices.length, device })
+                  : t('servicesManager.summary', { shown: filteredServices.length, total: services.length, device })}
+              </p>
+            )}
             {cut && !unknown && (
               <p className="text-sm text-muted-foreground" data-testid="services-coverage">
                 {t('servicesManager.listCut', { listed: services.length })}
