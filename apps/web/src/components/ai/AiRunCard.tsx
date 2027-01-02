@@ -543,22 +543,29 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
                 />
               )}
               {intent.approvalRequestId ? (
-                <div className="mt-1.5 flex gap-1.5">
+                // Not `disabled`, which would drop the focus: `decide` returns early, or says what is missing.
+                <div
+                  className="mt-1.5 flex gap-1.5"
+                  onKeyDown={(event) => {
+                    // A held Enter decides once, also when the answer comes under it.
+                    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+                  }}
+                >
                   <button
                     type="button"
                     data-testid={`ai-run-card-step-approve-${intent.id}`}
-                    disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id)}
+                    aria-disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id) || undefined}
                     onClick={() => void decide(intent, 'approve')}
-                    className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
+                    className="rounded bg-primary px-2 py-1 text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     {t('aiRunCard.stepApprovals.approve')}
                   </button>
                   <button
                     type="button"
                     data-testid={`ai-run-card-step-deny-${intent.id}`}
-                    disabled={decidingIds.has(intent.id)}
+                    aria-disabled={decidingIds.has(intent.id) || undefined}
                     onClick={() => void decide(intent, 'deny')}
-                    className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+                    className="rounded border border-gray-300 px-2 py-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:border-gray-600"
                   >
                     {t('aiRunCard.stepApprovals.deny')}
                   </button>
