@@ -85,9 +85,9 @@ describe('the work is on a draft already', () => {
   });
 
   it.each([
-    [[D1], 0, /^1 of 2 items are on a draft of .*2026.* already, the others are on none\. Open it\?/],
-    [[D1, D2], 0, /^1 of 2 items are on 2 drafts already/],
-    [[], 1, /^1 of 2 items are on 1 draft already, which you may not open\. The others are on none\./],
+    [[D1], 0, /^A draft of .*2026.* holds 1 of these 2 items already; the rest is on no draft\. Open it\?/],
+    [[D1, D2], 0, /^2 drafts hold 1 of these 2 items already/],
+    [[], 1, /^1 draft, which you may not open, holds 1 of these 2 items already; the rest is on no draft\./],
   ])('says it when only part of the work is on a draft (%#)', async (drafts, hidden, words) => {
     post = () => onDraft(drafts as unknown[], hidden as number, 'a'.repeat(64), 1);
     show(); press();

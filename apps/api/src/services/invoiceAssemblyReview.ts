@@ -19,6 +19,8 @@ import { InvoiceServiceError, requireOrgAccess, type InvoiceActor, type InvoiceS
 
 /** The caller of an assembly, with what they may open. An absent right names nothing of that kind. */
 export interface AssemblyActor extends InvoiceActor {
+  /** As in InvoiceActor; the contract test of the actor types reads each declaration by itself. */
+  allowedSiteIds?: string[];
   readsInvoices?: boolean;
   readsTime?: boolean;
   readsTickets?: boolean;
