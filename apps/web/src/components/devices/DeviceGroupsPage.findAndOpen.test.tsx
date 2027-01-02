@@ -163,6 +163,29 @@ describe('finding a group', () => {
   });
 });
 
+it('closes the form at once after a save, and the late list does not close the one opened since', async () => {
+  const user = userEvent.setup();
+  render(<DeviceGroupsPage />);
+  await loaded();
+  const edit = (id: string) => user.click(within(screen.getByTestId(`device-group-${id}`)).getByRole('button', { name: 'Edit' }));
+  await edit('g-kiosks');
+  const save = await screen.findByRole('button', { name: 'Save changes' });
+  let answer = () => {};
+  const serve = mockFetch.getMockImplementation()!;
+  mockFetch.mockImplementation(async (url, init) => {
+    if (String(url).startsWith('/device-groups?')) await new Promise<void>((resolve) => { answer = resolve; });
+    return serve(url, init);
+  });
+  await user.click(save);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await edit('g-laptops');
+  const name = await screen.findByPlaceholderText('e.g. Production Linux');
+  await act(async () => { answer(); });
+  await act(async () => {});
+  expect(name).toBeInTheDocument();
+  expect(name).toHaveValue('Laptops');
+});
+
 describe('a link to one group, while the page is open', () => {
   const nameField = () => screen.findByPlaceholderText('e.g. Production Linux');
 

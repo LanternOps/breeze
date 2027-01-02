@@ -1177,8 +1177,9 @@ export default function DeviceGroupsPage() {
         group={modalMode === "edit" ? selectedGroup ?? undefined : undefined}
         onClose={handleCloseModal}
         onSaved={async (saved) => {
-          const saveRow = (await fetchGroups())?.find((g) => g.id === saved.id);
+          // First: a form that was opened while the list is read stays open.
           handleCloseModal();
+          const saveRow = (await fetchGroups())?.find((g) => g.id === saved.id);
           // A partner group is evaluated in the background (#13569).
           if (saveRow?.evaluation?.state === "pending") watchGroup(saveRow);
         }}
