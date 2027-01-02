@@ -10,35 +10,37 @@
  */
 import { AlertTriangle, Ban, CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
+import { CHIP_TONE } from '../shared/chipTones';
+import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 
 type RowEntry = { label: string; color: string; icon: typeof CheckCircle };
 type DetailEntry = { label: string; color: string; bgColor: string; icon: typeof CheckCircle };
 
 export const executionRowStatusConfig: Record<ExecutionStatus, RowEntry> = {
-  pending: { label: 'status.pending', color: 'bg-muted text-muted-foreground border-border', icon: Clock },
+  pending: { label: 'status.pending', color: CHIP_TONE.neutral, icon: Clock },
   // #5128 W2 replaced the bare "Queued" with "Queued — device offline", but a
   // queued execution only means its command did not reach a live agent
   // session — the device can still report Online (#9563). The base label is
   // the neutral "awaiting pickup"; resolveExecutionStatusLabel upgrades it to
   // "device offline" only when the device's own status says so.
-  queued: { label: 'status.queuedAwaitingPickup', color: 'bg-muted text-muted-foreground border-border', icon: Clock },
-  running: { label: 'status.running', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: Loader2 },
-  cancelling: { label: 'status.cancelling', color: 'bg-warning/15 text-warning border-warning/30', icon: Loader2 },
-  completed: { label: 'status.completed', color: 'bg-success/15 text-success border-success/30', icon: CheckCircle },
-  failed: { label: 'status.failed', color: 'bg-destructive/15 text-destructive border-destructive/30', icon: XCircle },
-  timeout: { label: 'status.timeout', color: 'bg-warning/15 text-warning border-warning/30', icon: AlertTriangle },
-  cancelled: { label: 'status.cancelled', color: 'bg-muted text-muted-foreground border-border', icon: Ban },
+  queued: { label: 'status.queuedAwaitingPickup', color: CHIP_TONE.neutral, icon: Clock },
+  running: { label: 'status.running', color: CHIP_TONE.info, icon: Loader2 },
+  cancelling: { label: 'status.cancelling', color: CHIP_TONE.warning, icon: Loader2 },
+  completed: { label: 'status.completed', color: CHIP_TONE.success, icon: CheckCircle },
+  failed: { label: 'status.failed', color: CHIP_TONE.danger, icon: XCircle },
+  timeout: { label: 'status.timeout', color: CHIP_TONE.warning, icon: AlertTriangle },
+  cancelled: { label: 'status.cancelled', color: CHIP_TONE.neutral, icon: Ban },
 };
 
 export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> = {
-  pending: { label: 'status.pending', color: 'text-muted-foreground', bgColor: 'bg-muted', icon: Clock },
-  queued: { label: 'status.queuedAwaitingPickup', color: 'text-muted-foreground', bgColor: 'bg-muted', icon: Clock },
-  running: { label: 'status.running', color: 'text-blue-700 dark:text-blue-400', bgColor: 'bg-blue-500/10', icon: Loader2 },
-  cancelling: { label: 'status.cancelling', color: 'text-warning', bgColor: 'bg-warning/10', icon: Loader2 },
-  completed: { label: 'status.completed', color: 'text-success', bgColor: 'bg-success/10', icon: CheckCircle },
-  failed: { label: 'status.failed', color: 'text-destructive', bgColor: 'bg-destructive/10', icon: XCircle },
-  timeout: { label: 'status.timeout', color: 'text-warning', bgColor: 'bg-warning/10', icon: AlertTriangle },
-  cancelled: { label: 'status.cancelled', color: 'text-muted-foreground', bgColor: 'bg-muted', icon: Ban },
+  pending: { label: 'status.pending', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Clock },
+  queued: { label: 'status.queuedAwaitingPickup', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Clock },
+  running: { label: 'status.running', color: 'text-primary-ink', bgColor: 'bg-primary/10', icon: Loader2 },
+  cancelling: { label: 'status.cancelling', color: 'text-warning-ink', bgColor: 'bg-warning/10', icon: Loader2 },
+  completed: { label: 'status.completed', color: 'text-success-ink', bgColor: 'bg-success/10', icon: CheckCircle },
+  failed: { label: 'status.failed', color: 'text-destructive-ink', bgColor: 'bg-destructive/10', icon: XCircle },
+  timeout: { label: 'status.timeout', color: 'text-warning-ink', bgColor: 'bg-warning/10', icon: AlertTriangle },
+  cancelled: { label: 'status.cancelled', color: NEUTRAL_CHIP_TEXT, bgColor: 'bg-muted', icon: Ban },
 };
 
 /** Terminal execution statuses — the only ones a cancel_state can meaningfully

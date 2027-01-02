@@ -184,6 +184,43 @@
   }
 }
 
+/* The plugin paints tick boxes and radio buttons white too. In the dark theme
+   an empty one has the background of a field, and an edge that is seen: many
+   boxes carry a border class meant for a card (about 1.2:1 here), which only
+   `!important` beats. Ticked and half ticked keep the plugin's fill, as its
+   state rules weigh more. */
+@layer base {
+  html:where(.dark) input:where([type='checkbox'], [type='radio']) {
+    background-color: hsl(var(--background));
+  }
+
+  html:where(.dark) input:where([type='checkbox']:not(:checked, :indeterminate, :focus)),
+  html:where(.dark) input:where([type='radio']:not(:checked, :focus)) {
+    border-color: hsl(var(--muted-foreground) / var(--tick-edge, 1)) !important;
+  }
+
+  html:where(.dark) input:where([type='checkbox'], [type='radio']):focus {
+    --tw-ring-offset-color: hsl(var(--background));
+  }
+
+  /* One that cannot be changed is grey, with a pale edge, in both themes. It
+     looked the same as one that can. Many are locked only while their change is
+     saved: the grey waits, so that a quick answer does not make them blink. */
+  html input:where([type='checkbox'], [type='radio']):disabled {
+    --tick-edge: 0.5;
+    background-color: hsl(var(--muted));
+    border-color: hsl(var(--muted-foreground) / var(--tick-edge));
+    transition: background-color 0s 300ms, border-color 0s 300ms;
+  }
+
+  /* Two states and `html` outweigh the plugin's rule for hover. */
+  html input:where([type='checkbox'], [type='radio']):disabled:checked,
+  html input:where([type='checkbox']):disabled:indeterminate {
+    border-color: transparent;
+    background-color: hsl(var(--muted-foreground));
+  }
+}
+
 @utility skeleton {
   /* Skeleton loading placeholder */
   @apply animate-pulse rounded bg-muted;
@@ -34390,6 +34427,10 @@
   }
 
   .dark {
+    /* The browser draws its own parts dark: calendar buttons, scroll bars, the
+       list of a select. The paper of a document says `light` for itself. */
+    color-scheme: dark;
+
     /* Warm dark surfaces — not pure black */
     --background: 224 28% 7%;
     --foreground: 220 15% 92%;
