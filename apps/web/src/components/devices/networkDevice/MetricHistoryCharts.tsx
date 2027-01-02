@@ -98,7 +98,7 @@ function OidChart({
   );
 
   return (
-    <div data-testid={`network-detail-chart-${entry.baseOid}`} aria-busy={loading || undefined}>
+    <div className="print:break-inside-avoid" data-testid={`network-detail-chart-${entry.baseOid}`} aria-busy={loading || undefined}>
       <ChartWidget
         title={entry.name}
         subtitle={

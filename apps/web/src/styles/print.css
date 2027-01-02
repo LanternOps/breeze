@@ -133,6 +133,18 @@
     border-radius: 0;
   }
 
+  /* A chart keeps the height that it was measured with on the screen, where the one
+     beside it in a row may have made it higher: its card grows with it here, or it
+     runs over its legend and into the next card. A figure on the axis that is longer
+     than its room is not cut at the edge of the drawing. */
+  [data-frame='page'] .recharts-responsive-container,
+  [data-frame='page'] .recharts-responsive-container > div {
+    height: auto !important;
+  }
+  [data-frame='page'] .recharts-responsive-container .recharts-surface {
+    overflow: visible;
+  }
+
   /* A page whose boxes share the height of the window (`data-print="whole"`,
      the tickets): on paper each is as high as what it holds, one below the other. */
   [data-print='whole'],

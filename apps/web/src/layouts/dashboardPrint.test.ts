@@ -89,6 +89,13 @@ describe('the content of a page on paper', () => {
     expect(printed(`<div data-print-alone><div data-document-root>${table}</div></div>`, 'display')).toBe('table-row-group');
   });
 
+  it('the card of a chart is as high as the chart that was drawn, and no figure of its axis is cut', () => {
+    const chart = (box: string, inner: string, drawing: string) => `<div class="recharts-responsive-container" style="height: 100%" ${box}><div style="height: 0px" ${inner}><div class="recharts-wrapper"><svg class="recharts-surface" ${drawing}></svg></div></div></div>`;
+    expect(printed(chart('data-target', '', ''), 'height')).toBe('auto !important');
+    expect(printed(chart('', 'data-target', ''), 'height')).toBe('auto !important');
+    expect(printed(chart('', '', 'data-target'), 'overflow')).toBe('visible');
+  });
+
   it('beside a document that is printed alone nothing is left', () => {
     const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
     expect(printed(page('data-target', ''), 'display')).toBe('none');

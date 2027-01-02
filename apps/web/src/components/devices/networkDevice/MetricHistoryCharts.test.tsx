@@ -86,6 +86,11 @@ describe('MetricHistoryCharts', () => {
     await waitFor(() => expect(fetchWithAuthMock.mock.calls[0][0] as string).toContain('bucket=5m'));
   });
 
+  it('keeps each chart whole on one sheet of paper', async () => {
+    render(<MetricHistoryCharts assetId="a1" collection={fiveOidCollection} timezone="UTC" />);
+    expect(await screen.findByTestId('network-detail-chart-1.3.6.1.2.1.99.0')).toHaveClass('print:break-inside-avoid');
+  });
+
   it('re-requests with the new bucket when the range changes', async () => {
     render(<MetricHistoryCharts assetId="a1" collection={collection} timezone="UTC" />);
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
