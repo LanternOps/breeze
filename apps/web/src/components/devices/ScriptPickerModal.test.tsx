@@ -1,4 +1,4 @@
-import { hashAsks, expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { hashAsks, expectAsks, expectClosesFreely, pageAsks } from '@/lib/__tests__/windowAsks';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1545,7 +1545,6 @@ describe('ScriptPickerModal asks before it closes', () => {
     expect(schedule.onSchedule).toHaveBeenCalledTimes(1);
     again({ busy: true });
     expect(pageAsks()).toBe(false);
-    expectStays(window);
     again({ busy: false, message: 'Try again.' });
     expect(message()).toHaveValue('hello');
     await expectAsks(window);

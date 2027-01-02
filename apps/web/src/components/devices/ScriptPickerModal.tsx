@@ -332,9 +332,9 @@ export default function ScriptPickerModal({
   const runDisabled = Boolean(runBlocked) || scheduling;
   const { requestClose, discardDialog, release } = useDiscardGuard({
     // Not while the host works on Schedule…: it goes to the flow, which takes the values along.
+    // It only reads until then, and Cancel takes the press back.
     dirty: isOpen && view === 'params' && !scheduling
       && Object.keys(paramValues).some((name) => paramValues[name] !== paramDefaults[name]),
-    busy: scheduling,
     onClose,
     // The pages of the devices draw it beside their tabs and lists, where it stays. Elsewhere it goes with its row.
     closesOnHash: () => !/^\/devices(?:\/|$)/.test(window.location.pathname),
