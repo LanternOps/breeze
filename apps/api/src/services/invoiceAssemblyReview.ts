@@ -15,7 +15,7 @@ import { hourBlockHoldWindows } from './contractHourBlockHolds';
 import type { DraftLineSpec } from './invoiceAssembly';
 import { invoiceAccessConditions } from './invoiceListQuery';
 import { toPartnerLocalDate } from './invoiceWorkDate';
-import { InvoiceServiceError, requireOrgAccess, type InvoiceActor, type InvoiceServiceErrorCode } from './invoiceTypes';
+import { InvoiceServiceError, requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 /** The caller of an assembly, with what they may open. An absent right names nothing of that kind. */
 export interface AssemblyActor extends InvoiceActor {
@@ -76,8 +76,7 @@ export async function findDraftsHolding(
 /** 409: the page shows the drafts and asks; the answer comes with `draftsSeen: onDrafts.seen`. */
 export const workOnDraftError = (onDrafts: WorkOnDrafts) => new InvoiceServiceError(
   'This work is on a draft invoice already', 409,
-  // Not in the union of invoiceTypes.ts yet.
-  'WORK_ON_DRAFT' as string as InvoiceServiceErrorCode, { onDrafts },
+  'WORK_ON_DRAFT', { onDrafts },
 );
 
 export interface LeftOutEntry {
