@@ -11,6 +11,7 @@ import type { EscalationPolicy, RoutingRule } from './delivery/deliveryActions';
 import { useDeliveryResource } from './delivery/useDeliveryResource';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { useReadOrgId } from '@/hooks/useReadOrgId';
 import { navigateTo } from '@/lib/navigation';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '@/lib/permissions';
@@ -30,7 +31,8 @@ export default function DeliveryPage() {
   usePageHistory();
   const { currentOrgId } = useOrgStore();
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
-  const suffix = currentOrgId ? `&orgId=${encodeURIComponent(currentOrgId)}` : '';
+  const readOrgId = useReadOrgId();
+  const suffix = readOrgId ? `&orgId=${encodeURIComponent(readOrgId)}` : '';
   const channels = useDeliveryResource<NotificationChannel>(`/alerts/delivery/rails?rail=channels${suffix}`);
   const routing = useDeliveryResource<RoutingRule>(`/alerts/delivery/rails?rail=routing${suffix}`);
   const policies = useDeliveryResource<EscalationPolicy>(`/alerts/delivery/rails?rail=escalation${suffix}`);

@@ -12,7 +12,10 @@ vi.mock('../../stores/auth', async () => {
   };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
+vi.mock('../../stores/orgStore', () => {
+  const state = { currentOrgId: 'org-1' };
+  return { useOrgStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state }) };
+});
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
 const { site } = vi.hoisted(() => ({ site: { limit: 'none' as 'unknown' | 'none' | 'limited' } }));
 vi.mock('@/lib/siteLimit', async (original) => ({ ...await original<typeof import('@/lib/siteLimit')>(), useSiteLimit: () => site.limit }));

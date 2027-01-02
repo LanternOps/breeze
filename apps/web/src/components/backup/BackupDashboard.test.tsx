@@ -94,6 +94,100 @@ describe('BackupDashboard usage history chart', () => {
     });
   });
 
+  describe('beside the overview', () => {
+    const DAYS = { data: { points: [{ timestamp: '2026-12-01', totalBytes: 2048, providers: [{ provider: 'Primary S3', bytes: 2048 }] }] } };
+    const OVERVIEW = { data: { stats: [], recentJobs: [{ id: 'job-1', device: 'edge-01', config: 'Nightly', status: 'completed' }] } };
+    const WILL_APPEAR = 'Usage history will appear after the first few backup runs.';
+    const chart = () => screen.queryByLabelText('Storage usage trend by provider over time');
+    /** The requests of the page that wait, each to be answered by hand. */
+    let waiting: Array<{ url: string; answer: (response: Response) => Promise<void> }>;
+    const askedFor = (url: string) => waiting.filter((entry) => entry.url === url);
+    beforeEach(() => {
+      waiting = [];
+      fetchWithAuthMock.mockImplementation((input) => {
+        const url = String(input);
+        if (url === '/backup/jobs/run-all/preview') return Promise.resolve(makeJsonResponse({ data: { deviceCount: 2, alreadyRunning: 0, offline: 0 } }));
+        if (url === '/backup/jobs/run-all') return Promise.resolve(makeJsonResponse({ data: { created: 2, notStarted: [] } }, true, 201));
+        if (url !== '/backup/dashboard' && url !== '/backup/usage-history?days=14') return Promise.resolve(makeJsonResponse({ data: [] }));
+        return new Promise((resolve) => { waiting.push({ url, answer: (response) => act(async () => { resolve(response); }) }); });
+      });
+    });
+    const overview = (nth = 0) => askedFor('/backup/dashboard')[nth]!;
+    const usage = (nth = 0) => askedFor('/backup/usage-history?days=14')[nth]!;
+
+    it('is asked for together with it, and the overview does not wait for the chart', async () => {
+      render(<BackupDashboard />);
+      expect(waiting.map(({ url }) => url)).toEqual(['/backup/dashboard', '/backup/usage-history?days=14']);
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText('edge-01')).toBeInTheDocument();
+      // Nothing is known of the usage yet, so the page does not say that there is none.
+      expect(screen.queryByText(WILL_APPEAR)).toBeNull();
+      expect(screen.getByText('No provider timeline available yet.')).toBeInTheDocument();
+      await usage().answer(makeJsonResponse(DAYS));
+      expect(chart()).toBeInTheDocument();
+      expect(waiting).toHaveLength(2);
+    });
+
+    it('waits for the overview when it comes first, and says so when there is no usage', async () => {
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse({ data: { points: [] } }));
+      expect(screen.getByText('Loading backup overview...')).toBeInTheDocument();
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText(WILL_APPEAR)).toBeInTheDocument();
+    });
+
+    it('that fails leaves the overview as it is', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse({}, false));
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText('edge-01')).toBeInTheDocument();
+      expect(screen.getByText('Usage history is currently unavailable.')).toBeInTheDocument();
+      expect(screen.queryByText(WILL_APPEAR)).toBeNull();
+    });
+
+    it('does not stand in for an overview that failed, and "Try again" reads both again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await overview().answer(makeJsonResponse({}, false));
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(waiting).toHaveLength(4);
+      // The first answer about the usage comes after the second question: it is not shown.
+      await usage(0).answer(makeJsonResponse(DAYS));
+      await overview(1).answer(makeJsonResponse(OVERVIEW));
+      expect(chart()).toBeNull();
+      await usage(1).answer(makeJsonResponse({ data: { points: [] } }));
+      expect(chart()).toBeNull();
+      expect(screen.getByText(WILL_APPEAR)).toBeInTheDocument();
+    });
+
+    it('that failed says so until the next answer', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      await usage().answer(makeJsonResponse({}, false));
+      const failed = screen.getByText('Usage history is currently unavailable.');
+      // A run of all devices that was confirmed reads the page again.
+      fireEvent.click(screen.getByRole('button', { name: /Run all backups/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
+      await waitFor(() => expect(waiting).toHaveLength(4));
+      expect(failed).toBeInTheDocument();
+      await overview(1).answer(makeJsonResponse(OVERVIEW));
+      await usage(1).answer(makeJsonResponse(DAYS));
+      expect(failed).not.toBeInTheDocument();
+      expect(chart()).toBeInTheDocument();
+    });
+
+    it('of a failed overview is not drawn without it', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse(DAYS));
+      await overview().answer(makeJsonResponse({}, false));
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(chart()).toBeNull();
+    });
+  });
+
   it('renders provider usage timeline from API history payload', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);

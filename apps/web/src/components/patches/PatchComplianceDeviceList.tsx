@@ -9,6 +9,7 @@ import { handleActionError } from '@/lib/runAction';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
+import { useReadOrgId } from '../../hooks/useReadOrgId';
 import { useOrgStore } from '../../stores/orgStore';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
@@ -76,6 +77,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   const { t: tDevices } = useTranslation('devices');
   const stableT = useStableT(t);
   const { organizations, currentOrgId } = useOrgStore();
+  const readOrgId = useReadOrgId();
   // The report needs one organization: the switcher's, or the ring's.
   const canExport = currentOrgId !== null || !!ringId;
   const { permissions, can } = usePermissions();
@@ -168,8 +170,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
     } finally {
       if (seq === summarySeq.current) setSummaryLoading(false);
     }
-    // currentOrgId: fetchWithAuth adds the switcher's organization to the request.
-  }, [ringId, currentOrgId]);
+    // readOrgId: fetchWithAuth adds the switcher's organization to the request.
+  }, [ringId, readOrgId]);
   useEffect(() => {
     void loadSummary();
   }, [loadSummary]);
