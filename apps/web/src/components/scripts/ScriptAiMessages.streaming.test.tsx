@@ -55,6 +55,6 @@ describe('ScriptAiMessages while an answer streams', () => {
     expect(screen.getByText('Changed')).toBeInTheDocument();
     await loadLocale('de-DE');
     await act(async () => { await i18n.changeLanguage('de-DE'); });
-    expect(screen.getByText('Auf den Herausgeber angewendet')).toBeInTheDocument();
+    expect(screen.getByText('Auf den Editor angewendet')).toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import ScriptExecutionModal from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { ActionError } from '../../lib/runAction';
 
 // On /scripts no request carries the organization of the header, so the list holds every organization's groups.
 vi.mock('../../stores/auth', () => ({
@@ -124,8 +125,42 @@ describe('the groups of a run say whose they are', () => {
     groups = [group('k-contoso', 'Kiosks', 'org-b')];
     await open();
     expect(screen.queryByRole('group', { name: 'Acme' })).toBeNull();
-    expect(rows(screen.getByRole('group', { name: 'Other organizations' }))).toEqual(['k-contoso']);
-    expect(screen.getByTestId('group-org-k-contoso')).toHaveTextContent('Contoso');
+    expect(rows(screen.getByRole('group', { name: 'Contoso' }))).toEqual(['k-contoso']);
+    expect(screen.queryByTestId('group-org-k-contoso')).toBeNull();
+  });
+
+  it.each([[null], ['org-a']])('the one organization of all groups is said once above them, not in every row (header: %s)', async (header) => {
+    inHeader(header);
+    groups = [group('k-acme', 'Kiosks', 'org-a'), group('desk', 'Front desk', 'org-a')];
+    await open();
+    expect(rows(screen.getByRole('group', { name: 'Acme' }))).toEqual(['k-acme', 'desk']);
+    expect(within(screen.getByTestId('group-target-picker')).getAllByText('Acme')).toHaveLength(1);
+  });
+
+  it('an organization that is not known is no heading where nothing has to be told apart', async () => {
+    groups = [group('gone', 'Kiosks', 'org-gone')];
+    await open();
+    expect(rows()).toEqual(['gone']);
+    expect(screen.getByTestId('group-target-picker')).not.toHaveTextContent('Unknown organization');
+  });
+
+  it.each([
+    ['all organizations in the header', null, ['k-contoso', 'k-acme', 'desk', 'wide']],
+    ['one organization in the header', 'org-a', ['k-acme', 'desk', 'k-contoso', 'wide']],
+  ])('groups of all organizations stand under a heading of their own, with %s', async (_what, header, order) => {
+    inHeader(header);
+    groups = [group('k-contoso', 'Kiosks', 'org-b'), group('wide', 'Laptops', null), ...TWO_KIOSKS.slice(1)];
+    await open();
+    expect(rows(screen.getByRole('group', { name: 'All organizations' }))).toEqual(['wide']);
+    expect(rows()).toEqual(order);
+  });
+
+  it('a search that leaves no group of all organizations leaves no heading for them', async () => {
+    groups = [...TWO_KIOSKS, group('wide', 'Laptops', null)];
+    await open();
+    fireEvent.change(screen.getByTestId('group-search'), { target: { value: 'kiosks' } });
+    expect(rows()).toEqual(['k-contoso', 'k-acme']);
+    expect(screen.queryByRole('group', { name: 'All organizations' })).toBeNull();
   });
 
   it('the question names the chosen group and its organization, and what is sent stays the same', async () => {
@@ -136,6 +171,17 @@ describe('the groups of a run say whose they are', () => {
     expect(screen.getByRole('button', { name: 'Confirm Execute' })).toHaveAccessibleDescription(expect.stringContaining('Kiosks · Contoso'));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
     expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['k-contoso'] }, {}, 'system');
+  });
+
+  it('a refusal for too many devices tells two groups of the same name apart', async () => {
+    const onExecute = await open();
+    onExecute.mockRejectedValue(new ActionError('x', 400, 'TOO_MANY_TARGETS', {
+      count: 612, perGroupCounts: [{ id: 'k-acme', memberCount: 3 }, { id: 'k-contoso', memberCount: 400 }, { id: 'desk', memberCount: 300 }],
+    }) as never);
+    await ask('k-acme', 'k-contoso', 'desk');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    expect(await screen.findByTestId('script-execute-error'))
+      .toHaveTextContent('Devices per group: Kiosks · Acme (3), Kiosks · Contoso (400), Front desk (300).');
   });
 
   it('names five of them all at once, and from six on the others after one press that leaves the question open', async () => {

@@ -675,15 +675,15 @@
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Editöre başvuru yapılamadı",
-      "applied": "Editöre uygulandı",
+      "applyFailed": "Düzenleyiciye uygulanamadı",
+      "applied": "Düzenleyiciye uygulandı",
       "call": "Araç çağrısı"
     },
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "policyRefused": "Kuruluşunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
       "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
@@ -797,8 +797,8 @@
     "matchCount_other": "{{count}} eşleşme",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
-      "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
-      "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_one": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_other": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
@@ -806,7 +806,7 @@
       "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
       "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
     },
-    "orSeparator": "veya ",
+    "orSeparator": " veya ",
     "progress": {
       "submitting_one": "{{count}} cihaza gönderiliyor...",
       "submitting_other": "{{count}} cihaza gönderiliyor...",
@@ -931,7 +931,7 @@
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
       },
-      "otherOrganizations": "Diğer organizasyonlar",
+      "otherOrganizations": "Diğer kuruluşlar",
       "unknownGroup": "Bilinmeyen cihaz grubu",
       "andMore_one": "ve {{count}} tane daha",
       "andMore_other": "ve {{count}} tane daha",
@@ -1101,7 +1101,7 @@
       "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, ilke veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
-      "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
+      "suppressHint": "Uyarıyı bastır — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
     "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
@@ -1127,9 +1127,9 @@
     },
     "parameterTypes": {
       "string": "Metin",
-      "number": "Numara",
+      "number": "Sayı",
       "boolean": "Boolean",
-      "select": "Seç"
+      "select": "Seçim"
     },
     "severity": {
       "critical": "Kritik",
@@ -1170,7 +1170,7 @@
     "category": "Komut dosyası ayrıntıları",
     "search": "Komut dosyalarında ara",
     "builtIn": "Yerleşik komut dosyaları",
-    "unknownOrganization": "Bilinmeyen organizasyon",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
     "orNever": "{{condition}} veya hiçbir zaman",
     "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
@@ -1516,7 +1516,7 @@
     "loadError": "Bu öneri yüklenemedi.",
     "object": "komut dosyası önerisi",
     "pageName": "Komut dosyası önerisi",
-    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
+    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak kuruluş birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
     "savedScript": "Kitaplığa kaydedildi",

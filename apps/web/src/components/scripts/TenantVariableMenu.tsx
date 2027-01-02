@@ -202,7 +202,8 @@ export function VariableMenu({
             style={style}
           >
             {shown.length === 0 && (
-              <p id={`${menuId}-reason`} className="px-2 py-2 text-xs text-muted-foreground">
+              // Live: the answer can come while the menu is open, and the focus stays on the menu.
+              <p id={`${menuId}-reason`} aria-live="polite" className="px-2 py-2 text-xs text-muted-foreground">
                 {emptyText}
               </p>
             )}
@@ -276,6 +277,8 @@ export interface TenantVariableMenuProps {
    * secret-unavailable copy for secret rows and nothing for the rest.
    */
   disabledReason?: (variable: TenantVariableEntry) => string | undefined;
+  /** Why there is no row, when that is not because no variable exists: still loading, or not read. */
+  emptyText?: string;
   /** Trigger contents. Defaults to the Braces icon + the "Variables" label. */
   trigger?: ReactNode;
   triggerTitle?: string;
@@ -299,6 +302,7 @@ export default function TenantVariableMenu({
   formatDetail = variableToken,
   selectable = variable => !variable.isSecret,
   disabledReason,
+  emptyText,
   trigger,
   triggerTitle,
   triggerClassName,
@@ -324,7 +328,7 @@ export default function TenantVariableMenu({
         },
       ]}
       onSelect={onSelect}
-      emptyText={t('scriptForm.variables.empty')}
+      emptyText={emptyText ?? t('scriptForm.variables.empty')}
       trigger={
         trigger ?? (
           <>

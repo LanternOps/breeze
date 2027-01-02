@@ -669,7 +669,7 @@
       "opening": "Abriendo Breeze AI..."
     },
     "actions": {
-      "stopGenerating": "dejar de generar",
+      "stopGenerating": "Detener la generación",
       "sendMessage": "enviar mensaje"
     }
   },
@@ -764,13 +764,13 @@
     },
     "actions": {
       "selectAllOnline": "Seleccionar todo en línea",
-      "clear": "Borrar ({{count}})",
+      "clear": "Borrar selección ({{count}})",
       "advancedFilters": "Filtros avanzados",
       "executing": "Ejecutando...",
       "started": "¡Iniciado!",
       "queued": "En cola",
       "reviewResult": "Revisar resultado",
-      "confirmExecute": "Confirmar Ejecutar",
+      "confirmExecute": "Confirmar ejecución",
       "execute": "Ejecutar"
     },
     "searchPlaceholder": "Buscar por nombre de host...",
@@ -797,8 +797,8 @@
     "matchCount_other": "{{count}} coincidencias",
     "empty": {
       "noCompatibleDevices": "No se encontraron dispositivos compatibles. Este script requiere {{os}}.",
-      "offlineFiltered_one": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivo compatible está oculto por el filtro de estado — mostrar todos los dispositivos para incluirlo.",
-      "offlineFiltered_other": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivos compatibles están ocultos por el filtro de estado — mostrar todos los dispositivos para incluirlos.",
+      "offlineFiltered_one": "Ningún dispositivo con el estado “{{status}}” coincide. {{count}} dispositivo compatible está oculto por el filtro de estado — mostrar todos los dispositivos para incluirlo.",
+      "offlineFiltered_other": "Ningún dispositivo con el estado “{{status}}” coincide. {{count}} dispositivos compatibles están ocultos por el filtro de estado — mostrar todos los dispositivos para incluirlos.",
       "showAllDevices": "Mostrar todos los dispositivos"
     },
     "leftOut": {
@@ -806,7 +806,7 @@
       "counted_one": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivo más puede ejecutar este script.",
       "counted_other": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivos más pueden ejecutar este script."
     },
-    "orSeparator": "o",
+    "orSeparator": " o ",
     "progress": {
       "submitting_one": "Enviando a {{count}} dispositivo...",
       "submitting_other": "Enviando a {{count}} dispositivos...",
@@ -999,7 +999,7 @@
     },
     "availability": {
       "title": "Disponible para",
-      "description": "Cambie qué organizaciones pueden ver y ejecutar este script. \"Todas mis organizaciones\" significa que abarca a todos los socios.",
+      "description": "Cambie qué organizaciones pueden ver y ejecutar este script. \"Todas mis organizaciones\" lo pone a disposición de todo el socio.",
       "partner": "Todas mis organizaciones",
       "organization": "Una organización específica",
       "selectOrganization": "Seleccione una organización",
@@ -1029,10 +1029,10 @@
       "categoryRequired": "La categoría es obligatoria",
       "osRequired": "Seleccione al menos un sistema operativo",
       "contentRequired": "El contenido del script es obligatorio",
-      "timeoutRequired": "Introduzca un tiempo límite",
-      "timeoutWhole": "El tiempo límite debe ser un número entero",
-      "timeoutMin": "El tiempo límite debe ser de al menos 1 segundo",
-      "timeoutMax": "El tiempo límite no puede superar 1 hora (3600 segundos)",
+      "timeoutRequired": "Introduzca un tiempo de espera",
+      "timeoutWhole": "El tiempo de espera debe ser un número entero",
+      "timeoutMin": "El tiempo de espera debe ser de al menos 1 segundo",
+      "timeoutMax": "El tiempo de espera no puede superar 1 hora (3600 segundos)",
       "exitCodeWhole": "El código de salida debe ser un entero no negativo",
       "exitCodeDuplicate": "Código de salida {{code}} duplicado"
     },
@@ -1098,7 +1098,7 @@
       "string": "Texto",
       "number": "Número",
       "boolean": "Booleano",
-      "select": "Seleccionar"
+      "select": "Selección"
     },
     "severity": {
       "critical": "Crítico",
