@@ -192,6 +192,20 @@ describe('Dialog', () => {
     expect(screen.getByTestId('last')).toHaveFocus();
   });
 
+  it('keeps Tab inside when nothing in it can take the focus', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <button type="button" disabled>Saving</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole('dialog');
+    panel.focus();
+    for (const shiftKey of [false, true]) {
+      expect(fireEvent.keyDown(panel, { key: 'Tab', shiftKey })).toBe(false);
+      expect(panel).toHaveFocus();
+    }
+  });
+
   // jsdom has no layout. That every button can be reached was measured in a browser.
   it('scrolls its layer when it is taller than the window, and stands in the middle otherwise', () => {
     const { rerender } = render(<Dialog open onClose={vi.fn()} title="Example">Body</Dialog>);

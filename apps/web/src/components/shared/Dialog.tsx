@@ -348,7 +348,13 @@ export function Dialog({
       }
       if (e.key === 'Tab' && panelRef.current) {
         const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (nodes.length === 0) return;
+        if (nodes.length === 0) {
+          // Nothing to go to: the focus stays. In a window on top of this one, the key is that window's.
+          if (!panelRef.current.contains(document.activeElement)) return;
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
         const first = nodes[0];
         const last = nodes[nodes.length - 1];
         // Focus can also be on the panel, or on text in it that took focus from a control that went.
