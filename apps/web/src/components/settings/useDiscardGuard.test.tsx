@@ -285,6 +285,17 @@ describe('useDiscardGuard and another hash of the same page', () => {
     vi.restoreAllMocks();
   });
 
+  it('the page is held again as soon as the answered step is over', async () => {
+    render(<Window dirty />);
+    await back();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(window.location.hash).toBe('#list');
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+  });
+
   it('a page that closes the window itself for the step is not asked again', async () => {
     const onClose = vi.fn();
     render(<Window dirty onClose={onClose} />);

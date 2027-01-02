@@ -145,6 +145,8 @@ const overHash: HashWork[] = [];
 const hashOf = (url: string) => url.split('#')[1] ?? '';
 /** The hash whose change was answered, or that code of the page wrote: it passes once. */
 let passing: string | null = null;
+/** The answered step is on its way: `leaving` is good for it alone. */
+let stepping = false;
 /** The address of a step that was taken back at its `popstate`; its `hashchange` is still to come. */
 let takenBack: string | null = null;
 /** A hash that was written plainly: the browser says so at once with a `popstate`, and with the `hashchange` later. */
@@ -175,6 +177,7 @@ function takeBack(from: string, to: string, entry?: HistoryEntry): boolean {
       passing = next;
       // Without a hash on the address that it came to, the router loads the page again: answered as well.
       setLeaving(true);
+      stepping = true;
       history.back();
     });
   }
@@ -192,6 +195,9 @@ function onHashChange(event: HashChangeEvent): boolean {
   takenBack = null;
   const handled = takeBack(event.oldURL, location.href);
   passing = null;
+  // The page stays, unless the router loads it again: then `leaving` is held until that is over.
+  if (stepping && leavingTimer !== undefined) setLeaving(false);
+  stepping = false;
   return handled;
 }
 
@@ -227,6 +233,7 @@ export function guardHashChange(work: HashWork, { below = false } = {}): () => v
     passing = null;
     takenBack = null;
     written = null;
+    stepping = false;
   };
 }
 
