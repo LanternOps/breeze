@@ -11,41 +11,60 @@ const PERSON = ['wheel', 'touchstart', 'keydown', 'pointerdown', 'click'] as con
 type Change = Event & { navigationType?: string; signal?: AbortSignal };
 
 const main = () => document.getElementById(MAIN_ID);
+/** What a page marks with `data-main-place`: the box in it that scrolls in place of `<main>`, or beside it on a phone. */
+const box = () => main()?.querySelector<HTMLElement>('[data-main-place]') ?? null;
+/** Everything whose place is kept, in the order of `Place`. */
+const PARTS = [main, box];
+type Place = number[];
+const placeNow = (): Place => PARTS.map((part) => part()?.scrollTop ?? 0);
 const pageOf = (url: Location) => url.pathname + url.search;
 /** The router's index alone is not enough: an entry made by a plain `#` gets 0 (`seedRouterHistoryState`). */
 const entry = () => `${window.history.state?.index ?? 0} ${pageOf(window.location)}${window.location.hash}`;
 
 /**
- * Scrolls `<main>` down to `top` as soon as the page is long enough, and keeps
- * it there while its rows come. It ends when the person does anything, when
- * another part of the page scrolls `<main>` (a list that goes back to a row, a
- * field with an error: that place wins), and WAIT_MS after `loaded`. A page
- * that is shorter now stays at its end.
+ * Scrolls `<main>` and the marked box down to their `place` as soon as they are
+ * long enough, and keeps them there while the rows come. It ends when the
+ * person does anything, and WAIT_MS after `loaded`; for one of the two also when
+ * another part of the page scrolls it (a list that goes back to a row, a field
+ * with an error: that place wins). A page that is shorter now stays at its end.
  */
-function returnTo(top: number): { end(): void; loaded(): void; running(): boolean } {
+function returnTo(place: Place): { end(): void; loaded(): void; running(): boolean } {
   let until = Infinity;
   let frame = 0;
-  let last = main()?.scrollTop ?? 0;
-  const anchored = main();
+  // A page can draw its box late, or another one in its place: each starts anew.
+  let parts = PARTS.map((find, n) => ({ find, top: place[n] ?? 0, el: null as HTMLElement | null, last: 0 })).filter(({ top }) => top > 0);
   let running = true;
   const end = () => {
     running = false;
     cancelAnimationFrame(frame);
-    if (anchored) anchored.style.overflowAnchor = '';
+    for (const { el } of parts) if (el) el.style.overflowAnchor = '';
     for (const type of PERSON) window.removeEventListener(type, end, true);
   };
   const put = () => {
-    const el = main();
-    if (!el || Date.now() > until) return end();
-    // Less than before at the very end of the page: it only became shorter.
-    const atItsEnd = el.scrollTop < last && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
-    if (Math.abs(el.scrollTop - last) > 1 && !atItsEnd) return end();
-    if (Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
-    last = el.scrollTop;
+    if (!main() || Date.now() > until) return end();
+    parts = parts.filter((part) => {
+      const el = part.find();
+      if (el !== part.el) {
+        if (part.el) part.el.style.overflowAnchor = '';
+        // Else a notice that comes above the list moves the page, as if somebody had scrolled it.
+        if (el) el.style.overflowAnchor = 'none';
+        part.el = el;
+        part.last = el?.scrollTop ?? 0;
+      }
+      if (!el) return true;
+      // Less than before at the very end of the page: it only became shorter.
+      const atItsEnd = el.scrollTop < part.last && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+      if (Math.abs(el.scrollTop - part.last) > 1 && !atItsEnd) {
+        el.style.overflowAnchor = '';
+        return false;
+      }
+      if (Math.abs(el.scrollTop - part.top) > 1) el.scrollTop = part.top;
+      part.last = el.scrollTop;
+      return true;
+    });
+    if (parts.length === 0) return end();
     frame = requestAnimationFrame(put);
   };
-  // Else a notice that comes above the list moves the page, as if somebody had scrolled it.
-  if (anchored) anchored.style.overflowAnchor = 'none';
   for (const type of PERSON) window.addEventListener(type, end, { capture: true, passive: true });
   put();
   return { end, loaded: () => { until = Date.now() + WAIT_MS; }, running: () => running };
@@ -56,7 +75,8 @@ let stopKeeping: (() => void) | null = null;
 /**
  * Back and Forward bring a page back to where it stood; a page opened anew
  * starts at its top. The router does this for the window, but in the frame it
- * is `<main>` that scrolls. A step within a page (its `#`) is the page's own.
+ * is `<main>` that scrolls, or a box that the page marks with `data-main-place`.
+ * A step within a page (its `#`) is the page's own.
  *
  * It goes on once started, also over a page without the frame (the terminal),
  * where the part that started it is gone. What it returns ends it.
@@ -67,7 +87,7 @@ export function keepMainPlace(): () => void {
 }
 
 function start(): () => void {
-  const places = new Map<string, number>();
+  const places = new Map<string, Place>();
   /** The entry and the page on screen. */
   let here = entry();
   let page = pageOf(window.location);
@@ -92,12 +112,11 @@ function start(): () => void {
     change = event as Change;
   };
   const onBeforeSwap = () => {
-    const el = main();
     left = here;
     // Gone again before its rows came: the place is still the one it had.
-    if (el && !back?.running()) {
+    if (main() && !back?.running()) {
       places.delete(here);
-      places.set(here, el.scrollTop);
+      places.set(here, placeNow());
       if (places.size > MAX_PLACES) places.delete(places.keys().next().value!);
     }
     stop();
@@ -107,10 +126,10 @@ function start(): () => void {
     const pageLeft = page;
     change = null;
     learn();
-    const top = places.get(here);
+    const place = places.get(here);
     // Another entry of the same page: the router drew it again for a step of its `#`.
-    if (!traversed || !top || (page === pageLeft && here !== left)) return;
-    back = returnTo(top);
+    if (!traversed || !place?.some(Boolean) || (page === pageLeft && here !== left)) return;
+    back = returnTo(place);
   };
   const onLoad = () => back?.loaded();
 
