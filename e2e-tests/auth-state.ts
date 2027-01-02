@@ -279,11 +279,12 @@ const CSRF_HEADER_NAME = 'x-breeze-csrf';
  */
 export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'request'>, baseURL: string): Promise<boolean> {
   const csrf = (await ctx.cookies()).find((c) => c.name === CSRF_COOKIE_NAME)?.value;
+  // The browser finds `*.localhost` by itself, Node does not (playwright.tunnel-origin.config.ts): no answer.
   const res = await ctx.request.post(new URL('/api/v1/auth/refresh', baseURL).href, {
     headers: { origin: new URL(baseURL).origin, ...(csrf ? { [CSRF_HEADER_NAME]: decodeURIComponent(csrf) } : {}) },
-  });
-  // Any other answer (a rate limit, a server fault) says nothing about the cookie: the test itself meets it.
-  return ![401, 403, 409].includes(res.status());
+  }).catch(() => null);
+  // No answer and any other one (a rate limit, a server fault) say nothing about the cookie: the test itself meets it.
+  return !res || ![401, 403, 409].includes(res.status());
 }
 
 /**

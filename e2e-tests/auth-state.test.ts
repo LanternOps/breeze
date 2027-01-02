@@ -52,6 +52,8 @@ describe('renewSession', () => {
       await expect(renewSession(context(status).ctx, 'http://x.test')).resolves.toBe(false);
     }
     await expect(renewSession(context(503).ctx, 'http://x.test')).resolves.toBe(true);
+    const unreachable = { cookies: async () => [], request: { post: async () => { throw new Error('getaddrinfo ENOTFOUND'); } } };
+    await expect(renewSession(unreachable as never, 'http://app.localhost')).resolves.toBe(true);
   });
 });
 
