@@ -535,6 +535,7 @@ export default function ScriptExecutionModal({
   // One that a later list no longer holds is still sent, so it is not left out.
   const chosenGroups = selectedGroupIds.map((id) => seenGroups.current.get(id)
     ?? { id, name: t('scriptExecutionModal.groups.unknownGroup'), ownerLabel: null });
+  const groupOwners = new Map(chosenGroups.flatMap(({ id, ownerLabel }) => (ownerLabel === null ? [] : [[id, ownerLabel] as const])));
   /** When the runs start. `offline`: on how many devices not at once; null when that is not known. */
   const startsText = (offline: number | null) => {
     if (offline === null) return t('scriptExecutionModal.confirm.offlineUnknown');
@@ -793,7 +794,7 @@ export default function ScriptExecutionModal({
       const refused = err instanceof ActionError && isClearRefusal(err);
       setExecutionState(refused ? 'idle' : 'transport_error');
       // Only an ActionError carries a sentence for a person; anything else is the browser's English.
-      setErrorMessage(describeScriptExecuteError(err instanceof ActionError ? err : null, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
+      setErrorMessage(describeScriptExecuteError(err instanceof ActionError ? err : null, t, groupNames, t('scriptExecutionModal.errors.executionFailed'), groupOwners));
       setShowConfirm(false);
     }
   };

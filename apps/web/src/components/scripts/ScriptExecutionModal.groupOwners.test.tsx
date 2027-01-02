@@ -8,6 +8,7 @@ import ScriptExecutionModal from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { ActionError } from '../../lib/runAction';
 
 // On /scripts no request carries the organization of the header, so the list holds every organization's groups.
 vi.mock('../../stores/auth', () => ({
@@ -136,6 +137,17 @@ describe('the groups of a run say whose they are', () => {
     expect(screen.getByRole('button', { name: 'Confirm Execute' })).toHaveAccessibleDescription(expect.stringContaining('Kiosks · Contoso'));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
     expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['k-contoso'] }, {}, 'system');
+  });
+
+  it('a refusal for too many devices tells two groups of the same name apart', async () => {
+    const onExecute = await open();
+    onExecute.mockRejectedValue(new ActionError('x', 400, 'TOO_MANY_TARGETS', {
+      count: 612, perGroupCounts: [{ id: 'k-acme', memberCount: 3 }, { id: 'k-contoso', memberCount: 400 }, { id: 'desk', memberCount: 300 }],
+    }) as never);
+    await ask('k-acme', 'k-contoso', 'desk');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    expect(await screen.findByTestId('script-execute-error'))
+      .toHaveTextContent('Devices per group: Kiosks · Acme (3), Kiosks · Contoso (400), Front desk (300).');
   });
 
   it('names five of them all at once, and from six on the others after one press that leaves the question open', async () => {
