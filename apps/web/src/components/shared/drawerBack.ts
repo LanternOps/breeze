@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { URL_CHANGE_EVENT, seedRouterHistoryState } from '@/lib/replaceUrl';
+import { URL_CHANGE_EVENT, markHistoryEntry, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
 
 /**
@@ -91,8 +91,7 @@ function settle(written?: string, asEntry = false): void {
     return;
   }
   if (tooMany < 0 && added && added.under.length === open.length) {
-    seedRouterHistoryState();
-    history.replaceState({ ...history.state, [MARK]: added.under }, '');
+    markHistoryEntry({ [MARK]: added.under });
     added = null;
     announce();
   }

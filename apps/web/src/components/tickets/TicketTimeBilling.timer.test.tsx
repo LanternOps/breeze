@@ -10,7 +10,7 @@ const fetchWithAuth = vi.fn();
 const auth = vi.hoisted(() => ({ tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner' }))}.s` }, user: { id: 'me' } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(auth), { getState: () => auth }),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(auth), { getState: () => auth, subscribe: () => () => {} }),
 }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
