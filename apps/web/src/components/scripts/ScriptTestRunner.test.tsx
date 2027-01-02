@@ -1250,6 +1250,18 @@ describe('ScriptTestRunner: choosing among many devices', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('Enter on a row that is not marked chooses it', async () => {
+    const onSubmit = show();
+    openList();
+    const row = await screen.findByRole('radio', { name: new RegExp(SOUTH) });
+    expect(row).not.toBeChecked();
+    expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(false);
+    expect(chosenId()).toBe('d-s');
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+    expect(deviceButton()).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('can be left without a device again', async () => {
     show();
     await pick(NORTH);

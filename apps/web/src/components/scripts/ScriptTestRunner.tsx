@@ -611,7 +611,10 @@ export default function ScriptTestRunner({
             // Enter in a field here would save the script.
             if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
             event.preventDefault();
-            if (event.target.type === 'radio') closeList();
+            if (event.target.type !== 'radio') return;
+            // Enter takes the row it stands on; a click chooses and closes.
+            if (event.target.checked) closeList();
+            else event.target.click();
           }}
         >
           <DeviceOptionPicker
