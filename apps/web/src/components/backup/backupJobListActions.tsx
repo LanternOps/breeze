@@ -8,9 +8,9 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { formatNumber } from '../../lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { bulkResultMessage } from '../shared/list/bulkResultToast';
+import { bulkResultMessage, finishIds, finishTicks } from '../shared/list/bulkResultToast';
 import type { ListToolbarApi } from '../shared/list/ObjectList';
-import type { ObjectAction } from '../shared/list/types';
+import type { ObjectAction, RowTicks } from '../shared/list/types';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -38,8 +38,8 @@ export interface BackupJobActionOptions<Row extends BackupJobActionRow> {
   onStopFailed(id: string): void;
   /** A single-job stop is starting (the row must survive a poll that still reports it running). */
   onBeginStop(id: string): void;
-  /** A stop from the bulk bar was answered: its ticks have done their work. */
-  onBulkStopped(): void;
+  /** Not called any more: the ticks go one by one, through the list's own `ticks`. */
+  onBulkStopped?(): void;
   onViewDetails(id: string): void;
 }
 
@@ -55,23 +55,29 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
   question(list: ShownList): ReactNode;
 } {
   const { t } = useTranslation('backup');
-  const { rows, isShown, onStopped, onStopFailed, onBeginStop, onBulkStopped, onViewDetails } = opts;
-  const [pending, setPending] = useState<{ ids: string[]; bulk: boolean } | null>(null);
+  const { rows, isShown, onStopped, onStopFailed, onBeginStop, onViewDetails } = opts;
+  const [pending, setPending] = useState<{ ids: string[]; ticks?: RowTicks<unknown> } | null>(null);
   const [busy, setBusy] = useState(false);
 
   // One toast for a row Stop and for the bulk bar: how many stopped, then what
   // was not. A stop that was recorded but never reached the agent is a warning
   // line, not a failure: the job is cancelled, the device may still be uploading.
   const showStopResult = useCallback(
-    (result: BulkItemsResult<string, BackupJobBulkCode>) => {
+    (result: BulkItemsResult<string, BackupJobBulkCode>, ticks?: RowTicks<unknown>) => {
       const { type, details } = bulkResultMessage<BackupJobBulkCode>(result, {
         NOT_FOUND: t('backupJobList.bulkCode.notFound'),
         SITE_DENIED: t('backupJobList.bulkCode.siteDenied'),
         NOT_CANCELABLE: t('backupJobList.bulkCode.notCancelable'),
         STOP_SIGNAL_NOT_SENT: t('backupJobList.bulkCode.stopSignalNotSent'),
-      });
+      }, { nameOf: (id) => rows.find((row) => row.id === id)?.deviceName });
       const unsent = result.results.filter((r) => r.outcome === 'succeeded' && r.code === 'STOP_SIGNAL_NOT_SENT').length;
-      const lines = unsent > 0 ? [...details, t('backupJobList.bulkCode.stopSignalNotSentCount', { count: unsent })] : details;
+      // No second try reaches a job that ended, is gone or is at a site this person cannot use.
+      const ticked = finishTicks(result, { final: ['NOT_FOUND', 'SITE_DENIED', 'NOT_CANCELABLE'], finish: finishIds(ticks) });
+      const lines = [
+        ...details,
+        ...(unsent > 0 ? [t('backupJobList.bulkCode.stopSignalNotSentCount', { count: unsent })] : []),
+        ...(ticked ? [ticked] : []),
+      ];
       const message =
         type === 'info'
           ? t('backupJobList.alreadyStopped')
@@ -84,11 +90,11 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
         ...(lines.length > 0 ? { detail: lines.join(' · ') } : {}),
       });
     },
-    [t],
+    [rows, t],
   );
 
   const stopOne = useCallback(
-    async (id: string) => {
+    async (id: string, ticks?: RowTicks<unknown>) => {
       onBeginStop(id);
       try {
         // The cancel route answers HTTP 200 with a `warning` when the job was
@@ -102,19 +108,17 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
         showStopResult({
           batchId: id, total: 1, succeeded: 1, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {},
           results: [{ id, outcome: 'succeeded', ...(answer?.warning ? { code: 'STOP_SIGNAL_NOT_SENT' as const } : {}) }],
-        });
-        return true;
+        }, ticks);
       } catch (err) {
         onStopFailed(id);
         handleActionError(err, t('backupJobList.failedToCancelJob'));
-        return false;
       }
     },
     [onBeginStop, onStopFailed, onStopped, showStopResult, t],
   );
 
   const stopMany = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[], ticks?: RowTicks<unknown>) => {
       try {
         const result = await runAction<BulkItemsResult<string, BackupJobBulkCode>>({
           request: () =>
@@ -124,27 +128,24 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
         });
         // A job that is now cancelled, or already was, no longer shows as running.
         onStopped(result.results.filter((r) => r.outcome === 'succeeded' || r.outcome === 'unchanged').map((r) => r.id));
-        showStopResult(result);
-        return true;
+        showStopResult(result, ticks);
       } catch (err) {
         handleActionError(err, t('backupJobList.failedToCancelJob'));
-        return false;
       }
     },
     [onStopped, showStopResult, t],
   );
 
-  const stop = async ({ ids, bulk }: { ids: string[]; bulk: boolean }) => {
+  const stop = async ({ ids, ticks }: { ids: string[]; ticks?: RowTicks<unknown> }) => {
     setBusy(true);
-    const answered = ids.length === 1 ? await stopOne(ids[0]!) : await stopMany(ids);
-    if (answered && bulk) onBulkStopped();
+    await (ids.length === 1 ? stopOne(ids[0]!, ticks) : stopMany(ids, ticks));
     setBusy(false);
     setPending(null);
   };
 
   const actions = useMemo<ObjectAction<Row, unknown>[]>(
     () => [
-      // The same Stop on a row and on the bar: only the bar's clears the ticks.
+      // The same Stop on a row and on the bar: only the bar hands over `ticks`.
       ...(['row', 'bulk'] as const).map((surface): ObjectAction<Row, unknown> => ({
         id: 'stop',
         label: t('backupJobList.stop'),
@@ -157,13 +158,13 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
         confirm: 'destructive',
         primary: true,
         surfaces: [surface],
-        run: async (targets) => {
+        run: async (targets, _rows, ticks) => {
           if (targets.mode !== 'ids') return;
           // The bar counts only the jobs a stop can reach, but hands over every
           // ticked id: send only those.
           const stoppable = new Set(rows.filter((r) => isStoppable(r.status)).map((r) => r.id));
           const ids = targets.ids.filter((id) => stoppable.has(id));
-          if (ids.length > 0) setPending({ ids, bulk: surface === 'bulk' });
+          if (ids.length > 0) setPending({ ids, ticks });
         },
       })),
       {

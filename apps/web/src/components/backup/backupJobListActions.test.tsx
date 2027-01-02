@@ -195,4 +195,38 @@ describe('BackupJobList on the shared list (#7947 W8b)', () => {
     await waitFor(() => expect(screen.queryByTestId('backup-jobs-bulk')).toBeNull());
     expect((screen.getByTestId('backup-jobs-table-select-q1') as HTMLInputElement).checked).toBe(false);
   });
+
+  it('names the job that was refused, and leaves the ticks of the jobs that were not sent', async () => {
+    mockApi({
+      batchId: 'b4', total: 2, succeeded: 1, unchanged: 0, skipped: 1, failed: 0, skippedReasons: { NOT_CANCELABLE: 1 },
+      results: [{ id: 'q1', outcome: 'succeeded' }, { id: 'r1', outcome: 'skipped', code: 'NOT_CANCELABLE' }],
+    });
+    render(<BackupJobList />);
+    await screen.findByTestId('backup-jobs-table-row-q1');
+    for (const id of ['q1', 'r1', 'c1']) fireEvent.click(screen.getByTestId(`backup-jobs-table-select-${id}`));
+    fireEvent.click(await screen.findByTestId('backup-jobs-bulk-action-stop'));
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', detail: expect.stringContaining('(Device r1)') })));
+    await waitFor(() => expect(screen.getByTestId('backup-jobs-table-select-q1')).not.toBeChecked());
+    // No second try stops a job that has ended.
+    expect(screen.getByTestId('backup-jobs-table-select-r1')).not.toBeChecked();
+    expect(screen.getByTestId('backup-jobs-table-select-c1')).toBeChecked();
+  });
+
+  it('a job that failed to stop stays ticked, and the message says so', async () => {
+    mockApi({
+      batchId: 'b5', total: 2, succeeded: 1, unchanged: 0, skipped: 0, failed: 1, skippedReasons: {},
+      results: [{ id: 'q1', outcome: 'succeeded' }, { id: 'r1', outcome: 'failed' }],
+    });
+    render(<BackupJobList />);
+    await screen.findByTestId('backup-jobs-table-row-q1');
+    for (const id of ['q1', 'r1']) fireEvent.click(screen.getByTestId(`backup-jobs-table-select-${id}`));
+    fireEvent.click(await screen.findByTestId('backup-jobs-bulk-action-stop'));
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: '1 of 2 stopped', detail: '1 could not be changed (Device r1) · The one not done is still selected.',
+    })));
+    expect(screen.getByTestId('backup-jobs-table-select-r1')).toBeChecked();
+    expect(screen.getByTestId('backup-jobs-table-select-q1')).not.toBeChecked();
+  });
 });
