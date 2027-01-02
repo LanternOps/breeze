@@ -63,6 +63,12 @@ const ask = async () => {
   return screen.findByRole('dialog');
 };
 
+it('says it when the script has no category', async () => {
+  script.category = null;
+  await show();
+  expect(screen.getByText('No category')).toBeInTheDocument();
+});
+
 describe('Stopping several runs at once', () => {
   it('ticks only runs that can still be stopped, and says why the others cannot', async () => {
     await show();

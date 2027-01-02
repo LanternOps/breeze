@@ -309,7 +309,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">{t('scriptExecutionsPage.fields.category')}</p>
-              <p className="text-sm font-medium">{script.category}</p>
+              <p className="text-sm font-medium">{script.category || t('scriptForm.noCategory')}</p>
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">{t('scriptExecutionsPage.fields.targetOs')}</p>
