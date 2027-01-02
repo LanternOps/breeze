@@ -2135,6 +2135,7 @@
         "ticketFallback": "chamado",
         "running": "Cronômetro em andamento, {{duration}}",
         "stopTimer": "Parar cronômetro",
+        "alreadyStopped": "Este cronômetro já foi parado.",
         "stoppedElsewhere": "Este cronômetro já foi parado, por isso o texto não foi salvo. Copie-o se precisar dele para a entrada de tempo.",
         "stoppedUnanswered": "O cronômetro parou. Este texto talvez já esteja salvo: verifique primeiro a entrada de tempo e copie o texto se ele não estiver lá.",
         "longTimer": "Entrada de tempo salva. O cronômetro ficou ligado por {{duration}}. Se você parou de trabalhar antes, corrija o fim.",

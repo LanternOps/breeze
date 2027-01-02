@@ -2135,6 +2135,7 @@
         "ticketFallback": "ticket",
         "running": "Timer running, {{duration}}",
         "stopTimer": "Stop timer",
+        "alreadyStopped": "This timer has already been stopped.",
         "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
         "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
         "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",

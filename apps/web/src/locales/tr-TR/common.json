@@ -2135,6 +2135,7 @@
         "ticketFallback": "bilet",
         "running": "Zamanlayıcı çalışıyor, {{duration}}",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "alreadyStopped": "Bu zamanlayıcı zaten durdurulmuş.",
         "stoppedElsewhere": "Bu zamanlayıcı zaten durdurulmuş, bu yüzden metin kaydedilmedi. Zaman girişi için gerekiyorsa kopyalayın.",
         "stoppedUnanswered": "Zamanlayıcı durdu. Bu metin zaten kaydedilmiş olabilir: önce zaman girişini kontrol edin, metin orada yoksa kopyalayın.",
         "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",

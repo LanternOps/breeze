@@ -2135,6 +2135,7 @@
         "ticketFallback": "Ticket",
         "running": "Timer läuft, {{duration}}",
         "stopTimer": "Stoppen Sie den Timer",
+        "alreadyStopped": "Dieser Timer wurde bereits gestoppt.",
         "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
         "stoppedUnanswered": "Der Timer ist gestoppt. Dieser Text ist möglicherweise schon gespeichert: Prüfen Sie zuerst den Zeiteintrag und kopieren Sie den Text, falls er dort fehlt.",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
