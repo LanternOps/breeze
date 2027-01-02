@@ -44,7 +44,8 @@ const TAB_ICONS: Record<SimpleTab, ReactNode> = {
 /**
  * Whether AI for Office is on. Every route of the admin group answers the same
  * 404 while it is off, before it looks at permissions, so one read speaks for
- * all tabs. Any other failure is not an "off": the open tab says what is wrong.
+ * all tabs: the add-in files, which ask no database. Any other failure is not
+ * an "off": the open tab says what is wrong.
  */
 async function readSwitch(url: string, signal: AbortSignal): Promise<"on" | "partnerOff" | "serverOff"> {
   const res = await fetchWithAuth(url, { signal });
@@ -129,7 +130,7 @@ export default function AiForOfficePage() {
       canReadTemplates ||
       (permissions === undefined && state.tab === "templates"),
   );
-  const officeSwitch = useRead("/client-ai/admin/orgs", readSwitch);
+  const officeSwitch = useRead("/client-ai/admin/addin-manifests", readSwitch);
   const off = officeSwitch.data === "partnerOff" || officeSwitch.data === "serverOff";
   // No tab asks for its rows before it is known that the server answers them.
   const ready = addressRead && !officeSwitch.loading && !off;
