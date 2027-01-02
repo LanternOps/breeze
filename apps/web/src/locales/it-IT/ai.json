@@ -1079,6 +1079,8 @@
       "loading": "Ricerca in corso…",
       "empty": "Nessun risultato.",
       "loadFailed": "Impossibile caricare questo elenco.",
+      "limitSearch": "Ne sono elencati fino a {{limit}}. Cerca per trovarne altri.",
+      "limitNewest": "Ricerca eseguita nei {{limit}} più recenti.",
       "alreadyLinked": "Già collegato",
       "close": "Chiudi"
     },

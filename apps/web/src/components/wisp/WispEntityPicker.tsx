@@ -8,6 +8,7 @@ import { ActionError } from '@/lib/runAction';
 import { hasPermission } from '@/lib/permissions';
 import { addWispLink } from '@/lib/wispLinksApi';
 import { fetchWithAuth, useAuthStore, type Permission } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import { filterRows, linkKey, WISP_ENTITY_SOURCES, type PickerRow } from './wispEntitySources';
 
 export type WispEntityPickerProps = {
@@ -21,6 +22,8 @@ export type WispEntityPickerProps = {
 };
 
 const SEARCH_DEBOUNCE_MS = 250;
+/** The longest search that every list route takes. */
+const SEARCH_MAX = 100;
 const KIND_TEST_ID = 'wisp-picker-kind-';
 
 /**
@@ -48,11 +51,15 @@ type ListState = { status: 'loading' } | { status: 'failed' } | { status: 'ready
 export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, onLinked }: WispEntityPickerProps) {
   const { t } = useTranslation('ai');
   const titleId = useId();
+  const limitId = useId();
   const partnerLevelAllowed = useAuthStore((s) => canPickPartnerLevel(s.user));
   const kinds = useMemo(
     () => WISP_ENTITY_KINDS.filter((k) => partnerLevelAllowed || !PARTNER_LEVEL_ENTITY_KINDS.has(k)),
     [partnerLevelAllowed],
   );
+  // Rows of several organizations: while the header shows one, all are of that one.
+  const organizations = useOrgStore((s) => s.organizations);
+  const namesOrganization = useOrgStore((s) => !s.currentOrgId && s.organizations.length > 1);
   const [selectedKind, setKind] = useState<WispEntityKind>('ticket');
   // A tab that disappears while selected (access dropped mid-dialog) falls back to Tickets.
   // The selection is reset too, so access coming back does not silently flip the picker back to Users.
@@ -129,6 +136,10 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
   };
 
   const shown = list.status === 'ready' ? (source.serverSearch ? list.rows : filterRows(list.rows, search)) : [];
+  // Judged by what came, not by what the filter left of it.
+  const isCut = list.status === 'ready' && source.limit !== null && list.rows.length >= source.limit;
+  const orgNameOf = (row: PickerRow) =>
+    namesOrganization && row.kind !== 'organization' ? organizations.find((org) => org.id === row.orgId)?.name : undefined;
 
   return (
     <Dialog open={open} onClose={onClose} title={t('wisp.picker.title')} labelledBy={titleId} maxWidth="2xl" className="flex max-h-[85vh] flex-col p-5">
@@ -141,6 +152,8 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
           className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           placeholder={t('wisp.picker.searchPlaceholder')}
           aria-label={t('wisp.picker.searchPlaceholder')}
+          aria-describedby={isCut ? limitId : undefined}
+          maxLength={SEARCH_MAX}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -171,6 +184,7 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
             <ul className="divide-y">
               {shown.map((row) => {
                 const linked = linkedKeys.has(linkKey(row.kind, row.id));
+                const orgName = orgNameOf(row);
                 return (
                   <li key={row.id}>
                     <button
@@ -180,7 +194,10 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
                       disabled={linked || linking}
                       onClick={() => void select(row)}
                     >
-                      <span className="min-w-0 truncate">{row.label}</span>
+                      <span className="min-w-0">
+                        <span className="block wrap-anywhere">{row.label}</span>
+                        {orgName && <span className="block text-xs text-muted-foreground wrap-anywhere">{orgName}</span>}
+                      </span>
                       <span className="shrink-0 text-xs text-muted-foreground">
                         {linked ? t('wisp.picker.alreadyLinked') : row.status}
                       </span>
@@ -191,6 +208,12 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
             </ul>
           )}
         </div>
+
+        {isCut && (
+          <p id={limitId} data-testid="wisp-picker-limit" className="text-xs text-muted-foreground">
+            {t(/* i18n-dynamic */ source.serverSearch ? 'wisp.picker.limitSearch' : 'wisp.picker.limitNewest', { limit: source.limit })}
+          </p>
+        )}
 
         <div className="flex justify-end">
           <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={onClose} data-testid="wisp-picker-close">

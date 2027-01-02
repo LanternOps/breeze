@@ -115,11 +115,21 @@ describe('listUrl', () => {
     expect(WISP_ENTITY_SOURCES.device.listUrl('   ')).toBe('/devices?limit=25');
   });
 
-  it('never sends search for client-filtered kinds', () => {
-    expect(WISP_ENTITY_SOURCES.quote.listUrl('laptop')).toBe('/quotes?limit=50');
+  // A list filtered here knows only its first rows, so every kind whose route searches is asked.
+  it('leaves only the kinds to the filter here whose route takes no search', () => {
+    expect(WISP_ENTITY_SOURCES.quote.listUrl('laptop')).toBe('/quotes?limit=50&search=laptop');
+    expect(WISP_ENTITY_SOURCES.site.listUrl('depot')).toBe('/orgs/sites?limit=50&search=depot');
+    expect(WISP_ENTITY_SOURCES.run.listUrl('patch')).toBe('/ai/agents/runs?limit=50');
     expect(WISP_ENTITY_SOURCES.user.listUrl('ada')).toBe('/users');
-    const serverSide = WISP_ENTITY_KINDS.filter((k) => WISP_ENTITY_SOURCES[k].serverSearch);
-    expect(serverSide).toEqual(['ticket', 'device', 'organization']);
+    const filteredHere = WISP_ENTITY_KINDS.filter((k) => !WISP_ENTITY_SOURCES[k].serverSearch);
+    expect(filteredHere).toEqual(['run', 'task', 'user']);
+  });
+
+  it('knows how many rows each list holds at most', () => {
+    for (const kind of WISP_ENTITY_KINDS) {
+      const { limit, listUrl } = WISP_ENTITY_SOURCES[kind];
+      expect(limit === null ? '' : `limit=${limit}`, kind).toBe(listUrl('').split('?')[1] ?? '');
+    }
   });
 });
 
