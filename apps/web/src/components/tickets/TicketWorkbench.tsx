@@ -440,6 +440,13 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // of silently reverting.
   // Not while the form is being saved: its answer says how that ended.
   const savingStatusRef = useRef(new Set<string>());
+  // The same for what is drawn; the ref is what a second press meets before the next render.
+  const [savingStatus, setSavingStatus] = useState<ReadonlySet<string>>(savingStatusRef.current);
+  const markSaving = useCallback((id: string, saving: boolean) => {
+    if (saving) savingStatusRef.current.add(id);
+    else savingStatusRef.current.delete(id);
+    setSavingStatus(new Set(savingStatusRef.current));
+  }, []);
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
@@ -812,11 +819,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // resolve failure — `mutate` swallows that down to a bare boolean.
   const submitResolve = useCallback(async () => {
     const note = resolutionNote.getState().trim();
-    if (!note) return;
+    if (!note || savingStatusRef.current.has(ticketId)) return;
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: 'resolved' as const };
     const body = { ...target, resolutionNote: note, ...(resolveDraftId ? { aiDraftId: resolveDraftId } : {}) };
-    const saving = savingStatusRef.current;
-    saving.add(ticketId);
+    markSaving(ticketId, true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/status`, { method: 'POST', body: JSON.stringify(body) }),
@@ -842,7 +848,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       }
       return; // keep the form open and the typed note intact on failure
     } finally {
-      saving.delete(ticketId);
+      markSaving(ticketId, false);
     }
     // The patch must carry the resolved status's own name/colour: the host's
     // "now under Closed" banner reads `statusName`, and omitting it left the
@@ -863,22 +869,21 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     resolutionNote.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
-  }, [afterMutation, config, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, t, ticketId]);
+  }, [afterMutation, config, markSaving, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, t, ticketId]);
 
   const submitPending = useCallback(async () => {
-    if (!pendingOpen) return;
+    if (!pendingOpen || savingStatusRef.current.has(ticketId)) return;
     const reason = pendingReason.getState().trim();
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: pendingOpen };
-    const saving = savingStatusRef.current;
-    saving.add(ticketId);
+    markSaving(ticketId, true);
     const ok = await mutate('/status', { ...target, ...(reason ? { pendingReason: reason } : {}) }, t('ticketWorkbench.toast.statusUpdated'), t('ticketWorkbench.toast.statusUpdateFailed'), { status: pendingOpen, pendingReason: reason || null })
-      .finally(() => saving.delete(ticketId));
+      .finally(() => markSaving(ticketId, false));
     if (!ok) return; // keep the form open and the typed reason intact on failure
     if (currentTicketIdRef.current !== ticketId) return; // the form on screen is the next ticket's
     setPendingOpen(null);
     pendingReason.setState('');
     setPendingStatusId(null);
-  }, [mutate, pendingOpen, pendingReason, pendingStatusId, t, ticketId]);
+  }, [markSaving, mutate, pendingOpen, pendingReason, pendingStatusId, t, ticketId]);
 
   /**
    * W08 #3902 — one file per call. The body is FormData, so fetchWithAuth
@@ -1120,6 +1125,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               open: resolveOpen,
               note: resolutionNote,
               noteRef: resolveNoteRef,
+              saving: savingStatus.has(ticketId),
               onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
               onShowAlert: showAlert,
@@ -1127,6 +1133,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             pending={{
               open: pendingOpen,
               reason: pendingReason,
+              saving: savingStatus.has(ticketId),
               onCancel: () => { setPendingOpen(null); pendingReason.setState(''); setPendingStatusId(null); },
               onSubmit: () => void submitPending(),
             }}

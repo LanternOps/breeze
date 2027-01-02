@@ -23,6 +23,8 @@ export interface ResolveFormState {
   open: boolean;
   note: StoreApi<string>;
   noteRef: RefObject<HTMLTextAreaElement | null>;
+  /** The change is on its way: the button says so and takes no second press. */
+  saving?: boolean;
   onCancel: () => void;
   onSubmit: () => void;
   /** Shows a linked alert where it can be worked on, beside or behind the form. */
@@ -32,6 +34,7 @@ export interface ResolveFormState {
 export interface PendingFormState {
   open: 'pending' | 'on_hold' | null;
   reason: StoreApi<string>;
+  saving?: boolean;
   onCancel: () => void;
   onSubmit: () => void;
 }
@@ -69,7 +72,7 @@ const OPEN_WORK_ID = 'resolve-open-work';
 /** In these an alert still waits for somebody; a suppressed one was silenced on purpose. */
 const OPEN_ALERT = new Set(['active', 'acknowledged']);
 
-function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
+function ResolveForm({ ticket, note, noteRef, saving, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const value = useStore(note);
@@ -128,18 +131,20 @@ function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }:
           type="button"
           onClick={onSubmit}
           disabled={!value.trim()}
+          // Not `disabled`, which would drop the focus of whoever pressed it.
+          aria-disabled={saving || undefined}
           // The ink as the fill: on `bg-success` no label reaches 4.5:1 in the light mode.
-          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50"
+          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-workbench-resolve-submit"
         >
-          {t('ticketWorkbench.resolve.submit')}
+          {saving ? t('common:states.saving') : t('ticketWorkbench.resolve.submit')}
         </button>
       </div>
     </div>
   );
 }
 
-function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
+function PendingForm({ open, reason, saving, onCancel, onSubmit }: PendingFormState) {
   const { t } = useTranslation('tickets');
   const value = useStore(reason);
   return (
@@ -159,10 +164,11 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          aria-disabled={saving || undefined}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-workbench-pending-submit"
         >
-          {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
+          {saving ? t('common:states.saving') : open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
         </button>
       </div>
     </div>
