@@ -217,4 +217,12 @@ describe('SiteDetailsTab', () => {
     renderTab({ isPartnerScope: false });
     expect(screen.queryByTestId('site-detail-all-contacts-link')).toBeNull();
   });
+
+  // A fieldset is as wide as its widest word unless it is told otherwise.
+  it('a long time zone does not make the cards wider than the page', () => {
+    renderTab();
+    const field = screen.getByTestId('site-detail-timezone-trigger');
+    expect(field.closest('fieldset')).toHaveClass('min-w-0');
+    expect(field.closest('.grid')).toHaveClass('grid-cols-1');
+  });
 });
