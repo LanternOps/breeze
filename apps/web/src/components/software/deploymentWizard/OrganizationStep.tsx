@@ -1,9 +1,10 @@
-import { useId, useState, type SyntheticEvent } from "react";
+import { useState, type SyntheticEvent } from "react";
 import { Building2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { applyOrgSwitch, consumeSwitchToast } from "../../../lib/orgSwitch";
 import { replaceUrl } from "../../../lib/replaceUrl";
 import { useOrgStore } from "../../../stores/orgStore";
+import { OrgChoice } from "../../shared/OrgChoice";
 
 /**
  * Asked before the wizard's first step: a deployment goes to one organization
@@ -18,7 +19,6 @@ export default function OrganizationStep({ devicesChosen = false, ownedPackage, 
   onChosen?: () => void;
 }) {
   const { t } = useTranslation(["policies", "common", "scripts"]);
-  const selectId = useId();
   const allOrganizations = useOrgStore((s) => s.organizations);
   const organizations = ownedPackage
     ? allOrganizations.filter((org) => org.id === ownedPackage.orgId)
@@ -64,17 +64,14 @@ export default function OrganizationStep({ devicesChosen = false, ownedPackage, 
       {organizations.length > 0 && (
         <form onSubmit={goOn} className="mt-5 flex w-full max-w-md flex-col gap-3 text-left sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1">
-            <label htmlFor={selectId} className="block text-sm font-medium">{t("common:labels.organization")}</label>
-            <select
-              id={selectId}
+            <OrgChoice
+              testId="deployment-needs-org-select"
+              label={t("common:labels.organization")}
+              options={organizations}
               value={orgId}
-              onChange={(event) => setOrgId(event.target.value)}
-              data-testid="deployment-needs-org-select"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="" disabled>{t("scripts:scriptsPage.library.chooseOrg")}</option>
-              {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-            </select>
+              onChange={setOrgId}
+              unchosen={t("scripts:scriptsPage.library.chooseOrg")}
+            />
           </div>
           <button
             type="submit"
