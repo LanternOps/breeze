@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ScimProvisioningPanel } from './ScimProvisioningPanel';
 import type { PortalScimStatusView, PortalScimTokenView } from './types';
@@ -288,4 +289,11 @@ describe('the focus after a window of the panel', () => {
     expect(screen.queryByTestId('portal-scim-secret')).toBeNull();
     expect(proven ? screen.getByTestId('portal-scim-create') : screen.getByRole('heading', { level: 3 })).toHaveFocus();
   });
+});
+
+it('writes when a token was last used in the language of the person', async () => {
+  formatsIn('de-DE');
+  mockStatus(view({ tokens: [token({ lastUsedAt: '2026-11-15T10:00:00.000Z' })] }));
+  render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+  expect(await screen.findByTestId('portal-scim-token-row')).toHaveTextContent(/15\.11\.2026, \d/);
 });

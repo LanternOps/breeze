@@ -4,6 +4,7 @@ import { AlertTriangle, History, Lock, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 /**
@@ -262,7 +263,7 @@ export default function DeprecationsTab() {
                   <li key={v.version} className="px-4 py-2 flex justify-between gap-4">
                     <span className="font-mono">{v.version}</span>
                     <span className="text-muted-foreground">
-                      {t('systemDeprecations.history.firstSeen', { date: new Date(v.firstSeenAt).toLocaleString() })}
+                      {t('systemDeprecations.history.firstSeen', { date: formatDateTime(v.firstSeenAt) })}
                     </span>
                   </li>
                 ))}

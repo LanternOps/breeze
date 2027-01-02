@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -178,4 +179,11 @@ describe('DeprecationsTab', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Deprecations' })).toBeTruthy();
   });
+});
+
+it('writes when a version was first seen in the language of the person', async () => {
+  formatsIn('de-DE');
+  fetchWithAuth.mockResolvedValue(jsonRes({ data: report() }));
+  render(<DeprecationsTab />);
+  expect(await screen.findByTestId('deprecations-version-history')).toHaveTextContent(/2[23]\.9\.2026, \d/);
 });

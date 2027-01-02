@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Drawer } from '@/components/shared/Drawer';
 import { showToast } from '@/components/shared/Toast';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { useAuthStore } from '@/stores/auth';
 import {
@@ -11,7 +12,6 @@ import {
 import { VerifyCallerModal } from './VerifyCallerModal';
 
 const REASON_MIN = 20;
-const fmt = (iso: string) => new Date(iso).toLocaleString();
 
 /** runAction already toasted ActionErrors (and 401 redirects); only the unexpected need one. */
 function reportUnexpected(err: unknown, fallback: string) {
@@ -89,7 +89,7 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
                         </span>
                         <span className="shrink-0 text-right text-xs text-muted-foreground">
                           <span className="block">{t('tier', { tier: r.tier })}</span>
-                          <span className="block">{fmt(r.createdAt)}</span>
+                          <span className="block">{formatDateTime(r.createdAt)}</span>
                         </span>
                       </li>
                     ))}
@@ -146,7 +146,7 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
                           <span className="block font-medium">{d.valueRedacted}</span>
                           <span className={`block text-xs ${d.established ? 'text-success' : 'text-warning'}`}>
                             {d.established ? t('drawer.established') : t('drawer.notEstablished')}
-                            {d.attestedAt ? ` · ${t('drawer.attested', { time: fmt(d.attestedAt) })}` : ''}
+                            {d.attestedAt ? ` · ${t('drawer.attested', { time: formatDateTime(d.attestedAt) })}` : ''}
                           </span>
                         </span>
                         {!d.attestedAt && (
@@ -177,7 +177,7 @@ function FenceBanner({ until, busy, onSubmit }: { until: string; busy: boolean; 
   const [reason, setReason] = useState('');
   return (
     <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-      <p className="text-destructive">{t('drawer.fenced', { time: fmt(until) })}</p>
+      <p className="text-destructive">{t('drawer.fenced', { time: formatDateTime(until) })}</p>
       {!open
         ? <button type="button" data-testid="cv-fence-open" className="text-xs underline" onClick={() => setOpen(true)}>{t('drawer.fenceOverride')}</button>
         : (

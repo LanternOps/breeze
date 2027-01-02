@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -274,7 +275,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
                 <p className="truncate font-medium">{tk.label} <span className="font-mono text-xs text-muted-foreground">…{tk.hint}</span></p>
                 <p className="text-xs text-muted-foreground">
                   {tk.lastUsedAt
-                    ? t('portalScim.lastUsed', { date: new Date(tk.lastUsedAt).toLocaleString() })
+                    ? t('portalScim.lastUsed', { date: formatDateTime(tk.lastUsedAt) })
                     : t('portalScim.neverUsed')}
                   {!tk.usable && (
                     <span data-testid="portal-scim-token-unusable" className="ml-2 text-destructive">{t('portalScim.notWorking')}</span>

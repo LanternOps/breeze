@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import * as api from '@/lib/api/callerVerification';
 import { useAuthStore } from '@/stores/auth';
 import { ActionError } from '@/lib/runAction';
@@ -134,4 +135,14 @@ it('shows a load failure with retry', async () => {
   open();
   fireEvent.click(await screen.findByText('Try again'));
   await waitFor(() => expect(api.contactHistory).toHaveBeenCalledTimes(2));
+});
+
+it('writes its times in the language of the person', async () => {
+  formatsIn('de-DE');
+  vi.mocked(api.contactHistory).mockResolvedValue({ ...history, rows: [{ ...row, createdAt: '2026-09-02T12:00:00Z' }], fencedUntil: '2099-09-20T12:00:00Z',
+    destinations: [{ ...destination, attestedAt: '2026-09-04T12:00:00Z' }] });
+  open();
+  expect(await screen.findByTestId('cv-history')).toHaveTextContent(/2\.9\.2026, \d/);
+  expect(document.body).toHaveTextContent(/4\.9\.2026, \d/);
+  expect(document.body).toHaveTextContent(/20\.9\.2099, \d/);
 });
