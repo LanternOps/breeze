@@ -8,7 +8,7 @@ let list: WholeList<string>;
 const answers: Array<(rows: string[]) => void> = [];
 const load = vi.fn(() => new Promise<string[]>((resolve) => { answers.push(resolve); }));
 function Names({ of = 'all' }: { of?: string }) {
-  list = useWholeList<string>(of, load, 'names');
+  list = useWholeList<string>(of, load);
   return <p data-testid="names">{list.source.rows.join(' ') || (list.source.loading ? 'loading' : 'none')}</p>;
 }
 const names = () => screen.getByTestId('names').textContent;

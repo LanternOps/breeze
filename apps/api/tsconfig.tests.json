@@ -1,8 +1,8 @@
 {
   // The api type check. This is the one command, here and in CI:
-  //   tsc -b apps/api/tsconfig.tests.json
-  // Only with -b: `tsc -p` on this file checks nothing and passes. Build mode checks the projects below one after
-  // another and frees the memory of each before the next:
+  //   pnpm --filter @breeze/api typecheck
+  // Only in build mode: `tsc -p` on this file checks nothing and passes. The script checks the projects below one
+  // at a time (--builders 1), because several at once need about three times the memory:
   //   src            runtime code; emits .d.ts, so it is checked once (#6270)
   //   tests.support  test helpers and fixtures; emits .d.ts for the same reason
   //   the others     the *.test.ts files, in parts

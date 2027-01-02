@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ granted: new Set<string>() }));
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.granted.has(`${r}:${a}`) }),
   hasPermission: (_p: unknown, r: string, a: string) => h.granted.has(`${r}:${a}`),

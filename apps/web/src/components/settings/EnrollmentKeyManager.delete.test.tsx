@@ -11,6 +11,11 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(AUTH), { getState: () => AUTH }),
 }));
+// The phone cards draw every row a second time; here the table is enough.
+vi.mock('../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/orgStore', () => {
@@ -21,7 +26,7 @@ vi.mock('../../stores/orgStore', () => {
     organizations: [],
     isLoading: false,
   };
-  const useOrgStore = Object.assign(() => state, { getState: () => state });
+  const useOrgStore = Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state) : state), { getState: () => state });
   return { useOrgStore };
 });
 
@@ -67,7 +72,8 @@ const listFetches = () =>
 async function openDeleteModal() {
   render(<EnrollmentKeyManager />);
   await screen.findByText('Prod key');
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Prod key' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
   return screen.findByRole('button', { name: 'Delete Key' });
 }
 
