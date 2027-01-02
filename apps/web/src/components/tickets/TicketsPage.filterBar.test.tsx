@@ -826,7 +826,7 @@ describe('what could not be read', () => {
     const { rerender } = open('/tickets#queue=archived');
     const box = screen.getByTestId('tickets-search-input');
     fireEvent.change(box, { target: { value: 'vpn' } });
-    auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+    auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'manage' }];
     rerender(<TicketsPage />);
     expect(screen.getByTestId('tickets-search-input')).toBe(box);
     expect(box).toHaveValue('vpn');
