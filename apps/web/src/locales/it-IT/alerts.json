@@ -570,6 +570,7 @@
     "loading": "Caricamento delle impostazioni di consegna…",
     "loadFailed": "Impossibile caricare le impostazioni di consegna.",
     "refreshFailed": "Impossibile rileggere le impostazioni di consegna. I dati visualizzati potrebbero non essere aggiornati.",
+    "permissionMissing": "Puoi leggere questo contenuto, ma non modificarlo. Per modificare la consegna degli avvisi serve l’autorizzazione di scrittura degli avvisi (alerts:write).",
     "discardTitle": "Eliminare le modifiche a questo canale?",
     "discardMessage": "I dati inseriti non sono stati salvati.",
     "discardConfirm": "Elimina modifiche",

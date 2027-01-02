@@ -15,6 +15,7 @@ import { navigateTo } from '@/lib/navigation';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '@/lib/permissions';
 import { useSiteLimit } from '@/lib/siteLimit';
+import { ReadOnlyNote } from '../settings/PermissionFieldset';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -43,8 +44,10 @@ export default function DeliveryPage() {
   // Channels, escalation policies and the last rule hold for the whole organization; a rule can hold for some sites.
   const siteLimit = useSiteLimit();
   const siteLimited = siteLimit === 'limited';
-  const mayWrite = usePermissions().can('alerts', 'write');
-  const props = { siteLimited, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
+  const { permissions, can } = usePermissions();
+  const mayWrite = can('alerts', 'write');
+  const mayWriteUnknown = permissions === undefined;
+  const props = { siteLimited, mayWrite, mayWriteUnknown, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
   const sectionTitle = {
     channels: t('deliveryPage.sections.channels'),
     routing: t('deliveryPage.sections.routing'),
@@ -68,6 +71,7 @@ export default function DeliveryPage() {
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
     {siteLimited && mayWrite && <SiteLimitNotice about="alertDelivery" />}
+    <ReadOnlyNote allowed={mayWrite || mayWriteUnknown} className="" />
     {outdated.length > 0 && <ReadFailed variant="warning" message={t('deliveryPage.refreshFailed')} testId="delivery-refresh-failed" retryTestId="delivery-refresh-retry"
       onRetry={() => Promise.all(outdated.map(resource => resource.reload()))} />}
     <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">

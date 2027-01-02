@@ -570,6 +570,7 @@
     "loading": "Chargement des réglages de livraison…",
     "loadFailed": "Impossible de charger les réglages de livraison.",
     "refreshFailed": "Impossible de relire les paramètres de livraison. L’affichage n’est peut-être plus à jour.",
+    "permissionMissing": "Vous pouvez lire ceci, mais pas le modifier. Pour modifier la livraison des alertes, il faut l’autorisation d’écriture des alertes (alerts:write).",
     "discardTitle": "Abandonner vos modifications de ce canal ?",
     "discardMessage": "Ce que vous avez saisi n’est pas enregistré.",
     "discardConfirm": "Abandonner les modifications",

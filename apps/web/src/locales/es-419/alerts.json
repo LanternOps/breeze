@@ -570,6 +570,7 @@
     "loading": "Cargando ajustes de entrega…",
     "loadFailed": "No se pudieron cargar los ajustes de entrega.",
     "refreshFailed": "No se pudo volver a leer la configuración de entrega. Es posible que lo que ves esté desactualizado.",
+    "permissionMissing": "Puede leer esto, pero no modificarlo. Para modificar la entrega de alertas se necesita el permiso para escribir alertas (alerts:write).",
     "discardTitle": "¿Descartar los cambios de este canal?",
     "discardMessage": "Lo que ingresaste no se guardó.",
     "discardConfirm": "Descartar cambios",
