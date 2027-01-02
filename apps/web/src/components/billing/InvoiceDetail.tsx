@@ -16,6 +16,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { focusLost } from '../shared/overlayFocus';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
@@ -213,6 +214,17 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Save PATCHes /invoices/:id/due-date.
   const [dueDateEditing, setDueDateEditing] = useState(false);
   const [dueDateDraft, setDueDateDraft] = useState(invoice.dueDate ?? '');
+  // The control that was pressed goes away, or is switched off while the date is saved: where the focus goes on.
+  const dueDateFocus = useRef<'field' | 'button' | null>(null);
+  const dueDateFieldRef = useRef<HTMLInputElement>(null);
+  const dueDateButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (busy || !dueDateFocus.current) return;
+    const target = dueDateFocus.current === 'field' ? dueDateFieldRef.current : dueDateButtonRef.current;
+    dueDateFocus.current = null;
+    // Not when the person went on elsewhere meanwhile.
+    if (focusLost()) target?.focus();
+  }, [dueDateEditing, busy]);
   // Re-seed from the prop DURING RENDER, never from a passive effect (#4807;
   // same defect and remedy as InvoiceEditor's notes/terms drafts — #2925,
   // #3219, #3277, #3980, #4033 — and AiBudgetThresholdsInput, #4659/#4805). A
@@ -337,9 +349,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           ? t('invoiceDetail.dueDate.updateSuccessBooks', { provider: dueDateInBooks }) : t('invoiceDetail.dueDate.updateSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
+      dueDateFocus.current = 'button';
       setDueDateEditing(false);
       refresh();
     } catch (err) {
+      dueDateFocus.current = 'field';
       handleActionError(err, t('invoiceDetail.dueDate.updateError'));
     } finally {
       setBusy(false);
@@ -654,7 +668,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 {t(/* i18n-dynamic */ chargeBlockedKey(detail.autopay.chargeBlockedReason)!, {nsSeparator:false})}</p>)}
           </section>}
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="invoice-detail-summary">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <StatusPill
                 role={STATUS_ROLES[invoice.status].role}
                 label={invoiceStatusLabel}
@@ -663,8 +677,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               />
               {canEditDueDate ? (
                 dueDateEditing ? (
-                  <span className="flex items-center gap-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-1">
                     <input
+                      ref={dueDateFieldRef}
                       type="date"
                       value={dueDateDraft}
                       onChange={(e) => setDueDateDraft(e.target.value)}
@@ -682,7 +697,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       {t('common:actions.save')}
                     </button>
                     <button
-                      type="button" onClick={() => { setDueDateDraft(invoice.dueDate ?? ''); setDueDateEditing(false); }} disabled={busy}
+                      type="button" onClick={() => { dueDateFocus.current = 'button'; setDueDateDraft(invoice.dueDate ?? ''); setDueDateEditing(false); }} disabled={busy}
                       data-testid="invoice-due-date-cancel"
                       className="rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
                     >
@@ -691,8 +706,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                   </span>
                 ) : (
                   <button
+                    ref={dueDateButtonRef}
                     type="button"
-                    onClick={() => setDueDateEditing(true)}
+                    onClick={() => { dueDateFocus.current = 'field'; setDueDateEditing(true); }}
                     data-testid="invoice-due-date-edit"
                     className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
                   >
