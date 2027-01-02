@@ -63,6 +63,8 @@ export type GroupSelectionSummary = {
   /** Names of the members read so far, in every state. */
   deviceLabels: ReadonlyMap<string, string>;
   groupNames: ReadonlyMap<string, string>;
+  /** `groupNames` holds the whole list: a chosen group that is not in it is gone. */
+  listRead: boolean;
 };
 
 type GroupTargetPickerProps = {
@@ -251,7 +253,8 @@ export default function GroupTargetPicker({
     groups: chosenGroups,
     deviceLabels,
     groupNames,
-  }), [chosenGroups, details, deviceLabels, groupNames, preview, previewStatus]);
+    listRead: listState === 'ready',
+  }), [chosenGroups, details, deviceLabels, groupNames, listState, preview, previewStatus]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;

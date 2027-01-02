@@ -634,6 +634,12 @@ export default function ScriptExecutionModal({
   };
   const scheduleBlock = offersSchedule ? scheduler.blockFor(script, scheduleTarget()) : null;
 
+  /** Chosen groups that the list, once it is read, does not hold any more. */
+  const goneGroupsRefusal = (): string | null => {
+    const count = groupMode && groupSummary?.listRead ? selectedGroupIds.filter((id) => !groupSummary.groupNames.has(id)).length : 0;
+    return count > 0 ? t('scriptExecutionModal.groups.errors.groupNotFound', { count }) : null;
+  };
+
   /**
    * What a run would refuse too, except the limit for groups, which counts for
    * each organization of a flow. A device that the list does not hold is no
@@ -642,9 +648,8 @@ export default function ScriptExecutionModal({
   const scheduleRefusal = (): string | null => {
     if (overDeviceCap) return t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS });
     if (groupMode && (noGroupDevice || groupSummary?.allSkipped)) return t('devices:deviceGroupsPage.bulkScriptNoDevices');
-    const groupsRead = groupMode && groupSummary !== null && groupSummary.groupNames.size > 0;
-    const goneGroups = groupsRead ? selectedGroupIds.filter((id) => !groupSummary.groupNames.has(id)).length : 0;
-    if (goneGroups > 0) return t('scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroups });
+    const gone = goneGroupsRefusal();
+    if (gone) return gone;
     const wrongValue = script.parameters ? validateParamsHelper(script.parameters, parameters, t) : null;
     if (wrongValue) return wrongValue;
     if (selectedTargetCount === 0) return groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice');
@@ -704,6 +709,13 @@ export default function ScriptExecutionModal({
     setPresses((count) => count + 1);
     // The answer to Schedule… is not one to the run.
     setPressed(null);
+    // Also at the answer to the question: the list can have been read since it was asked.
+    const gone = goneGroupsRefusal();
+    if (gone) {
+      setShowConfirm(false);
+      setErrorMessage(gone);
+      return;
+    }
     if (!showConfirm) {
       // The second half of a double click must not answer the question that the first half opens.
       guardAfterPress(event);

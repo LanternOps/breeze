@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ScriptExecutionModal, { type Device } from './ScriptExecutionModal';
@@ -123,6 +123,52 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
       expect.anything(),
       'system',
     );
+  });
+
+  /** The picker is mounted again and reads its list again: these are the groups that it finds then. */
+  async function readAgain(found: typeof groups) {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url === '/device-groups' ? respond({ data: found }) : base(url, init)));
+    fireEvent.click(screen.getByTestId('run-target-mode-devices'));
+    fireEvent.click(screen.getByTestId('run-target-mode-groups'));
+    if (found.length > 0) await screen.findByTestId(`group-checkbox-${found[0]!.id}`);
+    else await screen.findByText('No device groups found.');
+  }
+  const GONE = '1 selected group no longer exists or is not accessible. Reload the list and try again.';
+
+  it.each([
+    ['another one is left', groups.slice(0, 1)],
+    ['no other one is left', []],
+  ])('a chosen group that was deleted meanwhile is refused before the question, when %s', async (_what, found) => {
+    const onExecute = renderModal();
+    await chooseGroups();
+    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
+    await readAgain(found);
+    // The picker tells the dialog what it read right after it has drawn it.
+    await act(async () => {});
+    fireEvent.click(screen.getByText('Execute'));
+    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
+    expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+    expect(onExecute).not.toHaveBeenCalled();
+  });
+
+  it('a group that goes from the list while the question is open is refused at the answer, and nothing is sent', async () => {
+    let answer: (response: Response) => void = () => {};
+    const onExecute = renderModal();
+    await chooseGroups();
+    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (url === '/device-groups' ? new Promise((resolve) => { answer = resolve; }) : base(url, init)));
+    fireEvent.click(screen.getByTestId('run-target-mode-devices'));
+    fireEvent.click(screen.getByTestId('run-target-mode-groups'));
+    // The list is not read yet, so nobody knows that the group is gone.
+    fireEvent.click(screen.getByText('Execute'));
+    expect(await screen.findByTestId('group-confirm-text')).toBeTruthy();
+    await act(async () => answer(respond({ data: groups.slice(0, 1) })));
+    fireEvent.click(screen.getByText('Confirm Execute'));
+    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
+    expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+    expect(onExecute).not.toHaveBeenCalled();
   });
 
   it('blocks execute when no group is selected', async () => {
