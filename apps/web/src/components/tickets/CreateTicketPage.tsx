@@ -31,6 +31,7 @@ import { useOrgScope } from '../../hooks/useOrgScope';
 import { useTicketRequesters } from '../../lib/ticketRequesters';
 import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
 import { useUnsavedForms } from '../settings/unsavedForms';
+import { OrgChoice, type OrgChoiceOption } from '../shared/OrgChoice';
 import OutcomeNotice from '../shared/OutcomeNotice';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
@@ -40,7 +41,6 @@ import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError'
 import { readBody } from '../shared/states/useRead';
 import { showToast } from '../shared/Toast';
 
-interface Option { id: string; name: string }
 interface CreatedTicket { id: string; internalNumber: string | null }
 interface AvailableTicketForm {
   id: string; name: string; description: string | null; categoryId: string | null;
@@ -78,7 +78,7 @@ export default function CreateTicketPage() {
   const { t } = useTranslation('tickets');
   const orgScope = useOrgScope();
   const orgDefaultApplied = useRef(false);
-  const [orgs, setOrgs] = useState<Option[]>([]);
+  const [orgs, setOrgs] = useState<OrgChoiceOption[]>([]);
   const categoryRead = useTicketCategories();
   const { categories } = categoryRead;
   // The category of the picked form, while no categories are there to adopt it from.
@@ -162,7 +162,7 @@ export default function CreateTicketPage() {
       // is fixed by the session); skip the call instead of dead-ending on 403.
       const orgsPromise = isOrgScoped
         ? Promise.resolve(null)
-        : fetchAllOrganizationsFrom<{ id: string; name: string }>('/orgs/organizations').catch((err: unknown) => {
+        : fetchAllOrganizationsFrom<OrgChoiceOption>('/orgs/organizations').catch((err: unknown) => {
             if (err instanceof ListFetchError) return err;
             throw err;
           });
@@ -171,7 +171,7 @@ export default function CreateTicketPage() {
         setOrgId(claims.orgId as string);
         setOrgLocked(true);
       } else if (orgResult && !(orgResult instanceof ListFetchError)) {
-        setOrgs(orgResult.map((o) => ({ id: o.id, name: o.name })));
+        setOrgs(orgResult);
       } else {
         // 403 here usually means an org-scoped session whose token landed after
         // mount — re-read the claims before declaring failure.
@@ -417,11 +417,20 @@ export default function CreateTicketPage() {
       <PageHeader title={t('createTicketPage.title')} headingTestId="create-ticket-heading" />
       {!orgLocked && (
         <div>
-          <label className="text-sm font-medium" htmlFor="ct-org">{t('common:labels.organization')}</label>
-          <select id="ct-org" value={orgId} onChange={(e) => (clearedByOrgChange().length > 0 ? setAskedOrg(e.target.value) : changeOrg(e.target.value))} required className={TICKET_FIELD_CLASS} data-testid="create-ticket-org-input">
-            <option value="">{t('createTicketPage.selectOrganization')}</option>
-            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
+          <OrgChoice
+            id="ct-org"
+            testId="create-ticket-org-input"
+            label={t('common:labels.organization')}
+            labelClassName="text-sm font-medium"
+            options={orgs}
+            first={{ id: '', name: t('createTicketPage.selectOrganization') }}
+            value={orgId}
+            // The header or the address chooses before the list is read.
+            chosenName={orgs.length === 0 ? t('common:states.loading') : undefined}
+            busy={orgs.length === 0 && orgId !== ''}
+            onChange={(next) => (clearedByOrgChange().length > 0 ? setAskedOrg(next) : changeOrg(next))}
+            className={TICKET_FIELD_CLASS}
+          />
         </div>
       )}
       {forms.length > 0 && (

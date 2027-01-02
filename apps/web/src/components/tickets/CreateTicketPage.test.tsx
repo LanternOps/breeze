@@ -251,8 +251,7 @@ describe('CreateTicketPage', () => {
     }
 
     async function submittedBody() {
-      // Until the list of organizations is there, the box is empty and the form is not sent.
-      await waitFor(() => expect(screen.queryByTestId('create-ticket-org-input')?.matches('[required]:invalid') ?? false).toBe(false));
+      await waitFor(() => expect(screen.queryByTestId('create-ticket-org-input')?.textContent).not.toBe('Loading…'));
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
       await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
       fireEvent.click(screen.getByTestId('create-ticket-submit'));
@@ -501,6 +500,44 @@ describe('CreateTicketPage', () => {
     expect(screen.getByTestId('create-ticket-org-input')).not.toBeDisabled();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/tickets/requesters?orgId=org-b'));
     expect(fetchMock).toHaveBeenCalledWith('/ticket-forms/available?orgId=org-b');
+  });
+
+  describe('with more than ten organizations', () => {
+    const MANY = Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}` }));
+    const field = () => screen.getByLabelText('Organization');
+    const serveMany = (list: Promise<Response> | Response = makeJsonResponse({ data: MANY })) => {
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/orgs/organizations?') ? list : base(input, init)));
+    };
+
+    it('says that the list is read while the header already chose, and then the name', async () => {
+      let arrive!: (r: Response) => void;
+      serveMany(new Promise<Response>((resolve) => { arrive = resolve; }));
+      mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-3', org: null, error: null });
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(field()).toHaveTextContent('Loading…'));
+      expect(field()).not.toHaveTextContent('org-3');
+      expect(field()).toHaveAttribute('aria-busy', 'true');
+      await act(async () => arrive(makeJsonResponse({ data: MANY })));
+      await waitFor(() => expect(field()).toHaveTextContent('Customer 3'));
+      expect(field().tagName).toBe('BUTTON');
+    });
+
+    it('finds one by its name, and the same one again asks and clears nothing', async () => {
+      serveMany();
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(field().tagName).toBe('BUTTON'));
+      fireEvent.click(field());
+      fireEvent.change(screen.getByTestId('create-ticket-org-input-search'), { target: { value: 'customer 7' } });
+      fireEvent.keyDown(screen.getByTestId('create-ticket-org-input-search'), { key: 'Enter' });
+      expect(field()).toHaveTextContent('Customer 7');
+      await pickDevice('PC-1');
+      fireEvent.click(field());
+      fireEvent.click(screen.getByTestId('create-ticket-org-input-option-org-7'));
+      expect(screen.queryByTestId('create-ticket-org-change')).toBeNull();
+      expect(chosenDevice()).toBe('dev-1');
+    });
   });
 
   it('leaves the organization unselected in All Organizations scope', async () => {
