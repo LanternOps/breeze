@@ -72,11 +72,16 @@ describe('ConsentWindow', () => {
       "Billy wants to see and control this computer's screen, mouse and keyboard. Fabrikam MSP · requested just now",
     );
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' }));
-    // The sentence can always be scrolled to; the buttons are outside what scrolls first.
-    const scroller = document.getElementById('consent-body')!.parentElement!;
-    expect(scroller).toHaveStyle({ overflowY: 'auto' });
-    expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Allow' }));
-    expect(scroller.parentElement).toHaveStyle({ overflowY: 'auto', maxHeight: '100%' });
+    // The body never shrinks or scrolls by itself: with large text it would
+    // shrink to nothing and leave Allow on screen without the sentence. Only
+    // the card scrolls, and the sentence and both buttons are in it.
+    const body = document.getElementById('consent-body')!.parentElement!;
+    expect(body.style.flex).toBe('0 0 auto');
+    expect(body.style.overflowY).toBe('');
+    const card = body.parentElement!;
+    expect(card).toHaveStyle({ overflowY: 'auto', maxHeight: '100%' });
+    expect(card).toContainElement(screen.getByRole('button', { name: 'Allow' }));
+    expect(card).toContainElement(screen.getByRole('button', { name: 'Deny' }));
   });
 
   it('confirms a v2 prompt is on screen once it has painted, exactly once', async () => {

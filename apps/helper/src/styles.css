@@ -1892,6 +1892,19 @@ body {
   background: var(--accent-subtle); color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;
   transition: background var(--transition-fast); }
 .helper-btn-accept:hover { background: rgba(76,154,255,.25); }
+/* Large text (the OS text size scales this window's page, so its height
+   shrinks): who asks and what for come first, the rest below them. The title
+   is still the dialog's name. */
+@media (max-height: 240px) {
+  .helper-consent-card { width: 100%; max-width: none; }
+  .helper-consent-header, .helper-consent-avatar { display: none; }
+  .helper-consent-body { padding: 8px 10px; gap: 4px; }
+  .helper-consent-identity, .helper-consent-who { display: contents; }
+  .helper-consent-name { font-size: 13px; line-height: 1.25; }
+  .helper-consent-desc { line-height: 1.35; }
+  .helper-consent-email, .helper-consent-meta { order: 1; }
+  .helper-consent-email { white-space: normal; }
+}
 @media (prefers-reduced-motion: reduce) {
   .helper-consent-overlay, .helper-consent-card { animation: none; }
 }

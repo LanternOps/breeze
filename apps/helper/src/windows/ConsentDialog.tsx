@@ -13,10 +13,11 @@ export interface ConsentRequest {
   nonce?: string | null;
 }
 
-// The window is 380 by 300. With large text or a long name the body scrolls
-// first, then the whole card, so the sentence and the buttons are never cut.
+// The window is 380 by 300. With large text or a long name the whole card
+// scrolls. The body never shrinks or scrolls by itself: it could shrink to
+// nothing and leave Allow on screen without what it allows.
 const SCROLL_CARD: CSSProperties = { maxHeight: "100%", overflowY: "auto" };
-const SCROLL_BODY: CSSProperties = { flex: "1 1 auto", minHeight: "4em", overflowY: "auto", overflowWrap: "anywhere" };
+const BODY: CSSProperties = { flex: "0 0 auto", overflowWrap: "anywhere" };
 const KEEP: CSSProperties = { flexShrink: 0 };
 
 export function ConsentDialog({
@@ -69,7 +70,7 @@ export function ConsentDialog({
           <span className="helper-consent-icon" aria-hidden>▣</span>
           <span id="consent-title" className="helper-consent-title">{t("consent.title")}</span>
         </div>
-        <div className="helper-consent-body" style={SCROLL_BODY}>
+        <div className="helper-consent-body" style={BODY}>
           <div className="helper-consent-identity">
             <span className="helper-consent-avatar" aria-hidden>{initials}</span>
             <div className="helper-consent-who">
