@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
 import { useListFocus } from '../shared/list/useListFocus';
 import SiteList, { type Site } from './SiteList';
 import SiteModals from './SiteModals';
@@ -100,8 +101,8 @@ export default function SitesPage() {
       <div>
         {/* There before its text, so that the error is read out. */}
         <div role="alert" data-testid="sites-alert">
-          {/* `sites` is reset to [] on failure too; a failed load must not read as "no sites". */}
-          {siteCrud.sitesFailed && (
+          {/* Without rows to keep, a failed load must not read as "no sites". */}
+          {siteCrud.sitesFailed && !siteCrud.sitesListed && (
             <div data-testid="sites-load-error" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
               {t('organizationsPage.errors.loadSites')}{' '}
               <button type="button" onClick={() => void refresh()} className="underline hover:text-foreground">
@@ -110,7 +111,19 @@ export default function SitesPage() {
             </div>
           )}
         </div>
-        {/* The rows stay while they are read again after a change. After an org
+        {siteCrud.sitesFailed && siteCrud.sitesListed && (
+          <div className="mb-4">
+            <ReadFailed
+              variant="warning"
+              message={t('common:stateParts.error.refreshFailed')}
+              onRetry={() => refresh()}
+              retrying={siteCrud.sitesLoading}
+              testId="sites-stale"
+              retryTestId="sites-stale-retry"
+            />
+          </div>
+        )}
+        {/* The rows stay while they are read again after a change, also when that fails. After an org
             switch `sitesListed` is false: no rows of the previous org. */}
         {siteCrud.sitesListed ? (
           <SiteList

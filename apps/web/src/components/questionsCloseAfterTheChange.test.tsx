@@ -248,7 +248,7 @@ const CASES: Case[] = [
     confirm: /disconnect/i,
     gone: noText('one@acme.test'),
     kept: () => expect(screen.getByTestId('gmail-disconnect')).toBeEnabled(),
-    cannotRead: () => screen.findByTestId('gmail-load-error'),
+    cannotRead: () => screen.findByTestId('gmail-stale'),
   },
   {
     page: 'Microsoft 365 mailboxes',
