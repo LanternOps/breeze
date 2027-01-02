@@ -1287,6 +1287,10 @@
       "tooLate_one": "Tarde demais para desfazer: “{{name}}” já está sendo excluído.",
       "tooLate_other": "Tarde demais para desfazer: os {{formatted}} scripts já estão sendo excluídos."
     },
+    "copy": {
+      "target": "Copiar para",
+      "message": "A cópia pertence a uma única organização. Escolha qual."
+    },
     "library": {
       "target": "Importar em",
       "allOrgs": "Todas as organizações do parceiro",

@@ -1287,6 +1287,10 @@
       "tooLate_one": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione.",
       "tooLate_other": "Troppo tardi per annullare: i {{formatted}} script sono già in fase di eliminazione."
     },
+    "copy": {
+      "target": "Copia in",
+      "message": "La copia appartiene a una sola organizzazione. Scegli quale."
+    },
     "library": {
       "target": "Importa in",
       "allOrgs": "Tutte le organizzazioni del partner",

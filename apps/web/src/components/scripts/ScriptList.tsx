@@ -14,6 +14,7 @@ import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
+import { scriptLockText, useScriptOwnerLock } from './useScriptLock';
 import { ScriptScope } from './ScriptScope';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -339,11 +340,14 @@ export default function ScriptList({
     [t, organizations, ownerName, oneOrg, timezone],
   );
 
+  const ownerLock = useScriptOwnerLock();
+  // No bulk action takes a script that is read-only here. A built-in one is that in this list for everybody.
   const isSelectable = useCallback(
-    (script: Script): true | { reason: string } =>
-      // System scripts are read-only on the server, so no bulk action takes them.
-      script.isSystem ? { reason: t('scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY') } : true,
-    [t],
+    (script: Script): true | { reason: string } => {
+      const lock = script.isSystem ? 'builtIn' : ownerLock(script);
+      return lock ? { reason: scriptLockText(t, lock) } : true;
+    },
+    [t, ownerLock],
   );
 
   return (

@@ -35,7 +35,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
-import PermissionFieldset from '../settings/PermissionFieldset';
+import PermissionFieldset, { ReadOnlyNote } from '../settings/PermissionFieldset';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
@@ -90,7 +90,6 @@ function TenantVariableBindingField({
   const warnId = useId();
   const inputId = useId();
   const errorId = useId();
-  const fieldRef = useRef<HTMLDivElement>(null);
   const secretMode = mode === 'secret';
   const matched = variables.find(v => v.key === value);
   // Only a KNOWN variable can be judged: an unknown key is a legitimate
@@ -106,7 +105,7 @@ function TenantVariableBindingField({
       <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
         {t('scriptForm.parameterBinding.variableLabel')}
       </label>
-      <div ref={fieldRef} className="flex items-stretch gap-2">
+      <div className="flex items-stretch gap-2">
         <input
           {...registration}
           placeholder={t('scriptForm.parameterBinding.variablePlaceholder')}
@@ -120,12 +119,7 @@ function TenantVariableBindingField({
         />
         {!locked && <TenantVariableMenu
           variables={variables}
-          onSelect={key => {
-            // The menu goes with the choice. Without this the list of parameters would find the focus lost,
-            // and take it to the button that removes this one.
-            fieldRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
-            onPick(key);
-          }}
+          onSelect={onPick}
           // The parameter stores the bare KEY, so the row's secondary line is
           // the key itself — showing `{{var.key}}` here would advertise a shape
           // this field must not contain.
@@ -788,12 +782,7 @@ export default function ScriptForm({
       }}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"
     >
-      {/* The look of `ReadOnlyNote`, whose text is about settings. */}
-      {locked && (
-        <p role="note" data-testid="script-read-only" className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
-          {readOnly}
-        </p>
-      )}
+      <ReadOnlyNote allowed={!locked} text={readOnly} className="" />
       <PermissionFieldset allowed={!locked} note={false} className="space-y-8">
       {/* Availability picker — partner-scope users with >1 org. On create it
           sets the initial scope; on edit it re-scopes the script (move org→org

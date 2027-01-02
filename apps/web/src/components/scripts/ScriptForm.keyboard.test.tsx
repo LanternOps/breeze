@@ -363,4 +363,18 @@ describe('ScriptForm: the focus after a row is removed', () => {
     expect(screen.getByDisplayValue('region')).toBeInTheDocument();
     expect(menu).toHaveFocus();
   });
+
+  it('the menu of variables gives the focus back by itself: the form does not do it a second time', async () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: 'v1', key: 'region', value: 'x', description: null, isSecret: false }] }), { status: 200 }));
+    const bound = { name: 'where', type: 'string', required: false, source: 'tenantVariable', variableKey: '' };
+    render(<ScriptForm defaultValues={{ ...values, parameters: [bound] } as never} />);
+    await screen.findByTestId('mock-monaco');
+    const menu = screen.getByTitle('Choose a variable');
+    fireEvent.click(menu);
+    const row = await screen.findByRole('menuitem', { name: /region/ });
+    const focus = vi.fn();
+    menu.focus = focus;
+    fireEvent.click(row);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
 });

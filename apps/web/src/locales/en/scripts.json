@@ -1287,6 +1287,10 @@
       "tooLate_one": "Too late to undo: “{{name}}” is already being deleted.",
       "tooLate_other": "Too late to undo: the {{formatted}} scripts are already being deleted."
     },
+    "copy": {
+      "target": "Copy into",
+      "message": "The copy belongs to one organization. Choose which one."
+    },
     "library": {
       "target": "Import into",
       "allOrgs": "All orgs (partner-wide)",

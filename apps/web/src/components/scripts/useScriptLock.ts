@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
-import { ACCOUNT_READ_LIMIT_MS, useAuthStore } from '@/stores/auth';
+import { ACCOUNT_READ_LIMIT_MS, fetchAndApplyPreferences, useAuthStore } from '@/stores/auth';
 import type { Script } from './ScriptList';
 
 /** Why a script cannot be changed here: its owner, or the permission of the person. */
@@ -41,15 +41,29 @@ function usePermissionsUnread(unknown: boolean): boolean {
   return unknown && late;
 }
 
+/** The rights in the browser can be from sign-in: one that is missing is asked for once more, once for each page view. */
+export function useRightsReadAgain(missing: boolean): void {
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!missing || asked.current) return;
+    asked.current = true;
+    void fetchAndApplyPreferences();
+  }, [missing]);
+}
+
 /** The same for the form of a script, which Save needs `scripts:write` for. A new script (null) has no owner yet. */
 export function useScriptLock(script: Owner | null): ScriptLock | null | undefined {
   const { permissions, can } = usePermissions();
   const ownerLock = useScriptOwnerLock();
   const unread = usePermissionsUnread(permissions === undefined);
-  // A failed read must not take Save from who may save: then the API decides.
-  if (permissions === undefined && !unread) return undefined;
-  if (permissions !== undefined && !can('scripts', 'write')) return 'noWrite';
-  return script ? ownerLock(script) : null;
+  const lock = ((): ScriptLock | null | undefined => {
+    // A failed read must not take Save from who may save: then the API decides.
+    if (permissions === undefined && !unread) return undefined;
+    if (permissions !== undefined && !can('scripts', 'write')) return 'noWrite';
+    return script ? ownerLock(script) : null;
+  })();
+  useRightsReadAgain(lock === 'noWrite' || lock === 'partnerWide');
+  return lock;
 }
 
 /** What a person reads about it. */

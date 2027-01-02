@@ -58,7 +58,8 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const [busy, setBusy] = useState(false);
 
   const ownerLock = useScriptOwnerLock();
-  // A script of somebody else has no Edit and no Delete in its menu. Ticked, it is left out, and alone the bar says why.
+  // A script of somebody else has no Edit and no Delete in its menu.
+  // The list takes no tick for it; one ticked before that was known is left out, and alone the bar says why.
   const ofOwner = useMemo<Pick<ObjectAction<Script, unknown>, 'visibleFor' | 'appliesTo' | 'explainIneligible'>>(() => ({
     visibleFor: (script) => ownerLock(script) === null,
     appliesTo: (script) => {
