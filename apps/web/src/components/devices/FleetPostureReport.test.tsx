@@ -174,6 +174,7 @@ describe('FleetPostureReport', () => {
     });
     const callout = screen.getByTestId('posture-orphan-callout');
     expect(callout.textContent).toContain('ScreenConnect');
+    fireEvent.click(screen.getByTestId('posture-orphan-product'));
     expect(callout.textContent).toContain('Globex');
     expect(callout.textContent).toContain('Remote-access agents found');
     expect(callout.textContent).toContain('does not check whether the RMM');
@@ -367,6 +368,7 @@ describe('FleetPostureReport names, export and language', () => {
     render(<FleetPostureReport />);
     const section = await screen.findByTestId('posture-org-section');
     expect(within(section).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    fireEvent.click(screen.getByTestId('posture-orphan-product'));
     expect(within(screen.getByTestId('posture-orphan-callout')).getByRole('link', { name: 'Acme Corp' }))
       .toHaveAttribute('href', '/organizations/org-1');
   });

@@ -4379,7 +4379,12 @@
     "scanListEmpty": "Şu anda bu kümede cihaz yok.",
     "presetStale_one": "Son tarama {{count}} günden eski",
     "presetStale_other": "Son tarama {{count}} günden eski",
-    "neverScannedNeutralHint": "Breeze bu cihazlarda ne çalıştığını henüz bilmiyor. Kayıtlı ve çevrimiçi olduklarını kontrol edin."
+    "neverScannedNeutralHint": "Breeze bu cihazlarda ne çalıştığını henüz bilmiyor. Kayıtlı ve çevrimiçi olduklarını kontrol edin.",
+    "orgCount_one": "{{count}} kuruluş",
+    "orgCount_other": "{{count}} kuruluş",
+    "searchOrgs": "Kuruluş ara",
+    "orgsFound": "{{shown}} / {{total}} kuruluş",
+    "orgProducts": "{{name}} ürünleri"
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",

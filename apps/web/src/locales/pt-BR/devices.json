@@ -4379,7 +4379,12 @@
     "scanListEmpty": "Nenhum dispositivo pertence a este conjunto no momento.",
     "presetStale_one": "Última verificação há mais de {{count}} dia",
     "presetStale_other": "Última verificação há mais de {{count}} dias",
-    "neverScannedNeutralHint": "O Breeze ainda não sabe o que esses dispositivos executam. Verifique se estão inscritos e online."
+    "neverScannedNeutralHint": "O Breeze ainda não sabe o que esses dispositivos executam. Verifique se estão inscritos e online.",
+    "orgCount_one": "{{count}} organização",
+    "orgCount_other": "{{count}} organizações",
+    "searchOrgs": "Buscar organizações",
+    "orgsFound": "{{shown}} de {{total}} organizações",
+    "orgProducts": "Produtos de {{name}}"
   },
   "uninstallState": {
     "pending": "Desinstalação do agente na fila — expira {{when}}",
