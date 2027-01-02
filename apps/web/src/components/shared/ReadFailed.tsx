@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useStateRegion } from './states/StateRegion';
@@ -6,7 +6,10 @@ import { useStateRegion } from './states/StateRegion';
 interface Props {
   /** What could not be read, in the page's own words. */
   message: ReactNode;
-  /** Return the read's promise and Retry takes no second press until it settles. */
+  /**
+   * Return the read's promise, or pass `retrying`: Retry takes no second press until the read
+   * is over, and a failure that leaves this notice where it is gets announced again.
+   */
   onRetry: () => unknown;
   /** True while the retried read is on its way, when the host tracks it. */
   retrying?: boolean;
@@ -15,6 +18,9 @@ interface Props {
   testId?: string;
   retryTestId?: string;
 }
+
+const isPromise = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function';
 
 const STYLES = {
   inline: 'text-xs text-destructive',
@@ -32,13 +38,34 @@ export default function ReadFailed({ message, onRetry, retrying = false, variant
   const region = useStateRegion();
   const [pending, setPending] = useState(false);
   const busy = retrying || pending;
+  const messageRef = useRef<HTMLSpanElement>(null);
+  /** What the notice said when Retry was pressed, until that read is over. */
+  const asked = useRef<{ node: Node | null | undefined; text: string | null | undefined; started: boolean } | null>(null);
+  const [failedAgain, setFailedAgain] = useState(0);
   const retry = async () => {
+    asked.current = { node: messageRef.current?.firstChild, text: messageRef.current?.textContent, started: false };
+    const read = onRetry();
+    if (!isPromise(read)) return;
     setPending(true);
-    try { await onRetry(); } finally { setPending(false); }
+    try { await read; } finally { setPending(false); }
   };
+  // The same words that stay are not read out a second time, so they are put in anew.
+  // Not when the host brought new ones, nor after a refresh that nobody asked for.
+  useEffect(() => {
+    const before = asked.current;
+    if (!before) return;
+    if (busy) before.started = true;
+    else if (before.started) {
+      asked.current = null;
+      const now = messageRef.current;
+      if (now?.firstChild === before.node && now?.textContent === before.text && !now?.contains(document.activeElement)) {
+        setFailedAgain((n) => n + 1);
+      }
+    }
+  });
   return (
     <div role="alert" className={STYLES[variant]} data-testid={testId}>
-      {message}{' '}
+      <span key={failedAgain} ref={messageRef}>{message}</span>{' '}
       <button
         type="button"
         // Not `disabled`, which would drop focus.
