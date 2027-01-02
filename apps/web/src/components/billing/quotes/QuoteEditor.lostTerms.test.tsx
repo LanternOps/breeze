@@ -137,6 +137,27 @@ describe('terms of a quote whose save has no answer', () => {
     expect(card().getByText('Unsaved')).toBeInTheDocument();
   });
 
+  it('terms of someone else are stored: the typed text stays through the reads that follow, and is saved when the field is left', async () => {
+    write = () => { held = 'Net 60'; return lost(); };
+    await type();
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('the terms are not saved')]));
+    fireEvent.change(field(), { target: { value: 'Net 30, no discount' } });
+    for (let read_ = 0; read_ < 2; read_ += 1) {
+      // Any other edit makes the page read the quote again.
+      fireEvent.change(screen.getByTestId('quote-footer'), { target: { value: `Footer ${read_}` } });
+      write = () => json({ data: {} });
+      fireEvent.blur(screen.getByTestId('quote-footer'));
+      await act(async () => { await new Promise((r) => { setTimeout(r, 30); }); });
+      expect(field()).toHaveValue('Net 30, no discount');
+    }
+    expect(card().getByText('Unsaved')).toBeInTheDocument();
+    expect(messages()).toHaveLength(1);
+    write = save();
+    fireEvent.blur(field());
+    await waitFor(() => expect(screen.getByTestId('quote-terms-saved')).toHaveTextContent('Saved'));
+    expect(held).toBe('Net 30, no discount');
+  });
+
   it('a refusal: one message with the reason, and the text stays', async () => {
     write = () => json({ error: 'This quote is not a draft' }, 409);
     await type();
