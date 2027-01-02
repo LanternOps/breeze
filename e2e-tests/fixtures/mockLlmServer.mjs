@@ -119,7 +119,8 @@ function replyFor(body) {
   if (evidence) return { text: JSON.stringify(answerFor(evidence)) };
   const toolMessages = messagesOf(body).filter((m) => m?.role === 'tool');
   if (toolMessages.length > 0) return { text: `The tool returned: ${textOf(toolMessages.at(-1))}` };
-  const tools = Array.isArray(body?.tools) ? body.tools : [];
+  // The Agent SDK lists a placeholder first that it never executes.
+  const tools = (Array.isArray(body?.tools) ? body.tools : []).filter((t) => t?.function?.name !== 'DeferredToolPlaceholder');
   if (tools.length > 0) {
     const tool = tools[0];
     return { toolCall: { id: `call_mock_${requests.length}`, name: tool?.function?.name ?? 'unknown', arguments: JSON.stringify(argumentsFor(tool)) } };
