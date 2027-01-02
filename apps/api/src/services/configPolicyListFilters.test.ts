@@ -24,11 +24,11 @@ describe('appliesToOrgCondition', () => {
     expect(q.params[1]).toBe(PARTNER);
   });
 
-  it("returns the partner's MSP-managed policies that apply to the org, plus unassigned inactive ones (Q3)", () => {
+  it("returns the partner's MSP-managed policies that apply to the org, plus unassigned inactive and archived ones (Q3, #16056)", () => {
     // Applies: the D14 clauses, bound to this one org.
     expect(q.sql).toContain('"rs_a"."config_policy_id" = "configuration_policies"."id"');
-    // Or inactive and applying nowhere: no assignment and no child.
-    expect(q.sql).toMatch(/"configuration_policies"\."status" = 'inactive' AND \(NOT EXISTS \(SELECT 1 FROM "config_policy_assignments" "lf_a"/);
+    // Or inactive or archived, and applying nowhere: no assignment and no child.
+    expect(q.sql).toMatch(/"configuration_policies"\."status" IN \('inactive', 'archived'\) AND \(NOT EXISTS \(SELECT 1 FROM "config_policy_assignments" "lf_a"/);
     expect(q.sql).toContain('NOT EXISTS (SELECT 1 FROM "configuration_policies" "lf_child"');
   });
 

@@ -134,6 +134,7 @@ describe('connection health verdicts (W2 Sources table)', () => {
     ['mailbox polls failing', ticketMailboxHealth({ status: 'connected', consecutiveTransientFailures: 5 }), transient('poll_failing')],
     ['mailbox a few failures', ticketMailboxHealth({ status: 'connected', consecutiveTransientFailures: 4 }), healthy],
     ['mailbox pending consent', ticketMailboxHealth({ status: 'pending_consent', consecutiveTransientFailures: 0 }), unknown],
+    ['mailbox paused for re-baseline', ticketMailboxHealth({ status: 'rebaseline_required', consecutiveTransientFailures: 0 }), permanent('rebaseline_required')],
     ['mailbox disabled', ticketMailboxHealth({ status: 'disabled', consecutiveTransientFailures: 9 }), retired],
   ])('%s', (_name, actual, expected) => expect(actual).toEqual(expected));
 
