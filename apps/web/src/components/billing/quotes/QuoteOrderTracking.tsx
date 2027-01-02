@@ -16,7 +16,7 @@ import { handleActionError, runAction } from '../../../lib/runAction';
 import { createQuoteOrder, updateQuoteOrderLine } from '../../../lib/api/quotes';
 import { formatDate, quantityText, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
 import { randomUuid } from '@/lib/randomUuid';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 
 /** A quote line the tech has selected to order, with the quantity that is not
  *  yet covered by an active (non-cancelled) allocation. */
@@ -254,8 +254,7 @@ export function QuoteOrderTrackingDialog({
         {rows.length > 0 && wrongQty.size > 0 && (
           <p id={offWhyId} className="mt-3 text-xs text-destructive" data-testid="quote-order-tracking-qty-wrong">
             {t('quotes.detail.orderBreakdown.fulfillment.dialog.qtyWrong', {
-              items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
-                .format(rows.filter((r) => wrongQty.has(r.lineId)).map((r) => r.title)),
+              items: formatList(rows.filter((r) => wrongQty.has(r.lineId)).map((r) => r.title)),
             })}
           </p>
         )}

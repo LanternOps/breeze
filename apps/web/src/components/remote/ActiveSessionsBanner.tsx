@@ -3,7 +3,7 @@ import { Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { usePermissions } from '../../lib/permissions';
-import { resolvedFormattingLocale } from '../../lib/i18n/format';
+import { formatList, resolvedFormattingLocale } from '../../lib/i18n/format';
 import type { SessionType as RemoteSessionType } from './SessionHistory';
 import '../../lib/i18n';
 
@@ -203,9 +203,8 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
     terminal: t('sessionHistory.types.terminal'),
     file_transfer: t('sessionHistory.types.fileTransfer'),
   };
-  const listFormat = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' });
-  // `?? type` keeps an unknown future type from throwing in ListFormat.
-  const formatTypes = (types: DisplayType[]) => listFormat.format(types.map((type) => typeLabels[type] ?? type));
+  // `?? type` keeps an unknown future type from throwing in formatList.
+  const formatTypes = (types: DisplayType[]) => formatList(types.map((type) => typeLabels[type] ?? type));
   const formatDuration = (seconds: number) => {
     const total = Math.max(0, Math.floor(seconds / 60));
     if (total < 1) return t('activeSessionsBanner.duration.lessThanMinute');
@@ -236,7 +235,7 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
   if (rows.length > 0) hadRowsRef.current = true;
   const announcement =
     rows.length > 0
-      ? t('activeSessionsBanner.announcement', { count: rows.length, names: listFormat.format(rows.map((r) => r.name)) })
+      ? t('activeSessionsBanner.announcement', { count: rows.length, names: formatList(rows.map((r) => r.name)) })
       : hadRowsRef.current
         ? t('activeSessionsBanner.announcementNone')
         : '';

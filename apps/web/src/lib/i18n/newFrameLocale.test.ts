@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyLocale, i18n, scheduleStoredLocaleAfterHydration } from './index';
+import { applyLocale, i18n, loadLocale, scheduleStoredLocaleAfterHydration } from './index';
 import { LOCALE_STORAGE_KEY, writeLocalePreference } from '../appearance';
 
 // The web server draws every island in English. A hard load waits for hydration before it changes the
@@ -18,6 +18,52 @@ function swapTo(html: string): void {
 const hydrated = () => document.querySelectorAll('[ssr]').forEach((island) => island.removeAttribute('ssr'));
 /** Long enough for a wrong change of the language to be seen. */
 const settle = () => new Promise<void>((done) => setTimeout(done, 30));
+
+describe('the language while the first page hydrates', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    await loadLocale('de-DE');
+    await applyLocale('en');
+    document.body.innerHTML = ISLAND;
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    hydrated();
+    await settle();
+    document.body.innerHTML = '';
+    localStorage.clear();
+    await applyLocale('en');
+  });
+
+  it('waits also when the preferences of the person are answered before every island is alive', async () => {
+    scheduleStoredLocaleAfterHydration();
+    writeLocalePreference('de-DE');
+    await settle();
+    expect(i18n.language).toBe('en');
+    hydrated();
+    await vi.waitFor(() => expect(i18n.language).toBe('de-DE'));
+  });
+
+  it('follows a change at once when every island is alive', async () => {
+    scheduleStoredLocaleAfterHydration();
+    hydrated();
+    await settle();
+    writeLocalePreference('de-DE');
+    await vi.waitFor(() => expect(i18n.language).toBe('de-DE'));
+  });
+
+  it('does not wait for ever for an island that never comes alive', async () => {
+    vi.useFakeTimers();
+    scheduleStoredLocaleAfterHydration();
+    writeLocalePreference('de-DE');
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(i18n.language).toBe('en');
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(i18n.language).toBe('de-DE');
+  });
+});
 
 describe('the language while a new frame hydrates', () => {
   beforeEach(async () => {

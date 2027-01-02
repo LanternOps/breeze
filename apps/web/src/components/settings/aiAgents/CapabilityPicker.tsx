@@ -11,7 +11,7 @@ import {
 } from '@breeze/shared';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 import {
   capabilityState,
   entriesToSelection,
@@ -438,7 +438,7 @@ export default function CapabilityPicker({
   // single `count`, which the sentence already spends on the operations.
   // Joined with the locale's own list conjunction, the same way the review
   // card (`AgentSummaryCard.tsx`) renders its copy of this breakdown.
-  const breakdown = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format([
+  const breakdown = formatList([
     t('aiAgentsPage.catalog.approvalRequestCount', { count: summary.approvalRequests }),
     t('aiAgentsPage.catalog.loggedProposalCount', { count: summary.loggedProposals }),
     ...(mode === 'act' ? [t('aiAgentsPage.catalog.unattendedCount', { count: summary.unattended.length })] : []),

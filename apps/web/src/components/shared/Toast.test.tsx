@@ -519,9 +519,16 @@ describe('ToastContainer over overlays (#11821)', () => {
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
   });
 
-  it('lies under an open menu, so a message that stays does not cover its entries (#14905)', () => {
+  it('lies under an open menu, so a message that stays does not cover its entries (#14905)', async () => {
     render(<ToastContainer />);
-    expect(screen.getByTestId('toast-container')).toHaveClass('[body:has([role=menu])_&]:z-10');
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(z(screen.getByTestId('toast-container'))).toBe(70);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.append(menu);
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(10));
+    menu.remove();
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(70));
   });
 
   it('lies above an open menu while the keyboard is in it, so its buttons are seen', () => {

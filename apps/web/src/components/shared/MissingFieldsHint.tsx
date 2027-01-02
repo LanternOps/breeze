@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { resolvedFormattingLocale } from '../../lib/i18n/format';
+import { formatList } from '../../lib/i18n/format';
 
 interface Props {
   /** Point the disabled button's `aria-describedby` here. */
@@ -14,10 +14,9 @@ interface Props {
 export default function MissingFieldsHint({ id, fields, testId }: Props) {
   const { t } = useTranslation('common');
   if (fields.length === 0) return null;
-  const list = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(fields);
   return (
     <p id={id} className="text-xs text-muted-foreground" data-testid={testId}>
-      {t('states.missingFields', { fields: list })}
+      {t('states.missingFields', { fields: formatList(fields) })}
     </p>
   );
 }

@@ -141,6 +141,21 @@ describe('DeviceListView: live updates', () => {
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-changed`)).toBeNull());
   });
 
+  it('on a phone "The list has changed" stands above the bar of a selection', async () => {
+    serve();
+    const live = liveSource();
+    renderView({ liveEvents: live.source, handlers: { reboot: async () => undefined } as never });
+    await screen.findByTestId(`${LIST}-table`);
+    live.emit({ type: 'device.enrolled', payload: { deviceId: uuid(99) } });
+    const place = (await screen.findByTestId(`${LIST}-changed`)).parentElement!;
+    expect(place).not.toHaveClass('max-sm:bottom-40');
+    fireEvent.click(within(rowOf(1)).getByRole('checkbox'));
+    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
+    expect(place).toHaveClass('max-sm:bottom-40');
+    fireEvent.click(within(rowOf(1)).getByRole('checkbox'));
+    await waitFor(() => expect(place).not.toHaveClass('max-sm:bottom-40'));
+  });
+
   it('a status event while the list is sorted by status patches in place and offers the refresh, with no reflow', async () => {
     serve();
     const live = liveSource();

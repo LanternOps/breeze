@@ -586,6 +586,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   }, [livePatches]);
   // A live event that can move rows: offer a refresh rather than reflowing.
   const [listChanged, setListChanged] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshAfterChange = () => {
     setListChanged(false);
@@ -1195,7 +1196,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   };
   const filterToolbar = (api: ListToolbarApi) => (
     <>
-      {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
+      <SelectionReport
+        selection={api.selection}
+        onChange={(selection) => { setHasSelection(selection !== null && (selection.mode === 'matching' || selection.rowIds.length > 0)); onSelectionChange?.(selection); }}
+      />
       {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}
@@ -1368,7 +1372,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     {listChanged && (
       // Below the list and sticky to the viewport bottom, so the rows above never move.
       // On a phone the bar of a selection lies at the lower edge: it then stands above that bar.
-      <div className="pointer-events-none sticky bottom-4 z-10 mt-3 flex justify-center max-sm:[body:has([data-selection-bar])_&]:bottom-40">
+      <div className={`pointer-events-none sticky bottom-4 z-10 mt-3 flex justify-center ${hasSelection ? 'max-sm:bottom-40' : ''}`}>
         <div
           role="status"
           className="pointer-events-auto inline-flex items-center gap-3 rounded-full border bg-card px-4 py-2 text-sm shadow-lg"

@@ -13,7 +13,7 @@ import { showToast } from '../shared/Toast';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 import type { McpPartnerClientToolListMode } from '@breeze/shared';
 
 interface AuthorizedPerson {
@@ -217,8 +217,7 @@ export default function ConnectedAppsList() {
     if (people.count > NAMED_IN_QUESTION || people.labels.length < people.count) {
       return t('connectedAppsList.revokeConfirmCount', { name, count: people.count });
     }
-    const names = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
-      .format(people.labels.map(({ label }) => label));
+    const names = formatList(people.labels.map(({ label }) => label));
     return t('connectedAppsList.revokeConfirmPeople', { name, people: names, count: people.count });
   };
 

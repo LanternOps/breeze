@@ -13,7 +13,7 @@ import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { coerceFormResponses, type TicketFormField } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 import CreateTicketDeviceField from './CreateTicketDeviceField';
 import TicketFormFields from './TicketFormFields';
 import { FieldReadFailed, TICKET_FIELD_CLASS, TicketCategoryField, TicketDescriptionField, TicketPriorityField, TicketSubjectField, ticketDraftBody, useTicketCategories } from './ticketDraft';
@@ -560,7 +560,7 @@ export default function CreateTicketPage() {
           ? t('createTicketPage.orgChange.title', { org: orgs.find((o) => o.id === askedOrg)?.name })
           : t('createTicketPage.orgChange.titleNone')}
         message={t('createTicketPage.orgChange.message', {
-          items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(askedOrg === null ? [] : clearedByOrgChange()),
+          items: formatList(askedOrg === null ? [] : clearedByOrgChange()),
         })}
         confirmLabel={t('createTicketPage.orgChange.confirm')}
         cancelLabel={t('createTicketPage.orgChange.keep')}

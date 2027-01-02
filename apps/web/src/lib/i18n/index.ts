@@ -106,9 +106,10 @@ function afterHydrationCommit(task: () => void): void {
   }).catch(() => setTimeout(task, 0));
 }
 
+const hasPendingIslands = (): boolean =>
+  document.querySelector('astro-island[ssr][client="load"], astro-island[ssr][client="idle"]') !== null;
+
 function scheduleAfterAstroHydration(task: () => void): void {
-  const pendingSelector = 'astro-island[ssr][client="load"], astro-island[ssr][client="idle"]';
-  const hasPendingIslands = () => document.querySelector(pendingSelector) !== null;
   const runAfterCommit = () => afterHydrationCommit(task);
 
   if (!hasPendingIslands()) {
@@ -138,14 +139,12 @@ function scheduleAfterAstroHydration(task: () => void): void {
 export function scheduleStoredLocaleAfterHydration(
   schedule: (task: () => void) => unknown = scheduleAfterAstroHydration,
 ): void {
-  // English is what the server drew. A change from now on comes through `subscribeLocale`.
-  if (readResolvedLocalePreference() === i18next.language) return;
-  schedule(() => {
-    // A new frame came first. It takes the stored locale itself, once its own islands are alive.
-    if (newFrame) return;
-    const resolved = readResolvedLocalePreference();
-    if (resolved !== i18next.language) void applyLocale(resolved);
-  });
+  // English is what the server drew. Once the islands are alive, a change comes through `subscribeLocale`.
+  if (!hasPendingIslands() && readResolvedLocalePreference() === i18next.language) return;
+  // The preferences of the person can be answered before the last island is alive: they wait as well.
+  const finish = holdLanguage();
+  schedule(finish);
+  setTimeout(finish, NEW_FRAME_WAIT_MS);
 }
 
 /**
@@ -153,8 +152,20 @@ export function scheduleStoredLocaleAfterHydration(
  * ever. Long, because a language that changes before a slow line has brought the code is the mismatch again.
  */
 const NEW_FRAME_WAIT_MS = 20_000;
-/** Set while the islands of a new frame hydrate; `locale` is what was asked for meanwhile. */
+/** Set while the islands of a page with a new frame hydrate; `locale` is what was asked for meanwhile. */
 let newFrame: { locale?: LocalePreference } | null = null;
+
+/** Keeps the language until the returned function is called. Of two pages in a row, the last one counts. */
+function holdLanguage(): () => void {
+  const frame: { locale?: LocalePreference } = {};
+  newFrame = frame;
+  return () => {
+    if (newFrame !== frame) return;
+    newFrame = null;
+    const resolved = frame.locale ?? readResolvedLocalePreference();
+    if (resolved !== i18next.language) void applyLocale(resolved);
+  };
+}
 
 /**
  * A soft navigation that brings a whole new frame (the sign-in page leads to `/`) is a first load
@@ -171,17 +182,10 @@ function startNewFrameInEnglish(event: Event): void {
   const kept = new Set(persisted(document));
   if (persisted(incoming).some(name => kept.has(name))) return;
 
-  const frame: { locale?: LocalePreference } = {};
-  newFrame = frame;
+  const finish = holdLanguage();
   latestLocaleRequest += 1; // a change that is still loading must not land in the middle
   if (i18next.language !== 'en') void i18next.changeLanguage('en');
 
-  const finish = () => {
-    if (newFrame !== frame) return;
-    newFrame = null;
-    const resolved = frame.locale ?? readResolvedLocalePreference();
-    if (resolved !== i18next.language) void applyLocale(resolved);
-  };
   document.addEventListener('astro:after-swap', () => {
     scheduleAfterAstroHydration(finish);
     setTimeout(finish, NEW_FRAME_WAIT_MS);

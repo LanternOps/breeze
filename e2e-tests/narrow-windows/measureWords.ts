@@ -57,7 +57,8 @@ export function measureWords(page: Page): Promise<WordFault[]> {
 
     const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].filter(seen);
     const root = open.at(-1) ?? document.body;
-    const all = (selector: string) => [...root.querySelectorAll(selector)].filter(seen);
+    // The code editor lays its own lines and a field for typing over each other.
+    const all = (selector: string) => [...root.querySelectorAll(selector)].filter((el) => seen(el) && !el.closest('.monaco-editor'));
 
     /** A chip: a small box of its own with round corners and a fill or a line, around a few words. */
     const isBadge = (el: Element): boolean => {

@@ -18,7 +18,7 @@ import { usePermissions } from "@/lib/permissions";
 import { useSiteLimit } from "@/lib/siteLimit";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import { resolvedFormattingLocale } from "@/lib/i18n/format";
+import { formatList } from "@/lib/i18n/format";
 import { NumberInput } from "./DraftInputs";
 
 type MonitorCatalogEntry = {
@@ -437,7 +437,7 @@ export default function MonitorsTab({
             <div>
               <p className="font-medium">{t('configurationPolicies.featureTabs.monitorsTab.recommended.title')}</p>
               <p className="text-muted-foreground">{t('configurationPolicies.featureTabs.monitorsTab.recommended.body', {
-                names: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(builtIns.map((b) => b.name)),
+                names: formatList(builtIns.map((b) => b.name)),
               })}</p>
             </div>
             <button type="button" data-testid="monitors-tab-recommended-attach"
