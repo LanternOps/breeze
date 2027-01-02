@@ -279,7 +279,18 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
     expect(buttons).toContainElement(screen.getByTestId('ai-agent-runs-link-p-agent'));
     expect(buttons).toContainElement(screen.getByTestId('ai-agent-edit-p-agent'));
     expect(buttons.previousElementSibling).toHaveClass('min-w-0', 'flex-1', 'basis-64');
-    expect(screen.getByTestId('ai-agent-org-p-agent').parentElement).toHaveClass('min-w-0', 'max-w-full');
+    expect(screen.getByTestId('ai-agent-org-p-agent')).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('does the same in the row of a disabled agent', async () => {
+    mockEndpoints([{ ...PATCH_AGENT, enabled: false, disabledAt: '2026-10-13T00:00:00.000Z', orgId: 'org-1', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    render(<AiAgentsPage />);
+
+    const buttons = (await screen.findByTestId('ai-agent-disabled-runs-link-p-agent')).parentElement!;
+    expect(buttons).toHaveClass('flex', 'flex-wrap');
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-reenable-p-agent'));
+    expect(buttons.previousElementSibling).toHaveClass('min-w-0', 'flex-1', 'basis-64');
+    expect(screen.getByTestId('ai-agent-org-p-agent')).toHaveClass('min-w-0', 'max-w-full');
   });
 
   it.each([null, 'org-1'])('runs an agent of one organization for that organization, with %s selected', async (selected) => {

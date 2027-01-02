@@ -878,10 +878,7 @@ export default function AiAgentsPage() {
                   {kindReportLink(agent.kind) && (
                     <span className="text-xs">{kindReportLink(agent.kind)}</span>
                   )}
-                  {/* The box holds a long name to the width of the row. */}
-                  <span className="min-w-0 max-w-full empty:hidden">
-                    <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
-                  </span>
+                  <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
                   {agent.allOrgs && (
                     // `title=` alone is invisible to touch and to keyboard
                     // users, so the explanation is a real described-by node.
@@ -1053,7 +1050,7 @@ export default function AiAgentsPage() {
                 className="flex flex-wrap items-center gap-3 p-3"
                 data-testid={`ai-agent-disabled-row-${agent.id}`}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-64">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{agent.name}</span>
                     <span
@@ -1086,27 +1083,29 @@ export default function AiAgentsPage() {
                     {nextOccurrenceCell(agent)}
                   </p>
                 </div>
-                <a
-                  href={`/ai-agents/runs#agent=${agent.id}`}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  data-testid={`ai-agent-disabled-runs-link-${agent.id}`}
-                >
-                  {t('aiAgentsPage.actions.runs')}
-                </a>
-                {mayChangeAgent(agent) && <button
-                  type="button"
-                  // The all-disabled empty state's primary CTA focuses THIS
-                  // button on the first row (Finding 4) — only ever the first,
-                  // so re-enabling agents one at a time never leaves the ref
-                  // pointing at a row that has since left the list.
-                  ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
-                  onClick={() => void reenable(agent)}
-                  disabled={enablingId !== null}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-                  data-testid={`ai-agent-reenable-${agent.id}`}
-                >
-                  {t('aiAgentsPage.actions.reenable')}
-                </button>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/ai-agents/runs#agent=${agent.id}`}
+                    className="rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+                    data-testid={`ai-agent-disabled-runs-link-${agent.id}`}
+                  >
+                    {t('aiAgentsPage.actions.runs')}
+                  </a>
+                  {mayChangeAgent(agent) && <button
+                    type="button"
+                    // The all-disabled empty state's primary CTA focuses THIS
+                    // button on the first row (Finding 4) — only ever the first,
+                    // so re-enabling agents one at a time never leaves the ref
+                    // pointing at a row that has since left the list.
+                    ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
+                    onClick={() => void reenable(agent)}
+                    disabled={enablingId !== null}
+                    className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+                    data-testid={`ai-agent-reenable-${agent.id}`}
+                  >
+                    {t('aiAgentsPage.actions.reenable')}
+                  </button>}
+                </div>
               </li>
             ))}
           </ul>
