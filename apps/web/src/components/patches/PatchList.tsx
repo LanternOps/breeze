@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ChevronUp,
   ChevronDown,
@@ -204,6 +204,7 @@ export default function PatchList({
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
+  const approvalReasonId = useId();
   const { filter, unreadableFilter, search, supports, held, neededOnly, setNeededOnly, sortKey, sortDir, update } = view;
   const { patches, total, busy, outdated, error, scope: listKey } = catalog;
   // A page after the last one has no rows: the pager is on its way to the last page.
@@ -215,6 +216,7 @@ export default function PatchList({
   const handleSort = (key: PatchSortKey) =>
     update({ sort: { key, dir: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' }, page: 1 });
 
+  const decisionDenied = approvalDisabledReason !== undefined;
   const filtered = search !== '' || filter !== null || hostFilter !== undefined;
   const clearFilters = () => {
     update({ filter: null, search: '' });
@@ -649,16 +651,21 @@ export default function PatchList({
             </button>
           )}
           <div className="h-4 w-px bg-border" />
+          {/* The sentence above the list belongs to the page; this is the same one, for the two buttons. */}
+          {decisionDenied && <span id={approvalReasonId} hidden>{approvalDisabledReason}</span>}
           {onBulkApprove && countFor.approve > 0 && (
             <button
               type="button"
-              onClick={() => void press('approve')}
+              onClick={decisionDenied ? undefined : () => void press('approve')}
               // Until the rows are read, what is ticked is not known to be so still.
-              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              disabled={!decisionDenied && (busy || bulkLoading || readingFor !== null)}
+              // Not `disabled` for a person who may not decide: the keyboard gets here and hears why.
+              aria-disabled={decisionDenied || undefined}
+              aria-describedby={decisionDenied ? approvalReasonId : undefined}
               aria-busy={readingFor === 'approve' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary"
             >
               {running?.kind === 'approve' || readingFor === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.approveCount', { count: countFor.approve })}
@@ -667,12 +674,14 @@ export default function PatchList({
           {onBulkDecline && countFor.decline > 0 && (
             <button
               type="button"
-              onClick={() => void press('decline')}
-              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              onClick={decisionDenied ? undefined : () => void press('decline')}
+              disabled={!decisionDenied && (busy || bulkLoading || readingFor !== null)}
+              aria-disabled={decisionDenied || undefined}
+              aria-describedby={decisionDenied ? approvalReasonId : undefined}
               aria-busy={readingFor === 'decline' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-destructive/10"
             >
               {running?.kind === 'decline' || readingFor === 'decline' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.declineCount', { count: countFor.decline })}
