@@ -257,4 +257,19 @@ describe('PamSignerGroupsTab', () => {
       );
     });
   });
+
+  it('each field of the window has a label, and Remove says which signer it removes', async () => {
+    installFetchRoutes({ groups: [trustedGroup] });
+    render(<PamSignerGroupsTab />);
+    fireEvent.click(await screen.findByTestId('pam-signer-group-edit-grp-1'));
+    fireEvent.click(screen.getByTestId('pam-signer-group-add-signer'));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Trusted vendors');
+    expect(screen.getByRole('textbox', { name: 'Description (optional)' })).toHaveValue('Approved publishers');
+    expect(screen.getByRole('textbox', { name: 'Signer 1' })).toHaveValue('Acme Corp');
+    expect(screen.getByRole('textbox', { name: 'Signer 3' })).toHaveValue('');
+    expect(screen.getByRole('group', { name: 'Signers' })).toHaveAccessibleDescription(/One Authenticode signer/);
+    expect(screen.getByRole('button', { name: 'Remove signer: Acme Corp' })).toBeInTheDocument();
+    // An empty row has no name of its own.
+    expect(screen.getByRole('button', { name: 'Remove signer: Signer 3' })).toBeInTheDocument();
+  });
 });

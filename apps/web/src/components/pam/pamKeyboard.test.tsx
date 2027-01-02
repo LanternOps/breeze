@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamOverviewTab from './PamOverviewTab';
+import PamPage from './PamPage';
 import PamRequestsTab from './PamRequestsTab';
 import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
@@ -18,6 +19,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
     (pick: (s: unknown) => unknown) => pick({ user: { permissions: [{ resource: '*', action: '*' }] } }),
     { getState: () => ({ tokens: null }) },
   ),
+}));
+vi.mock('../../hooks/useEventStream', () => ({
+  useEventStream: () => ({ connected: true, subscribe: vi.fn(), unsubscribe: vi.fn() }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -41,6 +45,8 @@ let rules: PamRule[];
 let groups: PamSignerGroup[];
 let requests: ElevationRequest[];
 let total: number;
+/** The list shows answered requests as well. */
+let keepsAnswered: boolean;
 let savePut: () => Response | Promise<Response>;
 
 beforeEach(() => {
@@ -50,6 +56,7 @@ beforeEach(() => {
   groups = [group('a', 'Group A'), group('b', 'Group B')];
   requests = [request('a'), request('b')];
   total = 2;
+  keepsAnswered = false;
   savePut = () => answer({ success: true });
   useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true, error: null });
   fetchMock.mockImplementation(async (input, init) => {
@@ -66,6 +73,13 @@ beforeEach(() => {
       return answer({ success: true });
     }
     if (method === 'PUT') return savePut();
+    if (method === 'POST') {
+      const of = url.split('/')[3];
+      requests = url.endsWith('/revoke') || !keepsAnswered
+        ? requests.filter((one) => one.id !== of)
+        : requests.map((one) => (one.id === of ? { ...one, status: 'denied' } : one));
+      return answer({ success: true, status: url.endsWith('/revoke') ? 'revoked' : 'denied' });
+    }
     if (url === '/pam/config') return answer({ config: { defaultUnmatchedVerdict: 'require_approval' } });
     if (url.startsWith('/pam/rules')) return answer({ rules });
     if (url.startsWith('/pam/signer-groups')) return answer({ signerGroups: groups });
@@ -136,12 +150,13 @@ describe('The default verdict is a draft', () => {
   it('asks before the page is left with a choice that is not saved, and only then', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const user = userEvent.setup();
-    render(<PamRulesTab />);
+    window.history.replaceState(null, '', '#rules');
+    render(<PamPage />);
     await select();
     expect(confirmLeave()).toBe(true);
     await user.selectOptions(await select(), 'auto_deny');
     expect(confirmLeave()).toBe(false);
-    expect(confirm).toHaveBeenCalledWith('The default verdict has a change that is not saved. Leave and discard it?');
+    expect(confirm).toHaveBeenCalledWith('You have unsaved changes. Leave this page and discard them?');
     await user.click(save());
     await waitFor(() => expect(save()).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmLeave()).toBe(true);
@@ -193,6 +208,69 @@ describe('After a delete the focus goes on', () => {
     await tabTo(user, await screen.findByRole('button', { name: 'Re-approve: Rule B' }));
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit: Rule B' })).toHaveFocus());
+  });
+});
+
+describe('After an answer to a request the focus goes on', () => {
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    await tabTo(user, button);
+    await user.keyboard('{Enter}');
+  };
+  // The window takes the focus a moment after it opens.
+  const inWindow = () => waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+  const deny = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    await press(user, await screen.findByRole('button', { name }));
+    await inWindow();
+    await press(user, await screen.findByTestId('pam-respond-deny-toggle'));
+    await press(user, screen.getByTestId('pam-respond-submit'));
+  };
+  const revoke = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    await press(user, await screen.findByRole('button', { name }));
+    await inWindow();
+    const reason = await screen.findByTestId('pam-revoke-reason');
+    await tabTo(user, reason);
+    await user.keyboard('No longer needed');
+    await press(user, screen.getByTestId('pam-revoke-submit'));
+  };
+
+  it('on the Requests tab: to Respond of the next request, then to the heading of the empty list', async () => {
+    const user = userEvent.setup();
+    render(<PamRequestsTab liveTick={0} />);
+    await deny(user, /^Respond: user-a/);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Respond: user-b/ })).toHaveFocus());
+    expect(screen.queryByTestId('pam-request-row-a')).toBeNull();
+    await deny(user, /^Respond: user-b/);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'No elevation requests' })).toHaveFocus());
+  });
+
+  it('on the Requests tab: stays in the row of a request that is still listed', async () => {
+    keepsAnswered = true;
+    const user = userEvent.setup();
+    render(<PamRequestsTab liveTick={0} />);
+    await deny(user, /^Respond: user-a/);
+    const row = screen.getByTestId('pam-request-row-a');
+    await waitFor(() => expect(within(row).queryByRole('button', { name: /^Respond/ })).toBeNull());
+    await waitFor(() => expect(within(row).getByRole('link', { name: 'PC-a' })).toHaveFocus());
+  });
+
+  it('on the Requests tab after Revoke', async () => {
+    requests = [request('a', { status: 'approved' }), request('b', { status: 'approved' })];
+    const user = userEvent.setup();
+    render(<PamRequestsTab liveTick={0} />);
+    await revoke(user, /^Revoke: user-a/);
+    await waitFor(() => expect(screen.queryByTestId('pam-request-row-a')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('pam-request-row-b')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('on the Overview: to the next elevation, then to the heading of the section', async () => {
+    requests = [request('a', { status: 'approved' }), request('b', { status: 'approved' })];
+    const user = userEvent.setup();
+    render(<PamOverviewTab liveTick={0} />);
+    await revoke(user, /^Revoke: user-a/);
+    await waitFor(() => expect(screen.queryByTestId('pam-active-row-a')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('pam-active-row-b')).toContainElement(document.activeElement as HTMLElement));
+    await revoke(user, /^Revoke: user-b/);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Active elevations' })).toHaveFocus());
   });
 });
 

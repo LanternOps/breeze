@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -12,13 +13,13 @@ type Perm = { resource: string; action: string };
 // review fix): a caller without pam:manage_policy must not see Add rule,
 // per-row Edit/Delete/Re-approve, or the Default verdict config control. The
 // wildcard-positive sibling (PamRulesTab.test.tsx) never exercises this path.
-const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+const state = vi.hoisted(() => ({ permissions: [] as Perm[] | undefined }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { permissions: Perm[] } }) => unknown) => selector({ user: { permissions: state.permissions } }),
+    (selector: (s: { user: { permissions: Perm[] | undefined } }) => unknown) => selector({ user: { permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -92,5 +93,42 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     expect(screen.getByTestId('pam-rule-reapprove-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-default-unmatched-verdict')).not.toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Enabled: Auto-elevate installer' })).not.toBeDisabled();
+  });
+
+  const WHY = 'Only users with the pam.manage_policy permission can change the rules and the default verdict.';
+
+  it('says in one line which permission is missing, and each locked switch says it too', async () => {
+    installFetchRoutes([suspendedRule]);
+    render(<PamRulesTab />);
+    expect(await screen.findByText(WHY)).toBeInTheDocument();
+    expect(await screen.findByRole('switch')).toHaveAttribute('title', WHY);
+  });
+
+  it('says nothing to a person who has it, nor while the permissions are not known yet', async () => {
+    installFetchRoutes([suspendedRule]);
+    state.permissions = undefined;
+    const { unmount } = render(<PamRulesTab />);
+    expect(await screen.findByRole('switch')).not.toHaveAttribute('title');
+    expect(screen.queryByText(WHY)).toBeNull();
+    unmount();
+    state.permissions = [{ resource: 'pam', action: 'manage_policy' }];
+    render(<PamRulesTab />);
+    expect(await screen.findByRole('switch')).not.toHaveAttribute('title');
+    expect(screen.queryByText(WHY)).toBeNull();
+  });
+
+  it('still says that the verdict could not be read again when the permission is taken away meanwhile', async () => {
+    state.permissions = [{ resource: 'pam', action: 'manage_policy' }];
+    installFetchRoutes([]);
+    const user = userEvent.setup();
+    const { rerender } = render(<PamRulesTab />);
+    await user.selectOptions(await screen.findByTestId('pam-default-unmatched-verdict'), 'auto_deny');
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ error: 'x' }, false, 503));
+    await user.click(screen.getByTestId('pam-default-verdict-save'));
+    expect(await screen.findByTestId('pam-default-verdict-unsure')).toBeInTheDocument();
+    state.permissions = [];
+    rerender(<PamRulesTab liveTick={0} />);
+    expect(screen.getByTestId('pam-default-unmatched-verdict')).toBeDisabled();
+    expect(screen.getByTestId('pam-default-verdict-unsure')).toBeInTheDocument();
   });
 });
