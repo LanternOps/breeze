@@ -2,6 +2,7 @@ import type { Alert } from '../../services/api';
 import type { MobileSummary } from '../../services/systems';
 import type { FleetSegments } from '../../components/FleetBar';
 import { deriveFleetBarSegments } from '../../components/fleetBarSegments';
+import { countIssues } from './issueRule';
 
 export interface HeroState {
   copy: string;
@@ -47,6 +48,9 @@ export function deriveHeroState(
   // findings across 3 orgs used to render "3 issues." instead of "3 issues
   // across 3 organizations."
   findingsOrgIds: readonly string[] = [],
+  // Alerts below the issue rule (low, info) are open. They are no issues, but
+  // "all healthy" above them would be wrong.
+  lowerAlertsOpen = false,
 ): HeroState {
   const deviceCounts = orgScope ? orgScope.devices : summary?.devices ?? null;
   if (!deviceCounts) {
@@ -78,12 +82,7 @@ export function deriveHeroState(
   // from the *unacked* activeIssues (same source the headline counts), not
   // from summary.alerts.critical (which includes acknowledged criticals
   // and would paint a red slice while the headline says "all healthy").
-  const criticalAlerts = activeIssues.filter(
-    (a) => a.severity === 'critical' || a.severity === 'high',
-  ).length;
-  const warningAlerts = activeIssues.filter(
-    (a) => a.severity === 'medium' || a.severity === 'low',
-  ).length;
+  const { critical: criticalAlerts, warning: warningAlerts } = countIssues(activeIssues);
   const degradedDevices = Math.max(0, offline + maintenance);
 
   // Shared with the Home fleet strip (#5364) so offline devices can't be
@@ -101,7 +100,9 @@ export function deriveHeroState(
     if (online > 0) legendParts.push(`${online} online`);
     if (maintenance > 0) legendParts.push(`${maintenance} maintenance`);
     return {
-      copy: `${prefix}${total} devices, all healthy.`,
+      copy: lowerAlertsOpen
+        ? `${prefix}${total} devices · lower-severity alerts open.`
+        : `${prefix}${total} devices, all healthy.`,
       segments,
       legend: legendParts.length ? legendParts.join(' · ') : null,
     };

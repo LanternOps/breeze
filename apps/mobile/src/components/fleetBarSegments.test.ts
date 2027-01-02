@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveFleetBarSegments } from './fleetBarSegments';
 import { deriveHeroState } from '../screens/systems/heroCopy';
 import { deriveStripFleetSegments } from '../screens/chat/components/homeFleetStripCopy';
+import { countIssues } from '../screens/systems/issueRule';
 import type { Alert } from '../services/api';
 import type { MobileSummary } from '../services/systems';
 
@@ -43,7 +44,7 @@ describe('deriveFleetBarSegments', () => {
     ).toEqual({ healthy: 34, warning: 16, critical: 0 });
   });
 
-  it('reserves the critical slice for critical/high alerts', () => {
+  it('reserves the critical slice for critical alerts', () => {
     expect(
       deriveFleetBarSegments({
         total: 10,
@@ -101,7 +102,7 @@ describe('hero and Home strip agree on the same fleet', () => {
   it('produces identical segments for the same fleet state', () => {
     const activeIssues = [
       alert({ id: 'a-1', severity: 'medium' }),
-      alert({ id: 'a-2', severity: 'low' }),
+      alert({ id: 'a-2', severity: 'high' }),
     ];
     const hero = deriveHeroState(
       summary(devices, { active: activeIssues.length }),
@@ -110,7 +111,10 @@ describe('hero and Home strip agree on the same fleet', () => {
       3,
       [],
     );
-    const strip = deriveStripFleetSegments(summary(devices, { active: activeIssues.length }));
+    const strip = deriveStripFleetSegments(
+      summary(devices, { active: activeIssues.length }),
+      countIssues(activeIssues),
+    );
 
     expect(strip).toEqual(hero.segments);
     // Offline devices are amber on BOTH surfaces, not red on one of them.
@@ -120,7 +124,7 @@ describe('hero and Home strip agree on the same fleet', () => {
   it('agrees on an all-healthy fleet', () => {
     const healthy = { total: 12, online: 12, offline: 0, maintenance: 0 };
     const hero = deriveHeroState(summary(healthy), [], null, 0, []);
-    const strip = deriveStripFleetSegments(summary(healthy));
+    const strip = deriveStripFleetSegments(summary(healthy), countIssues([]));
 
     expect(strip).toEqual(hero.segments);
     expect(strip).toEqual({ healthy: 12, warning: 0, critical: 0 });

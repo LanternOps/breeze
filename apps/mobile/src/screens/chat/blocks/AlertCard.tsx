@@ -5,6 +5,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useApprovalTheme, palette, radii, spacing, type } from '../../../theme';
 import { haptic } from '../../../lib/motion';
 import { relativeTime } from '../../../lib/relativeTime';
+import { issueTier } from '../../systems/issueRule';
 import { toAlert, type AlertLike } from './alertLike';
 import type { MainTabParamList } from '../../../navigation/MainNavigator';
 
@@ -14,13 +15,12 @@ interface Props {
   alert: AlertLike;
 }
 
-function severityColor(sev: string | null | undefined): string {
-  switch ((sev ?? '').toLowerCase()) {
+// The step of the shared rule, so the dot agrees with the numbers beside it.
+function severityColor(severity: string | null | undefined): string {
+  switch (issueTier(severity)) {
     case 'critical':
-    case 'high':
       return palette.deny.base;
-    case 'medium':
-    case 'low':
+    case 'warning':
       return palette.warning.base;
     default:
       return palette.dark.textLo;

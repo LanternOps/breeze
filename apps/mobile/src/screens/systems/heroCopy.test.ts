@@ -121,20 +121,31 @@ describe('deriveHeroState', () => {
     expect(s.segments?.healthy).toBe(8);
   });
 
-  it('segments: high severity also counts as critical', () => {
+  it('segments: high severity counts as warning, as in the pill and the strip on Home', () => {
     const s = deriveHeroState(summary({ total: 5, online: 5 }), [
       alert({ id: 'h1', severity: 'high', metadata: { orgId: 'org-1' } }),
     ]);
-    expect(s.segments?.critical).toBe(1);
+    expect(s.segments).toEqual({ healthy: 4, warning: 1, critical: 0 });
   });
 
-  it('segments: medium / low severity counts as warning', () => {
+  it('segments: medium severity counts as warning', () => {
     const s = deriveHeroState(summary({ total: 5, online: 5 }), [
       alert({ id: 'm1', severity: 'medium', metadata: { orgId: 'org-1' } }),
-      alert({ id: 'l1', severity: 'low', metadata: { orgId: 'org-1' } }),
     ]);
-    expect(s.segments?.warning).toBe(2);
-    expect(s.segments?.critical).toBe(0);
+    expect(s.segments).toEqual({ healthy: 4, warning: 1, critical: 0 });
+  });
+
+  it('with only lower alerts open it does not sound all clear', () => {
+    const fleet = deriveHeroState(summary({ total: 5, online: 5 }), [], null, 0, [], true);
+    expect(fleet.copy).toBe('5 devices · lower-severity alerts open.');
+    expect(fleet.segments).toEqual({ healthy: 5, warning: 0, critical: 0 });
+    const org = { name: 'Org', devices: { total: 2, online: 2, offline: 0, maintenance: 0 } };
+    expect(deriveHeroState(null, [], org, 0, [], true).copy).toBe('Org: 2 devices · lower-severity alerts open.');
+  });
+
+  it('lower alerts change nothing beside issues or offline devices', () => {
+    expect(deriveHeroState(summary({ total: 5, online: 3, offline: 2 }), [], null, 0, [], true).copy).toBe('5 devices · 2 offline.');
+    expect(deriveHeroState(summary({ total: 5, online: 5 }), [alert()], null, 0, [], true).copy).toBe('1 issue.');
   });
 
   it('alerts without orgId metadata fall back to single-org copy (not "across 0 organizations")', () => {

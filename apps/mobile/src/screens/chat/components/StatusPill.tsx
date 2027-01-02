@@ -7,6 +7,7 @@ import { useApprovalTheme, palette, radii, spacing, type } from '../../../theme'
 import { useAppSelector, selectAlerts } from '../../../store';
 import { haptic } from '../../../lib/motion';
 import { useNetworkConnected } from '../../../lib/useNetworkConnected';
+import { countIssues } from '../../systems/issueRule';
 import type { MainTabParamList } from '../../../navigation/MainNavigator';
 
 /**
@@ -24,13 +25,7 @@ import type { MainTabParamList } from '../../../navigation/MainNavigator';
 // mounting the component (this app has no RN test renderer configured — see
 // vitest.config.ts).
 export const selectAlertCounts = createSelector([selectAlerts], (alerts) => {
-  let critical = 0;
-  let warning = 0;
-  for (const a of alerts) {
-    if (a.acknowledged) continue;
-    if (a.severity === 'critical') critical++;
-    else if (a.severity === 'high' || a.severity === 'medium') warning++;
-  }
+  const { critical, warning } = countIssues(alerts);
   return { critical, warning };
 });
 

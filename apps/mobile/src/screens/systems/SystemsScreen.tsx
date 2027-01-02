@@ -177,6 +177,7 @@ export function SystemsScreen() {
       : null,
     findingsCount,
     findingsOrgIds,
+    lowerAlertsOpen,
   );
 
   useFocusEffect(

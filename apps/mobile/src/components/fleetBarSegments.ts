@@ -12,9 +12,9 @@ export interface FleetSegmentInput {
   total: number;
   offline: number;
   maintenance: number;
-  /** Unacknowledged alerts at critical/high severity — the red slice. */
+  /** Open critical alerts (`countIssues`) — the red slice. */
   criticalAlerts: number;
-  /** Unacknowledged alerts at medium/low severity — folded into amber. */
+  /** Open high and medium alerts (`countIssues`) — folded into amber. */
   warningAlerts: number;
 }
 
@@ -27,7 +27,7 @@ export interface FleetSegmentInput {
  * give — and they give it by calling this function rather than by two
  * expressions that happen to agree today.
  *
- * Red is reserved for critical/high *alerts*. Slices are clamped so they can
+ * Red is reserved for critical *alerts*. Slices are clamped so they can
  * never sum past `total` (a fleet can easily carry more alerts than devices),
  * with critical taking precedence over warning for the space available.
  */

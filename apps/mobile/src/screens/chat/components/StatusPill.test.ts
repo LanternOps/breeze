@@ -72,6 +72,14 @@ describe('selectAlertCounts', () => {
     expect(selectAlertCounts(stateWith(alerts))).toEqual({ critical: 2, warning: 2 });
   });
 
+  it('asks the shared rule: a state of the server that is not active is no issue', () => {
+    const alerts = [
+      { ...alert({ acknowledged: false, severity: 'critical' }, '1'), status: 'resolved' },
+      alert({ acknowledged: false, severity: 'high' }, '2'),
+    ] as Alert[];
+    expect(selectAlertCounts(stateWith(alerts))).toEqual({ critical: 0, warning: 1 });
+  });
+
   it('returns the SAME object reference across calls when the alerts array reference is unchanged', () => {
     // This is the regression case for the "Selector ... returned a different
     // result" warning: the inline selector StatusPill used to pass allocated

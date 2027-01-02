@@ -1,7 +1,6 @@
 /**
- * What counts as an issue on the phone. Systems, the strip on Home and the
- * cards in a conversation ask here, so the same alerts give the same number.
- * The pill in Home's header still has its own copy of this rule (StatusPill.tsx).
+ * What counts as an issue on the phone. Systems, the strip and the pill on Home
+ * and the cards in a conversation ask here, so the same alerts give the same number.
  *
  * Pure module (no React Native imports) so the rule is testable.
  */
