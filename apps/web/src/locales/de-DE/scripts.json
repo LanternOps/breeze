@@ -702,49 +702,6 @@
       "dismiss": "Schließen"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "rename": "Kategorie konnte nicht umbenannt werden"
-    },
-    "allScripts": "Alle Skripte",
-    "selectedCategory": "Ausgewählte Kategorie",
-    "loading": "Kategorien werden geladen...",
-    "title": "Skriptkategorien",
-    "description": "Organisieren Sie Skripte in verschachtelten Ordnern.",
-    "actions": {
-      "newCategory": "Neue Kategorie",
-      "rename": "Umbenennen",
-      "addSubcategory": "Unterkategorie hinzufügen"
-    },
-    "empty": {
-      "categories": "Keine Kategorien gefunden. Erstellen Sie zunächst eine Kategorie.",
-      "scripts": "Keine Skripte gefunden."
-    },
-    "highlightDescription": "Skripte, die unter {{category}} und seinen Unterkategorien getaggt sind",
-    "selectDescription": "Wählen Sie eine Kategorie aus, um deren Skripte hervorzuheben.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Kategorie umbenennen",
-      "description": "Aktualisieren Sie den Kategorietitel."
-    },
-    "newDialog": {
-      "title": "Neue Kategorie",
-      "subcategoryTitle": "Unterkategorie hinzufügen",
-      "description": "Erstellen Sie eine neue Kategorie der obersten Ebene.",
-      "subcategoryDescription": "Benennen Sie die neue Unterkategorie."
-    },
-    "deleteDialog": {
-      "title": "Kategorie löschen",
-      "message": "„{{name}}“ und die Unterkategorien löschen? Die Skripte bleiben bestehen, haben dann aber keine Kategorie mehr."
-    },
-    "status": {
-      "active": "Aktiv",
-      "draft": "Entwurf",
-      "archived": "Archiviert"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
@@ -1200,8 +1157,7 @@
       "daysAgo": "Vor {{count}}d"
     },
     "filters": {
-      "allCategories": "Alle Kategorien",
-      "allLanguages": "Alle Sprachen"
+      "allCategories": "Alle Kategorien"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1255,61 +1211,6 @@
       "deviceCustomField": "Wird automatisch aus dem benutzerdefinierten Gerätefeld {{key}} übernommen",
       "builtin": "Wird automatisch aus {{key}} übernommen",
       "tenantSecret": "Wird sicher aus der geheimen Variablen {{key}} als Umgebungsvariable übergeben"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "add": "Tag konnte nicht hinzugefügt werden",
-      "delete": "Tag konnte nicht gelöscht werden",
-      "assign": "Tags konnten nicht zugewiesen werden"
-    },
-    "loading": "Tags werden geladen...",
-    "title": "Skript-Tags",
-    "summary": "{{tagCount}} Tags in {{scriptCount}} Skripten",
-    "description": "Verwalten Sie wiederverwendbare Etiketten",
-    "sections": {
-      "allTags": "Alle Tags",
-      "addNew": "Neues Tag hinzufügen",
-      "bulkAssign": "Massenweise Zuweisung von Tags"
-    },
-    "empty": {
-      "tags": "Keine Tags gefunden. Erstellen Sie unten eines.",
-      "scripts": "Keine Skripte gefunden."
-    },
-    "usedOn": "Wird für {{count}}-Skripte verwendet",
-    "actions": {
-      "deleteTag": "Tag löschen",
-      "applyTags": "Wenden Sie Tags auf ausgewählte Skripte an"
-    },
-    "placeholders": {
-      "tagName": "Tag-Name"
-    },
-    "bulkDescription": "Wählen Sie Skripte und dann die anzuwendenden Tags aus.",
-    "deleteDialog": {
-      "title": "Tag löschen",
-      "message": "Das Tag „{{name}}“ löschen? Es wird aus allen Skripten entfernt."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Vorlagen konnten nicht abgerufen werden",
-      "load": "Vorlagen konnten nicht geladen werden"
-    },
-    "title": "Vorlagengalerie",
-    "description": "Durchsuchen Sie wiederverwendbare Skriptvorlagen.",
-    "searchPlaceholder": "Vorlagen suchen",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Es wurden keine Vorlagen gefunden, die Ihren Kriterien entsprechen.",
-    "downloadCount": "{{count}} Downloads",
-    "actions": {
-      "useTemplate": "Vorlage verwenden"
     }
   },
   "scriptVersionHistory": {

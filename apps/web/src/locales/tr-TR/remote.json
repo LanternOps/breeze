@@ -132,27 +132,6 @@
       "opensInBrowser": "Yeni bir tarayıcı sekmesinde açılır"
     }
   },
-  "connectVncButton": {
-    "creatingTunnel": "Tünel oluşturuluyor...",
-    "errors": {
-      "connectionFailed": "Bağlantı başarısız oldu",
-      "createTunnel": "Tünel oluşturulamadı",
-      "createVncTunnel": "VNC tüneli oluşturulamadı",
-      "issueConnectCode": "VNC bağlantı kodu verilemedi",
-      "tunnelFailed": "Tünel açılamadı"
-    },
-    "fallback": {
-      "description": "Bunun yerine tarayıcınızda VNC oturumunu açın.",
-      "title": "Görüntüleyici açılmadı mı?"
-    },
-    "launching": "Başlatılıyor...",
-    "openInBrowser": "Tarayıcıda Aç",
-    "policyDisabled": "VNC geçişi politika tarafından devre dışı bırakıldı",
-    "policyDisabledNamed": "VNC geçişi \"{{name}}\" politikası tarafından devre dışı bırakıldı",
-    "unavailable": "VNC Kullanılamıyor",
-    "vncDesktop": "VNC Masaüstü",
-    "vncRemote": "VNC Uzaktan Kumanda"
-  },
   "deleteConfirmDialog": {
     "deletePermanently": "Kalıcı Olarak Sil",
     "headingMultiple": "{{count}} öğe silinsin mi?",

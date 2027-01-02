@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc.",
       "shownOfTotal": "{{shown}} sur {{total}}"
     },
-    "customizer": {
-      "title": "Customizer de tableau de bord",
-      "newName": "Nouveau nom du tableau de bord",
-      "widgetLibrary": "Bibliothèque de widgets",
-      "widgetLibraryHint": "Glissez les widgets sur la grille ou appuyez pour ajouter.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Aucun utilisateur partagé pour l’instant.",
-      "grid": "Grille de tableau de bord",
-      "gridHint": "Faites glisser pour déplacer. Redimensionnez à partir de la poignée d’angle.",
-      "emptyGrid": "Faites glisser des widgets ici pour commencer à construire votre tableau de bord.",
-      "trendChart": "Graphique de tendance",
-      "revertLayout": "Disposition de retour",
-      "saveDashboards": "Enregistrer les tableaux de bord",
-      "saveFailed": "Échec de l’enregistrement",
-      "shareDashboard": "Partager le tableau de bord",
-      "widgetsPlaced": "{{count}} widgets placés",
-      "widgetsPlaced_one": "{{count}} widget placé",
-      "widgetsPlaced_other": "{{count}} widgets placés",
-      "dashboardSettings": "Paramètres du tableau de bord",
-      "layout": "Disposition",
-      "dashboardName": "Nom du tableau de bord",
-      "widgetSettings": "Paramètres du widget",
-      "widgetTitle": "Titre",
-      "refreshInterval": "Intervalle d’actualisation (minutes)",
-      "severityFilter": "Filtre de gravité",
-      "chartType": "Type de classement",
-      "timeRange": "Plage de temps",
-      "showTrend": "Afficher la ligne de tendance des dispositifs",
-      "showLegend": "Légende de la série",
-      "removeWidget": "Supprimer le widget",
-      "selectWidget": "Sélectionnez un widget pour configurer ses paramètres.",
-      "summary": "Widgets : {{widgets}} · Partagé avec : {{shared}}",
-      "preview": {
-        "devices": "{{count}} dispositifs",
-        "online": "{{percent}} % en ligne",
-        "activeAlerts": "{{count}} alertes actives",
-        "filter": "Filtre : {{filter}}",
-        "lastRefresh": "Dernière mise à jour {{minutes}}m"
-      },
-      "severity": {
-        "all": "Tous les niveaux de gravité",
-        "critical": "Critique uniquement",
-        "high": "Seulement élevé",
-        "medium": "Moyen seulement",
-        "low": "Seulement bas"
-      },
-      "chart": {
-        "line": "Ligne",
-        "bar": "Barres",
-        "area": "Superficie"
-      },
-      "ranges": {
-        "24h": "Dernières 24 heures",
-        "7d": "Les 7 derniers jours",
-        "30d": "30 derniers jours"
-      },
-      "defaultPerRole": "Tableau de bord par défaut par rôle"
-    },
     "attention": {
       "title": "Besoin d'attention"
     },

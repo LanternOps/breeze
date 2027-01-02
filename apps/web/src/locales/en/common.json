@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed.",
       "shownOfTotal": "{{shown}} of {{total}}"
     },
-    "customizer": {
-      "title": "Dashboard Customizer",
-      "newName": "New dashboard name",
-      "widgetLibrary": "Widget Library",
-      "widgetLibraryHint": "Drag widgets onto the grid or tap to add.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "No shared users yet.",
-      "grid": "Dashboard Grid",
-      "gridHint": "Drag to move. Resize from the corner handle.",
-      "emptyGrid": "Drag widgets here to start building your dashboard.",
-      "trendChart": "Trend chart",
-      "revertLayout": "Revert layout",
-      "saveDashboards": "Save dashboards",
-      "saveFailed": "Save failed",
-      "shareDashboard": "Share dashboard",
-      "widgetsPlaced": "{{count}} widgets placed",
-      "widgetsPlaced_one": "{{count}} widget placed",
-      "widgetsPlaced_other": "{{count}} widgets placed",
-      "dashboardSettings": "Dashboard Settings",
-      "layout": "Layout",
-      "dashboardName": "Dashboard name",
-      "widgetSettings": "Widget Settings",
-      "widgetTitle": "Title",
-      "refreshInterval": "Refresh interval (minutes)",
-      "severityFilter": "Severity filter",
-      "chartType": "Chart type",
-      "timeRange": "Time range",
-      "showTrend": "Show device trend line",
-      "showLegend": "Show legend",
-      "removeWidget": "Remove widget",
-      "selectWidget": "Select a widget to configure its settings.",
-      "summary": "Widgets: {{widgets}} · Shared with: {{shared}}",
-      "preview": {
-        "devices": "{{count}} devices",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} active alerts",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Last refresh {{minutes}}m"
-      },
-      "severity": {
-        "all": "All severities",
-        "critical": "Critical only",
-        "high": "High only",
-        "medium": "Medium only",
-        "low": "Low only"
-      },
-      "chart": {
-        "line": "Line",
-        "bar": "Bar",
-        "area": "Area"
-      },
-      "ranges": {
-        "24h": "Last 24 hours",
-        "7d": "Last 7 days",
-        "30d": "Last 30 days"
-      },
-      "defaultPerRole": "Default dashboard per role"
-    },
     "attention": {
       "title": "Needs attention"
     },

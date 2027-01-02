@@ -1606,11 +1606,6 @@
         "hpCmslTermsChangedSaveAgain": "HP has changed its licence terms since this acceptance. Save again to re-accept.",
         "hpCmslInheritanceReplacesTheWholeLink": "This policy replaces the inherited warranty settings as a whole, with no field-by-field merge. Saving it with device collection switched off stops HP warranty collection on every device this policy reaches."
       },
-      "legacyFreeze": {
-        "title": "New rules are created as monitors",
-        "body": "Existing rules stay editable here and convert to monitors in the next release.",
-        "link": "Open the Monitors tab"
-      },
       "duplicate": {
         "title": "Devices in this policy will alert twice",
         "body": "These conditions exist both as an attached monitor and as a legacy rule or watch: {{names}}"

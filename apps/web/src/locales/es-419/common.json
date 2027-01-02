@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Estado de dispositivos no disponible: no se puede confirmar la cobertura de la flota.",
       "shownOfTotal": "{{shown}} de {{total}}"
     },
-    "customizer": {
-      "title": "Personalizador de panel",
-      "newName": "Nuevo nombre del panel",
-      "widgetLibrary": "Biblioteca de widgets",
-      "widgetLibraryHint": "Arrastre los widgets a la cuadrícula o tóquelos para agregarlos.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Aún no hay usuarios compartidos.",
-      "grid": "Cuadrícula del tablero",
-      "gridHint": "Arrastre para mover. Cambie el tamaño desde el controlador de la esquina.",
-      "emptyGrid": "Arrastre los widgets aquí para comenzar a crear su panel.",
-      "trendChart": "Gráfico de tendencias",
-      "revertLayout": "Revertir diseño",
-      "saveDashboards": "Guardar paneles",
-      "saveFailed": "Error al guardar",
-      "shareDashboard": "Compartir panel",
-      "widgetsPlaced": "widgets {{count}} colocados",
-      "widgetsPlaced_one": "widget {{count}} colocado",
-      "widgetsPlaced_other": "widgets {{count}} colocados",
-      "dashboardSettings": "Configuración del panel",
-      "layout": "Disposición",
-      "dashboardName": "Nombre del panel",
-      "widgetSettings": "Configuración de widgets",
-      "widgetTitle": "Título",
-      "refreshInterval": "Intervalo de actualización (minutos)",
-      "severityFilter": "Filtro de gravedad",
-      "chartType": "Tipo de gráfico",
-      "timeRange": "Rango de tiempo",
-      "showTrend": "Mostrar línea de tendencia del dispositivo",
-      "showLegend": "Mostrar leyenda",
-      "removeWidget": "Quitar widget",
-      "selectWidget": "Seleccione un widget para configurar su configuración.",
-      "summary": "Widgets: {{widgets}} · Compartido con: {{shared}}",
-      "preview": {
-        "devices": "dispositivos {{count}}",
-        "online": "{{percent}}% en línea",
-        "activeAlerts": "alertas activas {{count}}",
-        "filter": "Filtro: {{filter}}",
-        "lastRefresh": "Última actualización {{minutes}}m"
-      },
-      "severity": {
-        "all": "Todas las gravedades",
-        "critical": "Sólo crítico",
-        "high": "Solo alto",
-        "medium": "Sólo medio",
-        "low": "Sólo bajo"
-      },
-      "chart": {
-        "line": "Línea",
-        "bar": "Barras",
-        "area": "Área"
-      },
-      "ranges": {
-        "24h": "Últimas 24 horas",
-        "7d": "últimos 7 días",
-        "30d": "últimos 30 días"
-      },
-      "defaultPerRole": "Panel predeterminado por rol"
-    },
     "attention": {
       "title": "Requiere atención"
     },

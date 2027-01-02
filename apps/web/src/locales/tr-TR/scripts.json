@@ -702,49 +702,6 @@
       "dismiss": "Kapat"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "rename": "Kategori yeniden adlandırılamadı"
-    },
-    "allScripts": "Tüm Komut Dosyaları",
-    "selectedCategory": "Seçilen Kategori",
-    "loading": "Kategoriler yükleniyor...",
-    "title": "Komut Dosyası Kategorileri",
-    "description": "Komut dosyalarını iç içe geçmiş klasörler halinde düzenleyin.",
-    "actions": {
-      "newCategory": "Yeni Kategori",
-      "rename": "Yeniden adlandır",
-      "addSubcategory": "Alt Kategori Ekle"
-    },
-    "empty": {
-      "categories": "Kategori bulunamadı. Başlamak için bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "highlightDescription": "{{category}} ve alt kategorileri altında etiketlenen komut dosyaları",
-    "selectDescription": "Komut dosyalarını vurgulamak için bir kategori seçin.",
-    "idLabel": "Kimlik: {{id}}",
-    "renameDialog": {
-      "title": "Kategoriyi Yeniden Adlandır",
-      "description": "Kategori başlığını güncelleyin."
-    },
-    "newDialog": {
-      "title": "Yeni Kategori",
-      "subcategoryTitle": "Alt Kategori Ekle",
-      "description": "Yeni bir üst düzey kategori oluşturun.",
-      "subcategoryDescription": "Yeni alt kategoriyi adlandırın."
-    },
-    "deleteDialog": {
-      "title": "Kategoriyi Sil",
-      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
-    },
-    "status": {
-      "active": "Aktif",
-      "draft": "Taslak",
-      "archived": "Arşivlendi"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Komut dosyası getirilemedi",
@@ -1200,8 +1157,7 @@
       "daysAgo": "{{count}}d önce"
     },
     "filters": {
-      "allCategories": "Tüm Kategoriler",
-      "allLanguages": "Tüm Diller"
+      "allCategories": "Tüm Kategoriler"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1255,61 +1211,6 @@
       "deviceCustomField": "{{key}} cihaz özel alanından otomatik sağlanır",
       "builtin": "{{key}} değerinden otomatik sağlanır",
       "tenantSecret": "{{key}} gizli değişkeninden ortam değişkeni olarak güvenli biçimde sağlanır"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "add": "Etiket eklenemedi",
-      "delete": "Etiket silinemedi",
-      "assign": "Etiketler atanamadı"
-    },
-    "loading": "Etiketler yükleniyor...",
-    "title": "Komut Dosyası Etiketleri\n__BREEZE_TOKEN_1__ komut dosyalarında ",
-    "summary": "{{scriptCount}} betikte {{tagCount}} etiket",
-    "description": "Yeniden kullanılabilir etiketleri yönetin",
-    "sections": {
-      "allTags": "Tüm Etiketler",
-      "addNew": "Yeni Etiket Ekle",
-      "bulkAssign": "Etiketleri Toplu Ata"
-    },
-    "empty": {
-      "tags": "Etiket bulunamadı. Aşağıda bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "usedOn": "{{count}} komut dosyalarında kullanılır",
-    "actions": {
-      "deleteTag": "Etiketi sil",
-      "applyTags": "Seçili komut dosyalarına etiket uygulama"
-    },
-    "placeholders": {
-      "tagName": "Etiket adı"
-    },
-    "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
-    "deleteDialog": {
-      "title": "Etiketi Sil",
-      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Şablonlar getirilemedi",
-      "load": "Şablonlar yüklenemedi"
-    },
-    "title": "Şablon Galerisi",
-    "description": "Yeniden kullanılabilir komut dosyası şablonlarına göz atın.",
-    "searchPlaceholder": "Arama şablonları",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Kriterlerinizle eşleşen şablon bulunamadı.",
-    "downloadCount": "{{count}} indirmeler",
-    "actions": {
-      "useTemplate": "Şablonu Kullan"
     }
   },
   "scriptVersionHistory": {

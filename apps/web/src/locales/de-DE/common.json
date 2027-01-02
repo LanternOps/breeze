@@ -436,64 +436,6 @@
       "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
       "shownOfTotal": "{{shown}} von {{total}}"
     },
-    "customizer": {
-      "title": "Dashboard-Anpassung",
-      "newName": "Neuer Dashboard-Name",
-      "widgetLibrary": "Widget-Bibliothek",
-      "widgetLibraryHint": "Ziehen Sie Widgets auf das Raster oder tippen Sie zum Hinzufügen darauf.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Noch keine freigegebenen Benutzer.",
-      "grid": "Dashboard-Raster",
-      "gridHint": "Zum Verschieben ziehen. Die Größe lässt sich über den Eckgriff ändern.",
-      "emptyGrid": "Ziehen Sie Widgets hierher, um Ihr Dashboard zu erstellen.",
-      "trendChart": "Trenddiagramm",
-      "revertLayout": "Layout zurücksetzen",
-      "saveDashboards": "Dashboards speichern",
-      "saveFailed": "Speichern fehlgeschlagen",
-      "shareDashboard": "Dashboard freigeben",
-      "widgetsPlaced": "{{count}} Widgets platziert",
-      "widgetsPlaced_one": "{{count}} Widget platziert",
-      "widgetsPlaced_other": "{{count}} Widgets platziert",
-      "dashboardSettings": "Dashboard-Einstellungen",
-      "layout": "Layout",
-      "dashboardName": "Dashboard-Name",
-      "widgetSettings": "Widget-Einstellungen",
-      "widgetTitle": "Titel",
-      "refreshInterval": "Aktualisierungsintervall (Minuten)",
-      "severityFilter": "Schweregradfilter",
-      "chartType": "Diagrammtyp",
-      "timeRange": "Zeitraum",
-      "showTrend": "Gerätetrendlinie anzeigen",
-      "showLegend": "Legende anzeigen",
-      "removeWidget": "Widget entfernen",
-      "selectWidget": "Wählen Sie ein Widget aus, um seine Einstellungen zu konfigurieren.",
-      "summary": "Widgets: {{widgets}} · Freigegeben für: {{shared}}",
-      "preview": {
-        "devices": "{{count}} Geräte",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} aktive Warnmeldungen",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Zuletzt vor {{minutes}} Min. aktualisiert"
-      },
-      "severity": {
-        "all": "Alle Schweregrade",
-        "critical": "Nur kritisch",
-        "high": "Nur hoch",
-        "medium": "Nur mittel",
-        "low": "Nur niedrig"
-      },
-      "chart": {
-        "line": "Linie",
-        "bar": "Balken",
-        "area": "Fläche"
-      },
-      "ranges": {
-        "24h": "Letzte 24 Stunden",
-        "7d": "Letzte 7 Tage",
-        "30d": "Letzte 30 Tage"
-      },
-      "defaultPerRole": "Standard-Dashboard je Rolle"
-    },
     "attention": {
       "title": "Erfordert Aufmerksamkeit"
     },

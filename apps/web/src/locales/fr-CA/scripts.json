@@ -702,49 +702,6 @@
       "dismiss": "Fermer"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
-      "rename": "Impossible de renommer la catégorie"
-    },
-    "allScripts": "Tous les scripts",
-    "selectedCategory": "Catégorie sélectionnée",
-    "loading": "Chargement des catégories...",
-    "title": "Catégories de scripts",
-    "description": "Organisez les scripts dans des dossiers imbriqués.",
-    "actions": {
-      "newCategory": "Nouvelle catégorie",
-      "rename": "Renommer",
-      "addSubcategory": "Ajouter une sous-catégorie"
-    },
-    "empty": {
-      "categories": "Aucune catégorie trouvée. Créez-en une pour commencer.",
-      "scripts": "Aucun script trouvé."
-    },
-    "highlightDescription": "Scripts tagués sous {{category}} et ses sous-catégories",
-    "selectDescription": "Sélectionnez une catégorie pour mettre ses scripts en évidence.",
-    "idLabel": "ID : {{id}}",
-    "renameDialog": {
-      "title": "Renommer la catégorie",
-      "description": "Mettre à jour le titre de la catégorie."
-    },
-    "newDialog": {
-      "title": "Nouvelle catégorie",
-      "subcategoryTitle": "Ajouter une sous-catégorie",
-      "description": "Créer une nouvelle catégorie de premier niveau.",
-      "subcategoryDescription": "Nommer la nouvelle sous-catégorie."
-    },
-    "deleteDialog": {
-      "title": "Supprimer la catégorie",
-      "message": "Supprimer « {{name}} » et ses sous-catégories? Les scripts sont conservés, mais n’ont plus de catégorie."
-    },
-    "status": {
-      "active": "Actif",
-      "draft": "Brouillon",
-      "archived": "Archivé"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Impossible de récupérer le script",
@@ -1200,8 +1157,7 @@
       "daysAgo": "Il y a {{count}} j"
     },
     "filters": {
-      "allCategories": "Toutes les catégories",
-      "allLanguages": "Tous les langages"
+      "allCategories": "Toutes les catégories"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1255,61 +1211,6 @@
       "deviceCustomField": "Fourni automatiquement par le champ personnalisé de l’appareil {{key}}",
       "builtin": "Fourni automatiquement par {{key}}",
       "tenantSecret": "Fourni de façon sécurisée par la variable secrète {{key}}, comme variable d’environnement"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
-      "add": "Impossible d’ajouter un tag",
-      "delete": "Impossible de supprimer le tag",
-      "assign": "Impossible d’attribuer des tags"
-    },
-    "loading": "Chargement des tags...",
-    "title": "Tags de scripts",
-    "summary": "{{tagCount}} tags sur {{scriptCount}} scripts",
-    "description": "Gérer les libellés réutilisables",
-    "sections": {
-      "allTags": "Tous les tags",
-      "addNew": "Ajouter un tag",
-      "bulkAssign": "Attribution groupée de tags"
-    },
-    "empty": {
-      "tags": "Aucun tag trouvé. Créez-en un ci-dessous.",
-      "scripts": "Aucun script trouvé."
-    },
-    "usedOn": "Utilisé sur {{count}} scripts",
-    "actions": {
-      "deleteTag": "Supprimer le tag",
-      "applyTags": "Appliquer les tags aux scripts sélectionnés"
-    },
-    "placeholders": {
-      "tagName": "Nom du tag"
-    },
-    "bulkDescription": "Sélectionnez des scripts, puis choisissez les tags à appliquer.",
-    "deleteDialog": {
-      "title": "Supprimer le tag",
-      "message": "Supprimer le tag « {{name}} »? Il sera retiré de tous les scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Impossible de récupérer des modèles",
-      "load": "Impossible de charger des modèles"
-    },
-    "title": "Galerie de modèles",
-    "description": "Parcourez les modèles de scripts réutilisables.",
-    "searchPlaceholder": "Rechercher des modèles",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Aucun modèle ne correspond à vos critères.",
-    "downloadCount": "{{count}} téléchargements",
-    "actions": {
-      "useTemplate": "Utiliser le modèle"
     }
   },
   "scriptVersionHistory": {
