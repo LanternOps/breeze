@@ -212,6 +212,7 @@ describe('ScimProvisioningPanel: a token is created and the status is still bein
       expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
       expect(posts).toBe(round);
       expect(held).toHaveLength(round);
+      expect(screen.getByTestId('portal-scim-create')).toHaveFocus();
       fireEvent.click(screen.getByTestId('portal-scim-secret-done'));
       await waitFor(() => expect(screen.queryByTestId('portal-scim-secret')).toBeNull());
     }

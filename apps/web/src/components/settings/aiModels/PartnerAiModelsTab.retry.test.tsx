@@ -21,7 +21,7 @@ const snapshot = (name: string, updatedAt: string): AiModelsSnapshotDto => ({
     offeringRow({ id: OFF, connectionId: GW, funding: 'partner_key', displayName: name, displayNameOverride: name, updatedAt }),
     offeringRow({ id: OTHER, connectionId: GW, funding: 'partner_key', displayName: 'Other model' }),
   ]),
-  connections: [{ ...GATEWAY_CONNECTION, name, updatedAt }],
+  connections: [{ ...GATEWAY_CONNECTION, name }],
 });
 
 /** The reads of the tab, answered by the test; everything else succeeds. */

@@ -462,6 +462,40 @@ describe('PartnerSendingDomainTab — saved, and still being read', () => {
     expect(api.sendSendingDomainTest).toHaveBeenCalledTimes(1);
   });
 
+  it('a test message whose result is not stored yet stays pending, is asked for again, and then shows the result', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const before = domain({ lastTestAt: '2027-01-01T00:00:00.000Z', lastTestStatus: 'failed', lastTestError: 'refused' });
+    const { ends } = open(payload({ domains: [before] }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    api.sendSendingDomainTest.mockResolvedValue(undefined);
+    const send = await screen.findByTestId('sending-domain-d-1-test-submit');
+    await user.click(send);
+    await waitFor(() => expect(ends).toHaveLength(1));
+    // The server only queued it: its answer still has the former result.
+    await ends[0]!(payload({ domains: [before] }));
+    expect(send).toBeDisabled();
+    expect(screen.getByTestId('sending-domain-d-1-test-result')).not.toHaveTextContent('refused');
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(ends).toHaveLength(2);
+    await ends[1]!(payload({ domains: [domain({ lastTestAt: '2027-01-01T00:01:00.000Z', lastTestStatus: 'sent' })] }));
+    expect(send).toBeEnabled();
+  });
+
+  it('a test message without any result is not waited for without an end', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { ends } = open(payload({ domains: [domain()] }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    api.sendSendingDomainTest.mockResolvedValue(undefined);
+    const send = await screen.findByTestId('sending-domain-d-1-test-submit');
+    await user.click(send);
+    for (let n = 0; n < 10 && (send as HTMLButtonElement).disabled; n += 1) {
+      await waitFor(() => expect(ends).toHaveLength(n + 1));
+      await ends[n]!(payload({ domains: [domain()] }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    }
+    expect(send).toBeEnabled();
+  });
+
   it('a check shows the answer, and an older reading does not replace a newer one', async () => {
     const pending = domain({ status: 'pending' });
     const { user, ends } = open(payload({ domains: [pending, second] }));

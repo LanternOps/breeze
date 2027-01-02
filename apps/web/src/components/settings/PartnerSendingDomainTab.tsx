@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   PartnerMailStreamValue,
@@ -31,6 +31,9 @@ import TestSendControl from './sendingDomains/TestSendControl';
 import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
 import '@/lib/i18n';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+
+/** How long the result of a test message is waited for. */
+const TEST_RESULT_WAIT_MS = 120_000;
 
 const withDomain = (
   shown: SendingDomainsListResponse,
@@ -71,6 +74,17 @@ export default function PartnerSendingDomainTab() {
   const [inbound, setInbound] = useState<InboundState>({ configured: false, address: null });
   const [confirmRemove, setConfirmRemove] = useState<SendingDomainDto | null>(null);
 
+  // The server only queues a test message, and stores nothing before its result: until a reading
+  // brings a newer one, the test is shown as pending, is read for, and cannot be sent again.
+  const [tests, setTests] = useState<Record<string, { lastTestAt: string | null; until: number }>>({});
+  const shownDomains = useMemo(
+    () => (data?.domains ?? []).map((d) => {
+      const sent = tests[d.id];
+      return sent && sent.lastTestAt === d.lastTestAt && nowMs < sent.until ? { ...d, lastTestStatus: 'pending' as const } : d;
+    }),
+    [data, tests, nowMs],
+  );
+
   // The answer of a reading counts only while no newer one was started.
   const readSeq = useRef(0);
   const load = useCallback(async (showSpinner: boolean) => {
@@ -109,11 +123,10 @@ export default function PartnerSendingDomainTab() {
       .catch(() => setInbound({ configured: false, address: null }));
   }, [load]);
 
-  // One timer per data version. `load` replaces `data`, which re-runs this
+  // One timer per version of the list. `load` replaces it, which re-runs this
   // effect and re-arms — so there is never more than one timer in flight.
   useEffect(() => {
-    if (!data) return;
-    const interval = pollIntervalMs(data.domains);
+    const interval = pollIntervalMs(shownDomains);
     if (interval === null) return;
 
     let cancelled = false;
@@ -138,7 +151,7 @@ export default function PartnerSendingDomainTab() {
       if (timer !== null) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [data, load]);
+  }, [shownDomains, load]);
 
   const maxDomains = data?.capability.maxDomains ?? 0;
 
@@ -214,10 +227,14 @@ export default function PartnerSendingDomainTab() {
   };
 
   const handleTest = (domainId: string) => {
+    const lastTestAt = data?.domains.find((d) => d.id === domainId)?.lastTestAt ?? null;
     void run(
-      () => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      async () => {
+        await sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED });
+        setTests((sent) => ({ ...sent, [domainId]: { lastTestAt, until: Date.now() + TEST_RESULT_WAIT_MS } }));
+      },
       'errorTestFailed',
-      (shown) => withDomain(shown, domainId, { lastTestStatus: 'pending' }),
+      (shown) => shown,
     );
   };
 
@@ -249,7 +266,8 @@ export default function PartnerSendingDomainTab() {
   // Defensive: the page already hides the tab when the instance has no provider.
   if (unsupported || !data || !isTabVisible(data.capability)) return null;
 
-  const { capability, domains, identities } = data;
+  const { capability, identities } = data;
+  const domains = shownDomains;
   const trustLock = isTrustLock(capability);
 
   const showVerification = () => {
