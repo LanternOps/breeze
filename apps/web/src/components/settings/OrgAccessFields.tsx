@@ -54,8 +54,13 @@ export default function OrgAccessFields({
         </select>
       </div>
       {orgAccess === 'selected' && (
-        <div className="space-y-2">
-          <label htmlFor={`${idPrefix}-org-search`} className="text-sm font-medium">
+        <div
+          role="group"
+          aria-labelledby={`${idPrefix}-org-label`}
+          aria-describedby={orgIdsError ? `${idPrefix}-org-error` : undefined}
+          className="space-y-2"
+        >
+          <label id={`${idPrefix}-org-label`} htmlFor={`${idPrefix}-org-search`} className="text-sm font-medium">
             {t('userInviteForm.orgAccess.organizations')}
           </label>
           <AccessPicker
@@ -68,7 +73,8 @@ export default function OrgAccessFields({
             noMatchLabel={t('userInviteForm.orgAccess.noMatches')}
             removeLabel={name => t('userInviteForm.orgAccess.removeOrg', { name })}
           />
-          {orgIdsError && <p className="text-sm text-destructive">{orgIdsError}</p>}
+          {/* In the page before the text comes, or it would not be read out; empty, it takes no room. */}
+          <p id={`${idPrefix}-org-error`} role="alert" className="text-sm text-destructive empty:-mt-2">{orgIdsError}</p>
         </div>
       )}
     </div>

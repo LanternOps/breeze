@@ -17,7 +17,7 @@ import BetaNote from '../../../components/BetaNote.astro';
 Bare Metal Recovery (BMR) has two modes.
 
 - **Recover from Breeze recovery media** (Linux). Download the release-built Linux ISO, boot the target machine from it, and enter a one-time nine-character code from the console. The media partitions the blank disk from the layout recorded with the snapshot, restores a whole-machine snapshot into it, applies the OS state offline, makes the restored bootloader bootable and reboots into the rebuilt system. Progress is reported live on the recovery's timeline in Breeze. This is the path for a dead disk or replacement hardware; see [Recover from Breeze recovery media](#recover-from-breeze-recovery-media).
-- **Reinstall-then-recover** (all platforms). You put a working OS on the target machine yourself, then run the `breeze-backup` recovery binary with a one-time token. A `file` snapshot restores its files onto whatever is booted; a `system_image` snapshot downloads the OS-state artifacts collected at backup time, verifies each one, and **applies them to the booted OS** (registry hives, `/etc`, packages, services, firewall rules, scheduled tasks — see [What gets applied](#what-a-system_image-recovery-applies)). There is no WinPE/WinRE environment yet: on Windows and macOS this is the only mode, and you provide the booted OS before recovery starts. See [Alternative: recover into a freshly installed OS](#alternative-recover-into-a-freshly-installed-os).
+- **Reinstall-then-recover** (all platforms). You put a working OS on the target machine yourself, then run the `breeze-backup` recovery binary with a one-time token. A `file` snapshot restores its files onto whatever is booted; a `system_image` snapshot downloads the OS-state artifacts collected at backup time, verifies each one, and on Linux and macOS **applies them to the booted OS** (on Linux `/etc`, packages, services, firewall rules and scheduled tasks — see [What gets applied](#what-a-system_image-recovery-applies)). On Windows this mode restores files only. There is no WinPE/WinRE environment yet: on Windows and macOS this is the only mode, and you provide the booted OS before recovery starts. See [Alternative: recover into a freshly installed OS](#alternative-recover-into-a-freshly-installed-os).
 
 Both modes share the same rebuild engine, [`breeze-backup rebuild`](#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild), which is also available as a command-line tool for scripted or unusual recoveries.
 
@@ -55,6 +55,8 @@ The media is a Debian live system with the `breeze-backup` binary and nothing el
 
 <Aside type="note">
   One recovery at a time per device. While a recovery is anywhere between `created` and `rebooted`, creating another for the same device is refused with `recovery_in_progress`; it clears once the recovery reaches a terminal state (`checked_in`, `completed`, `failed` or `refused`).
+
+  An expired code does not end its recovery. If a code was created and never used, or a machine never checked in, the recovery stays open and blocks the next one. The **Bare-metal recovery** panel has no control for this; end it with the API call `POST /backup/bmr/recoveries/:id/cancel`, which needs `backup:write` and two-factor authentication. `POST /backup/bmr/recoveries/:id/reissue-code` gives a new code for a recovery in the state `created` or `media_booted`; it also needs `devices:execute`.
 </Aside>
 
 <Aside type="note">
@@ -85,18 +87,18 @@ The media is a Debian live system with the `breeze-backup` binary and nothing el
 
 <Steps>
 1. Boot the target machine from the media. GRUB starts the live system automatically after 5 seconds; the console also mirrors to the first serial port (`ttyS0`, 115200 8N1) for headless servers reached over IPMI or SOL.
-2. **Breeze server URL** — enter your server's `https://` address. Plain `http://` is refused unless the media was booted with `breeze.insecure=1` on the kernel command line (development only).
+2. **Breeze server URL** — enter your server's `https://` address. Plain `http://` is always refused.
 3. **Recovery code** — enter the code. You get three attempts. On success the console downloads the plan: the device, snapshot time, source disk layout, the detected target disk with model, size and serial, and the identity mode.
 4. If more than one candidate disk is found, choose one by number. Disks that are mounted or hold the live system are never offered.
-5. **Confirm** by typing the target disk's serial number exactly as shown, or `ERASE` when the disk reports no serial (common for virtual disks). Anything else cancels without touching the disk.
+5. **Confirm** by typing the target disk's serial number exactly as shown, or `ERASE` when the disk reports no serial (common for virtual disks). Any other text is refused and the console asks again. Type `cancel` to go back without touching the disk: the console then shows the plan and asks again.
 6. The seven rebuild phases run with progress on screen: preflight, provision, restore, boot, identity, encryption, validate. Each phase is also posted to Breeze, so the recovery's timeline on the **Recovery Bootstrap** panel moves through `Media booted → Planned → Restoring → Validated → Rebooted`.
 7. `Restored. Rebooting in 10 s (press any key to stay).` Remove the media. With **Original device** the recovery becomes `Checked in` on the restored agent's first heartbeat; with **New device** it is `Completed` as soon as validation passes.
 </Steps>
 
-If a phase fails or the snapshot is refused, the reason stays on screen with a `[r]etry  [s]hell  [p]oweroff` prompt, and the same reason is recorded on the recovery in Breeze. `[s]hell` drops to a root shell on the live system for inspection. Re-running the same recovery resumes: phases already completed are skipped and restore progress is kept.
+If a phase fails or the rebuild is refused, the reason stays on screen with a `[r]etry  [s]hell  [p]oweroff` prompt, and the same reason is recorded on the recovery in Breeze. If the snapshot's integrity record is refused, no prompt follows; read the reason on the recovery in Breeze. `[s]hell` drops to a root shell on the live system for inspection. A recovery that failed or was refused is closed in Breeze, so `[r]etry` asks for a **new recovery code**: create a new recovery for the same snapshot and enter its code. As long as the live system was not restarted, phases that were already completed on the same disk are skipped; preflight and validate always run again.
 
-<Aside type="caution" title="Unattended boot options">
-  The kernel command line accepts `breeze.server=`, `breeze.code=`, `breeze.target=`, `breeze.confirm=` and `breeze.after=poweroff` to pre-answer the prompts. These exist for Breeze's own CI and for lab automation; a code on a command line is a code in a boot log, so do not use them for production recoveries.
+<Aside type="note" title="Kernel command line">
+  `breeze.server=` on the kernel command line only suggests a server address at the prompt; you still confirm it. `breeze.after=poweroff` powers the machine off after a successful recovery instead of restarting it. The published media ignores `breeze.code=`, `breeze.target=` and `breeze.confirm=`. Only media built for automated tests answers the prompts by itself.
 </Aside>
 
 ### Known limits of the media path
@@ -106,7 +108,7 @@ If a phase fails or the snapshot is refused, the reason stays on screen with a `
 - **No driver injection.** The rebuilt system boots with the drivers its own image carries; see [Windows fidelity](#windows-fidelity) for the Windows side.
 - **Rehearsal is not production.** DR rehearsals and Restore as VM rebuild into a disk image on a rebuild host and prove the snapshot can be rebuilt; only a recovery from the media brings a real machine back (with **Original device** it counts as done once the machine checks in).
 
-Every rebuild outcome, with its measured duration, also feeds the device's [recovery readiness](/backup/verification/#bare-metal-rebuild-evidence) — a failed or stale rebuild shows up as a risk factor on the Verification tab.
+Every rebuild outcome, with its measured duration, also feeds the device's [recovery readiness](/backup/verification/#bare-metal-rebuild-evidence) — a failed or stale rebuild shows up as a risk factor on the device's **Backup** tab.
 
 ---
 
@@ -117,24 +119,23 @@ Use this mode on Windows and macOS, on Linux machines whose layout is not bare-m
 1. Get a working OS onto the target machine by installing one normally.
 2. Generate a **recovery token** from a backup snapshot and download the recovery bundle (the `breeze-backup` binary, a launch script, and `bootstrap.json`).
 3. On the target machine, run the recovery binary with the token — no Breeze enrollment needed.
-4. It downloads the snapshot: for a `file` snapshot, files are restored to their original paths; for a `system_image` snapshot, every OS-state artifact is downloaded, its size and SHA-256 checksum are verified against the snapshot's manifest, and the platform restorer applies it.
+4. It downloads the snapshot: for a `file` snapshot, files are restored to their original paths; for a `system_image` snapshot, every OS-state artifact is downloaded, its size and SHA-256 checksum are verified against the snapshot's manifest, and on Linux and macOS it is applied. On Windows only files are restored.
 5. A post-restore validation probe runs and reports pass/fail; nothing reboots the machine for you.
 
 ### Generating a Recovery Token
 
 <Steps>
-1. Find the snapshot you want to recover from (via the Backup dashboard or device backup tab).
-2. Select **Bare Metal Recovery** from the restore options.
-3. Configure the recovery:
+1. Go to **Backup → Device Backup → Recovery Bootstrap** and find **Create recovery token**.
+2. Fill in the fields:
    - **Snapshot** — the single backup to recover from (one snapshot per token)
-   - **Token lifetime** — how long the token remains valid, 1–168 hours
-   - **Restore type** — Full, Selective, or Bare metal. It starts as one that the chosen snapshot allows: Bare metal needs a snapshot marked **Bare-metal restorable**; for any other snapshot choose Full or Selective
-   - **Target configuration** — optional JSON stored on the token. Its `targetPaths` object maps an original file or folder to a location on the recovery machine, for example `{"targetPaths": {"/home": "/restore/home"}}` — see [Path mappings](#path-mappings). Any other shape (such as a list) is refused when the token is created.
-4. Click **Generate Token**.
-5. The token is displayed **once**. Copy it immediately — it's stored as a SHA-256 hash and cannot be retrieved later.
+   - **Restore type** — **Full**, **Selective** or **Bare metal**. It starts as one that the chosen snapshot allows: **Bare metal** needs a snapshot marked **Bare-metal restorable**; for any other snapshot choose **Full** or **Selective**
+   - **Expires in hours** — how long the token remains valid, 1–168 hours (default 24)
+   - **Optional target config JSON** — stored on the token. Its `targetPaths` object maps an original file or folder to a location on the recovery machine, for example `{"targetPaths": {"/home": "/restore/home"}}` — see [Path mappings](#path-mappings). Any other shape (such as a list) is refused when the token is created.
+3. Click **Create token**.
+4. The token is displayed **once**, inside the command under **Exact CLI command**. Copy it before you leave the page — it's stored as a SHA-256 hash and cannot be retrieved later.
 </Steps>
 
-Once a token exists, download the recovery bundle (the helper binary and a launch script) for the target platform from the **Recovery Bootstrap** tab. Bootable media is no longer built per token; use the release ISO described above.
+Once a token exists, click **View** on its row in the **Token catalog**. Under **Recovery bundles**, choose the platform and the architecture, click **Create bundle**, and click **Download** when the bundle is ready. Bootable media is no longer built per token; use the release ISO described above.
 
 ### Recovery bundle signing
 
@@ -239,7 +240,7 @@ On macOS the apply steps never fail the run, so a `stateApplied: false` there al
 
 ## What a Recovered Machine Is — and Isn't
 
-A machine recovered with a `file` snapshot is: the OS you installed or booted, plus the recovered files, otherwise unchanged. A machine recovered with a `system_image` snapshot on Linux or macOS is: the OS you installed or booted, with the source machine's configuration layered back on top — its registry hives or `/etc`, services, firewall rules, scheduled tasks and (Linux) package set — while keeping the booted OS's own disk layout, boot identity, hostname, machine ID and network configuration. Neither snapshot type produces a byte-identical clone of the original machine: `bmr-recover` does no disk or partition imaging, and kernel and driver binaries come from the OS you installed. For a from-scratch rebuild of a Linux disk, use [`breeze-backup rebuild`](#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) instead.
+A machine recovered with a `file` snapshot is: the OS you installed or booted, plus the recovered files, otherwise unchanged. A machine recovered with a `system_image` snapshot on Linux or macOS is: the OS you installed or booted, with the source machine's configuration layered back on top — on Linux its `/etc`, services, firewall rules, scheduled tasks and package set; on macOS its preferences, launch items and network settings — while keeping the booted OS's own disk layout, boot identity, hostname, machine ID and network configuration. Neither snapshot type produces a byte-identical clone of the original machine: `bmr-recover` does no disk or partition imaging, and kernel and driver binaries come from the OS you installed. For a from-scratch rebuild of a Linux disk, use [`breeze-backup rebuild`](#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) instead.
 
 ---
 
@@ -253,6 +254,7 @@ A layout is restorable when the machine boots **UEFI**, its OS lives on **one GP
 - the OS tree spread across more than one disk
 - LVM volumes, LUKS/dm-crypt encrypted volumes, software RAID members
 - a btrfs root filesystem, or ZFS anywhere in the OS tree
+- Windows dynamic disks or Storage Spaces
 - no disk layout captured at all (macOS backups, or a collection error)
 
 The badge governs only the `rebuild` path below. A snapshot marked *not* restorable can still be used with `bmr-recover` onto an OS you install yourself.
@@ -292,7 +294,7 @@ breeze-backup rebuild \
 | `--key-prefix` | S3 `--provider-config` only: the key prefix the snapshot was stored under (its objects are at `<prefix>/snapshots/<snapshot-id>/`). Leave it out for a snapshot at the bucket root. `providerConfig.prefix` in the file is not applied. See [Key prefix](/backup/storage/#key-prefix). Refused with `--token`, which reads through Breeze and knows the snapshot's location. |
 | `--identity` | `original` (default) keeps the machine ID, hostname and agent enrollment and writes a recovery marker; `new` clears the machine ID, appends `-restored` to the hostname and strips the agent's device identity so it re-enrolls as a new device. |
 | `--dry-run` | Run the preflight only — fetch and verify the layout, plan the partitions, check the target — and print the plan without writing anything. |
-| `--state-dir` | Where the resumable state file lives (default `/var/lib/breeze/rebuild`). |
+| `--state-dir` | Where the resumable state file lives (default `/var/lib/breeze/rebuild`; on Windows `%ProgramData%\Breeze\rebuild`). |
 | `--force-reprovision`, `--allow-partial` | Re-partition even if a previous run already did; continue when some files failed to restore. Files whose names clash on the rebuilt disk, such as `File.h` and `file.h` from a case-sensitive Windows folder, do not stop a rebuild: the first one is kept, and a warning names the others so you can restore them to another folder. |
 | `--restored-boot-tools`, `--confirm-restored-boot-tools` | Linux: ask the boot phase to also run the restored system's own `grub-install`/`update-grub` (or `grub2-mkconfig`) and initramfs tools, and confirm it. Off by default. The rebuild refuses this before writing anything unless it is confirmed, the rebuild runs from Breeze recovery media (never on a host with an installed agent), and the tools can run in an isolated sandbox. This release has no such sandbox, so the option is always refused (`restored_boot_tools_unconfirmed`, `restored_boot_tools_agent_host` or `restored_boot_tools_unisolated`). `--no-initramfs` is still accepted and leaves the initramfs out of the request; nothing is regenerated by default. |
 | `--expect-system-state` | `auto` (default), `true` or `false`: whether the snapshot must carry system state that the rebuild applies. `auto` says yes for a `system_image` snapshot (the recovery media and `--token` mode take this from the server's bootstrap; `--provider-config` mode infers it from a `layout.json` or state manifest in the snapshot). `false` rebuilds a file-only snapshot with a warning. |
@@ -330,7 +332,7 @@ snapshot carries a layout manifest (the same **Bare-metal restorable** snapshots
 the recovery media uses).
 
 <Steps>
-1. Open the restore workflow for the device and choose **Restore as VM**.
+1. Go to **Backup → Device Backup → Hyper-V** and find the **VM Restore Wizard**.
 2. Select the backup snapshot to restore. The list leaves out backups that
    cannot become a virtual machine, such as SQL Server and Hyper-V backups
    (restore those from their own tabs), and says how many it left out.
@@ -352,7 +354,7 @@ the recovery media uses).
    kept, and the failure is reported rather than hidden: it is the first
    warning on the restore job (shown as its error summary in the restore
    history) and is recorded on the recovery's result as `vmCreated: false`
-   with the reason in `vmError`.
+   with the reason in `vmError`. The VM gets the memory and CPU count that you enter on the **VM Specs** step.
 7. Click **Start Rebuild**.
 </Steps>
 
@@ -401,10 +403,10 @@ What a Windows whole-machine rebuild preserves, and what it doesn't yet:
 | Scenario | Approach |
 |----------|----------|
 | **Hard drive failure (Linux, UEFI/GPT)** | [Boot the Breeze recovery media](#recover-from-breeze-recovery-media) and enter a recovery code for a **Bare-metal restorable** whole-machine snapshot. |
-| **Hard drive failure (other)** | Install/boot an OS on the new disk, recover data with a `file` snapshot, then apply configuration with a `system_image` snapshot. |
-| **Machine replacement** | Install a base OS on the replacement hardware, then recover data and system state with BMR. Drivers and hardware-specific configuration come from the OS you installed; `rebuild` targets identical or compatible hardware. |
-| **Disaster recovery** | BMR as part of a [DR plan](/backup/disaster-recovery/). |
-| **Migration** | Recover data onto different hardware, then decide whether to apply the `system_image` snapshot — it brings the old machine's services, firewall rules and (Linux) package set with it. |
+| **Hard drive failure (other)** | Install/boot an OS on the new disk and recover data with a `file` snapshot. On Linux and macOS, then apply the configuration with a `system_image` snapshot. |
+| **Machine replacement** | Install a base OS on the replacement hardware, then recover data with BMR; on Linux and macOS also system state. Drivers and hardware-specific configuration come from the OS you installed; `rebuild` targets identical or compatible hardware. |
+| **Disaster recovery** | Use the step type **Bare-metal rebuild (rebuild engine)** in a [DR plan](/backup/disaster-recovery/). |
+| **Migration** | Recover data onto different hardware, then decide whether to apply the `system_image` snapshot — on Linux it brings the old machine's services, firewall rules and package set with it; on Windows it restores files only. |
 
 For recovering individual files or databases onto an already-enrolled device, use the standard [restore workflow](/backup/restoring/) instead — it's faster and doesn't require a recovery token.
 

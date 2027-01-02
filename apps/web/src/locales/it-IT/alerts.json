@@ -664,6 +664,11 @@
       "stepsInvalid": "Correggi i passaggi con un messaggio in rosso: {{steps}}.",
       "deletedChannelSteps_one": "Canale eliminato nel passaggio {{steps}}",
       "deletedChannelSteps_other": "Canale eliminato nei passaggi {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Modifica: {{name}}",
+      "deleteNamed": "Elimina: {{name}}",
+      "viewNamed": "Visualizza: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -973,7 +978,11 @@
       "phoneFormat": "Il numero di telefono deve essere in formato E.164 (es. +1234567890)",
       "allPhoneFormat": "Tutti i numeri di telefono SMS devono usare il formato E.164 (es. +1234567890)",
       "fromPhoneFormat": "Il numero mittente deve essere in formato E.164 (es. +1234567890)"
-    }
+    },
+    "headerNumber": "Intestazione {{number}}",
+    "headerKeyNumber": "Intestazione {{number}}: chiave",
+    "headerValueNumber": "Intestazione {{number}}: valore",
+    "removeNamed": "Rimuovi: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Canali di notifica",
@@ -1026,7 +1035,11 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tipo"
+    "typeLabel": "Tipo",
+    "testNamed": "Test: {{name}}",
+    "testingNamed": "Test in corso: {{name}}",
+    "editNamed": "Modifica: {{name}}",
+    "deleteNamed": "Elimina: {{name}}"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Caricamento canali di notifica...",

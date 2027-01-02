@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { startPrice, computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 
 describe('startPrice', () => {
@@ -100,5 +101,18 @@ describe('feedMatchesCurrency (quote-currency gate, multi-currency wave 3 review
     expect(feedMatchesCurrency(null, 'USD')).toBe(false);
     expect(feedMatchesCurrency(undefined, 'USD')).toBe(false);
     expect(feedMatchesCurrency('', 'USD')).toBe(false);
+  });
+});
+
+describe('formatMarginSummary in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('words the line and its numbers in that language', () => {
+    const line = formatMarginSummary(computeMarginBreakdown(100, 125)!, 'USD').replace(/\s/g, ' ');
+    expect(line).toBe('Marge 20,0 % · Aufschlag 25,0 % · Gewinn USD 25,00');
   });
 });

@@ -368,6 +368,95 @@ describe('Pax8 organization mapping state', () => {
     ));
   });
 
+  describe('the question before a cancellation', () => {
+    const seed = (fee: boolean, over: Record<string, unknown> = {}) => {
+      vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+      vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [{
+        id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Mail security',
+        status: 'Active', breezeQuantity: '5.00', quantity: '4.00', quantityKnown: true,
+        lastSeenAt: '2026-07-14T00:00:00Z', contractLineId: 'contract-line-1', ...over,
+      }] }));
+      vi.mocked(listPax8Orders).mockImplementation(() => paged([order('44444444-4444-4444-8444-444444444444')]));
+      vi.mocked(listPax8Products).mockImplementation(() => paged([]));
+      vi.mocked(getProductDependencies).mockImplementation(() => response({ data: { commitments: [{
+        id: 'c', term: 'Annual', allowForQuantityIncrease: true, allowForQuantityDecrease: true,
+        allowForEarlyCancellation: true, cancellationFeeApplied: fee,
+      }] } }));
+    };
+    const ask = async (user: ReturnType<typeof userEvent.setup>) => {
+      const menu = await screen.findByTestId('pax8-subscriptions-menu-snapshot-1');
+      act(() => menu.focus());
+      await user.keyboard('{Enter}');
+      const item = await screen.findByTestId('pax8-subscriptions-action-cancel-snapshot-1');
+      act(() => item.focus());
+      await user.keyboard('{Enter}');
+      return screen.findByRole('dialog', { name: 'Stage cancellation for Mail security?' });
+    };
+
+    it('is a dialog with the focus in it, naming the subscription, the quantity and the fee', async () => {
+      seed(true);
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      const dialog = await ask(user);
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+      expect(dialog).toHaveTextContent('sub-1');
+      expect(dialog).toHaveTextContent(/quantity: 5(?!\.)/i);
+      expect(dialog).toHaveTextContent('early-cancellation fee applies');
+      expect(addPax8OrderLine).not.toHaveBeenCalled();
+    });
+
+    it('says nothing of a fee when there is none, and keeping it leads back to the row', async () => {
+      seed(false);
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      const dialog = await ask(user);
+      expect(dialog).not.toHaveTextContent(/fee/i);
+      act(() => within(dialog).getByRole('button', { name: 'Keep subscription' }).focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('pax8-subscriptions-menu-snapshot-1')));
+      expect(addPax8OrderLine).not.toHaveBeenCalled();
+    });
+
+    it('is not asked over an order that was opened meanwhile, nor after it', async () => {
+      seed(true);
+      vi.mocked(getPax8Order).mockImplementation((id) => response({ data: { order: order(id), lines: [] } }));
+      let late: (value: Response) => void = () => {};
+      vi.mocked(getProductDependencies).mockImplementation(() => new Promise<Response>((resolve) => { late = resolve; }));
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      await user.click(await screen.findByTestId('pax8-subscriptions-menu-snapshot-1'));
+      await user.click(screen.getByTestId('pax8-subscriptions-action-cancel-snapshot-1'));
+      await user.click(screen.getByTestId('pax8-order-44444444-4444-4444-8444-444444444444'));
+      await screen.findByTestId('pax8-order-builder');
+      await act(async () => late(await response({ data: { commitments: [{ id: 'c', term: 'Annual', allowForQuantityIncrease: true,
+        allowForQuantityDecrease: true, allowForEarlyCancellation: true, cancellationFeeApplied: true }] } })));
+      await user.click(screen.getByRole('button', { name: /back to pax8/i }));
+      await screen.findByTestId('pax8-subscriptions-menu-snapshot-1');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('sends it once for two presses, and stays open when that is refused', async () => {
+      seed(true);
+      let answer: (value: Response) => void = () => {};
+      vi.mocked(addPax8OrderLine).mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      const user = userEvent.setup();
+      render(<Pax8OrgTab orgId="org-1" />);
+      const dialog = await ask(user);
+      const yes = within(dialog).getByRole('button', { name: 'Stage cancellation' });
+      act(() => yes.focus());
+      await user.keyboard('{Enter}{Enter}');
+      await waitFor(() => expect(addPax8OrderLine).toHaveBeenCalledTimes(1));
+      expect(yes).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => answer(new Response('{"error":"no"}', { status: 500 })));
+      await waitFor(() => expect(yes).toHaveAttribute('aria-disabled', 'false'));
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      expect(document.activeElement).toBe(yes);
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(addPax8OrderLine).toHaveBeenCalledTimes(2));
+    });
+  });
+
   it('fails closed for a deep-linked order belonging to another organization', async () => {
     window.location.hash = '#pax8/44444444-4444-4444-8444-444444444444';
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));

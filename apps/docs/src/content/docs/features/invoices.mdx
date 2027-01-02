@@ -15,34 +15,36 @@ The **Service & Billing** area, including Invoices, is only available when the *
 
 ## The Invoice List
 
-The list shows every invoice with its number, organization, status, issue and due dates, total, and outstanding balance. An **Outstanding** summary strip at the top totals what's still owed across all invoices. Search by number or organization, filter by status or issue date, and sort by issued date, due date, total, or balance. Use the organization switcher in the header to see one customer's invoices. The list is shown in pages, and **Columns** chooses what it shows; the filter, search, order, and page are part of the address, so you can share a link to exactly that view.
+The list shows every invoice with its number, organization, status, issue and due dates, total, and outstanding balance. An **Outstanding** summary strip at the top totals what's still owed across all invoices; click it to list exactly those invoices. Search by number or organization, filter by status or issue date, and sort by issued date, due date, total, or balance. Use the organization switcher in the header to see one customer's invoices. The list is shown in pages, and **Columns** chooses what it shows; the filter, search, order, and page are part of the address, so you can share a link to exactly that view.
 
 ### Invoice Statuses
 
 | Status | Meaning |
 |--------|---------|
 | Draft | Being assembled; not yet issued and not visible to the customer |
-| Sent | Issued and delivered to the customer |
+| Issued | Issued, but not sent to the customer. The filter calls it **Issued, not sent** |
+| Sent | Issued, and sent to the customer. If no email can go out (no billing contact, or no email service), Breeze says so when you send, and the invoice still reads **Sent** |
 | Partially paid | One or more payments recorded, but a balance remains |
 | Paid | Fully paid |
 | Overdue | Past its due date with a balance remaining |
 | Void | Cancelled; no longer collectible |
+| Refunded | Fully refunded. It can't be sent, paid, or voided any more |
 
 ## Creating an Invoice
 
 <Steps>
 1. Go to **Service & Billing → Invoices** and click **New invoice**.
 2. Choose **Assemble from work** to pull in tracked time and parts, or **Blank invoice** to start empty.
-3. Select the customer organization the invoice is for.
-4. When assembling from work, choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.
-5. The invoice opens as a **draft** for editing.
+3. Select the **Organization** the invoice is for, and a **Site** if it has more than one.
+4. When assembling from work, set the **From** and **To** dates (the last 30 days by default) and choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.
+5. Click **Assemble**, or **Create draft** for a blank invoice. The invoice opens as a **draft** for editing.
 </Steps>
 
 ### Where the currency comes from
 
 Every invoice is stamped with the **customer organization's billing currency**. An organization inherits that from your partner currency (**Settings → Billing**) when it is created, and the stamp then travels with the document -- clones and reissues keep it, and issuing never rewrites it.
 
-The stamped currency can't be changed from the console. Changing a draft's currency is an API-only operation (`POST /invoices/:id/currency`) that first clears the draft's lines or reprices catalog-sourced lines into the new currency; nothing is ever converted at an exchange rate. Retargeting a draft to an organization that bills in a different currency is refused rather than silently re-priced.
+To change the currency of a draft, open its **Detail** tab and click **Change currency**. Choose **Remove all lines**, or **Reprice catalog lines** when every line comes from the catalog, then tick the confirmation. Nothing is ever converted at an exchange rate. An issued invoice keeps its currency. Retargeting a draft to an organization that bills in a different currency is refused rather than silently re-priced.
 
 ### Assembling across currencies
 
@@ -77,7 +79,7 @@ You choose how time-entry lines print on customer invoices under **Settings → 
 - **Show the date worked** (off by default) prints the day each entry was worked under its line. The date is the day the entry started, in your partner time zone.
 - **Show the technician's note** (on by default) prints the time entry's description as the line title. Turn it off and time-entry lines read **Labor** instead; parts, manual lines and other lines keep their text. The note is withheld from the customer portal, the public invoice link and the copy pushed to QuickBooks or Xero too, not just hidden on screen.
 - **Show worked vs billed time** (on by default) prints the "0.50 h worked, 1.00 h billed" note described above, on the invoice and in the line description pushed to QuickBooks or Xero.
-- **Group by day** lists time-entry lines under a heading for each day, with that day's hours and amount, while dates are shown. Each entry still keeps its own line, rate and amount. Lines with no date, such as parts and the block-hours overage line, follow the dated ones.
+- **Layout** set to **Group by day** lists time-entry lines under a heading for each day, with that day's hours and amount. It can only be chosen while **Show the date worked** is on. Each entry still keeps its own line, rate and amount. Lines with no date, such as parts and the block-hours overage line, follow the dated ones.
 
 With the defaults, the content of an invoice is the same as before: same lines, text and amounts. Two PDF layout fixes apply to every invoice PDF generated from now on. A line title that wraps onto a second line is now measured in its bold font, so the text under it no longer prints over the title's second line. A tall line that doesn't fit at the bottom of a page now moves whole to the next page instead of splitting. An issued invoice's stored PDF never changes. Drafts, and invoices whose PDF hasn't been generated yet, may print slightly differently if they have a wrapping title or a tall line near the bottom of a page.
 
@@ -95,15 +97,15 @@ On a draft, group headings show the ticket's current subject and category. From 
 
 <Steps>
 1. Review the draft and confirm the line items and totals.
-2. Click **Issue** to assign a number and lock the invoice.
-3. Click **Send** to email it to the customer.
+2. Click **Issue** and confirm with **Issue invoice** to assign a number and lock the invoice. To issue and email it in one step, click **Issue & Send** instead.
+3. On an issued invoice, click **Send invoice** to email it to the customer.
 </Steps>
 
-**Send** opens a composer prefilled from the organization's billing contact: recipients, Cc, subject, a personal message, and whether to attach the PDF. The email and the PDF both carry a **Pay online** link.
+**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. When you accept online payments, the email button reads **View & pay invoice** and the PDF carries a **Pay online** link. Otherwise the button reads **View invoice** and the PDF has no link.
 
-Partners edit the invoice email under **Settings → Partner → Email templates** (Invoice) -- subject, heading, button label, and HTML body. Merge variables: `{{invoice_number}}`, `{{partner_name}}`, `{{total}}`, `{{due_date}}`, and `{{portal_url}}`. The pay/view button always uses the server invoice link; partners cannot point it somewhere else. A personal message, the PDF note, amount due, and your email signature still appear around that body. Leave it on the default to keep the built-in wording. This does not change the email card's accent bar or pull colors from the Branding tab.
+Partners edit the invoice email under **Settings → Partner → Email templates** (Invoice) -- subject, heading, button label, and HTML body. Merge variables: `{{invoice_number}}`, `{{partner_name}}`, `{{total}}`, `{{due_date}}`, `{{portal_url}}`, and `{{cta_button}}` (places the button). The pay/view button always uses the server invoice link; partners cannot point it somewhere else. A personal message, the PDF note, amount due, and your email signature still appear around that body. Leave it on the default to keep the built-in wording. This does not change the email card's accent bar or pull colors from the Branding tab.
 
-An invoice that has already been issued can be **re-sent** without changing anything about it -- its number, dates, amounts, and "sent" timestamp all stay as they were, so a reminder never looks like a second invoice. A paid invoice can be re-sent too, as a receipt. Drafts and voided invoices can't be sent this way.
+An invoice that has already been emailed can be sent again with **Re-send** (**Request payment** when it is partly paid) without changing anything about it -- its number, dates, amounts, and "sent" timestamp all stay as they were, so a reminder never looks like a second invoice. A paid invoice can be re-sent too, as a receipt. Drafts, voided invoices, and refunded invoices can't be sent this way.
 
 When **Show the date worked** is in effect for an invoice, the date is also sent to accounting: as the line's service date in QuickBooks, and appended to the line description in Xero, which has no per-line date field. Long line descriptions are shortened before the worked-vs-billed note and the date, so those always reach the accounting copy whole.
 
@@ -118,30 +120,34 @@ If a technician corrects a time entry's note or start time after a draft invoice
 
 #### Hours corrected after the draft was created
 
-When you click **Issue** or **Issue & send**, Breeze compares the hours of each time-entry line with its time entry. If any differ, it lists them with the hours on the invoice and the hours on the timesheet. Take the timesheet hours over for the lines you tick, or keep the hours on the invoice. A line whose quantity you edited by hand is listed too. The usual question with the invoice total follows.
+When you click **Issue** or **Issue & Send**, Breeze compares the hours of each time-entry line with its time entry. If any differ, it lists them with the hours on the invoice and the hours on the timesheet. Tick the lines that take the timesheet hours and click **Use the timesheet hours**, or click **Keep the invoice hours**. A line whose quantity you edited by hand is listed too. The usual question with the invoice total follows.
 
-An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`. Issuing several invoices from the list does not ask.
+An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`.
+
+**Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours or amounts change after you were asked, that draft is not issued, and the question names it again. If the hours cannot be checked, nothing can be issued until **Retry** succeeds. Invoices that could not be issued are named afterwards and stay selected.
+
+An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. Each answered line carries the hours and amounts that were read (`lineQuantity`, `lineTotal`, `entryQuantity`, `entryTotal`); if they are different by then, the draft is not issued either. `notIssued` names every requested invoice that was not issued. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
 
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 
 To remind customers automatically about upcoming and overdue invoices, turn on [payment reminders](/features/online-payments/#payment-reminders). They are off by default and do not need automatic payments.
 
-The issued-invoice view puts the **balance due** front and center, shows recorded payments, and offers a one-click **PDF download**, plus **Copy invoice link** and **Reset customer link** -- see [Online Payments](/features/online-payments/#the-customer-invoice-link).
+The issued-invoice view puts the **balance due** front and center, shows recorded payments, and offers **Download PDF**, plus **Copy invoice link** and **Reset customer link** -- see [Online Payments](/features/online-payments/#the-customer-invoice-link).
 
 ## Recording Payments
 
 When a customer pays offline, record it against the invoice so the balance and status stay accurate. Payments collected online through [Stripe](/features/online-payments/) are recorded automatically and badged **Online**.
 
 <Steps>
-1. Open the issued invoice.
-2. Click **Record payment**.
-3. Choose the method -- cash, check, bank transfer, card, or other -- and enter the amount, date, and an optional reference.
-4. Save. The invoice moves to **partially paid** or **paid** automatically based on the remaining balance.
+1. Open the issued invoice and go to **Payments** on the **Detail** tab.
+2. Enter the amount, or click **Full balance** (or **Deposit**) to fill it in. An amount above the balance due is refused.
+3. Choose the method -- cash, check, bank transfer, card, ACH debit, or other -- and enter an optional reference and the date.
+4. Click **Record payment** and confirm. The invoice moves to **partially paid** or **paid** automatically based on the remaining balance.
 </Steps>
 
 A payment amount has to be expressible in the invoice's currency: an invoice in a currency with no minor unit (such as Japanese yen) won't accept `100.50`.
 
-You can void a manually recorded payment if it was entered in error. Payments collected online through Stripe are reconciled from Stripe and can't be voided by hand.
+If a manually recorded payment was entered in error, click **Reverse** beside it and confirm. Payments collected online through Stripe are reconciled from Stripe and can't be reversed by hand.
 
 ## Deposit Invoices
 
@@ -151,8 +157,8 @@ When an invoice is created from an accepted [quote](/features/quotes/) that requ
 
 Each customer organization has a **Billing** tab (**Organizations → [organization] → Settings → Billing**) that holds the details Breeze prints on and calculates for that customer's invoices:
 
-- **Tax ID**, a **tax-exempt** flag, and a per-organization **tax rate**. When a rate is set here it applies to that customer's invoices; otherwise Breeze falls back to your partner default tax rate (**Settings → Billing**).
-- The **billing contact** — shown here, but managed in the organization's **Contacts** tab: it is the organization-level contact with the **Billing** role. Quotes and invoices are emailed to that contact by default (you can change the recipients on each send). If no contact has the role, nothing is emailed until one does.
+- **Tax ID**, a **Tax exempt** checkbox, and a per-organization **Tax rate (%)**. When a rate is set here it applies to that customer's invoices; otherwise Breeze falls back to your partner default tax rate (**Settings → Billing**).
+- The **billing contact** — shown here, but managed in the organization's **Contacts** tab: it is the organization-level contact with the **Billing** role. Quotes and invoices are emailed to that contact by default (you can change the recipients on each send). If no contact has the role, type an address each time you send; nothing is emailed without one.
 - A full **billing address** (address lines, city, region, postal code, and country), which appears on the invoice PDF.
 - **Payment terms** (v0.117.0+) -- the number of days (0-365) between issue and due date for this customer. Leave it blank to inherit your partner default from **Settings → Billing**; the field shows the inherited value. `0` means due on receipt.
 
@@ -160,15 +166,15 @@ Setting these once per customer means invoices carry the right tax and address w
 
 ## Voiding and Reissuing
 
-If an issued invoice needs to be cancelled, **void** it with a reason. You can optionally **reissue** at the same time, which creates a fresh draft you can correct and issue anew -- keeping the original on record for audit purposes.
+If an issued invoice needs to be cancelled, click **Void invoice** on its **Detail** tab and enter a **Reason**. Tick **Reissue as a new draft** to also create a fresh draft you can correct and issue anew -- keeping the original on record for audit purposes. The time and parts on a voided invoice can be billed again. The billing period of a contract stays billed: to bill that period again, tick **Reissue as a new draft**.
 
 **An invoice with payments applied to it cannot be voided.** Breeze refuses the void and tells you how much is applied, rather than silently un-applying the payments and leaving the money unaccounted for: *"This invoice has &lt;amount&gt; of payments applied to it. Remove those payments first (and in QuickBooks, if it is synced there), then void the invoice."* Remove the payments, then void. This applies to every invoice, whether or not it is synced to an accounting integration -- see [Accounting Integrations](/features/accounting-integrations/#payment-push).
 
 ## Billed devices
 
-Every auto-counted line on a contract-generated invoice can be expanded to show the exact devices it billed, including each device's role and how it was counted: **Included**, **Overage** or **Flagged, not billed**. A device deleted or moved to another organization afterwards still appears on the past invoice by hostname and is marked **Device removed**. Reissuing an invoice copies this recorded evidence to the replacement instead of counting the fleet again.
+On the **Detail** tab, click **Devices** under an auto-counted line of a contract-generated invoice to see the exact devices it billed, including each device's role and how it was counted: **Included**, **Overage** or **Flagged, not billed**. A device deleted or moved to another organization afterwards still appears on the past invoice by hostname and is marked **Device removed**. Reissuing an invoice copies this recorded evidence to the replacement instead of counting the fleet again.
 
-The optional **Billed devices** appendix on the invoice PDF is **off by default**. Turn it on for every invoice with **Include billed devices appendix on invoice PDFs** under **Settings → Billing**, or choose **Include billed devices appendix** for one invoice from the send dialog while that invoice is still a draft. Flagged devices are never printed because they were not charged. The appendix prints at most 2,000 device rows and notes when additional billed devices are omitted.
+The optional **Billed devices** appendix on the invoice PDF is **off by default**. Turn it on for every invoice with **Include billed devices appendix on invoice PDFs** under **Settings → Billing → Documents**, or tick **Include billed devices appendix** for one invoice after clicking **Issue & Send** on the draft. Flagged devices are never printed because they were not charged. The appendix prints at most 2,000 device rows and notes when additional billed devices are omitted.
 
 The choice is **frozen when the invoice is issued**. Changing the partner default later does not alter an already-issued invoice's PDF, and the per-invoice choice cannot be changed after issue.
 
@@ -176,11 +182,11 @@ Invoices generated before this feature was available have no device detail and s
 
 ## PDF and Accounting View
 
-Every issued invoice can be downloaded as a clean, single-page **PDF** to send or archive. The detail view also offers an accounting-oriented breakdown of subtotal, tax, total, payments, and balance.
+Every invoice can be downloaded with **Download PDF** to send or archive; a long invoice runs over several pages. The **Detail** tab shows subtotal, tax, total, payments, and balance. **Show cost & margin** there adds cost, margin, and the lines hidden from the customer; it is for your team only and never reaches the PDF.
 
-The invoice's **document theme** (Classic or Condensed) and **page size** (Letter or A4) come from your partner billing settings (**Settings → Billing**). A draft previews your current choice; since v0.117.0 both are **frozen when the invoice is issued**, so changing the setting later only affects invoices issued afterwards. Invoices issued before the upgrade were stamped with the setting in effect at upgrade time, so they look the same as before.
+The invoice's **Document fonts** (**Helvetica** or **Barlow Condensed + DM Sans**) and **Page size** (**Region default**, **Letter**, or **A4**) come from **Settings → Billing → Documents**. A draft previews your current choice; since v0.117.0 both are **frozen when the invoice is issued**, so changing the setting later only affects invoices issued afterwards. Invoices issued before the upgrade were stamped with the setting in effect at upgrade time, so they look the same as before.
 
-The seller details printed on an invoice or quote -- phone, website, and address -- come from your billing letterhead in **Settings → Billing**. Since v0.117.0, any of those left blank there are filled from your company details (**Settings → Partner → Company**) instead of printing empty. The address is taken as a block: if any billing-address field is filled in, the whole billing address is used as entered; only when all of them are blank does the company address take over.
+The seller details printed on an invoice or quote -- phone, website, and address -- come from **Company contact** in **Settings → Billing → Documents**. Since v0.117.0, any of those left blank there are filled from your company details (**Settings → Partner → Company**) instead of printing empty. The address is taken as a block: if any billing-address field is filled in, the whole billing address is used as entered; only when all of them are blank does the company address take over.
 
 ## Bulk Actions
 
@@ -188,15 +194,16 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 
 | Action | Permission required | Notes |
 |--------|---------------------|-------|
-| **Issue** | Invoice send | Issues all selected draft invoices |
+| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
+| **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |
 | **Delete drafts** | Invoice write | Deletes all selected draft invoices |
 
-Actions run per-item in isolation, so partial success is possible -- the bar reports what succeeded and what failed.
+Actions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed.
 
 ## Permissions
 
-Invoice access is governed by role permissions: viewing requires invoice read access, creating and editing drafts requires invoice write access, and issuing, sending, voiding, and recording payments require invoice send access. Assign these through **Settings → Roles**.
+Invoice access is governed by role permissions: viewing requires invoice read access, creating and editing drafts requires invoice write access, issuing, sending, voiding, and recording payments require invoice send access, and downloading the PDF requires invoice export access. Assign these through **Settings → Roles**.
 
 ## Related
 

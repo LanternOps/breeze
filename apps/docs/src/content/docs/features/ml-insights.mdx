@@ -50,14 +50,18 @@ Every AI Insights capability is controlled by an independent feature flag. Flags
 
 ### Enabling a feature for an organization
 
-ML feature flags live in the organization's settings under an `mlFeatureFlags` object, keyed by flag name. To enable Anomaly Detection, Root Cause Analysis, and Remediation Suggestions for an organization, set:
+Anomaly Detection and suggested fixes have switches in the web app:
+
+- For one organization, open the organization's settings, then **AI**. Set **Detect anomalies**, **Create alerts from anomalies** and **Generate suggested fixes** to **On**, **Off** or **Inherit**.
+- For every organization, open **Settings → Partner → AI Features**. These are the defaults; an organization can override them.
+
+The other features have no switch in the web app. Their flags live in the organization's settings under an `mlFeatureFlags` object, keyed by flag name. To enable Alert Correlation and Root Cause Analysis for an organization, set:
 
 ```json
 {
   "mlFeatureFlags": {
-    "ml.anomalies.enabled": true,
-    "ml.rca.enabled": true,
-    "ml.remediation_suggestions.enabled": true
+    "ml.alert_correlation.enabled": true,
+    "ml.rca.enabled": true
   }
 }
 ```
@@ -71,6 +75,7 @@ The available flags are:
 | `ml.alert_correlation.enabled` | Alert Correlation / alert grouping |
 | `ml.rca.enabled` | Root Cause Analysis ("Explain group") |
 | `ml.remediation_suggestions.enabled` | Remediation Suggestions ("Suggested Fixes") |
+| `ml.ticket_triage.enabled` | Ticket Triage |
 | `ml.device_reliability.enabled` | Device Reliability scoring |
 | `ml.user_risk_v0.enabled` | User Risk scoring |
 | `ml.metric_rollups.enabled` | Metric rollups (anomaly input data) |
@@ -115,14 +120,14 @@ Open any device, then select the **Anomalies** tab. Each open anomaly is shown a
 
 | Action | What it does |
 |--------|--------------|
-| **Dismiss** | Marks the anomaly as not worth acting on |
+| **Dismiss for 7 days** | Marks the anomaly as not worth acting on and snoozes it for 7 days. **Stop snoozing** ends this earlier |
 | **Resolve** | Marks the underlying issue as handled |
-| **Promote** | Turns the anomaly into a standard alert so it flows through your normal alert and notification process |
+| **Promote to alert** | Turns the anomaly into a standard alert so it flows through your normal alert and notification process |
 
 If Remediation Suggestions is enabled, each open anomaly also shows a **Suggested Fixes** panel (see [below](#remediation-suggestions)).
 
 <Aside>
-  When the **Anomalies** tab shows "Anomaly detection is disabled for this organization," the `ml.anomalies.enabled` flag is off for that organization. Enable it as described in [Availability and enabling](#availability-and-enabling).
+  When the **Anomalies** tab shows "Anomaly detection is disabled for this organization," turn on **Detect anomalies** in the organization's settings under **AI**, as described in [Availability and enabling](#availability-and-enabling).
 </Aside>
 
 A newly opened anomaly incident can also wake an AI triage agent. This is off unless that organization's triage agent is explicitly opted in. Anomaly-triggered runs are forced into Shadow mode, so they only observe and report. See [AI Agents](/features/ai-agents/#anomaly-lane) for the opt-in procedure and agent requirements.
@@ -155,7 +160,7 @@ Open **Alerts → Correlations**. The page summarizes the impact of grouping acr
 | **Inbox reduction** | How many individual alerts were folded into groups |
 | **Avg noise cut** | Average reduction in alert volume across groups |
 
-The page loads the most recent groups. Search them by alert or device, and filter them by status, severity or organization. Select **Groups** or **Grouped alerts** to show all loaded groups again; **Grouped alerts** also opens every group.
+The page loads the 50 most recent groups. Search them by alert or device, and filter them by status, severity or organization. Select **Groups** or **Grouped alerts** to show all loaded groups again; **Grouped alerts** also opens every group.
 
 Each group shows its root-cause alert, severity, status, the number of related alerts, a correlation score, and the noise reduction it achieved. From a group you can **Acknowledge group**, **Resolve group**, **Mark wrong group**, or **Dismiss grouping** — the last two feed back into the correlation quality (see [Feedback](#feedback-improves-the-models)). Each alert in an open group has a menu with the actions of its row in the alerts list. The open group is part of the page address, so you can share a link to it.
 
@@ -178,14 +183,14 @@ You can turn an RCA into a ticket with **Create ticket from RCA**, and rate it t
 
 ## Remediation Suggestions
 
-Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actions for an anomaly or an alert group — a script to run, a playbook to launch, or a diagnostic to collect — each with a rationale, an expected outcome, a confidence score, and a risk tier.
+Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actions for an anomaly, an alert or an alert group — a script to run, a playbook to launch, or a diagnostic to collect — each with a rationale, an expected outcome, a confidence score, and a risk tier.
 
 ### Acting on a suggestion
 
 <Steps>
-1. Review the suggestion's rationale and expected action.
-2. **Accept**, **Edit**, or **Reject** it. Editing lets you adjust the title, risk, rationale, or expected action before acting.
-3. For a script suggestion on a selected device, **Execute** runs it directly. High- and critical-risk actions route through [PAM approval](/features/pam/) first and show **Request approval** / **Approval pending** until an approver signs off.
+1. Click **Generate** if the panel has no suggestions yet. Review the suggestion's rationale and expected action.
+2. **Accept**, **Edit**, or **Deny** it. Editing lets you adjust the title, risk, rationale, or expected action before acting.
+3. For a script suggestion on a selected device, **Execute** runs it directly. A built-in action has a **Run** button that names the action. High- and critical-risk actions route through [PAM approval](/features/pam/) first and show **Request approval** / **Approval pending** until an approver signs off.
 </Steps>
 
 An approval covers the suggestion as it was when approval was requested: its device, its risk tier, its parameters, and its script (body, language, run-as account, timeout, parameter definitions and the version of each tenant variable it reads) or built-in action. The approver sees these on the request in [PAM](/features/pam/) (variable values are never shown). It also covers the value of every parameter the script receives, whatever its source: the suggestion's own values, defaults, device custom fields and built-in device facts are shown to the approver; a value that comes from a tenant variable is covered but shown only as set by its variable. Approval cannot be requested while a parameter has no value for the device. If any of them changes afterwards (for example the parameters are edited, the risk tier is raised, the script is updated, a variable it reads gets a new value, or a device custom field it reads changes, including one a script writes back from the device), **Execute** is refused with "request approval again", the old request is cancelled so it can no longer be approved, and the suggestion shows **Request approval** again. The check runs on the exact script, variables and device values that are sent to the device, and PAM marks a pending request that no longer matches. A request that was denied or has expired does not block a new one. An edit that would cancel an approval needs the same second factor as requesting one (and permission to execute on devices for a built-in action), and the cancellation names the user who made the edit.

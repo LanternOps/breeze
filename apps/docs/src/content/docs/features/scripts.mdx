@@ -21,7 +21,9 @@ The **Fleet → Scripts** page opens the Script Library, where you manage all yo
 
 ### Browsing and searching
 
-The Script Library displays your scripts in a searchable list with columns for name, language, category, target OS, and last run time. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
+The Script Library displays your scripts in a searchable list with columns for name, language, category, origin, target OS, last run time, and status. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
+
+To change several scripts at once, tick them (at most 200) and click **Change category** or **Delete**. Built-in scripts cannot be ticked. Scripts that cannot be deleted, for example because they have active executions, are skipped and named afterwards. **Delete**, for one script or for the ticked ones, asks first, and you can undo it for 5 seconds after you confirm.
 
 ### Partner-wide vs. organization scripts
 
@@ -35,11 +37,11 @@ Breeze provides a shared system library of pre-built scripts available to all or
 
 <Steps>
 
-1. **Open the library.** On the Scripts page, click **Import from Library** in the top-right corner, or **Built-in scripts** beside the filters.
+1. **Open the library.** On the Scripts page, click **Import from Library** in the top-right corner, or **Built-in scripts** beside the filters. Both show only if you have the permission to edit scripts.
 
 2. **Browse and search.** The System Script Library modal shows all available scripts with their name, description, language, category, and compatible OS types. Use the search bar and category filter to find what you need.
 
-3. **Import a script.** Click the **Import** button next to a script. It is copied into your organization's library where you can customize it. Already-imported scripts show an "Imported" badge.
+3. **Import a script.** If you see **Import into**, first choose an organization or **All orgs (partner-wide)**; **Import** is off until you do. Then click the **Import** button next to a script. It is copied into that library, where you can customize it. Already-imported scripts show an "Imported" badge.
 
 4. **Close and customize.** Click **Done** to close the library. The imported script now appears in your Scripts list and can be edited to fit your environment.
 
@@ -63,7 +65,7 @@ A **script bundle** is a versioned JSON file that carries whole script libraries
 - a `.json` bundle exported from Breeze, or
 - loose script files (`.ps1`, `.sh`, `.py`, `.bat`, `.cmd`) — the browser converts them into a bundle, inferring the language and OS types from each file extension and the script name from the filename.
 
-The preview shows each script as **New** or **Name conflict**; for conflicts choose to skip, import under a new name, or add the bundle's content as a new version of the existing script. Imports default to the current organization; partner users with full org access can instead import partner-wide ("all organizations").
+The preview shows each script as **New**, **Name conflict**, **Exists partner-wide** or **Invalid**. Under **When a script with the same name already exists**, choose **Skip it**, **Import with a new name** or **Add as a new version of the existing script**. The choice holds for the whole bundle. A script marked **Exists partner-wide** can only be skipped or imported with a new name. Imports default to the current organization; partner users with full org access can instead tick **Make available to all organizations (partner-wide)**.
 
 The equivalent API endpoints are `GET /api/v1/scripts/bundle/export?ids=…`, `POST /api/v1/scripts/bundle/preview`, and `POST /api/v1/scripts/bundle/import` (`{ bundle, mode: "skip" | "rename" | "new-version", availability: "org" | "partner", orgId? }`).
 
@@ -86,7 +88,7 @@ Bundle format (v1):
       "osTypes": ["windows"],
       "language": "powershell",
       "content": "…",
-      "parameters": {},
+      "parameters": [],
       "timeoutSeconds": 300,
       "runAs": "system",
       "exitCodeSeverityMapping": { "1": "high" }
@@ -105,13 +107,13 @@ Categories and tags travel by name and are created in the importing tenant when 
 
 1. **Start a new script.** On the Scripts page, click **New Script**. The script editor opens.
 
-2. **Enter script details.** Fill in the script name, select a category, choose the language (PowerShell, Bash, Python, or CMD), and toggle the target operating systems (Windows, macOS, Linux).
+2. **Enter script details.** Fill in the script name, select a category, choose the language (**PowerShell**, **Bash**, **Python**, or **CMD (Batch)**), and toggle the target operating systems (Windows, macOS, Linux).
 
-3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **AI** button (or keyboard shortcut) opens a side panel where the Breeze AI can help generate, explain, or refine your script.
+3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **Breeze AI** button (or Cmd+Shift+I / Ctrl+Shift+I) opens a side panel where the Breeze AI can help generate, explain, or refine your script.
 
-4. **Add parameters (optional).** Expand the **Parameters** section and click **Add parameter** to define runtime variables. Each parameter has a name, type (string, number, boolean, or select), default value, and required flag. Reference parameters in your script as `{{paramName}}`.
+4. **Add parameters (optional).** Expand the **Parameters** section and click **Add parameter** to define runtime variables. Each parameter has a name, type (**Text**, **Number**, **Boolean**, or **Select**), source, default value, and required flag. See [Parameter sources](#parameter-sources). Reference parameters in your script as `{{paramName}}`.
 
-5. **Configure execution settings (optional).** Expand **Execution Settings** to set a custom timeout (default 300 seconds) and the run-as context (System, Logged-in User, or Elevated).
+5. **Configure execution settings (optional).** Expand **Execution Settings** to set a custom timeout (default 300 seconds, at most 3600) and the run-as context (**System**, **Current User**, or **Elevated**). **Current User** is the context that the run dialogs call **Logged-in user**.
 
 6. **Save.** Click **Create Script**. The script is now available for execution. You can use keyboard shortcut Cmd+S (or Ctrl+S) to save quickly.
 
@@ -123,17 +125,17 @@ Categories and tags travel by name and are created in the importing tenant when 
 
 ### Duplicating a script
 
-Use **Duplicate** — in the row actions on the Scripts list, or in the script editor toolbar — to start a new script from an existing one. Breeze copies the content, execution settings, parameter definitions, and tags into a new, fully editable script named `<name> (copy)`. Execution history is not copied; the new script starts with a clean record.
+Use **Duplicate script** in the row menu on the Scripts list, or **Duplicate** in the script editor toolbar, to start a new script from an existing one. Breeze copies the content, execution settings, parameter definitions, and tags into a new, fully editable script named `<name> (copy)`. Execution history is not copied; the new script starts with a clean record. Acknowledged security patterns are not copied either: [acknowledge them again](#acknowledging-strict-patterns) on the copy, or it will not run. The same holds for a script you import from the system library.
 
-This is the way to adapt a script from the system library without waiting for permission to edit the original, and the way to branch a working script for a customer who needs a variation. A partner-wide script duplicates as partner-wide by default; duplicating out of the system library requires you to say which organization the copy belongs to.
+This is the way to adapt a script from the system library without waiting for permission to edit the original, and the way to branch a working script for a customer who needs a variation. A partner-wide script duplicates as partner-wide by default; when you duplicate a built-in script, the copy goes to your organization; a partner user with several organizations chooses one.
 
 ### Version history
 
-When you edit a script's content, the version number increments automatically. The **Provenance** panel on the script's page shows the current version, when it was made and where it came from. **Show earlier versions** lists the ones before it with their date, origin, change note and approver, and says for each one whether its script text is the same as the current version. The text of an earlier version cannot be opened or restored from the console. Click **Execution History** to open the runs of the script.
+When you change a script's content, parameters, language, timeout or run-as context, the version number increments automatically. The **Provenance** panel on the script's page shows the current version, when it was made and where it came from. **Show** with the number of **earlier versions** lists the ones before it with their date, origin, change note and approver, and says for each one whether its script text is the same as the current version. The text of an earlier version cannot be opened or restored from the console. Click **Execution History** to open the runs of the script.
 
-The page of a script also runs and deletes it. **Run on devices** opens the same dialog as the Scripts list; while you have unsaved changes it is off, because a run takes the saved version. **Delete** asks first and is not offered for system scripts. It asks the same question as **Delete** in the Scripts list, for one script or for several ticked ones, and after you confirm you have five seconds to press **Undo**. A deleted script can no longer be run by the jobs and flows that use it. After a save you stay on the script; **Cancel** and the **Scripts** link lead back to the list with the filter, sort and page you left. If a save is refused, the reason is shown beside the save button. **Duplicate** copies the saved version; with unsaved changes it asks before it makes the copy.
+The page of a script also runs and deletes it. **Run on devices** opens the same dialog as the Scripts list; while you have unsaved changes it is off, because a run takes the saved version. **Delete** asks first and is not offered for system scripts. It asks the same question as **Delete** in the Scripts list, and after you confirm you have 5 seconds to press **Undo**. A deleted script can no longer be run by the jobs and flows that use it. After a save you stay on the script; **Cancel** and the **Scripts** link lead back to the list with the filter, sort and page you left. If a save is refused, the reason is shown beside the save button. **Duplicate** copies the saved version; with unsaved changes it asks before it makes the copy.
 
-Each script's detail page also shows a **Provenance panel**: whether it was written by a person, by the AI assistant (as a reviewed proposal), imported, or shipped as a system script, plus — for AI-authored scripts — the reviewer's summary, risk tier, and who approved it. The scripts list has a matching **Origin** column and filter, with a "Reviewed" / "Edited since review" badge; editing an AI-authored script by hand clears the review badge, since what was reviewed is no longer exactly what would run. See [AI Script Authoring & Review](/features/ai-script-authoring/).
+Each script's detail page also shows a **Provenance panel**: whether it was written by a person, by the AI assistant (as a reviewed proposal), imported, or shipped as a system script (**Built-in**), plus — for AI-authored scripts — the **Review summary**, **Approved by**, and a link **Open the proposal**. The risk tier is on the proposal's page. The scripts list has a matching **Origin** column and filter, with a **Reviewed**, **Edited since review** or **Not reviewed** badge; editing an AI-authored script by hand clears the review badge, since what was reviewed is no longer exactly what would run. See [AI Script Authoring & Review](/features/ai-script-authoring/).
 
 ---
 
@@ -141,21 +143,23 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 <Steps>
 
-1. **Select a script.** On the Scripts page, click the play button next to the script you want to run. The execution modal opens.
+1. **Select a script.** On the Scripts page, click **Run** next to the script you want to run. The **Execute Script** dialog opens.
 
 2. **Review script info.** The modal shows the script's language, category, target OS, and description.
 
-3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
+3. **Choose the run-as context.** Under **Run As**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
 
-   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. Both need the permission to edit scripts: see [who can choose the run-as context](#who-can-choose-the-run-as-context). A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
+   The **Select Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. Both need the permission to edit scripts: see [who can choose the run-as context](#who-can-choose-the-run-as-context). A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
 
-   When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. With **Script default** the same list appears for scripts saved to run as the logged-in user; in the script picker it applies to those scripts only, and scripts saved to run as System start without a session. Choosing a session keeps the saved context, so it does not need `scripts:write`. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
+   When you run a script from a single device — its **Scripts** tab, or the **Test run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. With **Script default** the same list appears for scripts saved to run as the logged-in user; in the script picker it applies to those scripts only, and scripts saved to run as System start without a session. Choosing a session keeps the saved context, so it does not need `scripts:write`. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
 
 4. **Fill in parameters.** If the script defines parameters, fill in the values. Required parameters are marked with an asterisk. Boolean parameters show as checkboxes; select parameters show as dropdowns.
 
-5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). The list starts with the online devices; a line above it says when the status filter leaves devices out, and **Show all devices** lists them too. Click checkboxes to select individual devices, or click **Select all** to select every device listed. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
+5. **Select target devices.** The device list shows only devices with a compatible OS. Filter by hostname search, site, or status (online/offline/maintenance). The list starts with the online devices; a line above it says when the status filter leaves devices out, and **Show all devices** lists them too. Click checkboxes to select individual devices, or click **Select all** to select every device listed. One run takes at most 500 devices. An **Advanced Filters** button opens the full filter builder for complex targeting. To run on saved device groups instead, switch **Run on** to **Device groups**; see [Running on device groups](#running-on-device-groups).
 
 6. **Confirm and execute.** Click **Execute**. A confirmation banner appears showing the script name, device count, and run-as context. Click **Confirm Execute** to dispatch the script. A progress indicator shows submission status across all targeted devices.
+
+   To run the script later or repeatedly, click **Schedule…** instead. It opens a new flow with the script, its parameters and the devices filled in. The button shows only when Flows are on, and you need the permission to change automations. A schedule belongs to one organization, and a script saved as **Elevated** cannot be scheduled.
 
 </Steps>
 
@@ -173,7 +177,7 @@ Scripts can be set up to request a Windows System Restore checkpoint before they
 
 Navigate to **Fleet → Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
 
-- **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname. A run that still waits for its device counts by the time it was asked for. The status is looked for in all runs; search, time range and sorting look at the page on screen.
+- **Search and filter.** Filter by status (Pending, Queued, Running..., Stopping…, Completed, Failed, Timeout, Cancelled), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname. A run that still waits for its device counts by the time it was asked for. The status is looked for in all runs; search, time range, sorting and the status **Stopping…** look at the page on screen.
 - **Sort columns.** Click column headers (Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
 - **View details.** Click **View details** on a row to open the detail view with full stdout, stderr, exit code, error messages, timing information and the parameter values of the run. The reason of a run that failed or timed out is also on its row.
 - **Stop a run.** Open the menu of a row and choose **Stop**. The question says what happens to a run that has started, to one that waits, and to an offline device.
@@ -249,6 +253,7 @@ If technicians need a script in both contexts, save it twice.
 | `completed` | Script finished with exit code 0 |
 | `failed` | Script finished with a non-zero exit code |
 | `timeout` | Script exceeded its `timeoutSeconds` limit and was killed |
+| `cancelling` | A stop was requested and the device has not answered yet. The console shows **Stopping…** |
 | `cancelled` | Execution was cancelled by a user before completion |
 
 ### Trigger Types
@@ -256,20 +261,21 @@ If technicians need a script in both contexts, save it twice.
 | Type | When it fires |
 |------|---------------|
 | `manual` | A user explicitly executes the script via the UI or API |
-| `scheduled` | An automation with a schedule trigger runs the script |
-| `alert` | An alert-triggered automation runs the script as a remediation action |
+| `automation` | A Job, a flow or another automation runs the script, whatever started the automation |
+| `monitor` | A script monitor runs the script as its check |
+| `scheduled`, `alert` | An API caller sent this value with the run |
 | `policy` | A configuration policy triggers the script as part of enforcement |
 
 ### Severity by Exit Code
 
-A script can raise an alert based on its exit code. This is **opt-in per script**: set the `exitCodeSeverityMapping` field (in the script form or via the API) to a JSON object mapping exit-code strings to severity levels. A script with no mapping, or an empty mapping `{}`, never raises an exit-code alert.
+A script can raise an alert based on its exit code. This is **opt-in per script**: in the script form, open **Exit Code Severity**, click **Add exit code**, and choose a severity for each code. Via the API, set the `exitCodeSeverityMapping` field to a JSON object mapping exit-code strings to severity levels. A script with no mapping, or an empty mapping `{}`, never raises an exit-code alert.
 
 When a mapping is set, Breeze evaluates it each time the script completes on a device:
 
 | Exit code | Result |
 |---|---|
-| `0` | No alert (cannot be overridden). |
-| A mapped code (`1`, `2`, `3`, …) | An alert at the mapped severity: `low`, `medium`, `high`, or `critical`. |
+| `0` | No alert, unless you map `0` to a severity. |
+| A mapped code (`1`, `2`, `3`, …) | An alert at the mapped severity: `info`, `low`, `medium`, `high`, or `critical`. **Suppress alert** (`null` in the API) means no alert for this code. |
 | Negative values | `critical` (abnormal termination, e.g., killed by signal; cannot be overridden). |
 | Unmapped non-zero | Falls back to the next-lower mapped entry, else `medium`. |
 
@@ -315,13 +321,9 @@ Authorization: Bearer <token>
   "osTypes": ["windows", "linux"],
   "language": "bash",
   "content": "find /tmp -type f -mtime +{{days}} -delete",
-  "parameters": {
-    "days": {
-      "type": "number",
-      "default": 7,
-      "description": "Delete files older than this many days"
-    }
-  },
+  "parameters": [
+    { "name": "days", "type": "number", "defaultValue": "7" }
+  ],
   "timeoutSeconds": 120,
   "runAs": "system",
   "exitCodeSeverityMapping": { "1": "low", "2": "medium", "3": "high" }
@@ -350,11 +352,11 @@ Authorization: Bearer <token>
 }
 ```
 
-The API validates that the device is online, not decommissioned, matches one of the script's `osTypes`, and is not suppressed by an active maintenance window. If the device's agent is connected via WebSocket, the command is pushed immediately and the execution status transitions to `running`.
+The API validates that the device is not decommissioned, matches one of the script's `osTypes`, and is not suppressed by an active maintenance window. An offline device is accepted: its command waits until it comes back online. If the device's agent is connected via WebSocket, the command is pushed immediately and the execution status transitions to `running`.
 
 ### When the server does not answer
 
-If no answer comes back after you start a script from the script library, a script's list of runs, the script editor, the Devices page or a device's page, Breeze says that it is **not known** whether the script was queued, and links to the script's list of runs. Look there before you start it again. For a run on several devices the message names their number; how many of them started is only in the list of runs. A run on device groups says the same, without the number. The Run dialog closes, and in the script editor's **Test Run** panel the Run button stays inactive until you choose another device or run context, or edit the script.
+If no answer comes back after you start a script from the script library, a script's list of runs, the script editor, the Devices page or a device's page, Breeze says that it is **not known** whether the script was queued, and links to the script's list of runs. Look there before you start it again. For a run on several devices the message names their number; how many of them started is only in the list of runs. A run on device groups says the same, without the number. The Run dialog closes, and in the script editor's **Test run** panel the **Test Run** button stays inactive until you choose another device or run context, or edit the script.
 
 ### Batch execution
 
@@ -376,24 +378,22 @@ Authorization: Bearer <token>
 }
 ```
 
-When targeting more than one device, the API creates a **batch** (`scriptExecutionBatches`) that groups individual execution records together. The response includes a `batchId` along with per-device execution and command IDs:
+When targeting more than one device, the API creates a **batch** (`scriptExecutionBatches`) that groups individual execution records together, one for each organization. The response has one entry in `targets` for each requested device:
 
 ```json
 {
-  "batchId": "batch-uuid",
-  "scriptId": "script-uuid",
-  "devicesTargeted": 3,
-  "executions": [
-    { "executionId": "exec-1", "deviceId": "device-1", "commandId": "cmd-1" },
-    { "executionId": "exec-2", "deviceId": "device-2", "commandId": "cmd-2" },
-    { "executionId": "exec-3", "deviceId": "device-3", "commandId": "cmd-3" }
-  ],
-  "status": "queued"
+  "requestId": "request-uuid",
+  "status": "partially_queued",
+  "targets": [
+    { "requestedDeviceId": "device-uuid-1", "admission": "admitted", "executionId": "exec-1", "commandId": "cmd-1", "batchId": "batch-uuid", "delivery": "delivered" },
+    { "requestedDeviceId": "device-uuid-2", "admission": "admitted", "executionId": "exec-2", "commandId": "cmd-2", "batchId": "batch-uuid", "delivery": "queued_offline" },
+    { "requestedDeviceId": "device-uuid-3", "admission": "excluded", "reasonCode": "os_incompatible" }
+  ]
 }
 ```
 
 <Aside type="tip">
-  Devices in an active maintenance window with script suppression enabled are automatically excluded from execution. The response includes a `maintenanceSuppressedDeviceIds` array listing any skipped devices.
+  Devices in an active maintenance window with script suppression enabled are automatically excluded from execution. The response lists each of them in `targets` with `admission` `suppressed` and `reasonCode` `maintenance_suppressed`.
 </Aside>
 
 ### Pre-execution checks
@@ -401,16 +401,16 @@ When targeting more than one device, the API creates a **batch** (`scriptExecuti
 The execute endpoint validates the following before dispatching commands:
 
 1. The script exists and the caller has org-level access to it.
-2. Each device exists and belongs to an organization the caller can access.
+2. Each device exists, belongs to an organization and a site the caller can access, and belongs to the script's organization if the script has one.
 3. Each device's `osType` matches one of the script's `osTypes`.
 4. The device is not in `decommissioned` status.
 5. The device is not in a maintenance window with script suppression enabled.
 
-Devices that fail any check are silently excluded. If no devices remain after filtering, the API returns `400`.
+A device that fails a check is not run. It stays in `targets` with a `reasonCode`: `not_found_or_inaccessible`, `site_access_denied`, `script_org_mismatch`, `os_incompatible`, `device_decommissioned` or `maintenance_suppressed`. If no device passes, the API still returns `201`, and `status` is `rejected`. Read `status` and `targets`, not only the HTTP code.
 
 ## Running on device groups
 
-Instead of picking devices one by one, you can run a script on saved [device groups](/features/device-groups/). In the Run Script modal, set **Run on** to **Device groups**, then select up to 100 groups. The picker shows each group's device count, marks dynamic groups, and summarizes the unique devices across your selection, how many have a matching operating system, and how many are offline (offline devices run the script when they come online).
+Instead of picking devices one by one, you can run a script on saved [device groups](/features/device-groups/). In the **Execute Script** dialog, set **Run on** to **Device groups**, then select up to 100 groups. The picker shows each group's device count, marks dynamic groups, and summarizes the unique devices across your selection, how many have a matching operating system, and how many are offline (offline devices run the script when they come online).
 
 You can also start from the **Device Groups** page; see [Running a script on groups](/features/device-groups/#running-a-script-on-groups).
 
@@ -483,7 +483,7 @@ From v0.132.0. A partner-wide group has no owning organization. Only a partner u
 - **Audit.** A run that names a partner-wide group is always recorded per organization, as described in [Audit](#audit) below, even when its devices sit in one organization. A rejected request that names a partner-wide group is recorded once (see [Runs across organizations](#runs-across-organizations) for where).
 - **Not supported elsewhere.** The AI assistant and MCP `run_script` with `groupId` still refuse partner groups, because an approved run covers one organization.
 
-In the Run Script dialog, the device-group picker offers the partner's groups, marked **All orgs**, only in the **All organizations** view and only to a partner user with access to all organizations. With an organization selected, or a picker pinned to one organization, it lists only that organization's groups.
+In the **Execute Script** dialog, the device-group picker offers the partner's groups, marked **All orgs**, only in the **All organizations** view and only to a partner user with access to all organizations. With an organization selected, or a picker pinned to one organization, it lists only that organization's groups.
 
 ### Limits and errors
 
@@ -527,29 +527,22 @@ Rejected requests are recorded once, as `script.execute_group_target` with outco
 
 The AI assistant's `run_script` tool accepts a `groupId` (one saved device group) in place of `deviceIds`; provide exactly one of the two. The group is resolved to a concrete device list when the approval is requested. The approval shows the device list, the member count, and a short hash of the resolved device ids, and that exact list is what runs once approved. Membership changes after the approval is requested do not change the run.
 
-An AI run is limited to 10 devices. A group that resolves to more than 10 is refused with the resolved count; it is never truncated, and the 500-device limit above does not apply. Use the Run Script modal or the API for larger groups. A group outside the conversation's organization is refused with the same message as a group that does not exist. See [AI Tools](/features/ai-tools/#scripts--automation).
+An AI run is limited to 10 devices. A group that resolves to more than 10 is refused with the resolved count; it is never truncated, and the 500-device limit above does not apply. Use the **Execute Script** dialog or the API for larger groups. A group outside the conversation's organization is refused with the same message as a group that does not exist. See [AI Tools](/features/ai-tools/#scripts--automation).
 
 ---
 
 ## Script Parameters
 
-Parameters let you create reusable scripts with configurable values. Define parameters as a JSON object when creating the script, then pass runtime values at execution time.
+Parameters let you create reusable scripts with configurable values. Define parameters in the script form, or as a JSON array through the API, when creating the script, then pass runtime values at execution time.
 
 ### Defining parameters
 
 ```json
 {
-  "parameters": {
-    "threshold": {
-      "type": "number",
-      "default": 90,
-      "description": "CPU usage threshold percentage"
-    },
-    "service_name": {
-      "type": "string",
-      "description": "Name of the service to restart"
-    }
-  }
+  "parameters": [
+    { "name": "threshold", "type": "number", "defaultValue": "90" },
+    { "name": "service_name", "type": "string", "required": true }
+  ]
 }
 ```
 
@@ -563,7 +556,7 @@ Every parameter has a **source** that decides where its value comes from. By def
 | **From a variable** | A non-secret [variable](#variables) for the target device's organization. |
 | **From a secret variable (environment variable)** | A [secret variable](#secret-variables-in-scripts), delivered to the script only as an environment variable. |
 | **From a device custom field** | A custom field value on the target device. |
-| **From a device property** | A built-in device property, such as hostname or OS type. |
+| **From a device property** | The device's hostname, or the name or ID of its site or organization. |
 
 <Aside>
   This reads a custom field. To have a script **write** one back to the device — no API key required — see [Writing custom fields from a script](/features/custom-fields/#writing-custom-fields-from-a-script).
@@ -645,7 +638,7 @@ Each variable has:
 | Field | Notes |
 |---|---|
 | **Applies to** | **All organizations** (partner-wide — available to every customer you manage) or **This organization** |
-| **Key** | Lowercase letters, digits and underscores. This is the name scripts reference. |
+| **Key** | Lowercase letters, digits and underscores, starting with a letter. This is the name scripts reference. |
 | **Value** | The value substituted at run time |
 | **Description** | Optional note for your team |
 | **Secret** | Store the value write-once and masked. See [Secret variables](#secret-variables). |
@@ -847,7 +840,7 @@ The validator checks script content against two categories of dangerous pattern.
 
 ### Acknowledging Strict patterns
 
-Saving a script in the Scripts editor shows which Strict patterns its content currently matches, each with a plain-language explanation of the risk. Anyone who can write the script body — the same permission already required to save the script, no new permission is introduced — ticks the patterns they intend the script to trigger. The acknowledged descriptions are stored on the script record, audited (who, when, which patterns), and travel with every dispatch of that script. The agent then permits exactly those Strict patterns for that script and still blocks any other match.
+The **Security review** box under the script editor shows, while you type, which Strict patterns the content currently matches, each with a plain-language explanation of the risk. Anyone who can write the script body — the same permission already required to save the script, no new permission is introduced — ticks the patterns they intend the script to trigger. The acknowledged descriptions are stored on the script record, audited (who, when, which patterns), and travel with every dispatch of that script. The agent then permits exactly those Strict patterns for that script and still blocks any other match.
 
 <Aside type="caution" title="An acknowledgement names patterns, not the whole script">
   The stored acknowledgement is the set of Strict pattern descriptions the content matched when it was approved — never a blanket "this script is trusted" flag. Editing the script later to introduce a *different* Strict pattern leaves that new pattern unacknowledged and still blocked, even though the original approval keeps working. Removing the risky line drops its acknowledgement automatically.
@@ -856,7 +849,7 @@ Saving a script in the Scripts editor shows which Strict patterns its content cu
 A script that matches a Strict pattern it has not been acknowledged for fails at execution time with an error naming the pattern and telling the operator to open the script in Breeze, acknowledge it under Security review, and run it again. For a one-off change on a single device, use Remote Tools (Registry or Terminal) instead of a script.
 
 <Aside type="note">
-  The patterns are line-oriented regular expressions matched against the script body after parameter substitution. They are a guard rail against accidental destructive commands, not a containment boundary — anyone who can author or edit a script can already run arbitrary code on the device they dispatch it to.
+  The patterns are line-oriented regular expressions matched against the script body. Parameter values are not part of it. They are a guard rail against accidental destructive commands, not a containment boundary — anyone who can author or edit a script can already run arbitrary code on the device they dispatch it to.
 </Aside>
 
 ### Output sanitization
@@ -875,11 +868,11 @@ When the Breeze AI assistant needs to run a script on a device, it goes through 
 
 1. **AI proposes a script action.** During an AI chat session, the assistant may determine that running a script is necessary (for example, executing a disk cleanup or restarting a service). Rather than running it immediately, the action is flagged for approval.
 
-2. **Approval request appears.** A pending approval notification appears on the AI governance page under the **Actions that need approval** feed. The entry shows the tool name, its status, and the input parameters.
+2. **Approval request appears.** The pending approval appears in the conversation, and under **AI → AI governance** on the **Approvals** tab, in the **Actions that need approval** feed. The entry shows the tool name, its status, and the input parameters.
 
 3. **Review and decide.** An administrator reviews the proposed action and either:
    - **Approves** -- the AI proceeds with execution. The action is logged to the audit trail.
-   - **Rejects** -- the AI does not execute the action. The rejection is logged with the reason.
+   - **Denies** -- the AI does not execute the action. The feed shows the action as **Denied**.
 
 4. **Execution proceeds (if approved).** The approved script runs on the target device and the AI monitors the result, reporting back in the chat conversation.
 
@@ -902,7 +895,7 @@ All script write and execute operations require an MFA-assured session, whether 
 
 ### Viewing approval history
 
-Open **AI → AI governance** and choose one organization. The **Actions that need approval** feed shows the tool calls made in AI sessions that need approval, and the action requests of AI agents, flows, and MCP clients that the **Action approvals** page shows you. Requests that only other people can see are not in the feed. Each entry has its status, its tool name, and its time; a request also links to **Action approvals**. Use the status filter buttons (All, Pending, Approved, Denied) to narrow the view. The page says so when the feed holds only the newest entries.
+Open **AI → AI governance**, choose one organization, and open the **Approvals** tab. The **Actions that need approval** feed shows the tool calls made in AI sessions that need approval, and the action requests of AI agents, flows, and MCP clients that the **Action approvals** page shows you. Requests that only other people can see are not in the feed. Each entry has its status, its tool name, and its time; a request also links to **Action approvals**. Use the status filter buttons (All, Pending, Approved, Denied) to narrow the view. The page says so when the feed holds only the newest entries.
 
 ---
 
@@ -914,10 +907,16 @@ All script endpoints require authentication and the appropriate permission scope
 |--------|------|------------|-------------|
 | GET | `/scripts` | `scripts:read` | List scripts with filters (`?orgId=&category=&osType=&language=&search=&includeSystem=true&includeContent=false&page=&limit=`) |
 | GET | `/scripts/system-library` | `scripts:read` | List all system scripts available for import |
-| POST | `/scripts/import/:id` | `scripts:write` | Clone a system script into the caller's organization |
+| POST | `/scripts/import/:id` | `scripts:write` | Clone a system script into an organization, or partner-wide |
+| GET | `/scripts/bundle/export` | `scripts:read` | Export scripts as a bundle (`?ids=`) |
+| POST | `/scripts/bundle/preview` | `scripts:write` | Check a bundle without importing it |
+| POST | `/scripts/bundle/import` | `scripts:write` | Import a bundle |
+| POST | `/scripts/bulk` | `scripts:delete` to delete, `scripts:write` to set a category | Delete, or set the category of, up to 200 scripts |
+| POST | `/scripts/:id/clone` | `scripts:write` | Duplicate a script |
+| GET | `/scripts/:id/versions` | `scripts:read` | List the versions of a script |
 | GET | `/scripts/:id` | `scripts:read` | Get a single script by ID |
 | POST | `/scripts` | `scripts:write` | Create a new script |
-| PUT | `/scripts/:id` | `scripts:write` | Update a script (increments version on content change) |
+| PUT | `/scripts/:id` | `scripts:write` | Update a script (a change of content, parameters, language, timeout or run-as context raises the version) |
 | DELETE | `/scripts/:id` | `scripts:delete` | Delete a script (blocked if active executions exist) |
 | POST | `/scripts/:id/execute` | `scripts:execute` | Execute a script on one or more devices. A `runAs` other than the saved one also needs `scripts:write` |
 | POST | `/scripts/group-target/preview` | `scripts:execute` | Count what a run on device groups takes, without running it |
@@ -937,7 +936,7 @@ All script endpoints require authentication and the appropriate permission scope
 The agent only supports `powershell`, `bash`, `python`, and `cmd`. Verify the `language` field matches one of these values. If using `cmd`, confirm the target device is running Windows -- `cmd` is not available on macOS or Linux.
 
 **Script times out unexpectedly.**
-The default timeout is 300 seconds (5 minutes). The maximum allowed timeout is 3,600 seconds (1 hour) — the API rejects anything higher, matching the agent's own execution cap. Set `timeoutSeconds` when creating the script or override `runAs` at execution time. On timeout, the agent kills the entire process group to prevent orphaned children.
+The default timeout is 300 seconds (5 minutes). The maximum allowed timeout is 3,600 seconds (1 hour) — the API rejects anything higher, matching the agent's own execution cap. Set a longer timeout under **Execution Settings** in the script form, or `timeoutSeconds` through the API. On timeout, the agent kills the entire process group to prevent orphaned children.
 
 **Execution stuck in `pending` status.**
 If the device is offline, this is expected (as long as its organisation and partner are active): the command is queued and delivered automatically on the device's next successful heartbeat, up to a **7-day** delivery deadline, and it's visible and cancellable from the device's **Queued actions** list in the meantime. If the device is online but the execution is still `pending` after a few minutes, check the device's connection status and ensure the agent is running — the command is persisted in the `deviceCommands` table and transitions to `sent` only when the API successfully pushes it over the WebSocket.
@@ -946,4 +945,4 @@ If the device is offline, this is expected (as long as its organisation and part
 The device belongs to an organisation or partner that is not active (for example `suspended` or `offboarding`). The device is listed as not run with the reason `tenant_inactive`, its execution is recorded as failed with that message, and no command is created. The run dialog shows that the device's organisation or partner is not active. A script run answers this way rather than with the `409` `TENANT_INACTIVE` of other device actions: the run request itself succeeds and lists the device as not run, and the mobile app's run-script action answers `422` with `reasonCode: "tenant_inactive"`. Automation runs record the same failure for the device. Reactivate the organisation or partner, then run the script again; it is not run automatically on reactivation. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active).
 
 **Script rejected by security validation.**
-The agent's strict security validator blocks patterns that match known destructive or suspicious operations. Review the `errorMessage` field in the execution detail for the specific pattern that was detected. If the script is legitimate, consider restructuring the command to avoid matching the blocked pattern. Security validation runs after parameter substitution, so a parameter value could trigger a block.
+The agent's strict security validator blocks patterns that match known destructive or suspicious operations. Review the `errorMessage` field in the execution detail for the specific pattern that was detected. If it is a Strict pattern and the script is legitimate, open the script, tick the pattern under **Security review**, save, and run it again. A Basic pattern cannot be acknowledged: restructure the command. Parameter values cannot trigger a block.

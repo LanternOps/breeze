@@ -29,7 +29,7 @@ Every database query is scoped to the user's tenant context. A partner admin see
 The API is a TypeScript application built with [Hono](https://hono.dev) running on Node.js >= 22.22.2. It handles:
 
 - REST endpoints for all CRUD operations
-- WebSocket connections from agents (telemetry, commands, terminal)
+- Heartbeats from agents over HTTPS, and WebSocket connections from agents (commands, results, terminal)
 - WebSocket connections from browsers (real-time updates, terminal relay)
 - JWT authentication with refresh tokens
 - RBAC permission checks on every request
@@ -52,7 +52,7 @@ The frontend is an [Astro](https://astro.build) SSR application with React Islan
 
 ### Agent (Go)
 
-A single Go binary (~8 MB) that runs as a system service:
+A single Go binary (about 40 MB) that runs as a system service:
 
 - **Enrollment** — Registers with the API, receives a `brz_` bearer token
 - **Heartbeat** — Sends system telemetry (CPU, memory, disk, network) every 60s
@@ -62,14 +62,14 @@ A single Go binary (~8 MB) that runs as a system service:
 - **mTLS** — Optional Cloudflare client certificate for mutual authentication
 
 <Aside>
-  The Go agent source is in `agent/` (not `apps/agent/`). Both directories exist but serve different purposes.
+  The Go agent source is in `agent/`, not in `apps/agent/`.
 </Aside>
 
 ### Database (PostgreSQL + Drizzle)
 
 PostgreSQL (16 by default; 17 and 18 supported) with Drizzle ORM for type-safe schema management:
 
-- 30+ tables covering devices, users, organizations, alerts, scripts, audit logs
+- Several hundred tables covering devices, users, organizations, alerts, scripts, audit logs
 - Hand-written SQL migrations in `apps/api/migrations/`, applied with `pnpm db:migrate`
 - Seed script with default roles, permissions, and alert templates
 
@@ -88,7 +88,7 @@ A [coturn](https://github.com/coturn/coturn) TURN relay enables WebRTC remote de
 
 - Runs with `network_mode: host` for efficient UDP handling and wide relay port range (49152–65535)
 - Uses time-limited credentials generated from a shared secret (`TURN_SECRET`)
-- The API distributes TURN credentials to viewers and agents via `GET /remote/ice-servers`
+- The API hands out TURN credentials for one remote desktop session at a time, for example through `GET /api/v1/remote/ice-servers?sessionId=...`
 
 ### Reverse Proxy (Caddy)
 
@@ -104,16 +104,20 @@ Caddy handles TLS termination, compression, and routing:
 ```
 Agent Enrollment:
   Agent → POST /api/v1/agents/enroll (enrollment secret + system info)
-       ← 201 { agentToken: "brz_...", deviceId, orgId, siteId }
+       ← 201 { agentId, authToken: "brz_...", deviceId, orgId, siteId, ... }
 
 Heartbeat:
-  Agent → WS /api/v1/agent-ws/:id/ws (Bearer token auth)
-       → { type: "heartbeat", cpu, memory, disk, ... }
-       ← { type: "command", id, action, payload }
+  Agent → POST /api/v1/agents/:id/heartbeat (Bearer token auth, every 60s)
+       → metrics, agent version, status
+
+Commands:
+  Agent ↔ WS /api/v1/agent-ws/:id/ws (Bearer token auth)
+       ← a command for the agent: { id, type, payload }
+       → { type: "command_result", ... }
 
 Terminal:
   Browser → WS /api/v1/remote/sessions/:id/ws?ticket=... (one-time ticket)
-         → { type: "input", data: "ls -la\n" }
+         → { type: "data", data: "ls -la\n" }
          ← { type: "output", data: "total 48\n..." }
 
   API relays between browser and agent WebSocket connections.

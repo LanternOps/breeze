@@ -251,6 +251,27 @@ describe('userRiskRoutes', () => {
     expect((await res.json()).data.judgement).toBeNull();
   });
 
+  it('GET /users/:userId reads the judgement of the person that was read, not of the id as typed', async () => {
+    const stored = 'abcdef00-0000-4000-8000-000000000010';
+    vi.mocked(getUserRiskDetail).mockResolvedValue({
+      user: { id: stored, name: 'Alice', email: 'alice@example.com', mfaEnabled: true, lastLoginAt: null },
+      latestScore: {
+        score: 55, factors: {}, trendDirection: 'stable', calculatedAt: '2026-02-26T00:00:00.000Z',
+        deltaFromPrevious: 0, severity: 'medium'
+      },
+      recentEvents: [], history: [],
+      policy: { orgId: ORG_ID, weights: {}, thresholds: {}, interventions: {}, updatedAt: '2026-02-26T00:00:00.000Z', updatedBy: null }
+    });
+    const judgement = { outcome: 'true_positive' as const, score: 55, judgedAt: '2026-02-26T00:00:00.000Z', judgedBy: null, outdated: false };
+    vi.mocked(readLatestUserRiskJudgements).mockResolvedValueOnce(new Map([[`${ORG_ID}:${stored}`, judgement]]));
+
+    const res = await buildApp().request(`/user-risk/users/${stored.toUpperCase()}`);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.judgement).toEqual(judgement);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith([{ orgId: ORG_ID, userId: stored, score: 55 }], expect.anything());
+  });
+
   it('GET /events returns event history', async () => {
     vi.mocked(listUserRiskEvents).mockResolvedValue({
       total: 1,

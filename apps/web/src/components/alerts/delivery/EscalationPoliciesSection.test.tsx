@@ -229,3 +229,15 @@ describe('what a save of a policy sends', () => {
     await waitFor(() => expect(puts()).toEqual([{ steps: [{ delayMinutes: 9, channelIds: ['ch-1'], userIds: [] }] }]));
   });
 });
+
+it('each button of a policy says what it does and to which policy', () => {
+  const policy = (id: string, name: string): EscalationPolicy => ({ id, name, orgId: 'org-1', partnerId: null, steps: [] });
+  const props = { policies: [policy('1', 'Nights'), policy('2', 'Weekends')], channels, currentOrgId: 'org-1', isPartnerScope: false, defaultOwnerScope: 'organization' as const, onChanged: async () => {}, onUnauthorized: () => {} };
+  const { rerender } = render(<EscalationPoliciesSection {...props} />);
+  for (const name of ['Nights', 'Weekends']) {
+    expect(screen.getByRole('button', { name: `Edit: ${name}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Delete: ${name}` })).toBeInTheDocument();
+  }
+  rerender(<EscalationPoliciesSection {...props} siteLimited />);
+  expect(screen.getByRole('button', { name: 'View: Weekends' })).toBeInTheDocument();
+});

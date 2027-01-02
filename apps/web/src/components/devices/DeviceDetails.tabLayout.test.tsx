@@ -232,7 +232,7 @@ describe('DeviceDetails tab layout', () => {
     const before = countCalls();
 
     counts = { ...counts!, anomalies: 0 };
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
 
     await waitFor(() => expect(countCalls()).toBeGreaterThan(before));
     // Count is now 0: the badge is gone (the tab may also drop back into "More").

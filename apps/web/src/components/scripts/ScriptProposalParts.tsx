@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import { ENTITY_LINK_CLASS, EntityLink, entityHref, type EntityKind } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
+import { scriptPatternName } from './scriptPatternText';
 import { formatDuration } from './scriptRun';
 
 type Detail = ScriptProposalDetailDto;
@@ -187,7 +188,7 @@ export function ProposalScanHits({ proposal }: { proposal: Proposal }) {
     <div className="mt-4 text-sm" data-testid="script-proposal-scan-hits">
       <h3 className="font-medium text-destructive">{t('scriptProposalDetail.scanHits')}</h3>
       <ul className="mt-1 list-disc pl-5">
-        {proposal.basicHits.map((hit) => <li key={hit} className="break-words">{hit}</li>)}
+        {proposal.basicHits.map((hit) => <li key={hit} className="break-words">{scriptPatternName(t, hit)}</li>)}
       </ul>
     </div>
   );

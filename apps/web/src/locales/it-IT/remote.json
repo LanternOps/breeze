@@ -107,7 +107,7 @@
       "missingEntitlement": "Il desktop nella finestra di login è bloccato finché l'autorizzazione Apple richiesta non viene approvata",
       "missingPermission": "Mancano ancora le autorizzazioni macOS necessarie per l'accesso desktop non presidiato",
       "noDisplaySession": "Nessuna sessione grafica attiva: accedi prima a una sessione desktop dalla console del dispositivo",
-      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "remoteAccessPermission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "unsupportedOs": "macOS blocca l’input remoto di tastiera e mouse nella finestra di login, quindi Desktop remoto non può controllare questo Mac in quella schermata. Abilita il relay VNC nel criterio di configurazione del dispositivo per connetterti dalla schermata di login.",
       "virtualDisplay": "Non è disponibile alcuno schermo acquisibile per questo Mac. Abilita il relay VNC per connetterti tramite Condivisione schermo di macOS.",
       "waylandUnsupported": "Il desktop remoto non è ancora supportato nelle sessioni Wayland",
@@ -233,7 +233,8 @@
       "olderFailed": "Impossibile caricare gli eventi meno recenti",
       "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
       "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
-    }
+    },
+    "showDetails": "Mostra dettagli: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nuovo valore",
     "noMatchingValues": "Nessun valore corrispondente",
     "noValues": "Nessun valore",
+    "numberBase": "Base numerica",
     "parentPath": "Percorso padre",
     "root": "Root",
     "searchPlaceholder": "Cerca valori...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
     "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",
     "valuesTruncated_other": "Il dispositivo ha elencato solo {{count}} valori. Questa chiave ne contiene altri.",
-    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente."
+    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente.",
+    "unsaved": {
+      "title": "Eliminare le modifiche non salvate?",
+      "message": "Le modifiche a «{{name}}» non sono salvate. Chiudendo questa finestra vanno perse.",
+      "messageNew": "Il nuovo valore non è salvato. Chiudendo questa finestra va perso.",
+      "discard": "Elimina le modifiche",
+      "keep": "Continua a modificare"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Azione",
@@ -543,6 +552,7 @@
       "loadDevices": "Impossibile caricare i dispositivi"
     },
     "lastSeen": "Ultima connessione",
+    "loadMore": "Carica altri",
     "modes": {
       "files": {
         "action": "Apri file",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "Connessione non riuscita",
       "deviceStatus": "Questo dispositivo non può avviare una sessione in questo momento. Potrebbe essere offline, in aggiornamento o in manutenzione. Controlla il suo stato nella pagina del dispositivo.",
-      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore un ruolo che la includa. Un ruolo predefinito non si può modificare: l'amministratore può clonarlo, aggiungere Accesso remoto e assegnarti la copia.",
       "policy": "L'accesso remoto a questo dispositivo non è consentito in questo momento. Riprova tra poco. Se la situazione non cambia, chiedi a un amministratore di controllare il criterio di accesso remoto.",
       "noAccess": "Questo dispositivo non esiste o non hai accesso. Chiedi l'accesso a un amministratore.",
       "refused": "Breeze ha rifiutato questa sessione per motivi di sicurezza. Chiedi a un amministratore di controllare il tuo account e i tuoi accessi.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "I file sostituiti non possono essere recuperati.",
     "replace": "Sostituisci",
     "skip": "Ignora questi"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

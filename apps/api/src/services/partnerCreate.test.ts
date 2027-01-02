@@ -121,6 +121,26 @@ beforeEach(() => {
 });
 
 describe('createPartner', () => {
+  const valuesOf = (table: string) => insertCalls.find((call) => (call.table as { __t: string }).__t === table)!.values;
+  const signup = { orgName: 'Zoned', adminEmail: 'zoned@example.com', adminName: 'Admin', passwordHash: 'hashed', origin: { mcp: false as const }, status: 'pending' as const };
+
+  it('writes the time zone of the sign-up to the company and to the first site', async () => {
+    await createPartner({ ...signup, timezone: 'America/Denver' });
+    expect(valuesOf('partners')).toMatchObject({
+      timezone: 'America/Denver',
+      // The settings key is the older home of the same value; the two are kept equal.
+      settings: { timezone: 'America/Denver', security: { requireMfa: true }, ticketing: { inbound: { enabled: false } } },
+    });
+    expect(valuesOf('sites')).toMatchObject({ name: 'Main Office', timezone: 'America/Denver' });
+  });
+
+  it('without a time zone the company has none and the site is on UTC, as before', async () => {
+    await createPartner(signup);
+    expect(valuesOf('partners')).not.toHaveProperty('timezone');
+    expect(valuesOf('partners').settings).not.toHaveProperty('timezone');
+    expect(valuesOf('sites')).toMatchObject({ timezone: 'UTC' });
+  });
+
   it('persists the signup intent in the partner creation transaction without granting entitlements', async () => {
     const purchaseSelection = { intent: 'wisp' as const, offer: 'founding' };
     await createPartner({ orgName: 'Selected', adminEmail: 'selected@example.com', adminName: 'Admin', passwordHash: 'hashed', origin: { mcp: false }, status: 'pending', purchaseSelection });

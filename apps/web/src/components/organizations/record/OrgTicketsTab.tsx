@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
@@ -6,12 +7,17 @@ import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import { fetchWithAuth } from '@/stores/auth';
 import FieldHeldState from '../../tickets/FieldHeldState';
 import TicketFilterBar, { type TicketFilterBarProps } from '../../tickets/TicketFilterBar';
-import TicketQueueList from '../../tickets/TicketQueueList';
+import TicketQueueList, { queueOptionId, queueRowHasFocus } from '../../tickets/TicketQueueList';
+import { SortedByDueDate } from '../../tickets/TicketRowSummary';
 import { heldFilterField, normalizeTicketFilter, ticketFilterSupports, ticketListQuery, withoutField } from '../../tickets/ticketFilterQuery';
 import { isTicketSort, type TicketSort } from '../../tickets/ticketsPageHash';
-import type { TicketSummary } from '../../tickets/ticketConfig';
+import { ticketDisplayNumber, type TicketSummary } from '../../tickets/ticketConfig';
+import { useTicketRowActions } from '../../tickets/ticketRowActions';
+import { assignTicketToMe, deleteTicket } from '../../tickets/ticketRowRequests';
 import { usePermissions } from '@/lib/permissions';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import ReadFailed from '../../shared/ReadFailed';
 import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../../shared/filter/useListFilterHash';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
@@ -23,8 +29,10 @@ import type { ServiceManagementMode } from './orgRecordTabs';
 export interface OrgTicketsTabProps {
   orgId: string;
   orgFetch: OrgFetch;
-  /** The partner's Service Management mode. New tickets are made here only when it is `native`, as the Tickets page does. */
+  /** The partner's Service Management mode. Tickets are made and changed here only when it is `native`, as the Tickets page does. */
   mode?: ServiceManagementMode;
+  /** A ticket was assigned or deleted: what counts the tickets of the organization reads again. */
+  onChanged?: () => void;
 }
 
 type StatusTab = 'open' | 'all' | 'closed';
@@ -87,8 +95,15 @@ type LoadOutcome = { rows: TicketSummary[]; total: number | null } | 'failed' | 
  * per-org, so pinning it to this org would just bypass the module cache for a
  * result that's identical either way.
  */
-export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgTicketsTabProps) {
+export default function OrgTicketsTab(props: OrgTicketsTabProps) {
+  // A list of its own for each organization: nothing of the one before stays, nor its late answer.
+  return <OrgTicketList key={props.orgId} {...props} />;
+}
+
+function OrgTicketList({ orgId, orgFetch, mode = 'native', onChanged }: OrgTicketsTabProps) {
   const { t } = useTranslation('organizations');
+  const { t: tTickets } = useTranslation('tickets');
+  const native = mode === 'native';
   // In the address, so a reload and a copied link show the same tickets.
   const [statusParam, setStatusParam] = useHashParam('tickets.status');
   const [sortParam, setSortParam] = useHashParam('tickets.sort');
@@ -133,26 +148,53 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
   const [error, setError] = useState<'failed' | 'forbidden' | null>(null);
   const [config, setConfig] = useState<TicketConfig | null>(null);
   const ticketsLatest = useLatest<LoadOutcome>();
+  // The rows stay on screen although they could not be read again after an action.
+  const [stale, setStale] = useState(false);
+  /** The request whose answer is on screen. */
+  const shownFor = useRef<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const rowsNow = useRef(tickets);
+  rowsNow.current = tickets;
 
-  const load = useCallback(async () => {
+  /** Draws these rows. When that takes the row with the keyboard focus away, the next one takes it. */
+  const draw = useCallback((rows: TicketSummary[], count: number | null, failure: 'failed' | 'forbidden' | null = null) => {
+    const before = rowsNow.current;
+    const place = before.findIndex((row) => queueRowHasFocus(row.id));
+    flushSync(() => {
+      setTickets(rows);
+      setTotal(count);
+      setError(failure);
+    });
+    const stays = (row: TicketSummary) => rows.some((other) => other.id === row.id);
+    if (place < 0 || stays(before[place]!)) return;
+    const next = before.slice(place + 1).find(stays) ?? before.slice(0, place).reverse().find(stays);
+    (next ? document.getElementById(queueOptionId(next.id)) : heading.current)?.focus({ preventScroll: true });
+  }, []);
+
+  /** `quiet`: after an action on a row. What is on screen stays until the answer is there. */
+  const load = useCallback(async (quiet = false) => {
     // Nothing is read without a filter that cannot be asked for: its tickets would be others.
     // Nor while a search waits for the next key: the answer would be to the one before.
     if (asked !== wanted || held) return;
-    setLoading(true);
-    setError(null);
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+      setStale(false);
+    }
     const params = new URLSearchParams(ticketListQuery({ tab: tab === 'all' ? 'open' : tab, filter, search: asked, sort, showMerged, siteId: undefined }));
     if (tab === 'all') params.delete('statusGroup');
     // The endpoint's own order; the closed tab's query names another.
     if (sort === 'triage') params.delete('sort');
     params.set('limit', String(PAGE_SIZE));
     params.set('page', String(page));
+    const request = params.toString();
     // The `.catch` is chained INSIDE the promise handed to `run` — not after
     // it — so a rejection from an already-superseded request (e.g. the user
     // flipped tabs again while this one was still in flight) is caught before
     // `useLatest`'s seq/mounted check runs, and is correctly dropped as stale
     // rather than clobbering a newer, successful render with a stale error.
     const result = await ticketsLatest.run(
-      orgFetch(`/tickets?${params.toString()}`)
+      orgFetch(`/tickets?${request}`)
         .then(async (res) => {
           if (res.status === 403) return 'forbidden' as const;
           if (!res.ok) return 'failed' as const;
@@ -162,10 +204,12 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
         .catch(() => 'failed' as const),
     );
     if (result === undefined) return; // superseded by a later call
-    if (result === 'failed' || result === 'forbidden') {
-      setError(result);
-      setTickets([]);
-      setTotal(null);
+    if (quiet && result === 'failed' && shownFor.current === request) {
+      setStale(true);
+    } else if (result === 'failed' || result === 'forbidden') {
+      shownFor.current = null;
+      setStale(false);
+      draw([], null, result);
     } else {
       const last = lastPage(result.total ?? 0, PAGE_SIZE);
       if (result.rows.length === 0 && result.total && page > last) {
@@ -173,11 +217,12 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
         setPage(last);
         return;
       }
-      setTickets(result.rows);
-      setTotal(result.total);
+      shownFor.current = request;
+      setStale(false);
+      draw(result.rows, result.total);
     }
     setLoading(false);
-  }, [orgFetch, tab, filter, asked, wanted, held, sort, showMerged, page, setPage, ticketsLatest]);
+  }, [orgFetch, tab, filter, asked, wanted, held, sort, showMerged, page, setPage, ticketsLatest, draw]);
 
   useEffect(() => {
     void load();
@@ -192,6 +237,48 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
       cancelled = true;
     };
   }, []);
+
+  // An action outlives the render that sent it: afterwards another tab, filter or page may be chosen.
+  const now = useRef({ load, total, page });
+  now.current = { load, total, page };
+  const readAgain = () => {
+    // A read from before the action may hold the old rows, and the next one may wait for the search.
+    void ticketsLatest.run(Promise.resolve('failed'));
+    return now.current.load(true);
+  };
+
+  const rowActions = useTicketRowActions();
+  const [asksDelete, setAsksDelete] = useState<TicketSummary | null>(null);
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
+  const assignMe = async (ticket: TicketSummary) => {
+    const assigned = await assignTicketToMe(ticket, tTickets, { send: orgFetch });
+    if (!assigned) return;
+    setTickets((rows) => rows.map((row) => (row.id === ticket.id ? { ...row, ...assigned } : row)));
+    onChanged?.();
+    void readAgain();
+  };
+  const remove = async (ticket: TicketSummary) => {
+    setDeletingIds((ids) => new Set(ids).add(ticket.id));
+    const result = await deleteTicket(ticket, tTickets, orgFetch);
+    setDeletingIds((ids) => new Set([...ids].filter((id) => id !== ticket.id)));
+    if (result === 'signedOut') return;
+    // Not confirmed, it may be gone all the same.
+    onChanged?.();
+    const rest = rowsNow.current.filter((row) => row.id !== ticket.id);
+    // Another list may be on screen by now: it does not count this ticket.
+    if (result === 'deleted' && rest.length < rowsNow.current.length) {
+      const left = now.current.total === null ? null : now.current.total - 1;
+      // An empty page is not an empty list: its other tickets are on their way.
+      if (rest.length === 0 && left) setLoading(true);
+      draw(rest, left);
+      const last = lastPage(left ?? 0, PAGE_SIZE);
+      if (rest.length === 0 && now.current.page > last) {
+        setPage(last); // and that page is read
+        return;
+      }
+    }
+    void readAgain();
+  };
 
   const newTicketHref = `/tickets/new#orgId=${encodeURIComponent(orgId)}`;
   // Other rows: the page before them says nothing about these.
@@ -214,7 +301,7 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
             ariaLabel={t('common:labels.status')}
           />
         </div>
-        {mode === 'native' && can('tickets', 'write') && <a
+        {native && can('tickets', 'write') && <a
           href={newTicketHref}
           data-testid="org-tickets-new"
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -245,6 +332,19 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
       />
 
       <StateRegion label={t('orgRecord.tabs.tickets')}>
+      {/* The open tab names the list on screen. This is where the focus goes when the last row is gone. */}
+      {native && <h2 ref={heading} tabIndex={-1} className="sr-only">{t('orgRecord.tabs.tickets')}</h2>}
+      {stale && !held && (
+        <div className="mb-3">
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            onRetry={readAgain}
+            testId="org-tickets-stale"
+            retryTestId="org-tickets-stale-retry"
+          />
+        </div>
+      )}
       {heldField ? (
         <FieldHeldState field={heldField} onRemove={() => setFilter(withoutField(filter!, heldField))} />
       ) : held ? (
@@ -266,15 +366,20 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
         </div>
       ) : (
         <div className="rounded-lg border">
-          <TicketQueueList
-            tickets={tickets}
-            selectedId={null}
-            onSelect={(ticket) => void navigateTo(`/tickets/${ticket.id}`)}
-            loading={loading}
-            config={config}
-            hideOrg
-            onClearFilters={wanted || filter ? clearFilters : undefined}
-          />
+          <SortedByDueDate.Provider value={native && sort === 'due'}>
+            <TicketQueueList
+              tickets={tickets}
+              selectedId={null}
+              onSelect={(ticket) => void navigateTo(`/tickets/${ticket.id}`)}
+              loading={loading}
+              config={config}
+              hideOrg
+              onClearFilters={wanted || filter ? clearFilters : undefined}
+              rowActions={native
+                ? (ticket) => rowActions(ticket, { testIdPrefix: 'org-ticket', on: 'org', onAssignToMe: (tk) => void assignMe(tk), onAskDelete: setAsksDelete, deletingIds })
+                : undefined}
+            />
+          </SortedByDueDate.Provider>
           {total !== null && total > PAGE_SIZE && (
             <div className="border-t px-4 py-2">
               <ListPager
@@ -294,6 +399,16 @@ export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgT
       )}
       </StateRegion>
       </div>
+
+      <ConfirmDialog
+        open={asksDelete !== null}
+        onClose={() => setAsksDelete(null)}
+        onConfirm={() => { if (asksDelete) void remove(asksDelete); setAsksDelete(null); }}
+        title={tTickets('ticketsPage.rowDeleteDialog.title', { number: asksDelete ? ticketDisplayNumber(asksDelete) : '' })}
+        message={tTickets('ticketsPage.rowDeleteDialog.message', { subject: asksDelete?.subject ?? '' })}
+        confirmLabel={tTickets('ticketWorkbench.deleteDialog.confirm')}
+        confirmTestId="org-ticket-delete-confirm"
+      />
     </div>
   );
 }

@@ -9,8 +9,8 @@ Each customer organization can have a list of email domains, managed under **Org
 
 | State | Meaning | Used for |
 |---|---|---|
-| **Declared** | The domain was added to the organization. Shown as "declared — mail routing only". | Routing inbound email to the organization's tickets. |
-| **Verified** | Breeze has proof the customer owns the domain. | Everything a declared domain does, plus features that need proof of ownership: [portal self-registration](/features/portal-self-registration/) and [Sign in with Google](/features/portal-google-sign-in/). |
+| **Declared** | The domain was added to the organization. Shown as **Declared — mail routing only**, or as **Pending DNS** once you have the DNS record for it. | Routing inbound email to the organization's tickets. |
+| **Verified** | Breeze has proof the customer owns the domain. Shown with the method, for example **Verified · DNS**. | Everything a declared domain does, plus features that need proof of ownership: [portal self-registration](/features/portal-self-registration/) and [Sign in with Google](/features/portal-google-sign-in/). |
 
 Verification matters because anyone can type a domain name. Only a verified domain tells Breeze that a person with an address at that domain really belongs to the customer.
 
@@ -24,11 +24,11 @@ Sign in with Google is gated by verified domains: a Google sign-in is accepted o
 
 Partner and system users with an admin role and access to all organizations can add, verify and remove domains. This is the same governance as ticket configuration. The **Domains** tab is not shown to organization-scoped users.
 
-**Settings → Ticketing → Email** still shows a read-only, partner-wide list of customer email domains. Each row links to its organization's Domains tab. The `/ticket-config/inbound-domains` API and the `manage_ticket_config` AI tool continue to work.
+**Settings → Ticketing → Email** shows a read-only, partner-wide list of customer email domains. **Manage** on a row opens its organization's Domains tab. The `/ticket-config/inbound-domains` API and the `manage_ticket_config` AI tool continue to work.
 
 ## Verify a domain
 
-Add the domain to the organization (**Add a domain** under the list), then choose **Verify** on its row and pick one of three methods. A domain that is turned off must be turned back on before it can be verified.
+Enter the domain under **Add a domain** below the list and choose **Add domain**. With **Auto-create contact** on, mail from an unknown address at the domain also creates a contact. Then choose **Verify** on the domain's row: a panel opens below the list, where you pick one of three methods. A domain that is turned off (**Active** cleared) must be turned back on before it can be verified. Breeze allows 10 checks of a domain per hour.
 
 ### DNS TXT record
 
@@ -39,15 +39,15 @@ Add the domain to the organization (**Add a domain** under the list), then choos
    | Field | Value |
    |---|---|
    | Type | `TXT` |
-   | Host | `_breeze-verify.contoso.com` |
-   | Value | `breeze-verification=<token>` |
+   | Record name (host) | `_breeze-verify.contoso.com` |
+   | Record value | `breeze-verification=<token>` |
 
-3. Choose **Check now**.
+3. Choose **Verify** in the panel.
 </Steps>
 
 Other TXT records at the same host can stay; Breeze looks for its own value among them. DNS changes can take a while to propagate, so if the first check misses, wait and try again.
 
-If the domain is later moved to another organization, its token rotates and a new record must be published.
+If you later **Move** the domain to another organization, it loses its verification, its token rotates and a new record must be published.
 
 ### Microsoft
 
@@ -66,7 +66,7 @@ The connection's domain-wide delegation grant must include the scope `https://ww
 
 ## Keeping verification current
 
-Verified domains are re-checked about once a day.
+Verified domains are re-checked about once a day. The **Last checked** column shows when.
 
 - One failed DNS or directory lookup never clears a verification. **Two consecutive definitive misses** clear it.
 - A removed Microsoft tenant proof, or a deleted and recreated Google Workspace connection, clears it at once.
@@ -75,9 +75,9 @@ Verified domains are re-checked about once a day.
 
 Partner admins get an email when a verification is lost. The domain stays declared, so mail routing keeps working.
 
-**Check now** on a verified domain refreshes it. A failed manual check is reported but changes nothing. **Remove verification** drops the proof and keeps the domain for mail routing.
+On a verified domain the row action is **Verification**. In its panel, **Check now** refreshes the domain. A failed manual check is reported but changes nothing. **Remove verification** drops the proof and keeps the domain for mail routing. To switch to another method, remove the current verification first.
 
-Turning a domain off (inactive) suspends it for mail routing and sign-in. It keeps its verification.
+Clearing **Active** suspends a domain for mail routing and sign-in. It keeps its verification.
 
 ## A domain is verified for one organization
 
@@ -88,7 +88,7 @@ A domain can be verified for only one organization across the whole platform.
 
 ## Troubleshooting
 
-The result of each check is shown inline on the domain's row.
+The result of each check is shown in the verification panel. When a verification is lost, the reason stands under the state on the domain's row.
 
 | Result | What to do |
 |---|---|

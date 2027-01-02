@@ -18,6 +18,7 @@ import CreateTicketFromAlertDialog from "../alerts/CreateTicketFromAlertDialog";
 import ResolveButton from "../alerts/ResolveButton";
 import type { AlertAiVerdictSummaryDto } from "@breeze/shared";
 import { useOrgStore } from "../../stores/orgStore";
+import { useListFocus } from "../shared/list/useListFocus";
 import { MAX_TAB_ROWS, TAB_ROWS_STEP, tabRowsWanted, useTabFilters } from "./useTabFilters";
 
 type AlertItem = AlertStaleFields & {
@@ -72,7 +73,7 @@ function dayBound(day: string, edge: "start" | "end", timeZone: string): string 
 type ActionableItem = { id: string; title: string; status: string };
 type LinkedTicket = { internalNumber: string | null; status: string };
 
-const ROW_BUTTON = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
+const ROW_BUTTON = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
   if (!value) return missing;
@@ -93,6 +94,9 @@ export default function DeviceAlertHistory({
   const { t: ta } = useTranslation("alerts");
   const { can, permissions } = usePermissions();
   const recordFetch = useRecordFetch();
+  // An action changes its row or takes it out of the list, and the pressed button with it.
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t("deviceAlertHistory.alertHistory"));
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can("alerts", "acknowledge");
   const canWrite = can("alerts", "write");
@@ -305,7 +309,7 @@ export default function DeviceAlertHistory({
   const filtered = Boolean(status || severity || filters.alertFrom || filters.alertTo);
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div ref={listRef} className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-muted-foreground" />
@@ -432,6 +436,8 @@ export default function DeviceAlertHistory({
               ? { id: alertId, title, status }
               : null;
             const isSubmitting = !!alertId && actions.submittingIds.has(alertId);
+            // While one action of the alert runs the others wait; not `disabled`, which would drop the focus.
+            const press = (act: () => void) => ({ onClick: isSubmitting ? undefined : act, "aria-disabled": isSubmitting || undefined });
             const isOpen = status === "active" || status === "acknowledged";
             const showSuppress =
               status !== "suppressed" &&
@@ -444,6 +450,7 @@ export default function DeviceAlertHistory({
                   `${alert.message ?? alert.summary ?? "alert"}-${index}`
                 }
                 data-testid={alertId ? `device-alert-row-${alertId}` : undefined}
+                data-focus-row={alertId}
                 className="py-4"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -452,6 +459,7 @@ export default function DeviceAlertHistory({
                       <a
                         href={`/alerts/${alertId}`}
                         data-testid={`device-alert-link-${alertId}`}
+                        data-focus-first=""
                         className="text-sm font-medium hover:underline"
                       >
                         {title}
@@ -509,82 +517,78 @@ export default function DeviceAlertHistory({
                 </div>
                 {actionable && (canAck || canWrite || canCreateTicket) && (
                   <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
-                    {isSubmitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                    ) : (
-                      <>
-                        {canAck && status === "active" && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-ack-${actionable.id}`}
-                            onClick={() => void actions.acknowledge(actionable)}
-                            aria-label={ta("alertList.acknowledgeAlert", { title })}
-                            className={ROW_BUTTON}
-                          >
-                            <CheckCircle className="h-3.5 w-3.5" />
-                            {ta("alertList.ack")}
-                          </button>
-                        )}
-                        {canWrite && isOpen && (
-                          <ResolveButton
-                            alertTitle={title}
-                            look="row"
-                            testId={`device-alert-resolve-${actionable.id}`}
-                            onResolve={() => actions.requestResolve(actionable)}
-                          />
-                        )}
-                        {canWrite && showSuppress && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-suppress-${actionable.id}`}
-                            onClick={() => actions.requestSuppress(actionable)}
-                            aria-label={ta("alertList.suppressAlert", { title })}
-                            className={ROW_BUTTON}
-                          >
-                            <BellOff className="h-3.5 w-3.5" />
-                            {ta("alertList.suppress")}
-                          </button>
-                        )}
-                        {canWrite && status === "suppressed" && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-unsuppress-${actionable.id}`}
-                            onClick={() => void actions.unsuppress(actionable)}
-                            title={ta("alertActions.endSuppressionHint")}
-                            aria-label={ta("alertActions.endSuppressionFor", { title })}
-                            className={ROW_BUTTON}
-                          >
-                            <Bell className="h-3.5 w-3.5" />
-                            {ta("alertActions.endSuppression")}
-                          </button>
-                        )}
-                        {canCreateTicket && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-create-ticket-${actionable.id}`}
-                            onClick={() => void requestTicket(actionable, severity)}
-                            title={ta("alertDetails.createALinkedTicketPreFilledFrom")}
-                            aria-label={ta("alertList.createTicketFor", { title })}
-                            className={ROW_BUTTON}
-                          >
-                            <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                            {ta("alertDetails.createTicket")}
-                          </button>
-                        )}
-                        {canWrite && status !== "dismissed" && (
-                          <button
-                            type="button"
-                            data-testid={`device-alert-dismiss-${actionable.id}`}
-                            onClick={() => actions.requestDismiss(actionable)}
-                            title={ta("alertDetails.dismissHint")}
-                            aria-label={ta("alertList.dismissAlert", { title })}
-                            className={ROW_BUTTON}
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            {ta("alertList.dismiss")}
-                          </button>
-                        )}
-                      </>
+                    {isSubmitting && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+                    {canAck && status === "active" && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-ack-${actionable.id}`}
+                        {...press(() => void actions.acknowledge(actionable))}
+                        aria-label={ta("alertList.acknowledgeAlert", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <CheckCircle className="h-3.5 w-3.5" />
+                        {ta("alertList.ack")}
+                      </button>
+                    )}
+                    {canWrite && isOpen && (
+                      <ResolveButton
+                        alertTitle={title}
+                        look="row"
+                        disabled={isSubmitting}
+                        testId={`device-alert-resolve-${actionable.id}`}
+                        onResolve={() => actions.requestResolve(actionable)}
+                      />
+                    )}
+                    {canWrite && showSuppress && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-suppress-${actionable.id}`}
+                        {...press(() => actions.requestSuppress(actionable))}
+                        aria-label={ta("alertList.suppressAlert", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <BellOff className="h-3.5 w-3.5" />
+                        {ta("alertList.suppress")}
+                      </button>
+                    )}
+                    {canWrite && status === "suppressed" && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-unsuppress-${actionable.id}`}
+                        {...press(() => void actions.unsuppress(actionable))}
+                        title={ta("alertActions.endSuppressionHint")}
+                        aria-label={ta("alertActions.endSuppressionFor", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        {ta("alertActions.endSuppression")}
+                      </button>
+                    )}
+                    {canCreateTicket && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-create-ticket-${actionable.id}`}
+                        {...press(() => void requestTicket(actionable, severity))}
+                        title={ta("alertDetails.createALinkedTicketPreFilledFrom")}
+                        aria-label={ta("alertList.createTicketFor", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                        {ta("alertDetails.createTicket")}
+                      </button>
+                    )}
+                    {canWrite && status !== "dismissed" && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-dismiss-${actionable.id}`}
+                        {...press(() => actions.requestDismiss(actionable))}
+                        title={ta("alertDetails.dismissHint")}
+                        aria-label={ta("alertList.dismissAlert", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        {ta("alertList.dismiss")}
+                      </button>
                     )}
                   </div>
                 )}

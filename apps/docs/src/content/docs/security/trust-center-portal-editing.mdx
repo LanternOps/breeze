@@ -25,9 +25,9 @@ A portal user can edit when all of these are true:
 
 - The organization has **Customer trust page editing** turned on.
 - The portal user's account is active and is linked to a contact.
-- That contact holds the **admin** responsibility for the **whole organization**. An admin role limited to a site or a device group does not qualify.
+- That contact has the **Admin** role for the **whole organization**. An Admin role limited to a site or a device group does not qualify.
 
-Assign the admin responsibility in the organization's **Contacts**. Granting it here also means "this person may edit the trust page draft". A portal login without a contact (for example, one created by Microsoft Entra sign-in) never qualifies.
+Assign the role in the organization's **Contacts** tab, under **Roles**. Granting it here also means "this person may edit the trust page draft". A portal login without a contact (for example, one created by Microsoft Entra sign-in) never qualifies.
 
 Breeze checks these conditions on every request, so removing the role or turning the setting off takes effect at once, even for a customer who is signed in.
 
@@ -55,7 +55,7 @@ Each customer save increases the page's revision number. If you loaded the edito
 
 ## Withdrawal
 
-Under **Withdraw the page**, a customer admin can select **Unpublish this page**, for example to withdraw consent. They confirm by typing the organization's name. The public page stops serving on the next request. The page keeps its draft, and only you can publish it again.
+Under **Withdraw the page**, a customer admin can select **Unpublish this page**, for example to withdraw consent. They type the organization's name and select **Unpublish now**. The public page stops serving on the next request. The page keeps its draft, and only you can publish it again.
 
 The withdrawal does not clear the customer authorization you recorded when you published, so you can publish the page again without recording a new one. Treat a withdrawal as a conversation to have with the customer before you republish; whether the authorization should be cleared is under review (#9255).
 

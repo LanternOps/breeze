@@ -1,3 +1,4 @@
+import { i18n } from "@/lib/i18n";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
 import { hardwareIdentityOrNull } from "./hardwareIdentity";
@@ -41,7 +42,7 @@ export function toRecordDevice(data: Record<string, any>): Device {
   // Transform API response to match Device type
   return {
     id: data.id,
-    hostname: data.hostname ?? data.displayName ?? "Unknown",
+    hostname: data.hostname ?? data.displayName ?? i18n.t("common:states.unknown"),
     os: (data.osType ?? data.os ?? "windows") as OSType,
     osVersion: data.osVersion ?? "",
     // #9026: the header's "Windows 11 Pro (build 22631)" label.
@@ -51,9 +52,9 @@ export function toRecordDevice(data: Record<string, any>): Device {
     ramPercent: latestMetrics?.ramPercent ?? 0,
     lastSeen: data.lastSeenAt ?? data.lastSeen ?? "",
     orgId: data.orgId ?? "",
-    orgName: data.orgName ?? "Unknown Org",
+    orgName: data.orgName ?? i18n.t("devices:devicesPage.unknownOrg"),
     siteId: data.siteId ?? "",
-    siteName: data.siteName ?? "Unknown Site",
+    siteName: data.siteName ?? i18n.t("devices:devicesPage.unknownSite"),
     agentVersion: data.agentVersion ?? "",
     // Watchdog state for the "Restart agent" confirm (#9234). Same
     // whitelist hazard as the fields below: omit them and the confirm
@@ -85,6 +86,9 @@ export function toRecordDevice(data: Record<string, any>): Device {
       typeof data.maintenanceUntil === "string" ? data.maintenanceUntil : null,
     maintenanceReason:
       typeof data.maintenanceReason === "string" ? data.maintenanceReason : null,
+    // The reason and the time in QuarantineNotice.
+    quarantinedAt: typeof data.quarantinedAt === "string" ? data.quarantinedAt : null,
+    quarantinedReason: typeof data.quarantinedReason === "string" ? data.quarantinedReason : null,
     // Collision enrollment (#2764) — the ONLY input to the review banner.
     // The detail endpoint spreads the whole row (the column is not in
     // SENSITIVE_DEVICE_FIELDS), but this transform is an explicit

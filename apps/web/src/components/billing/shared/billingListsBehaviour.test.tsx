@@ -30,7 +30,7 @@ const LISTS = [
     name: 'invoices', Page: InvoicesPage,
     table: 'invoices-table', row: (id: string) => `invoices-table-row-${id}`, select: (id: string) => `invoices-table-select-${id}`, link: (id: string) => `invoices-row-link-${id}`,
     record: '/billing/invoices/',
-    statuses: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void', 'refunded'],
+    statuses: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void', 'refunded', 'open', 'issued_not_emailed'],
     columns: ['Number', 'Organization', 'Issued', 'Due', 'Total', 'Balance', 'Status'],
     sorts: ['issued', 'due', 'total', 'balance'],
     rows: [invoice('a', { status: 'draft', currencyCode: 'EUR', total: '1234.50', balance: '1234.50', issueDate: null, dueDate: null, sentAt: null }), invoice('b', {})],
@@ -48,7 +48,7 @@ const LISTS = [
     name: 'quotes', Page: QuotesPage,
     table: 'quotes-table', row: (id: string) => `quotes-table-row-${id}`, select: (id: string) => `quotes-table-select-${id}`, link: (id: string) => `quotes-row-link-${id}`,
     record: '/billing/quotes/',
-    statuses: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'],
+    statuses: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded', 'awaiting'],
     columns: ['Number', 'Organization', 'Status', 'Total', 'Created'],
     sorts: ['created', 'total'],
     rows: [quote('a', { status: 'draft', currencyCode: 'EUR', total: '1234.50', title: 'Office move', monthlyRecurringTotal: '50.00' }), quote('b', {})],
@@ -148,7 +148,9 @@ describe.each(LISTS)('the list of $name', (list) => {
     at(`/billing/${name}#status=${status}`);
     render(<Page />);
     await shown();
-    await waitFor(() => expect(asked().at(-1)).toMatchObject({ status }));
+    // "Sent" asks for the rows that say so; an invoice issued without an email says "Issued".
+    const param = name === 'invoices' && status === 'sent' ? 'issued_emailed' : status;
+    await waitFor(() => expect(asked().at(-1)).toMatchObject({ status: param }));
   });
 
   it('a status that the list does not know narrows nothing', async () => {

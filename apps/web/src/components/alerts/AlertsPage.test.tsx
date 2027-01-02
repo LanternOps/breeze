@@ -148,9 +148,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
     // Click Ack — the request is now in flight (deferred, unresolved).
     fireEvent.click(ackButton);
 
-    // While in flight, the row must surface a spinner and hide the action buttons.
+    // While in flight, the row must surface a spinner; its button stays and waits.
     await waitFor(() => {
-      expect(within(row).queryByRole('button', { name: /Acknowledge:/i })).not.toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: /Acknowledge:/i })).toHaveAttribute('aria-disabled', 'true');
     });
     expect(row.querySelector('.animate-spin')).toBeInTheDocument();
 

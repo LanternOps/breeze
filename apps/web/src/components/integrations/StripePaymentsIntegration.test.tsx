@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -179,4 +180,18 @@ it('Disconnect asks first and says what goes with it', async () => {
   expect(deletes()).toHaveLength(0);
   fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
   await waitFor(() => expect(deletes()).toHaveLength(1));
+});
+
+describe('StripePaymentsIntegration: the field for the key has a label (#14905)', () => {
+  it.each([
+    ['without a connection', { status: 'disconnected' }],
+    ['with a key that no longer works', { status: 'reconnect_required', last4: 'Zz9q' }],
+  ])('%s', async (_name, answer) => {
+    fetchWithAuth.mockImplementation(async () => json(answer));
+    render(<StripePaymentsIntegration />);
+    const field = await screen.findByTestId('stripe-key-input');
+    expect(screen.getByLabelText('Stripe key')).toBe(field);
+    await userEvent.setup().click(screen.getByText('Stripe key'));
+    expect(document.activeElement).toBe(field);
+  });
 });

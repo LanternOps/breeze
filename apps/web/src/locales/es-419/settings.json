@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Ejecución",
@@ -1602,6 +1603,7 @@
     "recordsFqdn": "Nombre completo",
     "recordsValue": "Valor",
     "recordsPriority": "Prioridad",
+    "recordsCopyOne": "Copiar: {{type}} {{name}}",
     "recordsCopied": "Copiado al portapapeles",
     "recordsCopyFailed": "No se pudo copiar. Seleccione el valor y cópielo manualmente.",
     "checkNow": "Revisar ahora",
@@ -1963,7 +1965,12 @@
     "localPart": "Parte local de dirección entrante",
     "domainNotConfigured": "El dominio entrante de la plataforma aún no está configurado. Póngase en contacto con su administrador.",
     "domainNotConfiguredSelfHosted": "No hay ningún dominio entrante de la plataforma configurado, por lo que no se puede generar una dirección entrante. Configure <var>TICKETS_INBOUND_DOMAIN</var> en su servidor Breeze y reinicie la API — consulte <docs>Configuración de correo electrónico a ticket</docs>. Como alternativa, conecte un buzón compartido de Microsoft 365 — esa vía no necesita dominio entrante.",
-    "addressViaMailbox": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Microsoft 365 conectado que aparece abajo: esa vía no necesita un dominio entrante.",
+    "addressViaMailbox": {
+      "any": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "m365": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Microsoft 365 conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "gmail": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través del buzón de Google Workspace conectado que aparece abajo. Esa vía no necesita un dominio entrante.",
+      "both": "No hay una dirección de entrada nativa configurada, pero el correo sigue llegando a través de los buzones de Microsoft 365 y Google Workspace conectados que aparecen abajo. Esa vía no necesita un dominio entrante."
+    },
     "triageOrganization": "Organización de clasificación predeterminada",
     "unknownSenders": "Remitentes desconocidos",
     "unknownDescription": "Qué hacer con el correo cuyo remitente no es un usuario del portal, un dominio de cliente asignado, un contacto de una sola organización o una respuesta a un ticket existente.",
@@ -2007,7 +2014,16 @@
     },
     "changeAddressTitle": "¿Cambiar la dirección de entrada?",
     "changeAddress": "Cambiar dirección",
-    "changeAddressStops": "El correo enviado a {{current}} deja de llegarle en cuanto cambie la dirección. Avise antes a los clientes que la usan. {{permanent}} siempre sigue funcionando. Las nuevas respuestas se enviarán desde {{next}}."
+    "changeAddressStops": "El correo enviado a {{current}} deja de llegarle en cuanto cambie la dirección. Avise antes a los clientes que la usan. {{permanent}} siempre sigue funcionando. Las nuevas respuestas se enviarán desde {{next}}.",
+    "off": {
+      "address": "La conversión de correos en tickets está desactivada. El correo enviado a esta dirección no se convierte en ticket, y activarla más tarde no lo recupera.",
+      "mailboxes": "La conversión de correos en tickets está desactivada. El correo de sus buzones conectados no se convierte en ticket, y activarla más tarde no lo recupera.",
+      "m365": "La conversión de correos en tickets está desactivada. El correo nuevo de este buzón se marca como leído, pero no se convierte en ticket, y activarla más tarde no lo cambia.",
+      "gmail": "La conversión de correos en tickets está desactivada. El correo nuevo de este buzón no se convierte en ticket, y activarla más tarde no lo cambia.",
+      "turnOn": "Activar la conversión de correos en tickets",
+      "turnedOn": "La conversión de correos en tickets está activada",
+      "askSomebody": "Pida a alguien que pueda cambiar esta configuración que la active."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimiento no completado",
@@ -5978,6 +5994,8 @@
     "ssoVerified": "Identidad verificada. Registra este dispositivo en los próximos 5 minutos."
   },
   "cannedResponsesCard": {
+    "newTitle": "Nueva respuesta enlatada",
+    "editTitle": "Editar respuesta enlatada",
     "cannedResponses": "Respuestas enlatadas",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Plantillas de respuesta reutilizables con variables de combinación. Compartido entre todos sus técnicos.",
     "new": "Nuevo",
@@ -6057,8 +6075,10 @@
     "couldNotLoadThisBundleSComponentsReopenTheItemToRetrySav": "No se pudieron cargar los componentes de este paquete. Vuelva a abrir el elemento para volver a intentarlo; guardar ahora está deshabilitado para evitar borrar el paquete.",
     "noComponentsYetAddTheItemsThisBundleIncludes": "Aún no hay componentes. Agregue los artículos que incluye este paquete.",
     "selectItem": "Seleccionar elemento…",
-    "quantity": "Cantidad",
-    "removeComponent": "Quitar componente",
+    "componentNumber": "Componente {{number}}",
+    "quantityOf": "Cantidad: {{item}}",
+    "removeComponentNamed": "Quitar componente: {{item}}",
+    "showThisLineOnTheInvoiceOf": "Mostrar esta línea en la factura: {{item}}",
     "showThisLineOnTheInvoice": "Mostrar esta línea en la factura",
     "perOrganizationPricing": "Precios por organización",
     "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Reemplaza el precio unitario base para una organización. A las demás se les factura el precio del catálogo.",
@@ -6102,10 +6122,13 @@
     "priceBook": "Lista de precios",
     "addCurrencyPrice": "Agregar un precio en otra moneda…",
     "removePrice": "Quitar el precio en {{currency}}",
+    "unitPriceIn": "Precio unitario: {{currency}}",
+    "productImageUrl": "Dirección de la imagen del producto",
     "priceCurrency": "Moneda del precio",
     "costCurrency": "Moneda del costo",
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
     "overrideCurrency": "Moneda del precio especial",
+    "overrideOrganization": "Organización del precio especial",
     "noPricesYet": "Aún no hay precios. Agrega al menos una moneda.",
     "loadingPartnerCurrency": "Cargando la moneda del partner…",
     "partnerCurrencyUnavailable": "No se pudo cargar la moneda de tu partner.",
@@ -6451,6 +6474,7 @@
     "onboarding": "Incorporación",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Restablezca el recorrido del producto para volver a ver el tutorial de bienvenida.",
     "restartTour": "Reiniciar recorrido",
+    "tourReset": "Recorrido restablecido. Aparecerá la próxima vez que cargue una página.",
     "failedToLoadProfileData": "No se pudieron cargar los datos del perfil",
     "profileUpdatedSuccessfully": "Perfil actualizado exitosamente",
     "avatarSavedButNameUpdateFailed": "Se guardó el cambio de la foto, pero no se pudo actualizar tu nombre: {{error}}",
@@ -6770,6 +6794,8 @@
     "yourClientId": "your-client-id",
     "clientSecret": "Secreto del cliente",
     "yourClientSecret": "tu-secreto-de-cliente",
+    "showClientSecret": "Mostrar el secreto del cliente",
+    "hideClientSecret": "Ocultar el secreto del cliente",
     "leaveBlankToKeepExisting": "(déjelo en blanco para seguir existiendo)",
     "scopes": "Alcances",
     "openidProfileEmail": "correo electrónico de perfil openid",
@@ -6939,6 +6965,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
+    "marginSummary": "Margen {{margin}} · Recargo {{markup}} · Ganancia {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "La configuración de TD SYNNEX no se pudo cargar.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX configuración guardada",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX prueba de conexión exitosa",
@@ -7072,6 +7099,7 @@
     "languageLoadFailed": "La preferencia se guardó, pero el idioma no se pudo cargar: se muestra inglés. Compruebe su conexión y vuelva a intentarlo."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Escriba un número entero de minutos de 1 a 1440, o deje el campo vacío.",
     "defaultTimeEntryMinutes": "Registro de tiempo predeterminado (minutos)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA los minutos y la tarifa por hora deben ser números.",
     "categoryUpdated": "Categoría actualizada",
@@ -7188,9 +7216,10 @@
     "routing": "Enrutamiento"
   },
   "ticketFormsCard": {
+    "editTitle": "Editar formulario de admisión",
     "heading": "Formularios de admisión",
     "subheading": "Campos personalizados recopilados cuando se crea un ticket. Comparta un formulario entre todas las organizaciones o aplíquelo a una sola organización.",
-    "newForm": "Nueva forma",
+    "newForm": "Nuevo formulario",
     "scopeLegend": "Alcance",
     "allOrgsOption": "Todas las organizaciones",
     "partnerWideHint": "(en todo el socio)",
@@ -7576,6 +7605,7 @@
       "decreaseBlocked": "Este compromiso no permite reducir la cantidad.",
       "cancelBlocked": "Este compromiso no permite cancelación anticipada.",
       "confirmCancel": "¿Preparar la cancelación de {{product}}?",
+      "confirmDetail": "Suscripción {{subscription}}, cantidad: {{quantity}}",
       "feeWarning": "Pax8 informa que se aplica una tarifa por cancelación anticipada.",
       "confirm": "Preparar cancelación",
       "keep": "Conservar suscripción"
@@ -8354,6 +8384,7 @@
       "add": "Agregar campo personalizado",
       "addFirst": "Agregue su primer campo personalizado",
       "addChoice": "Agregar opción",
+      "removeChoice": "Quitar la opción {{number}}",
       "createField": "Crear campo",
       "saveChanges": "Guardar cambios",
       "deleteField": "Eliminar campo",
@@ -8425,6 +8456,8 @@
       "dropdownChoices": "Opciones desplegables",
       "choiceLabel": "Etiqueta",
       "choiceValue": "Valor",
+      "choiceLabelNumbered": "Etiqueta de la opción {{number}}",
+      "choiceValueNumbered": "Valor de la opción {{number}}",
       "minValue": "Valor mínimo (opcional)",
       "maxValue": "Valor máximo (opcional)",
       "maxLength": "Longitud máxima (opcional)",
@@ -8471,6 +8504,7 @@
     "object": "invitados conocidos",
     "search": "Buscar por dirección MAC, etiqueta o notas",
     "empty": "Aún no hay invitados conocidos.",
+    "removeGuest": "Eliminar: {{label}}",
     "removeConfirm": {
       "title": "¿Eliminar invitado conocido?",
       "message": "¿Eliminar {{label}} ({{mac}})? Los dispositivos con esta dirección MAC ya no se aprobarán automáticamente en sus organizaciones administradas."
@@ -9996,7 +10030,6 @@
       "addin_user": "Complemento AI for Office"
     },
     "selectAll": "Seleccionar todas las solicitudes",
-    "selectOne": "Seleccionar la solicitud de {{email}}",
     "selectedElsewhere": "Seleccionadas en otras páginas: {{count}}",
     "failedElsewhere": "Sin resolver, en otras páginas: {{people}}",
     "accountExists": "Ya tiene una cuenta — Deniegue para descartar",
@@ -10004,9 +10037,7 @@
     "domainUnverifiedReason": "No se puede aprobar: invite a esta persona directamente si debe tener acceso.",
     "actions": {
       "approve": "Aprobar",
-      "deny": "Denegar",
-      "approveSelected": "Aprobar seleccionadas ({{count}})",
-      "denySelected": "Denegar seleccionadas ({{count}})"
+      "deny": "Denegar"
     },
     "results": {
       "accountExists": "Ya tiene una cuenta",
@@ -10250,5 +10281,9 @@
     "savedToolGone": "La herramienta que guardó ya no está disponible, por lo que las sesiones usan la opción predeterminada de la organización.",
     "saved": "Se guardó la herramienta remota preferida.",
     "saveFailed": "No se pudo guardar su herramienta remota preferida"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "¿Eliminar la fecha clave?"
   }
 }

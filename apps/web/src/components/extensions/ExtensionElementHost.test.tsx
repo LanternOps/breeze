@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { i18n, loadLocale } from '@/lib/i18n';
 import ExtensionElementHost from './ExtensionElementHost';
 
 const loadExtensionModule = vi.fn();
@@ -314,4 +315,18 @@ describe('ExtensionElementHost', () => {
     expect(fallback.textContent).toContain(tag);
     expect(fallback.textContent).not.toMatch(/boom/i);
   });
+});
+
+it('says in the language of the page that an extension is unavailable', async () => {
+  await loadLocale('de-DE');
+  await i18n.changeLanguage('de-DE');
+  try {
+    loadExtensionModule.mockRejectedValue(new Error('no such module'));
+    render(<ExtensionElementHost extensionName="demo" moduleUrl="/x.js" elementName="demo-gone" context={{}} />);
+    const fallback = await screen.findByTestId('extension-element-unavailable');
+    expect(fallback).toHaveTextContent('Diese Erweiterung ist derzeit nicht verfügbar.');
+    expect(fallback).toHaveTextContent('demo / demo-gone');
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); });
+  }
 });

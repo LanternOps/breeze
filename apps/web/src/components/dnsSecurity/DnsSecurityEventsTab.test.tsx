@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import { navigateTo } from '@/lib/navigation';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 // The list of integrations feeds a filter; these tests are about the events.
 const { eventsRequest } = vi.hoisted(() => ({ eventsRequest: vi.fn() }));
@@ -95,6 +95,7 @@ describe('DnsSecurityEventsTab', () => {
     expect(tableScreen.getByText('TST-LAPTOP-01')).toBeInTheDocument();
     expect(tableScreen.getByText('10.0.0.99')).toBeInTheDocument(); // sourceIp fallback for the unknown row
     expect(tableScreen.getAllByText('blocked').length).toBeGreaterThan(0);
+    expect(tableScreen.getByRole('columnheader', { name: 'When' })).toHaveAttribute('aria-sort', 'descending');
   });
 
   it('links an event matched to a device to its record; an unmatched source stays text', async () => {

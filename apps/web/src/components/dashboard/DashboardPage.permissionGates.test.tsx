@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: () => ({ user: { name: 'Test', permissions: state.permissions } }),
+  useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test', permissions: state.permissions } }), { getState: () => ({}), subscribe: () => () => {} }),
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));

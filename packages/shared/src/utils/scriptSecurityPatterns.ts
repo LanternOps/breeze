@@ -78,6 +78,8 @@ function decodeObfuscated(bytes: readonly number[]): string {
  * direction can loosen the agent.
  */
 export type BasicScriptPattern = {
+  /** Stable name of this pattern, for the page's own text. Never stored, sent or compared. */
+  readonly id: string;
   /** The regex source, mirroring the Go pattern verbatim, matched with `(?i)`. */
   readonly source: string;
   /** The agent's description string, byte-for-byte. */
@@ -86,31 +88,31 @@ export type BasicScriptPattern = {
 
 export const BASIC_SCRIPT_PATTERNS: readonly BasicScriptPattern[] = [
   // Unix dangerous patterns
-  { source: String.raw`rm\s+-[rR]f?\s+/\s*$`, description: 'recursive delete on root directory' },
-  { source: String.raw`rm\s+-[rR]f?\s+/\*`, description: 'recursive delete on root wildcard' },
-  { source: String.raw`rm\s+-[rR]f?\s+/[a-z]+\s*$`, description: 'recursive delete on system directory' },
-  { source: String.raw`mkfs\s+`, description: 'filesystem format command' },
-  { source: String.raw`dd\s+.*of=/dev/[hs]d`, description: 'direct disk write to block device' },
-  { source: String.raw`>\s*/dev/[hs]d`, description: 'redirect to block device' },
-  { source: String.raw`chmod\s+-[rR]\s+[0-7]*777\s+/`, description: 'dangerous recursive chmod on root' },
-  { source: String.raw`chown\s+-[rR]\s+.*\s+/\s*$`, description: 'dangerous recursive chown on root' },
-  { source: String.raw`:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:`, description: 'fork bomb pattern' },
-  { source: String.raw`/dev/null\s*>\s*/etc/passwd`, description: 'attempt to destroy passwd file' },
-  { source: String.raw`echo\s+.*>\s*/etc/shadow`, description: 'attempt to modify shadow file' },
+  { id: 'delete_root', source: String.raw`rm\s+-[rR]f?\s+/\s*$`, description: 'recursive delete on root directory' },
+  { id: 'delete_root_wildcard', source: String.raw`rm\s+-[rR]f?\s+/\*`, description: 'recursive delete on root wildcard' },
+  { id: 'delete_system_directory', source: String.raw`rm\s+-[rR]f?\s+/[a-z]+\s*$`, description: 'recursive delete on system directory' },
+  { id: 'make_filesystem', source: String.raw`mkfs\s+`, description: 'filesystem format command' },
+  { id: 'disk_write', source: String.raw`dd\s+.*of=/dev/[hs]d`, description: 'direct disk write to block device' },
+  { id: 'redirect_to_disk', source: String.raw`>\s*/dev/[hs]d`, description: 'redirect to block device' },
+  { id: 'chmod_root', source: String.raw`chmod\s+-[rR]\s+[0-7]*777\s+/`, description: 'dangerous recursive chmod on root' },
+  { id: 'chown_root', source: String.raw`chown\s+-[rR]\s+.*\s+/\s*$`, description: 'dangerous recursive chown on root' },
+  { id: 'fork_bomb', source: String.raw`:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:`, description: 'fork bomb pattern' },
+  { id: 'passwd_destroy', source: String.raw`/dev/null\s*>\s*/etc/passwd`, description: 'attempt to destroy passwd file' },
+  { id: 'shadow_modify', source: String.raw`echo\s+.*>\s*/etc/shadow`, description: 'attempt to modify shadow file' },
 
   // Windows dangerous patterns
-  { source: String.raw`format\s+[a-zA-Z]:`, description: 'disk format command' },
-  { source: String.raw`del\s+/[fFsS]\s+[a-zA-Z]:\\Windows`, description: 'Windows system file deletion' },
-  { source: String.raw`rd\s+/[sS]\s+/[qQ]\s+[a-zA-Z]:\\Windows`, description: 'Windows directory deletion' },
-  { source: String.raw`rd\s+/[sS]\s+/[qQ]\s+[a-zA-Z]:\\Program`, description: 'Program Files deletion' },
-  { source: String.raw`attrib\s+.*[a-zA-Z]:\\Windows`, description: 'modify Windows file attributes' },
+  { id: 'windows_format', source: String.raw`format\s+[a-zA-Z]:`, description: 'disk format command' },
+  { id: 'windows_file_delete', source: String.raw`del\s+/[fFsS]\s+[a-zA-Z]:\\Windows`, description: 'Windows system file deletion' },
+  { id: 'windows_directory_delete', source: String.raw`rd\s+/[sS]\s+/[qQ]\s+[a-zA-Z]:\\Windows`, description: 'Windows directory deletion' },
+  { id: 'program_files_delete', source: String.raw`rd\s+/[sS]\s+/[qQ]\s+[a-zA-Z]:\\Program`, description: 'Program Files deletion' },
+  { id: 'windows_attributes', source: String.raw`attrib\s+.*[a-zA-Z]:\\Windows`, description: 'modify Windows file attributes' },
 
   // PowerShell dangerous patterns
-  { source: String.raw`Remove-Item\s+-Recurse\s+-Force\s+[A-Z]:\\Windows`, description: 'PowerShell Windows deletion' },
-  { source: String.raw`Remove-Item\s+-Recurse\s+-Force\s+/`, description: 'PowerShell root deletion' },
-  { source: String.raw`Format-Volume`, description: 'PowerShell volume format' },
-  { source: String.raw`Clear-Disk`, description: 'PowerShell disk clear' },
-  { source: String.raw`Initialize-Disk`, description: 'PowerShell disk initialize' },
+  { id: 'powershell_windows_delete', source: String.raw`Remove-Item\s+-Recurse\s+-Force\s+[A-Z]:\\Windows`, description: 'PowerShell Windows deletion' },
+  { id: 'powershell_root_delete', source: String.raw`Remove-Item\s+-Recurse\s+-Force\s+/`, description: 'PowerShell root deletion' },
+  { id: 'powershell_format_volume', source: String.raw`Format-Volume`, description: 'PowerShell volume format' },
+  { id: 'powershell_clear_disk', source: String.raw`Clear-Disk`, description: 'PowerShell disk clear' },
+  { id: 'powershell_initialize_disk', source: String.raw`Initialize-Disk`, description: 'PowerShell disk initialize' },
 ] as const;
 
 export const BASIC_SCRIPT_PATTERN_DESCRIPTIONS: readonly string[] = [
@@ -140,6 +142,8 @@ export function detectBasicScriptPatterns(content: string): string[] {
 }
 
 export type StrictScriptPattern = {
+  /** Stable name of this pattern, for the page's own text. Never stored, sent or compared. */
+  readonly id: string;
   /**
    * The regex source, mirroring the Go pattern verbatim. Matched
    * case-insensitively, exactly as the agent compiles it with `(?i)`.
@@ -164,42 +168,49 @@ export type StrictScriptPattern = {
 export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
   // Network exfiltration patterns
   {
+    id: 'curl_pipe_bash',
     source: String.raw`curl\s+.*\|\s*bash`,
     description: 'remote code execution via curl',
     explanation:
       'Downloads a remote script with curl and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.',
   },
   {
+    id: 'wget_pipe_bash',
     source: String.raw`wget\s+.*\|\s*bash`,
     description: 'remote code execution via wget',
     explanation:
       'Downloads a remote script with wget and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.',
   },
   {
+    id: 'curl_pipe_sh',
     source: String.raw`curl\s+.*\|\s*sh`,
     description: 'remote code execution via curl',
     explanation:
       'Downloads a remote script with curl and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.',
   },
   {
+    id: 'wget_pipe_sh',
     source: String.raw`wget\s+.*\|\s*sh`,
     description: 'remote code execution via wget',
     explanation:
       'Downloads a remote script with wget and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.',
   },
   {
+    id: 'powershell_remote_execution',
     source: String.raw`Invoke-WebRequest.*\|\s*Invoke-Expression`,
     description: 'PowerShell remote execution',
     explanation:
       'Fetches remote content and evaluates it as PowerShell. The code that runs is whatever the remote host returns at run time, not what is reviewed here.',
   },
   {
+    id: 'powershell_download_cradle',
     source: String.raw`IEX\s*\(\s*\(New-Object`,
     description: 'PowerShell download cradle',
     explanation:
       'The classic PowerShell download-and-execute cradle. Legitimate in installers, but it executes code that is not visible in this script.',
   },
   {
+    id: 'powershell_download_string',
     source: String.raw`DownloadString\s*\(`,
     description: 'PowerShell download string',
     explanation:
@@ -209,30 +220,35 @@ export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
   // Credential access patterns. The three tool-name tokens are XOR-obfuscated
   // for the same reason the Go source obfuscates them — see OBFUSCATION_KEY.
   {
+    id: 'credential_dumping_tool',
     source: decodeObfuscated([0x37, 0x33, 0x37, 0x33, 0x31, 0x3b, 0x2e, 0x20]),
     description: 'credential dumping tool',
     explanation:
       'References a well-known credential-dumping tool. Acknowledge only for a deliberate, authorised security exercise — this extracts passwords and hashes from memory.',
   },
   {
+    id: 'credential_extraction',
     source: decodeObfuscated([0x29, 0x3f, 0x31, 0x2f, 0x28, 0x36, 0x29, 0x3b]),
     description: 'credential extraction',
     explanation:
       'References a known credential-extraction technique. Acknowledge only for a deliberate, authorised security exercise.',
   },
   {
+    id: 'lsa_secrets',
     source: decodeObfuscated([0x36, 0x29, 0x3b, 0x3e, 0x2f, 0x37, 0x2a]),
     description: 'LSA dump',
     explanation:
       'Dumps the Windows LSA secrets store, which holds cached credentials and service account passwords.',
   },
   {
+    id: 'powershell_credential_prompt',
     source: String.raw`Get-Credential`,
     description: 'PowerShell credential prompt',
     explanation:
       'Prompts for credentials. On an unattended agent run there is no one to answer the prompt, so this usually hangs until the timeout.',
   },
   {
+    id: 'powershell_secure_string',
     source: String.raw`ConvertTo-SecureString`,
     description: 'PowerShell secure string (may be legitimate)',
     explanation:
@@ -241,30 +257,35 @@ export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
 
   // Persistence patterns
   {
+    id: 'scheduled_task_create',
     source: String.raw`schtasks\s+/create`,
     description: 'scheduled task creation',
     explanation:
       'Creates a Windows scheduled task, which keeps running after this script finishes and survives reboots.',
   },
   {
+    id: 'at_job_create',
     source: String.raw`at\s+\d+:\d+`,
     description: 'at job creation',
     explanation:
       'Schedules a job to run later. Also matches ordinary prose containing a clock time, so it fires on some harmless scripts.',
   },
   {
+    id: 'crontab_modify',
     source: String.raw`crontab\s+-[el]`,
     description: 'crontab modification',
     explanation:
       'Reads or edits a crontab. Editing installs work that keeps running after this script finishes.',
   },
   {
+    id: 'powershell_scheduled_task',
     source: String.raw`Register-ScheduledTask`,
     description: 'PowerShell scheduled task',
     explanation:
       'Registers a Windows scheduled task, which keeps running after this script finishes and survives reboots.',
   },
   {
+    id: 'powershell_service_create',
     source: String.raw`New-Service`,
     description: 'PowerShell service creation',
     explanation:
@@ -273,18 +294,21 @@ export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
 
   // Privilege escalation patterns
   {
+    id: 'setuid',
     source: String.raw`setuid`,
     description: 'setuid manipulation',
     explanation:
       'Touches the setuid bit, which lets a binary run as its owner rather than as the caller.',
   },
   {
+    id: 'setgid',
     source: String.raw`setgid`,
     description: 'setgid manipulation',
     explanation:
       'Touches the setgid bit, which lets a binary run with its group rather than the caller’s.',
   },
   {
+    id: 'setuid_setgid_chmod',
     source: String.raw`chmod\s+[0-7]*[4-7][0-7]{2}`,
     description: 'setuid/setgid chmod',
     explanation:
@@ -293,18 +317,21 @@ export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
 
   // Registry modification (Windows)
   {
+    id: 'hklm_add',
     source: String.raw`reg\s+add\s+HKLM`,
     description: 'HKLM registry modification',
     explanation:
       'Writes a machine-wide registry value. Routine configuration management — acknowledge it if the script is meant to change HKLM.',
   },
   {
+    id: 'powershell_hklm_set',
     source: String.raw`Set-ItemProperty\s+.*HKLM`,
     description: 'PowerShell HKLM modification',
     explanation:
       'Sets a machine-wide registry value. Routine configuration management — acknowledge it if the script is meant to change HKLM.',
   },
   {
+    id: 'powershell_hklm_new',
     source: String.raw`New-ItemProperty\s+.*HKLM`,
     description: 'PowerShell HKLM property creation',
     explanation:
@@ -313,26 +340,31 @@ export const STRICT_SCRIPT_PATTERNS: readonly StrictScriptPattern[] = [
 
   // System modification
   {
+    id: 'sudoers_edit',
     source: String.raw`visudo`,
     description: 'sudoers modification',
     explanation: 'Edits the sudoers file, which decides who can act as root on the device.',
   },
   {
+    id: 'sudoers_access',
     source: String.raw`/etc/sudoers`,
     description: 'sudoers file access',
     explanation: 'Reads or writes the sudoers file, which decides who can act as root on the device.',
   },
   {
+    id: 'password_remove',
     source: String.raw`passwd\s+-d`,
     description: 'password removal',
     explanation: 'Removes a local account’s password, leaving the account able to log in with none.',
   },
   {
+    id: 'sudo_group_modify',
     source: String.raw`usermod\s+-[aG].*sudo`,
     description: 'sudo group modification',
     explanation: 'Adds an account to the sudo group, granting it root on the device.',
   },
   {
+    id: 'windows_admin_group',
     source: String.raw`net\s+localgroup\s+administrators`,
     description: 'Windows admin group modification',
     explanation:

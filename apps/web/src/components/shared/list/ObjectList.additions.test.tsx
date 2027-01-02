@@ -233,7 +233,7 @@ describe('ObjectList: renderRowActions', () => {
     view.rerender(<ObjectList {...view.props} actions={[peel]} />);
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
     fireEvent.click(screen.getByTestId('fruit-list-bulk-action-Peel'));
-    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f0'] })));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f0'] }), [expect.objectContaining({ id: 'f0' })]));
   });
 
   it('a card draws no action bar for a row the page gives nothing', async () => {

@@ -15,7 +15,7 @@ AI agents can export data, run code against it in an isolated workspace, and pro
 </Aside>
 
 <Aside type="caution" title="This runs on rented compute, and it is off until you say otherwise">
-  Analysis code executes in a sandbox hosted in your organization's region — not on your devices, and not on your own servers. It is **off by default for every organization** and an administrator has to turn it on per organization under **Organizations → (organization) → Settings → Security**. Until then the capability is simply absent: nothing breaks, and nobody can start a run. Self-hosted Breeze does not have this feature at all.
+  Analysis code executes in a sandbox hosted in your organization's region — not on your devices, and not on your own servers. It is **off by default for every organization** and an administrator has to turn it on per organization (see [Turning it on](#turning-it-on)). Until then the capability is simply absent: nothing breaks, and nobody can start a run. Self-hosted Breeze does not have this feature at all.
 </Aside>
 
 ## What the workspace can and cannot do
@@ -98,13 +98,13 @@ An investigation stops at whichever of these comes first:
 
 Spend is model cost plus sandbox compute. A run still in progress counts at its full per-run allowance (175 ¢ by default) until it settles, so starting several steps at once reaches the spend limit sooner. A refused launch names the limit that stopped it; start a fresh analysis to go on.
 
-**The Wisp grant's daily budget usually stops an investigation first.** Each analysis launch is checked against an estimate of 100 ¢, and the default daily budget for a grant on the Pro plan is 200 ¢, so a default grant admits about two analysis launches a day alongside its other work. For longer investigations a partner admin raises the grant's budget under **Budget and check-in settings** in the Wisp header, up to 5x the plan default (see [Wisp budgets](/features/wisp/#budgets)).
+**The Wisp grant's daily budget usually stops an investigation first.** Each analysis launch is checked against an estimate of 100 ¢, and the default daily budget for a grant on the Pro plan is 200 ¢, so a default grant admits about two analysis launches a day alongside its other work. For longer investigations a partner admin raises the grant's budget with **More actions → Budget & check-ins…** in the Wisp header, up to 5x the plan default (see [Wisp budgets](/features/wisp/#budgets)).
 
 ## Attaching a file to a ticket
 
-Open the run, find the file, and choose **Attach to a ticket**. Breeze links the file to the ticket as an attachment and adds an internal comment — by reference, not by copy, so nothing is duplicated. The success message appears after both steps complete. Because it's a reference, the attachment expires along with the underlying file (see "Reading the run" above).
+Open the run, find the file under **Files this run produced**, and choose **Attach as internal note**. Under **Ticket the file goes to**, choose the ticket, then choose **Attach (file name) as internal note**. Breeze links the file to the ticket as an attachment and adds an internal comment — by reference, not by copy, so nothing is duplicated. The success message appears after both steps complete. Because it's a reference, the attachment expires along with the underlying file (see "Reading the run" above).
 
-A report run can attach the same file the same way, also by reference.
+A file can also be attached to a report run, by reference. This is done through the API only: `POST /reports/runs/:id/attachments/from-artifact`, which needs `reports:write`.
 
 ## Turning it on
 
@@ -112,9 +112,11 @@ A report run can attach the same file the same way, also by reference.
 
 1. Your operator enables the feature for the deployment.
 
-2. An administrator turns on **Allow sandboxed AI analysis** for each organization that wants it, under **Organizations → (organization) → Settings → Security**.
+2. An administrator turns on **Allow sandboxed AI analysis** for each organization that wants it: open the organization, select **Settings**, then **Security**. The switch saves at once.
 
-3. The organization's AI policy must include the **workspace** capability. Until it does, runs are refused with a message saying so.
+3. The **Alert triage** agent that applies to the organization must be switched on and have **Data analysis sandbox** selected under **Permissions** (**AI → Agents → Edit**). Until it does, runs are refused.
+
+4. The person who asks, and the Wisp grant, need the `ai_agents:write` and `ai_workspace:execute` permissions. Of the built-in roles, only Partner Admin has `ai_workspace:execute`; add it to other roles yourself.
 
 </Steps>
 

@@ -120,9 +120,20 @@ const calendarDate = isoDate.refine((s) => {
   return !Number.isNaN(d.getTime()) && !s.startsWith('0000') && d.toISOString().slice(0, 10) === s;
 }, 'invalid calendar date');
 
+/** What the invoice list takes as `status`: a stored status, or a set of invoices the page counts or names itself. */
+export const INVOICE_LIST_STATUSES = [
+  ...INVOICE_STATUSES,
+  /** Issued, not void or refunded, with a balance left: the "Outstanding" figure. */
+  'open',
+  /** Stored as `sent` with no time of sending: the rows that say "Issued". */
+  'issued_not_emailed',
+  /** Stored as `sent` with a time of sending, which is set also when no email could go out: the rows that say "Sent". */
+  'issued_emailed',
+] as const;
+
 export const listInvoicesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
-  status: z.enum([...INVOICE_STATUSES]).optional(),
+  status: z.enum(INVOICE_LIST_STATUSES).optional(),
   /** Issue date, both ends included. An invoice without an issue date (a draft) never matches. */
   from: calendarDate.optional(),
   to: calendarDate.optional(),

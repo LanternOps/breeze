@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { useTranslation } from 'react-i18next';
 import AiChatSidebar from '@/components/ai/AiChatSidebar';
 import HelpPanel from '@/components/help/HelpPanel';
 import { usePermissions } from '@/lib/permissions';
@@ -7,9 +8,25 @@ import TicketReplyTool from '@/components/tickets/TicketReplyTool';
 import { useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { releaseDock, useDockStore, type DockTool } from '@/stores/dockStore';
 import { useHelpStore } from '@/stores/helpStore';
+import { focusLost } from '@/components/shared/overlayFocus';
+import { DOCK_FOCUS_EVENT } from './dockFocus';
 import { RIGHT_DOCK_BACKDROP_CLASS, RIGHT_DOCK_PANEL_CLASS } from './rightDockPanel';
+// Islands hydrate independently: without it the name of the dock is a raw key.
+import '../../lib/i18n';
+
+const NAME_KEYS = {
+  ai: 'ai:aiChatSidebar.title',
+  help: 'common:layout.header.help',
+  ticketReply: 'common:layout.header.ticketReply',
+} as const satisfies Record<DockTool, string>;
+
+/** The buttons in the header that show and hide a tool. They stay from page to page. */
+const TOGGLE = 'header [aria-pressed]';
+/** A tool marks what it is there to type into. One without a mark takes the focus as a whole. */
+const FIELD = ['textarea', 'input'].map((tag) => `[data-dock-field] ${tag}:not(:disabled)`).join(',');
 
 export default function DockShell() {
+  const { t } = useTranslation(['common', 'ai']);
   const frame = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const active = useDockStore((state) => state.active);
@@ -39,20 +56,77 @@ export default function DockShell() {
   const close = shown?.close;
   // Closed, the frame slides out over 300ms: the tool that was shown stays
   // visible until then, as each panel kept its content on main.
-  const lastShownId = useRef<string | undefined>(undefined);
+  const lastShownId = useRef<DockTool | undefined>(undefined);
   if (shown) lastShownId.current = shown.id;
   const visibleId = shown?.id ?? lastShownId.current;
 
+  // 'waiting': the focus is on the dock until the chat's field can take it.
+  const wantsFocus = useRef<'now' | 'waiting' | null>(null);
+  const [focusRequests, setFocusRequests] = useState(0);
+  const pressedToggle = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const onRequest = () => {
+      wantsFocus.current = 'now';
+      setFocusRequests((count) => count + 1);
+    };
+    // Safari does not focus a button that is clicked: what was pressed says it.
+    const onClick = (event: MouseEvent) => {
+      pressedToggle.current = event.target instanceof Element ? event.target.closest<HTMLElement>(TOGGLE) : null;
+    };
+    window.addEventListener(DOCK_FOCUS_EVENT, onRequest);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener(DOCK_FOCUS_EVENT, onRequest);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, []);
+
   useLayoutEffect(() => {
+    const nowhere = !document.activeElement || document.activeElement === document.body;
+    const element = nowhere ? pressedToggle.current : document.activeElement;
+    pressedToggle.current = null;
+    const inDock = !!element && !!frame.current?.contains(element);
     if (!shown?.id) {
+      // However it was closed, the focus does not stay in what is now inert.
+      if (inDock || nowhere) {
+        const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>(TOGGLE);
+        back?.focus({ preventScroll: true });
+      }
       opener.current = null;
       return;
     }
-    const element = document.activeElement;
-    if (element instanceof HTMLElement && !frame.current?.contains(element)) {
+    if (element instanceof HTMLElement && !inDock) {
       opener.current = element;
     }
+    // Help opens only when somebody asks for it. The chat also opens by itself
+    // or with a question from a page, and the person goes on there.
+    if (shown.id === 'help' || inDock || element?.matches(TOGGLE)) wantsFocus.current = 'now';
   }, [shown?.id]);
+
+  const aiLoading = useAiStore((state) => state.isLoading);
+  // While it loads (the first message, a switch to Wisp) the chat disables its
+  // field, which drops the focus: the dock holds it until the field is back.
+  useLayoutEffect(() => {
+    const element = document.activeElement;
+    if (!aiLoading || !element?.matches(':disabled') || !frame.current?.contains(element)) return;
+    wantsFocus.current = 'waiting';
+    frame.current.focus({ preventScroll: true });
+  }, [aiLoading]);
+  useEffect(() => {
+    const panel = frame.current;
+    if (!wantsFocus.current) return;
+    const wentOn = wantsFocus.current === 'waiting' && document.activeElement !== panel && !focusLost();
+    wantsFocus.current = null;
+    if (!panel || !shown?.id || wentOn) return;
+    // Read from the store: opening the chat can have started to read a
+    // conversation in this very commit, and that disables the field.
+    const { isLoading, showHistory } = useAiStore.getState();
+    const waiting = shown.id === 'ai' && isLoading && !showHistory;
+    const field = waiting ? null : panel.querySelector(':scope > :not([hidden])')?.querySelector<HTMLElement>(FIELD);
+    if (waiting) wantsFocus.current = 'waiting';
+    // The dock still slides in: without preventScroll the browser scrolls after it.
+    (field ?? panel).focus({ preventScroll: true });
+  }, [focusRequests, shown?.id, aiLoading]);
 
   // The pages that make room for the dock read it here, whichever tool it shows.
   const shownId = shown?.id ?? null;
@@ -92,6 +166,9 @@ export default function DockShell() {
       <div
         ref={frame}
         data-testid="right-dock"
+        role="complementary"
+        aria-label={visibleId && t(/* i18n-dynamic */ NAME_KEYS[visibleId])}
+        tabIndex={-1}
         // When collapsed the panel slides off-screen via transform but stays
         // mounted (transition:persist). `inert` + pointer-events-none make the
         // off-canvas shell truly non-interactive so it can't intercept clicks
@@ -106,7 +183,7 @@ export default function DockShell() {
         // It docks below the app header so the bell, theme and account menu
         // stay usable while it is open (#10107).
         inert={!open}
-        className={`${RIGHT_DOCK_PANEL_CLASS} ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-full pointer-events-none'}`}
+        className={`${RIGHT_DOCK_PANEL_CLASS} focus:outline-hidden ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-full pointer-events-none'}`}
       >
         {slots.map(({ id, Content }) => (
           <div

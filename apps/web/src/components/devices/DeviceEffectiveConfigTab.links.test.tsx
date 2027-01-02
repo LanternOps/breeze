@@ -7,7 +7,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
 import { referencedGroupId } from './deviceGroupMenuData';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/auth')>(),

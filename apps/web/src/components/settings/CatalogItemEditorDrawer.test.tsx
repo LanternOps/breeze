@@ -281,6 +281,36 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
     expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('First page');
   });
 
+  it('names each control of a component by its row', async () => {
+    getMock.mockResolvedValue(json({ data: {
+      item: item({ isBundle: true }), prices: [], overrides: [],
+      components: [{ componentItemId: 'c-1', componentName: 'Router', quantity: '2', showOnInvoice: false }],
+    } }));
+    renderBundle();
+    expect(await screen.findByTestId('catalog-bundle-item-0')).toHaveAccessibleName('Component 1');
+    fireEvent.click(screen.getByTestId('catalog-bundle-add'));
+    expect(screen.getByTestId('catalog-bundle-item-1')).toHaveAccessibleName('Component 2');
+    expect(screen.getByTestId('catalog-bundle-qty-0')).toHaveAccessibleName('Quantity: Router');
+    expect(screen.getByTestId('catalog-bundle-remove-0')).toHaveAccessibleName('Remove component: Router');
+    expect(screen.getByTestId('catalog-bundle-showoninvoice-0')).toHaveAccessibleName('Show this line on the invoice: Router');
+    // Without an item yet, the row has its number.
+    expect(screen.getByTestId('catalog-bundle-remove-1')).toHaveAccessibleName('Remove component: Component 2');
+  });
+
+  it('names the price of each currency and the fields of the image', async () => {
+    getMock.mockResolvedValue(detail([]));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-form-price-0')).toHaveAccessibleName('Unit price: EUR');
+    expect(screen.getByTestId('catalog-form-image-input')).toHaveAccessibleName('Product image');
+    expect(screen.getByTestId('catalog-form-image-url')).toHaveAccessibleName('Address of the product image');
+  });
+
+  it('names the organization of a new price', async () => {
+    getMock.mockResolvedValue(detail([]));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-override-org')).toHaveAccessibleName('Organization for the override price');
+  });
+
   it('says so when the items to choose from cannot be read', async () => {
     getMock.mockResolvedValue(json({ data: { item: item({ isBundle: true }), prices: [], components: [], overrides: [] } }));
     listMock.mockResolvedValueOnce(json(null, false));

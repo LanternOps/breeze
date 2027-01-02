@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Smartphone, ArrowLeft } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Smartphone, ArrowLeft, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, resolveApiOrigin } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
@@ -32,6 +33,50 @@ interface MobileDevice {
 
 const PLATFORM_NAMES: Record<string, string> = { ios: 'iOS', android: 'Android' };
 const platformName = (platform: string | null) => platform && (PLATFORM_NAMES[platform.toLowerCase()] ?? platform);
+
+/** As in apps/docs/src/content/docs/features/mobile.mdx ("Installing the App"). */
+const APP_STORE_URL = 'https://apps.apple.com/app/breeze-rmm/id6789370762';
+
+/** No phone yet: where the app is, and the address that it asks for on a server of one's own. */
+function NoDevicesState() {
+  const { t } = useTranslation('common');
+  const load = useFeaturesStore((s) => s.load);
+  useEffect(() => { void load(); }, [load]);
+  // The hosted service has the billing app (`features.billing`), and the phone app lists its regions by
+  // name. After a failed read the address shows too: its sentence says for whom it is.
+  const showAddress = useFeaturesStore((s) => s.loaded && !s.features.billing);
+  return (
+    <EmptyState
+      icon={<Smartphone className="h-7 w-7" />}
+      headingLevel={2}
+      title={t('account.devices.empty')}
+      description={t('account.devices.emptyDescription')}
+      action={
+        <a
+          href={APP_STORE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          {t('account.devices.appStore')}
+          <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          <span className="sr-only">{t('account.devices.opensInNewTab')}</span>
+        </a>
+      }
+      secondary={
+        <div className="max-w-sm space-y-3 text-muted-foreground">
+          <p>{t('account.devices.android')}</p>
+          {showAddress && (
+            <p>
+              {t('account.devices.ownServer')}{' '}
+              <span className="select-all break-all font-mono text-foreground">{resolveApiOrigin()}</span>
+            </p>
+          )}
+        </div>
+      }
+    />
+  );
+}
 
 export default function MobileDevicesPage() {
   const { t } = useTranslation('common');
@@ -104,12 +149,7 @@ export default function MobileDevicesPage() {
         testId="account-devices"
       >
         {(devices) => (devices.length === 0 ? (
-          <EmptyState
-            icon={<Smartphone className="h-7 w-7" />}
-            headingLevel={2}
-            title={t('account.devices.empty')}
-            description={t('account.devices.emptyDescription')}
-          />
+          <NoDevicesState />
         ) : listed.length === 0 ? (
           // The last one was just revoked: what is left is known once the list was read again.
           read.loading && <LoadingState layout="rows" label={t('account.devices.title')} testId="account-devices-rereading" />

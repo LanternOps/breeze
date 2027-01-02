@@ -1,20 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Network,
-  RefreshCw,
-  Search,
-  X,
-} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Clock3, Network, RefreshCw, Search, X } from "lucide-react";
+import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { endOfLocalDayIso } from "@/lib/localDate";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
+import { FilterSelect } from '@/components/shared/FilterSelect';
+import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
+import { ReadRegion } from '@/components/shared/states/ReadRegion';
+import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
+import { readBody, useRead } from '@/components/shared/states/useRead';
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
 type IPType = "ipv4" | "ipv6";
@@ -35,10 +33,24 @@ type DeviceIpHistoryEntry = {
   deactivatedAt?: string | null;
 };
 
-type DeviceIpHistoryResponse = {
-  deviceId?: string;
-  count?: number;
+type DeviceIpHistoryPage = {
   data?: DeviceIpHistoryEntry[];
+  /** Where the next page starts; null on the last one. */
+  nextCursor?: string | null;
+  /** On the first page: the interfaces in the whole history of the device. None: it has no history. */
+  interfaces?: string[];
+  /** There are more interfaces than `interfaces` names. */
+  interfacesTruncated?: boolean;
+};
+
+/** What "Load more" added to one first page. */
+type MorePages = {
+  after: DeviceIpHistoryPage;
+  rows: DeviceIpHistoryEntry[];
+  nextCursor: string | null;
+  state: "idle" | "loading" | "failed";
+  /** The server refused to go on: what was read before is not shown either. */
+  refused?: LoadError;
 };
 
 type DeviceIpHistoryTabProps = {
@@ -53,8 +65,8 @@ const ASSIGNMENT_TYPES: Array<"all" | IPAssignmentType> = [
   "link-local",
   "unknown",
 ];
-const PAGE_SIZE = 25;
-const MAX_FETCH_LIMIT = 500;
+const PAGE_SIZE = 50;
+const SEARCH_DELAY_MS = 300;
 
 function formatDateTime(value: string): string {
   const date = new Date(value);
@@ -90,182 +102,124 @@ function badgeClassForAssignment(value?: string): string {
   }
 }
 
+const NO_FILTERS = {
+  search: "",
+  assignment: "all" as "all" | IPAssignmentType,
+  interfaceName: "all",
+  ipType: "all" as "all" | IPType,
+  activeOnly: false,
+  since: "",
+  until: "",
+};
+type Filters = typeof NO_FILTERS;
+
+/** The query of the filters that are set; the days are those of the viewer. */
+function filterQuery(filters: Filters, search: string): URLSearchParams {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (search) params.set("search", search);
+  if (filters.assignment !== "all") params.set("assignment", filters.assignment);
+  if (filters.interfaceName !== "all") params.set("interface", filters.interfaceName);
+  if (filters.ipType !== "all") params.set("ip_type", filters.ipType);
+  if (filters.activeOnly) params.set("active_only", "true");
+  // Null for a day that is not one.
+  if (endOfLocalDayIso(filters.since)) params.set("from", new Date(`${filters.since}T00:00:00`).toISOString());
+  const until = endOfLocalDayIso(filters.until);
+  if (until) params.set("to", until);
+  return params;
+}
+
 export default function DeviceIpHistoryTab({
   deviceId,
 }: DeviceIpHistoryTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
-  const [entries, setEntries] = useState<DeviceIpHistoryEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [fetchedCount, setFetchedCount] = useState(0);
-
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const change = (next: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...next }));
+  /** What was typed, once the typing pauses: the search that the rows are asked with. */
   const [search, setSearch] = useState("");
-  const [assignmentFilter, setAssignmentFilter] = useState<
-    "all" | IPAssignmentType
-  >("all");
-  const [interfaceFilter, setInterfaceFilter] = useState<string>("all");
-  const [ipTypeFilter, setIpTypeFilter] = useState<"all" | IPType>("all");
-  const [activeOnly, setActiveOnly] = useState(false);
-  const [sinceDate, setSinceDate] = useState("");
-  const [untilDate, setUntilDate] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(filters.search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [filters.search]);
 
-  const fetchIpHistory = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
+  const url = `/devices/${deviceId}/ip-history?${filterQuery(filters, search)}`;
+  const load = useCallback(
+    async (path: string, signal?: AbortSignal) =>
+      (await readBody<DeviceIpHistoryPage | null>(await fetchWithAuth(path, { signal }))) ?? {},
+    [fetchWithAuth],
+  );
+  const read = useRead(url, load, { keepOnFailure: (page) => (page.data ?? []).length > 0 });
+  // The rows stand for the former search until the typing pauses.
+  const stale = filters.search.trim() !== search;
+  const reading = stale || read.loading;
+
+  // Belongs to the first page that it follows: once another one is shown, also a late answer counts for nothing.
+  const [morePages, setMorePages] = useState<MorePages | null>(null);
+  const more = morePages !== null && morePages.after === read.data ? morePages : null;
+  const shown = more?.refused
+    ? { ...read, data: null, error: read.error ?? (read.loading ? null : more.refused) }
+    : read;
+  const first = shown.data;
+  const entries = first ? [...(first.data ?? []), ...(more?.rows ?? [])] : [];
+  const nextCursor = more ? more.nextCursor : (first?.nextCursor ?? null);
+
+  const loadMore = async () => {
+    if (!first || !nextCursor || reading || more?.state === "loading") return;
+    const before = { after: first, rows: more?.rows ?? [], nextCursor };
+    const settle = (next: MorePages) => setMorePages((now) => (now?.after === first ? next : now));
+    setMorePages({ ...before, state: "loading" });
     try {
-      const params = new URLSearchParams({
-        limit: String(MAX_FETCH_LIMIT),
-        offset: "0",
-        active_only: activeOnly ? "true" : "false",
+      const page = await load(`${url}&cursor=${encodeURIComponent(nextCursor)}`);
+      settle({
+        after: first,
+        rows: [...before.rows, ...(page.data ?? [])],
+        nextCursor: page.nextCursor ?? null,
+        state: "idle",
       });
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/ip-history?${params.toString()}`,
-      );
-      if (!response.ok) {
-        if (response.status === 404) {
-          setError("IP history tracking is not available for this device");
-        } else if (response.status === 403) {
-          setError("You do not have permission to view IP history");
-        } else {
-          setError(`Failed to load IP history (HTTP ${response.status})`);
-        }
-        return;
-      }
-      const json = (await response.json()) as DeviceIpHistoryResponse;
-      const payload = json.data ?? [];
-      setEntries(Array.isArray(payload) ? payload : []);
-      setFetchedCount(
-        typeof json.count === "number"
-          ? json.count
-          : Array.isArray(payload)
-            ? payload.length
-            : 0,
-      );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceIpHistoryTab.failedToFetchIpHistory"),
-      );
-    } finally {
-      setLoading(false);
+      console.error("[devices] more of the IP history could not be read", err);
+      const error = loadErrorFromThrown(err);
+      const refused = error?.kind === "forbidden" || error?.kind === "notFound" ? error : undefined;
+      settle({ ...before, state: "failed", refused });
     }
-  }, [activeOnly, deviceId]);
-
-  useEffect(() => {
-    fetchIpHistory();
-  }, [fetchIpHistory]);
-
-  const interfaceNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const row of entries) {
-      const value = row.interfaceName?.trim();
-      if (value) names.add(value);
-    }
-    return Array.from(names).sort((a, b) => a.localeCompare(b));
-  }, [entries]);
-
-  const filteredRows = useMemo(() => {
-    const searchLower = search.trim().toLowerCase();
-    const since = sinceDate ? new Date(`${sinceDate}T00:00:00`) : null;
-    const until = untilDate ? new Date(`${untilDate}T23:59:59`) : null;
-
-    return entries.filter((row) => {
-      const interfaceName = row.interfaceName ?? "";
-      const ipAddress = row.ipAddress ?? "";
-      const ipType = row.ipType ?? "ipv4";
-      const assignment = row.assignmentType ?? "unknown";
-
-      if (assignmentFilter !== "all" && assignment !== assignmentFilter)
-        return false;
-      if (interfaceFilter !== "all" && interfaceName !== interfaceFilter)
-        return false;
-      if (ipTypeFilter !== "all" && ipType !== ipTypeFilter) return false;
-
-      if (since) {
-        const rowLastSeen = row.lastSeen ? new Date(row.lastSeen) : null;
-        if (!rowLastSeen || rowLastSeen < since) return false;
-      }
-
-      if (until) {
-        const rowFirstSeen = row.firstSeen ? new Date(row.firstSeen) : null;
-        if (!rowFirstSeen || rowFirstSeen > until) return false;
-      }
-
-      if (searchLower) {
-        const haystack = [
-          interfaceName,
-          ipAddress,
-          ipType,
-          assignment,
-          row.macAddress ?? "",
-          row.gateway ?? "",
-          row.subnetMask ?? "",
-          ...(row.dnsServers ?? []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(searchLower)) return false;
-      }
-
-      return true;
-    });
-  }, [
-    entries,
-    assignmentFilter,
-    interfaceFilter,
-    ipTypeFilter,
-    sinceDate,
-    untilDate,
-    search,
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const paginatedRows = filteredRows.slice(startIndex, startIndex + PAGE_SIZE);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [
-    assignmentFilter,
-    interfaceFilter,
-    ipTypeFilter,
-    sinceDate,
-    untilDate,
-    search,
-    activeOnly,
-  ]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
-
-  const clearFilters = () => {
-    setSearch("");
-    setAssignmentFilter("all");
-    setInterfaceFilter("all");
-    setIpTypeFilter("all");
-    setSinceDate("");
-    setUntilDate("");
-    setCurrentPage(1);
   };
 
-  const hasFilters = Boolean(
-    search ||
-    assignmentFilter !== "all" ||
-    interfaceFilter !== "all" ||
-    ipTypeFilter !== "all" ||
-    sinceDate ||
-    untilDate,
+  // Kept while a filter is read, so that the choice does not vanish under the pointer.
+  const [known, setKnown] = useState<{ deviceId: string; names: string[]; cut: boolean }>({ deviceId, names: [], cut: false });
+  useEffect(() => {
+    if (first?.interfaces) setKnown({ deviceId, names: first.interfaces, cut: first.interfacesTruncated === true });
+  }, [deviceId, first]);
+  const ofDevice = known.deviceId === deviceId ? known : null;
+  const interfaceNames = new Set(ofDevice?.names);
+  // The list of the server can be cut: what a row shows can be chosen all the same.
+  for (const row of entries) if (row.interfaceName) interfaceNames.add(row.interfaceName);
+  if (filters.interfaceName !== "all") interfaceNames.add(filters.interfaceName);
+
+  const clearFilters = () => {
+    setFilters(NO_FILTERS);
+    setSearch("");
+  };
+
+  const hasChoices = Boolean(
+    filters.assignment !== "all" ||
+    filters.interfaceName !== "all" ||
+    filters.ipType !== "all" ||
+    filters.since ||
+    filters.until,
   );
+  const hasFilters = hasChoices || Boolean(filters.search) || filters.activeOnly;
+  // By the search of the rows, not by what is being typed.
+  const hasFiltersOfRows = hasChoices || Boolean(search) || filters.activeOnly;
+  const emptyText = !hasFiltersOfRows || first?.interfaces?.length === 0
+    ? t("deviceIpHistoryTab.noIpHistoryReportedYet")
+    : hasChoices || search
+      ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
+      : t("deviceIpHistoryTab.noActiveIpAddress");
 
   const missing = <MissingValue reason="notReported" />;
   // An entry of an older agent can come without an id.
   const rowIds = new Map(
-    paginatedRows.map((row, index) => [
+    entries.map((row, index) => [
       row,
       row.id ??
         `${row.interfaceName ?? "iface"}-${row.ipAddress ?? "ip"}-${index}`,
@@ -319,6 +273,7 @@ export default function DeviceIpHistoryTab({
     {
       id: "firstSeen",
       label: t("deviceIpHistoryTab.firstSeen"),
+      fixedOrder: "desc",
       cell: (row) => (
         <span className="text-muted-foreground">
           {row.firstSeen ? formatDateTime(row.firstSeen) : missing}
@@ -353,34 +308,6 @@ export default function DeviceIpHistoryTab({
     },
   ];
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceIpHistoryTab.loadingIpHistory")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchIpHistory}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceIpHistoryTab.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -389,15 +316,19 @@ export default function DeviceIpHistoryTab({
           <h3 className="text-lg font-semibold">
             {t("deviceIpHistoryTab.ipAssignmentHistory")}
           </h3>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-            {filteredRows.length === fetchedCount
-              ? fetchedCount
-              : `${filteredRows.length} / ${fetchedCount}`}
-          </span>
+          {first && (
+            <span
+              data-testid="ip-history-count"
+              className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+            >
+              {formatNumber(entries.length)}
+              {nextCursor && "+"}
+            </span>
+          )}
         </div>
         <button
           type="button"
-          onClick={fetchIpHistory}
+          onClick={read.reload}
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -410,19 +341,20 @@ export default function DeviceIpHistoryTab({
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
+            maxLength={200}
+            aria-label={t("deviceIpHistoryTab.searchIpInterfaceGatewayDns")}
             placeholder={t("deviceIpHistoryTab.searchIpInterfaceGatewayDns")}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            value={filters.search}
+            onChange={(event) => change({ search: event.target.value })}
             className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
           />
         </div>
 
-        <select
-          value={assignmentFilter}
-          onChange={(event) =>
-            setAssignmentFilter(event.target.value as "all" | IPAssignmentType)
-          }
-          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+        <FilterSelect
+          label={t("deviceIpHistoryTab.assignment")}
+          value={filters.assignment}
+          onChange={(event) => change({ assignment: event.target.value as Filters["assignment"] })}
+          className="max-w-full"
         >
           {ASSIGNMENT_TYPES.map((value) => (
             <option key={value} value={value}>
@@ -431,39 +363,39 @@ export default function DeviceIpHistoryTab({
                 : formatAssignment(value, t)}
             </option>
           ))}
-        </select>
+        </FilterSelect>
 
-        <select
-          value={interfaceFilter}
-          onChange={(event) => setInterfaceFilter(event.target.value)}
-          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+        <FilterSelect
+          label={t("deviceIpHistoryTab.interface")}
+          value={filters.interfaceName}
+          onChange={(event) => change({ interfaceName: event.target.value })}
+          className="max-w-full"
         >
           <option value="all">{t("deviceIpHistoryTab.allInterfaces")}</option>
-          {interfaceNames.map((name) => (
+          {[...interfaceNames].map((name) => (
             <option key={name} value={name}>
               {name}
             </option>
           ))}
-        </select>
+        </FilterSelect>
 
-        <select
-          value={ipTypeFilter}
-          onChange={(event) =>
-            setIpTypeFilter(event.target.value as "all" | IPType)
-          }
-          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+        <FilterSelect
+          label={t("deviceIpHistoryTab.type")}
+          value={filters.ipType}
+          onChange={(event) => change({ ipType: event.target.value as Filters["ipType"] })}
+          className="max-w-full"
         >
           <option value="all">{t("deviceIpHistoryTab.allIpTypes")}</option>
           <option value="ipv4">{t("deviceIpHistoryTab.ipv4")}</option>
           <option value="ipv6">{t("deviceIpHistoryTab.ipv6")}</option>
-        </select>
+        </FilterSelect>
 
         <label className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground">
           <input
             type="checkbox"
             className="h-4 w-4 accent-primary"
-            checked={activeOnly}
-            onChange={(event) => setActiveOnly(event.target.checked)}
+            checked={filters.activeOnly}
+            onChange={(event) => change({ activeOnly: event.target.checked })}
           />
           {t("deviceIpHistoryTab.activeOnly")}{" "}
         </label>
@@ -475,8 +407,9 @@ export default function DeviceIpHistoryTab({
           {t("deviceIpHistoryTab.since")}{" "}
           <input
             type="date"
-            value={sinceDate}
-            onChange={(event) => setSinceDate(event.target.value)}
+            max="9999-12-31"
+            value={filters.since}
+            onChange={(event) => change({ since: event.target.value })}
             className="rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
           />
         </label>
@@ -484,8 +417,9 @@ export default function DeviceIpHistoryTab({
           {t("deviceIpHistoryTab.until")}{" "}
           <input
             type="date"
-            value={untilDate}
-            onChange={(event) => setUntilDate(event.target.value)}
+            max="9999-12-31"
+            value={filters.until}
+            onChange={(event) => change({ until: event.target.value })}
             className="rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
           />
         </label>
@@ -501,85 +435,65 @@ export default function DeviceIpHistoryTab({
         )}
       </div>
 
-      <HistoryTable
-        label={t("deviceIpHistoryTab.ipAssignmentHistory")}
-        columns={columns}
-        rows={paginatedRows}
-        getRowId={(row) => rowIds.get(row)!}
-        total={filteredRows.length}
-        offset={startIndex}
-        empty={
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            {hasFilters
-              ? t("deviceIpHistoryTab.noIpAssignmentsMatchYourFilters")
-              : t("deviceIpHistoryTab.noIpHistoryReportedYet")}
-          </p>
-        }
-        scrollBox="tall"
-        className="mt-4 overflow-hidden rounded-md sm:border"
-        testId="ip-history"
-      />
-
-      {totalPages > 1 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground">
-            {t("deviceIpHistoryTab.showing")} {startIndex + 1} -{" "}
-            {Math.min(startIndex + PAGE_SIZE, filteredRows.length)}{" "}
-            {t("deviceIpHistoryTab.of")} {filteredRows.length}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(1)}
-              disabled={currentPage === 1}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t("deviceIpHistoryTab.first")}{" "}
-            </button>
-            <button
-              type="button"
-              aria-label={t("common:actions.previousPage")}
-              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-              disabled={currentPage === 1}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="min-w-[100px] text-center text-sm">
-              {t("deviceIpHistoryTab.page")} {currentPage}{" "}
-              {t("deviceIpHistoryTab.of")} {totalPages}
-            </span>
-            <button
-              type="button"
-              aria-label={t("common:actions.nextPage")}
-              onClick={() =>
-                setCurrentPage((page) => Math.min(totalPages, page + 1))
-              }
-              disabled={currentPage === totalPages}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(totalPages)}
-              disabled={currentPage === totalPages}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t("deviceIpHistoryTab.last")}{" "}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {fetchedCount >= MAX_FETCH_LIMIT && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {t("deviceIpHistoryTab.showingTheMostRecent")} {MAX_FETCH_LIMIT}{" "}
-          {t(
-            "deviceIpHistoryTab.assignmentsNarrowFiltersToInspectSpecific",
-          )}{" "}
+      {ofDevice?.cut && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {t("deviceIpHistoryTab.interfaceListIsCut")}
         </p>
       )}
+
+      <div className="mt-4">
+        <ReadRegion
+          read={shown}
+          label={t("deviceIpHistoryTab.ipAssignmentHistory")}
+          errorTitle={t("deviceIpHistoryTab.failedToFetchIpHistory")}
+          layout="rows"
+          testId="ip-history"
+        >
+          {() => (
+            <div
+              data-testid="ip-history-rows"
+              aria-busy={reading || undefined}
+              className={reading ? "opacity-60" : undefined}
+            >
+              <HistoryTable
+                label={t("deviceIpHistoryTab.ipAssignmentHistory")}
+                columns={columns}
+                rows={entries}
+                getRowId={(row) => rowIds.get(row)!}
+                total={nextCursor ? null : entries.length}
+                empty={
+                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    {emptyText}
+                  </p>
+                }
+                scrollBox="tall"
+                className="overflow-hidden rounded-md sm:border"
+                testId="ip-history"
+              />
+              {nextCursor && (
+                <div className="mt-4 flex flex-col items-center gap-2">
+                  {more?.state === "failed" && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {t("deviceIpHistoryTab.loadMoreFailed")}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="ip-history-load-more"
+                    onClick={() => void loadMore()}
+                    disabled={more?.state === "loading" || reading}
+                    className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {more?.state === "loading"
+                      ? t("deviceIpHistoryTab.loadingMore")
+                      : t("deviceIpHistoryTab.loadMore")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </ReadRegion>
+      </div>
     </div>
   );
 }

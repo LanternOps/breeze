@@ -87,7 +87,6 @@
     "refreshFailed": "The list could not be refreshed.",
     "incomplete": "Tickets changed while the list was read. It may be incomplete.",
     "showMore": "Show more",
-    "searchLabel": "Search this device's tickets",
     "statusFilter": {
       "any": "Every status",
       "allOpen": "All open",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Reply to {{name}} · via Breeze Assist",
-      "email": "Reply to {{name}} · via email"
+      "assist": "Reply to {{name}} · via Breeze Assist"
     },
     "pendingSend": "Sending…",
     "failedSend": "Not sent: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Comment visibility",
     "recipient": {
       "none": "No requester email on file. The reply is saved to the ticket and nobody is emailed."
+    },
+    "replyMail": {
+      "notice": "{{name}} gets a notice by email. It does not contain your text.",
+      "inPortal": "{{name}} can read your text in the portal.",
+      "nothingSent": "Nothing is sent: no mail provider is set up.",
+      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.",
+      "wholeText": "{{name}} gets your text by email.",
+      "someEmail": "{{name}} gets an email about your reply."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "That inbound email is no longer available.",
       "rowAlreadyResolved": "That inbound email was already handled. Refreshing the list.",
       "noSender": "This email has no usable sender address, so it cannot become a ticket. Dismiss it or follow up out-of-band."
+    },
+    "reason": {
+      "unknownSender": "The sender does not match a customer, a portal user or a contact of exactly one organization.",
+      "notVerified": "The sender could not be verified (SPF, DKIM, DMARC).",
+      "checkFailed": "The sender check failed (DMARC). The address may be forged.",
+      "otherDomain": "The sender check was for another domain than the one in the sender address.",
+      "beforeCheck": "It arrived before the sender address was checked, so the sender is not verified.",
+      "tooOld": "It was not processed within {{hours}} hours.",
+      "tooManyAttempts": "Processing did not finish after several attempts.",
+      "mailboxChanged": "Its mailbox was disconnected or connected again before this email was processed.",
+      "attachmentsLeft": "Its attachments are still in the mailbox.",
+      "notProcessed": "The email could not be processed."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "No open tickets",
-      "description": "Resolved and closed tickets are under Closed. New ones arrive from the customer portal, from alert rules, and from technicians.",
-      "viewClosed": "View closed tickets"
+      "description": "Resolved and closed tickets are under Closed. New ones arrive by email, from the customer portal, from alert rules, and from technicians.",
+      "viewClosed": "View closed tickets",
+      "setUpEmail": "Set up email-to-ticket"
     },
     "bulk": {
       "fieldAria": "Field to change",
@@ -637,6 +656,7 @@
     "unassignPerson": "Unassign {{assignee}}",
     "source": "Source",
     "dueDate": "Due date",
+    "dueDateRefused": "Enter a full date with a year from 2000 to 9999.",
     "waitingOn": "Waiting on",
     "resolution": "Resolution",
     "linkedAlerts": "Linked alerts",

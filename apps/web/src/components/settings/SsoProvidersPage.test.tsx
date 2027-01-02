@@ -156,7 +156,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     await screen.findByRole('button', { name: /save changes/i });
     fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
@@ -214,7 +214,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Old SAML')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     const nameInput = await screen.findByDisplayValue('Old SAML');
     fireEvent.change(nameInput, { target: { value: 'Old SAML (retired)' } });
@@ -273,7 +273,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(false);
@@ -283,7 +283,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     routeEditableProvider(true, 'breeze-fresh-mfa');
     render(<SsoProvidersPage />);
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
     const context = await screen.findByTestId('provider-step-up-acr');
     expect(context).toHaveValue('breeze-fresh-mfa');
     fireEvent.change(context, { target: { value: '' } });
@@ -301,7 +301,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     routeEditableProvider(true);
     render(<SsoProvidersPage />);
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
     fireEvent.change(await screen.findByTestId('provider-step-up-acr'), { target: { value: '  breeze-fresh-mfa  ' } });
     fireEvent.click(screen.getByTestId('provider-save'));
     await waitFor(() => {
@@ -318,7 +318,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     fireEvent.click(toggle);
@@ -345,7 +345,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(true);
@@ -422,7 +422,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const toggle = await waitFor(() => enforceToggle());
       fireEvent.click(toggle);
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -461,7 +461,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const toggle = await waitFor(() => enforceToggle());
       fireEvent.click(toggle);
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -485,7 +485,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const toggle = await waitFor(() => enforceToggle());
       fireEvent.click(toggle);
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -542,7 +542,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const toggle = await waitFor(() => enforceToggle());
       fireEvent.click(toggle);
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -590,7 +590,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Activate:/ }));
 
       const modal = await screen.findByTestId('enforce-lockout-modal');
       expect(modal.textContent).toContain('server@example.com');
@@ -646,7 +646,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const toggle = await waitFor(() => enforceToggle());
       fireEvent.click(toggle);
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -671,7 +671,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       await screen.findByRole('button', { name: /save changes/i });
       fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
       fireEvent.click(screen.getByTestId('provider-save'));
@@ -693,7 +693,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       render(<SsoProvidersPage />);
 
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Activate:/ }));
 
       await screen.findByTestId('enforce-lockout-modal');
       fireEvent.click(screen.getByTestId('enforce-lockout-ack'));
@@ -715,7 +715,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(true);
@@ -761,7 +761,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       await screen.findByRole('button', { name: /save changes/i });
       fireEvent.change(screen.getByLabelText('Provider name'), { target: { value: 'Renamed' } });
       fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
@@ -785,7 +785,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Delete:/ }));
       fireEvent.click(await screen.findByRole('button', { name: 'Delete provider' }));
 
       await waitFor(() => {
@@ -807,7 +807,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Deactivate:/ }));
 
       await waitFor(() => {
         expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -941,7 +941,7 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
 
     expect(await screen.findByTestId('sso-callback-provider-url')).toHaveTextContent(OWN);
     expect(screen.getByTestId('sso-callback-switch')).toBeInTheDocument();
@@ -984,7 +984,7 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
     async function openEditAndSave(issuer?: string) {
       render(<SsoProvidersPage />);
       await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
-      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
       const save = await screen.findByRole('button', { name: /save changes/i });
       await waitFor(() => expect((document.getElementById('provider-issuer') as HTMLInputElement).value)
         .toBe('https://idp.example.com'));
@@ -1074,7 +1074,7 @@ describe('SsoProvidersPage: a provider whose settings were not read', () => {
       return Promise.resolve(jsonRes({ data: [] }));
     });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit:/ }));
     const error = await screen.findByTestId('sso-details-load-error');
     expect(error).toHaveTextContent('Team Login');
     expect(error).toHaveTextContent('Boom');
@@ -1104,7 +1104,7 @@ describe('SsoProvidersPage: a provider whose settings were not read', () => {
       return Promise.resolve(jsonRes({ data: [] }));
     });
     render(<SsoProvidersPage />);
-    const edit = await screen.findAllByRole('button', { name: 'Edit' });
+    const edit = await screen.findAllByRole('button', { name: /^Edit:/ });
     fireEvent.click(edit[0]!);
     fireEvent.click(edit[1]!);
     await screen.findByDisplayValue('client-second');

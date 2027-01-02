@@ -87,7 +87,6 @@
     "refreshFailed": "Não foi possível atualizar a lista.",
     "incomplete": "Alguns chamados mudaram durante a leitura da lista. Ela pode estar incompleta.",
     "showMore": "Mostrar mais",
-    "searchLabel": "Pesquisar nos chamados deste dispositivo",
     "statusFilter": {
       "any": "Todos os status",
       "allOpen": "Todos os abertos",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Responder a {{name}} · via Breeze Assist",
-      "email": "Responder a {{name}} · por e-mail"
+      "assist": "Responder a {{name}} · via Breeze Assist"
     },
     "pendingSend": "Enviando…",
     "failedSend": "Não enviado: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Visibilidade do comentário",
     "recipient": {
       "none": "Nenhum e-mail do solicitante cadastrado. A resposta fica salva no chamado e ninguém recebe e-mail."
+    },
+    "replyMail": {
+      "notice": "{{name}} recebe um aviso por e-mail. Ele não contém o seu texto.",
+      "inPortal": "{{name}} pode ler o seu texto no portal.",
+      "nothingSent": "Nada é enviado: nenhum provedor de e-mail está configurado.",
+      "mailboxOnly": "Nenhum provedor de e-mail está configurado: {{name}} recebe um aviso somente por uma caixa de correio do Microsoft 365 conectada. Ele não contém o seu texto.",
+      "wholeText": "{{name}} recebe o seu texto por e-mail.",
+      "someEmail": "{{name}} recebe um e-mail sobre a sua resposta."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Esse e-mail de entrada não está mais disponível.",
       "rowAlreadyResolved": "Esse e-mail de entrada já foi tratado. Atualizando a lista.",
       "noSender": "Este e-mail não tem um endereço de remetente utilizável, então não pode virar chamado. Dispense-o ou acompanhe fora do sistema."
+    },
+    "reason": {
+      "unknownSender": "O remetente não corresponde a um cliente, a um usuário do portal nem a um contato de exatamente uma organização.",
+      "notVerified": "Não foi possível verificar o remetente (SPF, DKIM, DMARC).",
+      "checkFailed": "A verificação do remetente falhou (DMARC). O endereço pode ser falso.",
+      "otherDomain": "A verificação do remetente era de um domínio diferente do que está no endereço do remetente.",
+      "beforeCheck": "O e-mail chegou antes da verificação do endereço do remetente, que por isso não está verificado.",
+      "tooOld": "O e-mail não foi processado em {{hours}} horas.",
+      "tooManyAttempts": "O processamento não terminou após várias tentativas.",
+      "mailboxChanged": "A caixa de correio foi desconectada ou conectada de novo antes do processamento deste e-mail.",
+      "attachmentsLeft": "Os anexos ainda estão na caixa de correio.",
+      "notProcessed": "Não foi possível processar o e-mail."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "Nenhum chamado aberto",
-      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam pelo portal do cliente, por regras de alerta e por técnicos.",
-      "viewClosed": "Ver chamados fechados"
+      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam por e-mail, pelo portal do cliente, por regras de alerta e por técnicos.",
+      "viewClosed": "Ver chamados fechados",
+      "setUpEmail": "Configurar e-mail para chamado"
     },
     "bulk": {
       "fieldAria": "Campo a alterar",
@@ -637,6 +656,7 @@
     "unassignPerson": "Remover atribuição a {{assignee}}",
     "source": "Origem",
     "dueDate": "Data de vencimento",
+    "dueDateRefused": "Insira uma data completa com um ano entre 2000 e 9999.",
     "waitingOn": "Aguardando",
     "resolution": "Resolução",
     "linkedAlerts": "Alertas vinculados",

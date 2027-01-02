@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Backup-Job",
     "search": "Nach Gerät oder Konfiguration suchen",
-    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden"
+    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden",
+    "unknownDevice": "Unbekanntes Gerät"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Überfällige Geräte",
     "attentionShown": "{{shown}} von {{total}} Warnungen werden angezeigt.",
     "attentionShownAtLeast": "{{shown}} von mindestens {{total}} Warnungen werden angezeigt.",
-    "attentionSeeStatuses": "Alle Sicherungen mit dem Status „{{unsuccessful}}“ oder „{{withErrors}}“ anzeigen",
+    "attentionSeeAll": "Alle Warnungen anzeigen",
+    "attentionUnread": "Breeze konnte die Liste aller Warnungen nicht lesen.",
     "runOverdueUnread": "Breeze konnte nicht lesen, welche Geräte überfällig sind. Es wurde kein Backup gestartet.",
     "overdueUnknown": "Breeze konnte nicht prüfen, welche Geräte überfällig sind. Das heißt nicht, dass nichts überfällig ist.",
     "attentionUnknown": "Breeze konnte nicht nach Backup-Problemen suchen. Das heißt nicht, dass es keine gibt.",
@@ -474,7 +476,7 @@
     "jobHistory": "Auftragsverlauf",
     "jobsLoadFailed": "Der Auftragsverlauf konnte nicht gelesen werden.",
     "jobsLimit": "Dies sind die neuesten {{count}} Aufträge. Ältere werden nicht gezeigt.",
-    "searchAllJobs": "Alle Backup-Aufträge nach {{device}} durchsuchen",
+    "allDeviceJobs": "Alle Backup-Aufträge von {{device}}",
     "type": "Typ",
     "status": "Status",
     "started": "Begonnen",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Datenbank",
     "typeApplication": "Anwendung",
     "rootFolder": "Stammordner",
+    "subfoldersOf": "Unterordner von {{name}}",
     "selectFile": "{{name}} auswählen",
     "pickFolder": "Wählen Sie im Baum einen Ordner aus, um seine Dateien anzuzeigen.",
     "noFiles": "Keine Dateien in diesem Snapshot. Das Backup wird möglicherweise noch verarbeitet."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Gruppe nach unten verschieben",
     "removeGroup": "Gruppe entfernen",
     "groupName": "Gruppenname",
+    "unnamedGroup": "Wiederherstellungsgruppe {{number}}",
     "coreServices": "Kerndienstleistungen",
     "estimatedDuration": "Geschätzte Dauer",
     "dependency": "Abhängigkeit",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). In der Liste anzeigen",
     "atLeast": "mindestens {{value}}",
     "countsAreLowerLimits": "Es konnten nicht alle Sicherungen gezählt werden. Jede Zahl hier ist eine Untergrenze.",
+    "filtersLabel": "Filter der Liste zum Backup-Zustand",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} von {{total}} Endgeräten haben eine aktuelle Sicherung",
     "definition": "„Aktuell“ bedeutet eine erfolgreiche Sicherung in den letzten 48 Stunden. Der Zustand eines Geräts richtet sich nach seinem letzten Lauf – es kann also eine aktuelle Sicherung haben und trotzdem „Kritisch“ anzeigen, wenn dieser Lauf fehlgeschlagen ist.",

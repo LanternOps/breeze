@@ -5,7 +5,7 @@ description: Connect Breeze to PSA, accounting, distributor, and network platfor
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Integrations connect Breeze to the tools your team already uses -- PSA platforms, accounting, distributors, and network controllers. Most integrations are scoped to an organization and configured independently, so MSPs can tailor connections per customer without cross-tenant interference; PSA connections can also be owned **partner-wide**, so one connection serves every organization under the partner (see [PSA Integrations](/features/psa-integrations/#connection-ownership)). PSA credentials are encrypted at rest using AES-256-GCM, and every configuration change is recorded in the audit log.
+Integrations connect Breeze to the tools your team already uses -- PSA platforms, security tools, accounting, distributors, and network controllers. Open them from the **Integrations** card on **Settings**. The list on the left of the page has one entry for each integration. Security, backup, UniFi, distributor, accounting and payment connections belong to the partner and serve every organization. Cloud tenants and webhooks are set up for one organization at a time: the one selected in the header. A PSA connection belongs to one organization or is **partner-wide**, so one connection serves every organization under the partner (see [PSA Integrations](/features/psa-integrations/#connection-ownership)). PSA credentials are encrypted at rest using AES-256-GCM, and every configuration change is recorded in the audit log.
 
 <Aside type="caution">
   The `/api/v1/integrations/*` settings endpoints are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
@@ -20,9 +20,14 @@ Breeze supports the following categories of integrations.
 | Category | Providers | Purpose |
 |----------|-----------|---------|
 | **Communication** | Slack, Microsoft Teams, webhooks | Alert delivery through notification channels under **Alerts → Delivery → Channels** (see [Notifications](/features/notifications/)) |
-| **PSA / Ticketing** | Jira, ServiceNow, ConnectWise, Autotask, Freshservice, Zendesk | Connection management and credential storage today; ticket sync is not implemented yet (see [PSA Integrations](/features/psa-integrations/)) |
-| **Accounting** | QuickBooks Online | Connect your accounting platform (see [Accounting Integrations](/features/accounting-integrations/)) |
-| **Distributors** | Pax8, TD SYNNEX | Sync licenses and pull live distributor pricing into your [Product Catalog](/features/product-catalog/) -- see [Distributor Integrations](/features/distributor-integrations/) |
+| **Webhooks** | Any HTTPS endpoint | Send Breeze events to another system (see [Webhooks](/features/webhooks/)) |
+| **PSA** | Jira, ServiceNow, ConnectWise, Autotask, Freshservice, Zendesk | Connection management and company import, and alert tickets for ConnectWise Manage. General ticket sync is not available (see [PSA Integrations](/features/psa-integrations/)) |
+| **Security** | SentinelOne, Huntress, EDR providers | See detections and agent status in Breeze (see [EDR Integrations](/features/edr-integrations/)) |
+| **Cloud tenants** | Google Workspace, Microsoft 365 | Connect a customer's identity tenant (see [Identity integrations](/features/identity-integrations/)) |
+| **Backup** | Third-party backup providers | Show their backup status in Breeze (see [Backup providers](/backup/backup-providers/)) |
+| **Accounting** | QuickBooks Online, Xero | Connect your accounting platform (see [Accounting Integrations](/features/accounting-integrations/)) |
+| **Payments** | Stripe | Take online payments on invoices (see [Online Payments](/features/online-payments/)) |
+| **Distributors** | Pax8, TD SYNNEX EC Express, TD SYNNEX SFTP | Sync licenses and pull live distributor pricing into your [Product Catalog](/features/product-catalog/) -- see [Distributor Integrations](/features/distributor-integrations/) |
 | **Network** | UniFi (Ubiquiti Site Manager cloud, or a self-hosted controller) | Discover UniFi fleet inventory and WAN health via the cloud, or connect a self-hosted controller directly through a Breeze agent -- with optional agent-collected deep telemetry either way (see [UniFi Network Integration](/features/unifi-integration/)) |
 
 <Aside>
@@ -30,14 +35,14 @@ Breeze supports the following categories of integrations.
 </Aside>
 
 <Aside type="note">
-  Creating, updating, or testing a PSA connection requires an **MFA-verified session**. If your account signed in without completing MFA, these actions are rejected until you do.
+  Creating, updating, testing, pausing, or deleting a PSA connection requires an **MFA-verified session**. If your account signed in without completing MFA, these actions are rejected until you do.
 </Aside>
 
 ---
 
 ## Connection Health
 
-The **Connection health** panel at the top of **Integrations** (v0.124.0+) lists every connection that is currently broken -- a failed sync, a revoked authorization, a webhook whose retries ran out, a Google Workspace service account that Google no longer accepts -- each with a **Fix** link to the place where it is repaired, and a **Recently resolved** list underneath. Breeze checks connections every 15 minutes and clears an incident on its own once the connection works again. The people who can fix an incident also get an in-app notice and a daily digest email.
+**Connection health** is the first entry on **Integrations** (v0.124.0+), and the one the page opens on. It is for partner users. It lists every connection you can see that is currently broken -- a failed sync, a revoked authorization, a webhook whose retries ran out, a Google Workspace service account that Google no longer accepts -- each with a **Fix** link to the place where it is repaired, and a **Recently resolved** list underneath. Breeze checks connections every 15 minutes and clears an incident on its own once two checks in a row have found the connection working. This can take two hours or more. The entry of an integration with open problems shows their number in the list on the left. The people who can fix an incident also get an in-app notice and a daily digest email.
 
 The **Health notifications** card on the same page decides whether the admins of a customer organization also hear about their own organization's connections: off by default, with a partner default and a per-organization override. The checks, the digest and the opt-outs are described under [Connection Health Checks](/features/notifications/#connection-health-checks).
 
@@ -45,18 +50,18 @@ The **Health notifications** card on the same page decides whether the admins of
 
 ## PSA Integrations
 
-PSA (Professional Services Automation) integrations are backed by a dedicated database table (`psa_connections`) with encrypted credential storage and ticket mapping. Use the `/psa` routes for all PSA operations.
+PSA (Professional Services Automation) integrations are backed by a dedicated database table (`psa_connections`) with encrypted credential storage and ticket mapping. Manage them on the **PSA** entry of the Integrations page; the steps are in [PSA Integrations](/features/psa-integrations/). For automation, use the `/psa` routes for all PSA operations.
 
 ### Supported PSA Providers
 
-| Provider | Enum Value | Typical Credentials |
+| Provider | Enum Value | Required `credentials` keys |
 |----------|------------|---------------------|
-| **ConnectWise Manage** | `connectwise` | Company ID, public key, private key, site URL |
-| **Datto Autotask** | `autotask` | Username, secret, integration code |
-| **Jira** | `jira` | Email, API token, site URL, project key |
-| **ServiceNow** | `servicenow` | Instance URL, username, password or OAuth token |
-| **Freshservice** | `freshservice` | Domain, API key |
-| **Zendesk** | `zendesk` | Subdomain, email, API token |
+| **ConnectWise Manage** | `connectwise` | `baseUrl`, `companyId`, `publicKey`, `privateKey` (`clientId` is optional) |
+| **Datto Autotask** | `autotask` | `baseUrl`, `username`, `secret`, `integrationCode` |
+| **Jira** | `jira` | Jira Cloud: `baseUrl`, `email`, `apiToken`. Jira Server: `baseUrl` and `personalAccessToken`, or `username` and `password` |
+| **ServiceNow** | `servicenow` | `baseUrl`, `username`, `password` |
+| **Freshservice** | `freshservice` | `baseUrl`, `apiKey` |
+| **Zendesk** | `zendesk` | `baseUrl`, `email`, `apiToken` |
 
 <Aside type="caution">
   Credentials are encrypted using AES-256-GCM before being stored in the database. The encryption key is derived from the `APP_ENCRYPTION_KEY` environment variable, which is required in every environment -- the API will refuse to start without it.
@@ -81,7 +86,7 @@ PSA (Professional Services Automation) integrations are backed by a dedicated da
        "companyId": "contoso",
        "publicKey": "pk_xxxx",
        "privateKey": "sk_xxxx",
-       "siteUrl": "https://na.myconnectwise.net"
+       "baseUrl": "https://api-na.myconnectwise.net"
      },
      "settings": {
        "defaultBoard": "Service Board",
@@ -90,14 +95,18 @@ PSA (Professional Services Automation) integrations are backed by a dedicated da
    }
    ```
 
+   For a partner-wide connection, send `"ownerScope": "partner"` in place of `orgId`.
+
 3. The API encrypts the credentials and returns the new connection (without credentials in the response):
 
    ```json
    {
      "id": "uuid",
      "orgId": "uuid",
+     "ownerScope": "organization",
      "provider": "connectwise",
      "name": "ConnectWise — Contoso",
+     "status": "active",
      "settings": { "defaultBoard": "Service Board", "defaultStatus": "New" },
      "createdAt": "2026-02-18T...",
      "updatedAt": "2026-02-18T...",
@@ -133,7 +142,7 @@ Content-Type: application/json
 ```
 
 <Aside>
-  When you update credentials, the new values are encrypted before storage. The previous credentials are replaced entirely -- partial credential updates are not supported.
+  When you update credentials, a key you send replaces the stored value, `null` deletes it, and a key you leave out keeps its stored value. Two cases replace more: if `baseUrl` moves to another server, send all credentials again; if you send the credentials of another sign-in method, they replace the former ones.
 </Aside>
 
 ### Credential Handling
@@ -144,14 +153,14 @@ PSA credentials follow a strict security model:
 |----------|--------|
 | **Encryption** | All credentials are encrypted with AES-256-GCM using the `APP_ENCRYPTION_KEY` before being written to the database |
 | **Response redaction** | List and detail endpoints never return raw credentials. The `hasCredentials` boolean indicates whether credentials are stored |
-| **Rotation** | Update credentials via `PATCH /psa/connections/:id` with a new `credentials` object. The old encrypted value is replaced atomically |
-| **Deletion** | Deleting a connection removes the encrypted credentials and all associated ticket mappings from the database |
+| **Rotation** | Update credentials via `PATCH /psa/connections/:id` with the keys to change in a `credentials` object. The encrypted value is replaced in one step |
+| **Deletion** | Deleting a connection removes the encrypted credentials and all associated ticket mappings from the database. While alert tickets of the connection are still being created or closed in the PSA, deletion is refused with `409` |
 
 ---
 
 ## Accounting Integrations
 
-Connect Breeze to your accounting platform from the **Accounting** tab on the Integrations page. Accounting integrations are a partner-level feature -- they're set up once for your practice, not per customer.
+Connect Breeze to QuickBooks Online or Xero from the **Accounting** entry on the Integrations page. One accounting connection can be active at a time. For Xero, mappings and payment sync, see [Accounting Integrations](/features/accounting-integrations/). Accounting integrations are a partner-level feature -- they're set up once for your practice, not per customer.
 
 ### QuickBooks Online
 
@@ -159,9 +168,9 @@ QuickBooks Online connects through Intuit's standard OAuth consent flow:
 
 <Steps>
 
-1. Open **Settings → Integrations → Accounting** and click **Connect to QuickBooks**.
+1. Open **Settings → Integrations → Accounting**, choose **QuickBooks Online** and click **Connect to QuickBooks**.
 2. You're taken to Intuit's consent screen to authorize Breeze; approving it returns you to Breeze with the connection established.
-3. The tab then shows the connection status, the connected environment, and a **Disconnect** option. You can also choose whether issued invoices push to QuickBooks automatically or manually.
+3. The panel then shows the connection status, the connected environment, and a **Disconnect** button. Under **Invoice push**, choose **Automatic on issue** or **Manual**.
 
 </Steps>
 
@@ -173,27 +182,27 @@ Once QuickBooks is connected, you can bring your existing QuickBooks customers i
 
 1. On the connected **QuickBooks Online** panel, open the **Import customers** section and click **Load customers**.
 2. Tick the customers you want to import. Customers you've already imported show an **Already imported** badge and are skipped automatically (select-all excludes them).
-3. Click **Import selected**. Breeze reports how many were imported, skipped, and failed, with an inline list of any failures.
+3. Click **Import** in the bar with the number of ticked customers. Breeze reports how many were imported, skipped, and failed, with an inline list of any failures.
 
 </Steps>
 
 The import is idempotent -- it keys off the QuickBooks customer id, so re-running it never creates duplicates. It requires partner scope, and one QuickBooks company (realm) is connected per partner.
 
 <Aside type="caution">
-  QuickBooks requires Intuit OAuth credentials configured on the server (`QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_REDIRECT_URI`, `QBO_ENVIRONMENT`). Until those are set, the connect option reports that QuickBooks isn't configured on this instance. See the [environment reference](/deploy/environment/). On Breeze-hosted accounts this is already configured.
+  QuickBooks requires Intuit OAuth credentials configured on the server (`QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_REDIRECT_URI`, `QBO_ENVIRONMENT`). Until those are set, QuickBooks is not offered on the page. See the [environment reference](/deploy/environment/). On Breeze-hosted accounts this is already configured.
 </Aside>
 
 ---
 
 ## Distributor Integrations
 
-Distributor integrations live on the **Distributors** tab of the Integrations page and let you bring vendor licenses and pricing into Breeze. They're partner-scoped.
+Distributor integrations stand under **Distributors** on the Integrations page: **Pax8**, **TD SYNNEX EC Express** and **TD SYNNEX SFTP**. They let you bring vendor licenses and pricing into Breeze, and are for partner users only.
 
 ### Pax8
 
 Pax8 syncs your clients and their subscription/license quantities, which you can map to organizations and link to recurring contract lines. After connecting your Pax8 account and mapping companies to Breeze organizations, use the **Subscriptions** list below them to manage how each subscription connects to a contract line.
 
-**Link for observation** stands on the row; the other actions are in the row's menu:
+**Link for observation** stands on the row of a subscription that has no link yet. Its company must be mapped first; until then the row says **Map company first**. Once linked, the other actions are in the row's menu:
 
 | Action | Description | Requires MFA |
 |--------|-------------|:------------:|
@@ -203,7 +212,7 @@ Pax8 syncs your clients and their subscription/license quantities, which you can
 | **Resume observations** | Resume recording Pax8 quantity observations and surfacing drift | Yes |
 | **Unlink** | Remove the connection between the subscription and the contract line | Yes |
 
-When **Track Pax8 reported quantity for drift** is enabled on a link, each Pax8 sync records the latest known quantity as an observation and surfaces any difference from the linked manual contract-line quantity. Breeze's order ledger and linked manual quantity remain authoritative for billing; observation sync never overwrites that billing quantity. Pausing stops new observations and drift updates while leaving the link and billing quantity intact.
+When **Track Pax8 reported quantity for drift (never overwrite Breeze billing)** is ticked on a link, each Pax8 sync records the latest known quantity as an observation and surfaces any difference from the linked manual contract-line quantity. Breeze's order ledger and linked manual quantity remain authoritative for billing; observation sync never overwrites that billing quantity. Pausing stops new observations and drift updates while leaving the link and billing quantity intact.
 
 Beyond subscription sync, you can also search the Pax8 catalog and import individual products into your [Product Catalog](/features/product-catalog/#pax8) -- see Product Catalog for that workflow.
 
@@ -215,7 +224,7 @@ TD SYNNEX provides live product price and availability you can import straight i
 
 ## UniFi Network
 
-UniFi is a **partner-level**, strictly read-only integration that discovers your Ubiquiti network fleet across the customer sites your connection can see and reconciles it into Breeze's unified network view, so gateways, switches, and access points show up alongside your agent-discovered assets without duplicating them. Configure it on the **UniFi** tab of the Integrations page, either through Ubiquiti's cloud (**Site Manager**), optionally paired with on-site deep telemetry agents, or fully **self-hosted** with a Breeze agent talking directly to your on-prem controller and no Ubiquiti cloud account at all.
+UniFi is a **partner-level**, strictly read-only integration that discovers your Ubiquiti network fleet across the customer sites your connection can see and reconciles it into Breeze's unified network view, so gateways, switches, and access points show up alongside your agent-discovered assets without duplicating them. Configure it on the **UniFi** entry of the Integrations page, either through Ubiquiti's cloud (**Site Manager**), optionally paired with on-site deep telemetry agents, or fully **self-hosted** with a Breeze agent talking directly to your on-prem controller and no Ubiquiti cloud account at all.
 
 The full connection walkthrough for both modes, deep telemetry, and what Breeze pulls from UniFi is documented on its own page: see [UniFi Network Integration](/features/unifi-integration/).
 
@@ -233,11 +242,13 @@ Test a specific saved PSA connection by ID:
 POST /psa/connections/:id/test
 ```
 
-On success, the API updates the connection's `syncSettings` with a `lastTestedAt` timestamp and sets the status to `verified`. The response confirms the result:
+The API records the time of the test on the connection (`lastTestedAt`). The response tells the result:
 
 ```json
 { "success": true, "message": "Credentials verified" }
 ```
+
+A failed test also answers with HTTP 200, with `"success": false` and the reason in `error`.
 
 This endpoint also writes an audit log entry with action `psa.connection.test`. Each user can test one connection up to 20 times an hour.
 
@@ -293,7 +304,7 @@ Content-Type: application/json
 
 ## Ticket Mappings
 
-PSA connections can map Breeze alerts and devices to external tickets. Ticket mappings track the relationship between internal entities and their corresponding tickets in the PSA platform.
+PSA connections can map Breeze alerts to external tickets. Mappings are created by [alert tickets](/features/psa-integrations/#alert-tickets) for ConnectWise Manage. Ticket mappings track the relationship between internal entities and their corresponding tickets in the PSA platform.
 
 ### Listing All Tickets
 
@@ -346,7 +357,7 @@ Returns only ticket mappings associated with the specified PSA connection.
 </Aside>
 
 <Aside>
-  All PSA routes require authentication. They additionally require the `orgs:read` permission for GET endpoints and `orgs:write` for mutating endpoints.
+  All PSA routes require authentication. They additionally require the `organizations:read` permission for GET endpoints, and `organizations:write` and an MFA-verified session for mutating endpoints. The company import endpoints require `sites:write` too.
 </Aside>
 
 ---
@@ -360,16 +371,18 @@ PSA connections and ticket mappings are stored in two tables defined in the inte
 | Column | Type | Description |
 |--------|------|-------------|
 | `id` | UUID | Primary key |
-| `org_id` | UUID | Organization this connection belongs to |
+| `org_id` | UUID | Organization this connection belongs to (empty for a partner-wide connection) |
+| `partner_id` | UUID | Partner that owns a partner-wide connection (empty otherwise) |
 | `provider` | enum | PSA provider (`connectwise`, `autotask`, `jira`, `servicenow`, `freshservice`, `zendesk`) |
 | `name` | varchar(255) | Display name for the connection |
 | `credentials` | JSONB | Encrypted credential payload (AES-256-GCM) |
 | `settings` | JSONB | Provider-specific configuration (board, project, defaults) |
 | `sync_settings` | JSONB | Internal sync metadata including `lastTestedAt` and status |
-| `enabled` | boolean | Whether the connection is active (default: `true`) |
-| `last_sync_at` | timestamp | Last successful sync time |
-| `last_sync_status` | varchar(50) | Status of the most recent sync (`queued`, `running`, `completed`, `failed`) |
-| `last_sync_error` | text | Error message from the last failed sync |
+| `enabled` | boolean | Reserved, not used (default: `true`) |
+| `last_sync_at` | timestamp | Reserved, not used |
+| `last_sync_status` | varchar(50) | Reserved, not used |
+| `last_sync_error` | text | Reserved, not used |
+| `alert_ticketing` | JSONB | Settings of the **Alert tickets** card (empty when never configured) |
 | `created_by` | UUID | User who created the connection |
 | `created_at` | timestamp | Creation timestamp |
 | `updated_at` | timestamp | Last modification timestamp |
@@ -384,6 +397,9 @@ PSA connections and ticket mappings are stored in two tables defined in the inte
 | `device_id` | UUID | Associated Breeze device (nullable) |
 | `external_ticket_id` | varchar(100) | Ticket ID in the external PSA system |
 | `external_ticket_url` | text | Direct URL to the external ticket |
+| `external_ticket_number` | varchar(100) | Ticket number shown in the PSA |
+| `create_state` | text | Progress of creating the ticket |
+| `close_state` | text | Progress of closing the ticket |
 | `status` | varchar(50) | Current ticket status |
 | `last_sync_at` | timestamp | Last sync timestamp for this mapping |
 | `created_at` | timestamp | Creation timestamp |
@@ -394,13 +410,13 @@ PSA connections and ticket mappings are stored in two tables defined in the inte
 ## Troubleshooting
 
 **PSA connection test fails.**
-Confirm that the credentials are correct and the PSA platform's API is accessible from your Breeze API server. Some providers require IP allowlisting or VPN access. Check the `lastTestedAt` and sync status fields on the connection for additional context.
+Confirm that the credentials are correct and the PSA platform's API is accessible from your Breeze API server. Some providers require IP allowlisting or VPN access. The result of the test shows the error that the provider returned.
 
 **"Failed to encrypt credentials" error on PSA connection creation.**
 The `APP_ENCRYPTION_KEY` environment variable is not set or is invalid. It's required in every environment -- the API will not start without it.
 
 **Ticket mappings not appearing.**
-This is expected today -- PSA ticket sync is not implemented yet (see [PSA Integrations](/features/psa-integrations/)), so no ticket mappings are ever created.
+Only [alert tickets](/features/psa-integrations/#alert-tickets) for ConnectWise Manage create mappings, and they are off until you enable them on the connection. General ticket sync is not available.
 
 **"Organization context required" error.**
 An organization-scoped token with no organization receives this. Partner and system callers can list connections without `orgId`, or pass it as a query parameter to filter to one organization; when creating a connection owned by one organization, include `orgId` in the request body.

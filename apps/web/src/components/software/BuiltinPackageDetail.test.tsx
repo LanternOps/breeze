@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import BuiltinPackageDetail from './BuiltinPackageDetail';
 import type { EdrReadiness } from './useEdrReadiness';
 
@@ -68,5 +69,24 @@ describe('BuiltinPackageDetail', () => {
     );
     expect(screen.getByText(/Couldn.t verify setup/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Deploy$/ })).not.toBeDisabled();
+  });
+});
+
+describe('BuiltinPackageDetail in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('describes the package and says what to resolve first', () => {
+    render(<BuiltinPackageDetail provider="huntress" readiness={missingKey} onDeploy={vi.fn()} />);
+    expect(screen.getByText(/^Verwaltete Endpunkterkennung und -reaktion/)).toBeInTheDocument();
+    expect(screen.getByTitle('Zuerst beheben: Account key configured')).toBeDisabled();
+  });
+
+  it('describes the other package', () => {
+    render(<BuiltinPackageDetail provider="sentinelone" readiness={ready} onDeploy={vi.fn()} />);
+    expect(screen.getByText(/^Autonomer EDR-Agent/)).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  BACKUP_HEALTH_SORTS, BACKUP_STATUS_BUCKET_MEMBERS, EXTERNAL_BACKUP_STATUSES, type BackupHealth, type BackupHealthOrder, type BackupRecency, type BackupStatusBucketId, type ExternalBackupStatus,
+  BACKUP_HEALTH_SORTS, EXTERNAL_BACKUP_STATUSES, type BackupHealth, type BackupHealthOrder, type BackupRecency, type BackupStatusBucketId, type ExternalBackupStatus,
 } from '@breeze/shared';
 
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
@@ -22,10 +22,6 @@ export type HealthFilters = {
 };
 
 export const NO_HEALTH_FILTERS: HealthFilters = { health: 'all', source: 'all', search: '', withBackup: true, lastStatus: [], recency: [] };
-/** The filters that list every backup of the parts "Unsuccessful" and "Completed with errors". */
-export const UNSUCCESSFUL_FILTERS: HealthFilters = {
-  ...NO_HEALTH_FILTERS, lastStatus: [...BACKUP_STATUS_BUCKET_MEMBERS.unsuccessful, ...BACKUP_STATUS_BUCKET_MEMBERS.completed_with_errors],
-};
 export const HEALTH_STATES = ['critical', 'warning', 'healthy', 'unknown'] as const satisfies readonly BackupHealth[];
 
 const KEY = {

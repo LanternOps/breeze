@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { TICKET_ATTACHMENT_LIMITS, type TicketTemplateVars } from '@breeze/shared';
@@ -12,6 +12,7 @@ import {
 } from '@/lib/ticketComposerDrafts';
 import { composerAttachments, markReplyFile, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { ActionError } from '../../lib/runAction';
+import ReplyMailLine from './ReplyMailLine';
 import { useTicketMessageText } from './ticketActionContext';
 import { mergedIntoTicketId, permanentAttachmentRejection } from './ticketAttachmentErrors';
 import { navigateTo } from '@/lib/navigation';
@@ -36,6 +37,50 @@ interface AttachmentChip {
 // logout() clears on every sign-out path.
 type ComposerMode = TicketComposerMode;
 
+/** What is on its way to the server. The box is free for a new text meanwhile. */
+interface Outgoing {
+  content: string;
+  mode: ComposerMode;
+  /** Of a send that an earlier composer of this ticket started: its key in the session. */
+  key?: string;
+}
+
+const PARAGRAPH = '\n\n';
+
+/** A text that was sent, or is being sent, and what was written after it. */
+function rejoin(sent: string, typed: string): string {
+  if (!sent) return typed;
+  return typed.trim() ? sent + PARAGRAPH + typed : sent;
+}
+
+/** The reverse, for a draft that was kept while its first part was being sent. */
+function typedAfter(sent: string, draft: string): string {
+  if (!sent) return draft;
+  if (draft.trim() === sent) return '';
+  return draft.startsWith(sent + PARAGRAPH) ? draft.slice(sent.length + PARAGRAPH.length) : draft;
+}
+
+/**
+ * The send has ended well: its text leaves the kept draft, whoever wrote that.
+ * The composer that sent can be gone by then, and a later one of this ticket too.
+ * The mode stays: what was kept as internal is never made public here.
+ * `separate`: the draft is the page's internal note and not what the dock sent.
+ */
+function forgetSent(key: string, sent: string, separate: boolean): void {
+  const draft = getTicketComposerDraft(key);
+  if (!draft) return;
+  if (separate && !(sent && draft.content.startsWith(sent + PARAGRAPH))) return;
+  const rest = typedAfter(sent, draft.content);
+  if (separate) setTicketComposerDraft(key, { ...draft, content: rest });
+  else if (rest.trim()) {
+    if (rest !== draft.content) setTicketComposerDraft(key, { content: rest, mode: draft.mode });
+  } else deleteTicketComposerDraft(key);
+}
+
+/** Two texts in one: internal if either is, so that no note reaches the requester by itself. */
+const jointMode = (a: ComposerMode, b: ComposerMode): ComposerMode =>
+  a === 'internal' || b === 'internal' ? 'internal' : 'reply';
+
 interface Props {
   compact?: boolean;
   requesterName: string | null;
@@ -43,6 +88,8 @@ interface Props {
   /** Reply address on file. A public reply emails it (ticketNotifyWorker); with
    *  none, the reply is only saved to the ticket. Omit to hide the line. */
   requesterEmail?: string | null;
+  /** They have a login to the portal, where the whole reply stands. */
+  requesterHasPortalLogin?: boolean;
   /** Extra toolbar controls beside canned responses (the ticket's Ask AI). */
   toolbarExtra?: ReactNode;
   /** Keys the unsent-draft memory (the ticket id). Omit to keep no memory. */
@@ -81,7 +128,7 @@ export default function TicketComposer(props: Props) {
   return <Composer key={JSON.stringify([props.draftKey, !!props.compact])} {...props} />;
 }
 
-function Composer({ compact, requesterName, requesterEmail, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
+function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLogin, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
   const { t } = useTranslation('tickets');
   const messageText = useTicketMessageText();
   // Public reply is the default (UI brief); a restored draft keeps its own mode.
@@ -89,7 +136,6 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
   const separateReply = !!compact && saved?.mode === 'internal';
   const draft = separateReply ? undefined : saved;
   const [mode, setMode] = useState<ComposerMode>(draft?.mode ?? 'reply');
-  const [content, setContent] = useState(draft?.content ?? '');
   const [submitting, setSending] = useState(false);
   const [localChips, setChips] = useState<AttachmentChip[]>([]);
   const attachments = useTicketSessionStore(s => draftKey ? s.attachments[draftKey] : undefined);
@@ -99,35 +145,65 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
     : localChips;
   const inFlight = pending?.find(item => item.status === 'sending');
   const sending = submitting || !!inFlight;
+  // Not an internal note in the dock: its box is always a public reply.
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(() => inFlight && (!compact || inFlight.isPublic)
+    ? { content: inFlight.content, mode: inFlight.isPublic ? 'reply' : 'internal', key: inFlight.key }
+    : null);
+  const [content, setContent] = useState(() => {
+    // A dock reply beside an internal note has no draft: one that failed is only in its send.
+    if (separateReply) return pending?.find(item => item.status === 'error' && item.isPublic)?.content ?? '';
+    return typedAfter(outgoing?.content ?? '', draft?.content ?? '');
+  });
   // #11710: a reload can lose files, but their names survive. Only ask for files
   // absent from the session, so removing a restored chip never brings it back.
   const chipNames = chips.map(c => c.name);
   const [lostNames, setLostNames] = useState(() => draft?.attachmentNames?.filter(n => !chipNames.includes(n)) ?? []);
-  // If this editor mounted during a send, its predecessor's success callback
-  // can't clear this box. Forget only that same successful send, never a failure.
-  const previousSend = useRef(inFlight);
-  useEffect(() => {
-    const prev = previousSend.current;
-    previousSend.current = inFlight;
-    if (prev && !pending?.some(item => item.key === prev.key)
-      && prev.isPublic === (mode === 'reply') && prev.content === content.trim()) {
-      setContent('');
-      setLostNames([]);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // For an answer that comes when the render that sent is long past, or the composer gone.
+  const latest = useRef({ content, mode });
+  useLayoutEffect(() => { latest.current = { content, mode }; });
+  const caret = useRef<{ start: number; end: number } | null>(null);
+  // The sending failed: its text comes back, before what was written since.
+  const giveBack = useCallback((sent: Outgoing) => {
+    const typed = latest.current.content;
+    const whole = rejoin(sent.content, typed);
+    const el = textareaRef.current;
+    const shift = whole.length - typed.length;
+    if (shift && el && document.activeElement === el) {
+      caret.current = { start: el.selectionStart + shift, end: el.selectionEnd + shift };
     }
-  }, [pending, inFlight, mode, content]);
+    setOutgoing(null);
+    setContent(whole);
+    setMode(jointMode(sent.mode, latest.current.mode));
+  }, []);
+  // The person writes on where they were, not at the end.
+  useLayoutEffect(() => {
+    if (caret.current) textareaRef.current?.setSelectionRange(caret.current.start, caret.current.end);
+    caret.current = null;
+  }, [content]);
+  // A send that an earlier composer started: its own code can't reach this box.
+  useEffect(() => {
+    if (!outgoing?.key) return;
+    const item = pending?.find(send => send.key === outgoing.key);
+    if (item?.status === 'sending') return;
+    if (item) giveBack(outgoing);
+    else setOutgoing(null);
+  }, [outgoing, pending, giveBack]);
   const missingNames = lostNames.filter((n) => !chipNames.includes(n));
   const attachmentNames = [...new Set([...chipNames, ...missingNames])];
   const attachmentNamesKey = attachmentNames.join('\u0000');
   // Mirror the text, its mode and the attachment names into the per-ticket
-  // memory; a box with neither text nor attachments forgets it.
+  // memory; a box with neither text nor attachments forgets it. What is being
+  // sent stays in it until the answer: a reload would lose it otherwise.
+  const keptContent = rejoin(outgoing?.content ?? '', content);
+  const keptMode = outgoing ? jointMode(outgoing.mode, mode) : mode;
   useEffect(() => {
     if (!draftKey || (compact && getTicketComposerDraft(draftKey)?.mode === 'internal')) return;
-    if (content || attachmentNames.length > 0) {
-      setTicketComposerDraft(draftKey, { content, mode, ...(attachmentNames.length > 0 ? { attachmentNames } : {}) });
+    if (keptContent || attachmentNames.length > 0) {
+      setTicketComposerDraft(draftKey, { content: keptContent, mode: keptMode, ...(attachmentNames.length > 0 ? { attachmentNames } : {}) });
     } else deleteTicketComposerDraft(draftKey);
     // attachmentNames is covered by attachmentNamesKey
-  }, [compact, draftKey, content, mode, attachmentNamesKey]);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  }, [compact, draftKey, keptContent, keptMode, attachmentNamesKey]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modeRefs = useRef<Record<ComposerMode, HTMLButtonElement | null>>({ reply: null, internal: null });
   const isPublic = mode === 'reply';
@@ -286,23 +362,28 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
     for (const chip of added) void startUpload(chip.file, chip.key);
   }, [draftKey, chips.length, onUploadAttachment, startUpload, t]);
 
+  // An attachment-only comment is legal (the shared validator allows empty
+  // content when attachmentIds is non-empty), so the guard is "nothing at
+  // all", not "no text".
+  const sendBlocked = (!content.trim() && readyIds.length === 0) || sending || uploading || overLimit || missingNames.length > 0 || !!disabled;
+  // `sending` is as old as the last render; a second press must not wait for one.
+  const sendLatch = useRef(false);
   const send = useCallback(async () => {
-    // An attachment-only comment is legal (the shared validator allows empty
-    // content when attachmentIds is non-empty), so the guard is "nothing at
-    // all", not "no text".
-    if ((!content.trim() && readyIds.length === 0) || sending || uploading || overLimit || missingNames.length > 0) return;
+    if (sendBlocked || sendLatch.current) return;
+    sendLatch.current = true;
     setSending(true);
     const text = messageText();
+    const sent: Outgoing = { content: content.trim(), mode };
+    // The box is empty at once: what is typed from here on is the next text.
+    setOutgoing(sent);
+    setContent('');
     try {
-      await onSend(content.trim(), isPublic, readyIds);
+      await onSend(sent.content, isPublic, readyIds);
       // Forget the sent text here, not through the mirror effect: if the
       // composer unmounted while the POST was in flight (j/k, the next-ticket
       // offer), that effect never runs again and the reply would come back as
       // an unsent draft. Only the text that was sent is forgotten.
-      if (draftKey) {
-        const current = getTicketComposerDraft(draftKey);
-        if (current?.mode === mode && current.content === content) deleteTicketComposerDraft(draftKey);
-      }
+      if (draftKey) forgetSent(draftKey, sent.content, separateReply);
       // A chip still sitting in 'error' (a transient failure: network, 429, 5xx) never made
       // it into attachmentIds, so the comment above just posted WITHOUT it.
       // Keep that chip — clearing it here would silently discard the user's
@@ -317,17 +398,19 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
             : t('ticketComposer.attachments.sentWithoutAttachmentNote', { count: failedChips.length })),
         });
       }
-      setContent('');
+      setOutgoing(null);
       setLostNames([]);
       if (!draftKey) setChips(failedChips);
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch {
       // failure already surfaced via runAction toast; keep the draft AND the
       // chips — re-uploading five photos because the POST 500'd is punitive.
+      giveBack(sent);
     } finally {
+      sendLatch.current = false;
       setSending(false);
     }
-  }, [chips, content, draftKey, messageText, mode, isPublic, missingNames.length, onSend, overLimit, readyIds, sending, t, uploading]);
+  }, [chips, content, draftKey, giveBack, messageText, mode, isPublic, onSend, readyIds, sendBlocked, separateReply, t]);
 
   return (
     <div
@@ -456,25 +539,27 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
               ? t('ticketComposer.replyPlaceholder', { requester: requesterName ?? t('ticketComposer.requesterFallback') })
               : t('ticketComposer.internalPlaceholder')
           }
+          aria-label={isPublic ? t('ticketComposer.reply') : t('ticketComposer.internalNote')}
           rows={3}
-          disabled={disabled || sending}
+          disabled={disabled}
           data-testid="ticket-composer-input"
           className={cn(
             'w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary',
             atRest ? 'max-sm:h-10 max-sm:resize-none' : 'max-sm:h-16'
           )}
         />
-        {pending?.map(item => (
-          <div key={item.key} role="status" className="mt-2 text-xs" data-testid="ticket-composer-pending-send">
-            {item.status === 'sending' ? t('ticketComposer.pendingSend') : (
-              <span className="text-destructive-ink">
-                {t('ticketComposer.failedSend', { error: item.error })}
-                <button type="button" className="ml-2 font-medium underline"
-                  onClick={() => useTicketSessionStore.getState().dismissSend(item.ticketId, item.key)}>
-                  {t('ticketComposer.dismissSend')}
-                </button>
-              </span>
-            )}
+        {/* Mounted before it has words, so that they are announced. A failure is
+            announced by its toast; the line below is what stays of it. */}
+        <div role="status" data-testid="ticket-composer-send-status">
+          {inFlight && <p className="mt-2 text-xs" data-testid="ticket-composer-pending-send">{t('ticketComposer.pendingSend')}</p>}
+        </div>
+        {pending?.map(item => item.status === 'error' && (
+          <div key={item.key} className="mt-2 text-xs text-destructive-ink" data-testid="ticket-composer-pending-send">
+            {t('ticketComposer.failedSend', { error: item.error })}
+            <button type="button" className="ml-2 font-medium underline"
+              onClick={() => useTicketSessionStore.getState().dismissSend(item.ticketId, item.key)}>
+              {t('ticketComposer.dismissSend')}
+            </button>
           </div>
         ))}
         {overLimit && (
@@ -559,7 +644,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
             // address the notify worker sends nothing (ticketNotifyWorker
             // collectRequesterEmail returns [] with no submitterEmail).
             <p
-              className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
+              className={cn('mr-auto min-w-0 text-xs text-muted-foreground', recipient === 'email' ? 'break-words' : 'truncate')}
               data-testid="ticket-composer-recipient"
               data-recipient={recipient}
               title={recipient === 'email' ? requesterEmail ?? undefined : recipient === 'none' ? t('ticketComposer.recipient.none') : undefined}
@@ -567,17 +652,18 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
               {recipient === 'assist'
                 ? t('ticketComposer.replyVia.assist', { name: requesterName?.trim() || t('ticketComposer.requesterFallback') })
                 : recipient === 'email'
-                  ? t('ticketComposer.replyVia.email', { name: requesterName?.trim() || requesterEmail })
+                  ? <ReplyMailLine name={requesterName?.trim() || requesterEmail || ''} hasPortalLogin={requesterHasPortalLogin} />
                   : t('ticketComposer.recipient.none')}
             </p>
           )}
           <button
             type="button"
             onClick={() => void send()}
-            disabled={(!content.trim() && readyIds.length === 0) || sending || uploading || overLimit || missingNames.length > 0 || disabled}
+            // Not `disabled`: that would drop the focus of whoever pressed it.
+            aria-disabled={sendBlocked}
             data-testid="ticket-composer-send"
             className={cn(
-              'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50',
+              'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
               isPublic ? 'bg-primary hover:bg-primary/90' : 'bg-warning hover:bg-warning/90 text-warning-foreground'
             )}
           >

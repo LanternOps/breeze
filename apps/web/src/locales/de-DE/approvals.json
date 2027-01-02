@@ -30,7 +30,9 @@
   },
   "batch": {
     "approveAll": "Alle genehmigen ({{count}})",
+    "approveAllNamed": "Alle genehmigen ({{count}}): {{title}}",
     "declineAll": "Alle ablehnen ({{count}})",
+    "declineAllNamed": "Alle ablehnen ({{count}}): {{title}}",
     "groupTitle": "{{count}} ähnliche Anfragen · {{tool}}",
     "moreHostnames": "+{{count}} weitere",
     "denyConfirmSummary": "Dies lehnt {{count}} Anfragen für {{org}} ab.",
@@ -81,9 +83,12 @@
   "denyReasonPlaceholder": "Optional – wird der anfragenden Person mitgeteilt",
   "denyReasonShownToUserHint": "Die Endbenutzerin bzw. der Endbenutzer sieht dies in der Benachrichtigung (erste 500 Zeichen).",
   "confirmDeny": "Ablehnung bestätigen",
+  "confirmDenyNamed": "Ablehnung bestätigen: {{title}}",
   "cancel": "Abbrechen",
   "deny": "Ablehnen",
+  "denyNamed": "Ablehnen: {{title}}",
   "approve": "Genehmigen",
+  "approveNamed": "Genehmigen: {{title}}",
   "deciding": "Wird gesendet…",
   "expiresIn": "Läuft in {{minutes}} Min. ab",
   "expiresSoon": "Läuft in weniger als einer Minute ab",
@@ -150,6 +155,7 @@
   "registerDevice": "Gerät registrieren",
   "alwaysAllow": {
     "button": "Genehmigen und immer zulassen",
+    "buttonNamed": "Genehmigen und immer zulassen: {{title}}",
     "confirm": {
       "title": "Genehmigen und Vorautorisierung anfordern",
       "message": "Damit wird die gerade angezeigte Anfrage genehmigt. Außerdem wird eine zweite genehmigende Person gebeten, {{opKey}} für den Agenten dieser Organisation vorzuautorisieren – das gilt nur für zukünftige Ausführungen und autorisiert weder diese Anfrage noch andere bereits wartende Entscheidungen rückwirkend.",

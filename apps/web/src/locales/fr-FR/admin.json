@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Débloquer",
-        "blockOrgWide": "Bloquer dans toute l’organisation"
+        "blockOrgWide": "Bloquer dans toute l’organisation",
+        "unblockApp": "Débloquer : {{name}}",
+        "blockAppOrgWide": "Bloquer dans toute l’organisation : {{name}}"
       },
       "blockDialog": {
         "title": "Bloquer {{name}} ?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Impossible d’approuver l’appareil",
-        "deny": "Impossible de refuser l’appareil"
+        "deny": "Impossible de refuser l’appareil",
+        "noLongerQuarantined": "Cet appareil n’est plus en quarantaine ; rien n’a été modifié. Quelqu’un a peut-être déjà décidé."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificat mTLS expiré"
       },
       "empty": {
         "title": "Pas d’appareils en quarantaine",
@@ -315,6 +321,7 @@
       "unknownDevice": "Dispositif inconnu",
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
+      "blockNamedDevice": "Bloquer cet appareil : {{name}}",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
       "auditLink": "Voir les événements d’audit de cette personne",
       "auditSuffix": "pour les organisations sélectionnées dans l’en-tête. Un blocage effectué par un administrateur figure parmi les événements de cet administrateur.",
@@ -1058,6 +1065,26 @@
       }
     },
     "secondFactorNeeded": "Cela exige une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+    "signInAgain": "Se reconnecter",
+    "trustAct": {
+      "loading": "Chargement de l’action de confiance…",
+      "loadFailed": "Impossible de charger cette action de confiance",
+      "description": "Examinez les preuves concernant le partenaire avant de confirmer cette action.",
+      "summary": "Résumé du partenaire",
+      "identity": "Identité et facturation",
+      "asn": "ASN d’inscription",
+      "ipSource": "IP d’inscription classée par",
+      "code": "Code à six chiffres de votre application d’authentification",
+      "openQueue": "Ouvrir la file d’attente de confiance des partenaires",
+      "refused": "Refusé. Le code est peut-être erroné ou déjà utilisé, il y a peut-être eu trop d’essais, ou ce lien n’est plus valide. Attendez quelques minutes avant de saisir un nouveau code, ou décidez dans la file d’attente de confiance des partenaires.",
+      "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Consultez la file d’attente de confiance des partenaires avant de réessayer.",
+      "invalid": {
+        "expired": "Ce lien a expiré",
+        "used": "Ce lien a déjà été utilisé",
+        "operator_mismatch": "Ce lien a été émis pour un autre administrateur",
+        "bad_signature": "Ce lien n’est pas valide"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Domaines d’envoi des partenaires",
       "object": "domaines d’envoi",
@@ -1106,7 +1133,9 @@
       "errors": {
         "suspend": "Impossible de suspendre {{domain}}",
         "unsuspend": "Impossible de lever la suspension de {{domain}}",
-        "forceRelease": "Impossible de forcer la libération de {{domain}}"
+        "forceRelease": "Impossible de forcer la libération de {{domain}}",
+        "notFound": "Ce domaine n’est plus ici. Il a peut-être déjà été libéré.",
+        "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Vérifiez l’état de {{domain}} dans la liste avant de réessayer."
       },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",
@@ -1630,6 +1659,7 @@
       "searchUsers": "Rechercher des utilisateurs",
       "loadingUsers": "Chargement des utilisateurs...",
       "noUsersFound": "Aucun utilisateur trouvé",
+      "keepText": "Conserver le texte « {{text}} »",
       "allUsers": "Tous les utilisateurs",
       "usersFailed": "Impossible de charger les utilisateurs.",
       "usersDenied": "Vous n’avez pas accès à la liste des utilisateurs.",

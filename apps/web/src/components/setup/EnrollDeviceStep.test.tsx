@@ -19,6 +19,7 @@ vi.mock('../shared/Toast', () => ({
 
 import EnrollDeviceStep from './EnrollDeviceStep';
 import { fetchWithAuth } from '../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -233,5 +234,60 @@ describe('EnrollDeviceStep — CLI command server URL (#8120)', () => {
 
     const command = await screen.findByTestId('setup-cli-command');
     expect(command.textContent).toContain(window.location.origin);
+  });
+});
+
+/**
+ * #14905: the step said "24 hours" for everything, while a token lasts 30 days
+ * when nobody asks for less. Each date comes from the answer that made the thing.
+ */
+describe('EnrollDeviceStep: how long a token and a link work', () => {
+  const TOKEN_ENDS = '2031-03-04T10:00:00.000Z';
+  const LINK_ENDS = '2031-05-06T10:00:00.000Z';
+  /** One answer to each link request, in order. */
+  let links: unknown[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    links = [{ shortUrl: 'https://example.com/s/abc', expiresAt: LINK_ENDS }];
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/devices/onboarding-token') return makeJsonResponse({ token: 'wizard-token', expiresAt: TOKEN_ENDS });
+      if (url === '/enrollment-keys/add-device-parent') return makeJsonResponse({ id: 'key-abc', reused: true });
+      if (url.includes('/installer-link')) {
+        const link = links.shift();
+        return link ? makeJsonResponse(link) : makeJsonResponse({ error: 'No link today' }, false, 500);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+    render(<EnrollDeviceStep orgId="org-1" siteId="site-1" onFinish={vi.fn()} />);
+  });
+
+  it('names no lifetime before anything was made', () => {
+    expect(screen.queryByText(/24 hours/)).toBeNull();
+    expect(screen.queryByTestId('setup-token-expiry')).toBeNull();
+    expect(screen.queryByTestId('setup-link-expiry')).toBeNull();
+  });
+
+  it('shows the date of the token', async () => {
+    fireEvent.click(screen.getByText('CLI Commands'));
+    expect(await screen.findByTestId('setup-token-expiry')).toHaveTextContent(formatDateTime(TOKEN_ENDS));
+    expect(screen.queryByText(/24 hours/)).toBeNull();
+  });
+
+  it('shows the date of the link, and drops it when the next link fails', async () => {
+    fireEvent.click(screen.getByText('Generate Shareable Link'));
+    expect(await screen.findByTestId('setup-link-expiry')).toHaveTextContent(formatDateTime(LINK_ENDS));
+
+    fireEvent.click(screen.getByText('Generate Shareable Link'));
+    expect(await screen.findByText('No link today')).toBeInTheDocument();
+    expect(screen.queryByTestId('setup-link-expiry')).toBeNull();
+  });
+
+  it.each([undefined, null, '', 'soon'])('says nothing about the date when the answer has none (%j)', async (expiresAt) => {
+    links = [{ shortUrl: 'https://example.com/s/abc', expiresAt }];
+    fireEvent.click(screen.getByText('Generate Shareable Link'));
+    expect(await screen.findByDisplayValue('https://example.com/s/abc')).toBeInTheDocument();
+    expect(screen.queryByTestId('setup-link-expiry')).toBeNull();
   });
 });

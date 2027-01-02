@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Nenhum dispositivo registrado ainda",
       "description": "Registre seu primeiro dispositivo para começar a monitorar sua frota.",
-      "add": "Adicionar dispositivo"
+      "add": "Adicionar dispositivo",
+      "noneVisible": "Ainda não há dispositivos que você possa ver. Peça a um administrador que adicione um."
+    },
+    "noCards": {
+      "title": "Nada no painel para a sua função",
+      "description": "Os cartões exigem permissões que a sua função não tem. Você pode abrir estas páginas:"
     },
     "fleetStatus": {
       "title": "Status da frota",
@@ -799,6 +804,10 @@
       "description": "Telefones e tablets pareados com o aplicativo Breeze Mobile. Esses dispositivos podem aprovar solicitações MCP de alto risco em seu nome. Revogue os dispositivos que não usa mais.",
       "empty": "Nenhum dispositivo pareado",
       "emptyDescription": "Instale o aplicativo Breeze Mobile e entre para parear um dispositivo. As aprovações aparecerão no seu telefone.",
+      "appStore": "Instalar o Breeze RMM pela App Store",
+      "opensInNewTab": "(abre em uma nova guia)",
+      "android": "Android: ainda não publicado no Google Play.",
+      "ownServer": "Se o Breeze roda no seu próprio servidor, escolha “Custom server” no aplicativo e digite este endereço:",
       "loadFailed": "Não foi possível carregar seus dispositivos confiáveis",
       "thisDevice": "Este dispositivo",
       "unknownDevice": "Dispositivo desconhecido",
@@ -2159,6 +2168,8 @@
         },
         "ticketFallback": "chamado",
         "stopTimer": "Parar cronômetro",
+        "stoppedElsewhere": "Este cronômetro já foi parado, por isso o texto não foi salvo. Copie-o se precisar dele para a entrada de tempo.",
+        "stoppedUnanswered": "O cronômetro parou. Este texto talvez já esteja salvo: verifique primeiro a entrada de tempo e copie o texto se ele não estiver lá.",
         "longTimer": "Entrada de tempo salva. O cronômetro ficou ligado por {{duration}}. Se você parou de trabalhar antes, corrija o fim.",
         "openEntry": "Abrir a entrada",
         "descriptionPlaceholder": "Em que você trabalhou?",
@@ -2195,6 +2206,7 @@
           "entryUpdated": "Entrada atualizada",
           "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
           "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",
+          "timeLoggedIn": "Tempo registrado. Ele está em {{day}}, na semana de {{week}}.",
           "entryListed": "Entrada atualizada. A folha de ponto a mostra em {{day}}.",
           "approvalRemoved": "A aprovação foi removida, então ela precisa ser aprovada novamente.",
           "entryDeleted": "Entrada excluída"
@@ -3345,6 +3357,38 @@
     "cta": "Exigir MFA",
     "dismiss": "Dispensar o lembrete da política de MFA por hoje"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verificação pendente",
+      "restricted": "Conta restrita"
+    },
+    "unavailable": {
+      "remote_control": "O controle remoto está temporariamente indisponível.",
+      "device_execute": "A execução de scripts está temporariamente indisponível.",
+      "installer_distribute": "A distribuição de instaladores está temporariamente indisponível.",
+      "agent_enroll": "O registro de agentes está temporariamente indisponível.",
+      "custom_sending_domain": "O domínio de envio personalizado está temporariamente indisponível.",
+      "trust_page_publish": "A publicação da Central de Confiança está temporariamente indisponível."
+    },
+    "body": {
+      "pending": "O controle remoto e a execução de scripts são liberados quando o seu primeiro pagamento com cartão for liquidado (cerca de 24 horas) ou quando analisarmos a sua conta.",
+      "restricted": "Sua conta está em análise. Alguns recursos ficam indisponíveis até a análise terminar. Solicite uma análise ou agende uma chamada e entraremos em contato."
+    },
+    "checklist": {
+      "label": "Lista de verificação",
+      "ageOk": "24 horas desde o cadastro",
+      "emailVerified": "E-mail verificado",
+      "cardSettled": "Pagamento com cartão liquidado",
+      "complete": "concluído",
+      "pending": "pendente"
+    },
+    "requestReview": "Solicitar análise",
+    "requestingReview": "Solicitando…",
+    "reviewRequested": "Análise solicitada",
+    "requestFailed": "Não foi possível solicitar a análise",
+    "bookCall": "Agendar uma chamada",
+    "dismiss": "Dispensar o aviso de verificação"
+  },
   "inheritedField": {
     "inheritsFrom": "Herda de {{source}}",
     "noneConfigured": "Nenhum {{source}} configurado",
@@ -3438,6 +3482,27 @@
     "description": "Um erro de renderização impediu a exibição desta página. Tente novamente e, se continuar acontecendo, inclua a mensagem abaixo ao relatar o problema.",
     "retry": "Tentar novamente"
   },
+  "listReadErrors": {
+    "partners": "Falha ao carregar os parceiros",
+    "organizations": "Falha ao carregar as organizações",
+    "sites": "Falha ao carregar os locais",
+    "devices": "Falha ao carregar os dispositivos",
+    "devicesStatus": "Falha ao carregar os dispositivos (HTTP {{status}})",
+    "devicesMalformed": "A resposta com os dispositivos estava incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} em {{count}} dispositivo de {{org}}?",
+    "oneOrg_other": "{{action}} em {{count}} dispositivos de {{org}}?",
+    "severalOrgs_one": "{{action}} em {{count}} dispositivo de {{orgs}} organizações ({{names}})?",
+    "severalOrgs_other": "{{action}} em {{count}} dispositivos de {{orgs}} organizações ({{names}})?",
+    "selectedOrg": "a organização selecionada"
+  },
+  "extensionHost": {
+    "unavailable": "Esta extensão não está disponível no momento.",
+    "pageNotFound": "Página não encontrada",
+    "pageNotFoundHint": "Esta página da extensão não existe ou a extensão não está habilitada.",
+    "chooseOrganization": "Esta página da extensão se refere a uma única organização."
+  },
   "featureLock": {
     "lockedLabel": "Bloqueado",
     "upgrade": "Ver planos"
@@ -3458,6 +3523,7 @@
       "pageSelected_one": "A linha ({{formatted}}) desta página está selecionada.",
       "pageSelected_other": "Todas as {{formatted}} linhas desta página estão selecionadas.",
       "clear": "Limpar seleção",
+      "notShown": "Selecionados, não exibidos aqui: {{formatted}}",
       "announceSelected": "{{formatted}} selecionadas",
       "announceSelected_one": "{{formatted}} selecionada",
       "announceSelected_other": "{{formatted}} selecionadas",

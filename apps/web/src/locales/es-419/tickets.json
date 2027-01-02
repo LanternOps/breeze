@@ -87,7 +87,6 @@
     "refreshFailed": "No se pudo actualizar la lista.",
     "incomplete": "Algunos tickets cambiaron mientras se leía la lista. Es posible que esté incompleta.",
     "showMore": "Mostrar más",
-    "searchLabel": "Buscar en los tickets de este dispositivo",
     "statusFilter": {
       "any": "Todos los estados",
       "allOpen": "Todos los abiertos",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Responder a {{name}} · por Breeze Assist",
-      "email": "Responder a {{name}} · por correo electrónico"
+      "assist": "Responder a {{name}} · por Breeze Assist"
     },
     "pendingSend": "Enviando…",
     "failedSend": "No se envió: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Visibilidad del comentario",
     "recipient": {
       "none": "No hay correo del solicitante registrado. La respuesta se guarda en el ticket y no se envía ningún correo."
+    },
+    "replyMail": {
+      "notice": "{{name}} recibe un aviso por correo electrónico. No contiene el texto de su respuesta.",
+      "inPortal": "{{name}} puede leer la respuesta en el portal.",
+      "nothingSent": "No se envía nada: no hay ningún proveedor de correo configurado.",
+      "mailboxOnly": "No hay ningún proveedor de correo configurado: {{name}} recibe un aviso solo a través de un buzón de Microsoft 365 conectado. No contiene el texto de su respuesta.",
+      "wholeText": "{{name}} recibe el texto de la respuesta por correo electrónico.",
+      "someEmail": "{{name}} recibe un correo electrónico sobre la respuesta."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Ese correo electrónico entrante ya no está disponible.",
       "rowAlreadyResolved": "Ese correo electrónico entrante ya fue manejado. Actualizando la lista.",
       "noSender": "Este correo electrónico no tiene una dirección de remitente válida, por lo que no puede convertirse en un ticket. Descártelo o haga el seguimiento por otro medio."
+    },
+    "reason": {
+      "unknownSender": "El remitente no coincide con un cliente, un usuario del portal ni un contacto de exactamente una organización.",
+      "notVerified": "No se pudo verificar el remitente (SPF, DKIM, DMARC).",
+      "checkFailed": "La comprobación del remitente falló (DMARC). La dirección puede ser falsa.",
+      "otherDomain": "La comprobación del remitente era de un dominio distinto al de la dirección del remitente.",
+      "beforeCheck": "Llegó antes de que se comprobara la dirección del remitente, por lo que el remitente no está verificado.",
+      "tooOld": "No se procesó en un plazo de {{hours}} horas.",
+      "tooManyAttempts": "El procesamiento no terminó después de varios intentos.",
+      "mailboxChanged": "Su buzón se desconectó o se volvió a conectar antes de que se procesara este correo.",
+      "attachmentsLeft": "Sus archivos adjuntos siguen en el buzón.",
+      "notProcessed": "No se pudo procesar el correo."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "No hay tickets abiertos",
-      "description": "Los tickets resueltos y cerrados están en Cerrado. Los nuevos llegan desde el portal del cliente, desde reglas de alerta y desde técnicos.",
-      "viewClosed": "Ver tickets cerrados"
+      "description": "Los tickets resueltos y cerrados están en Cerrado. Los nuevos llegan por correo electrónico, desde el portal del cliente, desde reglas de alerta y desde técnicos.",
+      "viewClosed": "Ver tickets cerrados",
+      "setUpEmail": "Configurar la conversión de correos en tickets"
     },
     "bulk": {
       "fieldAria": "Campo que se va a cambiar",
@@ -637,6 +656,7 @@
     "unassignPerson": "Quitar la asignación a {{assignee}}",
     "source": "Fuente",
     "dueDate": "Fecha de vencimiento",
+    "dueDateRefused": "Ingresa una fecha completa con un año entre 2000 y 9999.",
     "waitingOn": "esperando",
     "resolution": "Resolución",
     "linkedAlerts": "Alertas vinculadas",

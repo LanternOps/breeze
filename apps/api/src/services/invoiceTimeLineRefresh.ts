@@ -189,6 +189,22 @@ export function invoiceTimeChanges(
   });
 }
 
+/** A difference as a person was shown it: the hours and the amounts on both sides. */
+export type ShownTimeChange = Pick<InvoiceTimeChange, 'lineId' | 'lineQuantity' | 'lineTotal' | 'entryQuantity' | 'entryTotal'>;
+
+/** Does this difference still have the hours and amounts that were shown? Only what the caller names is compared. */
+export const asShown = (change: InvoiceTimeChange, shown: Partial<ShownTimeChange>): boolean =>
+  (['lineQuantity', 'lineTotal', 'entryQuantity', 'entryTotal'] as const)
+    .every((field) => shown[field] === undefined || Number(shown[field]) === Number(change[field]));
+
+/**
+ * Are the differences exactly the ones that were shown? One that is gone counts
+ * too: the draft may bill other hours now than those the person chose to keep.
+ */
+export const sameTimeChanges = (changes: readonly InvoiceTimeChange[], shown: readonly ShownTimeChange[]): boolean =>
+  changes.length === shown.length
+  && changes.every((change) => shown.some((line) => line.lineId === change.lineId && asShown(change, line)));
+
 export interface TimeLineRefreshSummary { refreshed: number; unchanged: number; skipped: number; quantityDrifted: number }
 
 export function summarizeRefresh(outcomes: readonly TimeLineRefreshOutcome[]): TimeLineRefreshSummary {

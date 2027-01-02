@@ -1,0 +1,53 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { BackupProfileEditor } from './BackupProfileEditor';
+import { emptySelections } from './backupProfileDraft';
+
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+}));
+
+const open = () => {
+  const selections = emptySelections();
+  selections.file.enabled = true;
+  selections.file.paths = ['C:\\Data'];
+  selections.mssql.enabled = true;
+  selections.hyperv.enabled = true;
+  render(
+    <BackupProfileEditor
+      profile={null}
+      startWith={() => selections}
+      allOrganizations={false}
+      canManagePartnerWide
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+  );
+};
+
+describe('BackupProfileEditor: fields with their label (#14905)', () => {
+  it('names the backup type of SQL Server', async () => {
+    open();
+    const type = screen.getByRole('combobox', { name: 'Backup type' });
+    await userEvent.setup().selectOptions(type, 'log');
+    expect(type).toHaveValue('log');
+  });
+
+  it('names the choice of who the profile is for', () => {
+    open();
+    const group = screen.getByRole('radiogroup', { name: 'Availability' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(2);
+  });
+
+  it.each(['Paths', 'Exclusion patterns', 'Exclude databases', 'Exclude VMs'])(
+    'says which list a field to add to belongs to: %s',
+    (name) => {
+      open();
+      expect(within(screen.getByRole('group', { name })).getByRole('textbox')).toBeTruthy();
+    },
+  );
+});

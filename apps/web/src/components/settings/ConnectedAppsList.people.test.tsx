@@ -35,11 +35,11 @@ const usedBy = (id: string, list: unknown[], count = list.length) => app(id, { a
 async function show(...clients: unknown[]) {
   fetchMock.mockResolvedValueOnce(ok({ clients }));
   render(<ConnectedAppsList />);
-  await screen.findAllByRole('button', { name: 'Revoke' });
+  await screen.findAllByRole('button', { name: /^Revoke:/ });
 }
 const rowOf = (name: string) => within(screen.getByText(name).closest('tr')!);
 async function ask(name: string) {
-  fireEvent.click(rowOf(name).getByRole('button', { name: 'Revoke' }));
+  fireEvent.click(rowOf(name).getByRole('button', { name: `Revoke: ${name}` }));
   return within(await screen.findByRole('dialog'));
 }
 

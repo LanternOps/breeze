@@ -57,6 +57,47 @@ describe('UserInviteForm — role selection (#10074)', () => {
   });
 });
 
+describe('UserInviteForm — what the chosen role is for', () => {
+  const ROLES_WITH_TEXT = [
+    { id: 'role-tech-uuid', name: 'Partner Technician', scope: 'partner', description: 'Access to assigned organizations, can execute scripts' },
+    { id: 'role-viewer-uuid', name: 'Partner Viewer', scope: 'partner', description: 'Read-only access to assigned organizations' },
+    { id: 'role-own-uuid', name: 'Helpdesk', scope: 'partner', description: null },
+    { id: 'role-blank-uuid', name: 'Night shift', scope: 'partner', description: '  ' },
+  ];
+
+  it('says nothing before a role is chosen', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
+    expect(screen.getByTestId('invite-role-select')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('shows the description of the chosen role, tied to the field, and follows the choice', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    chooseRole('role-tech-uuid');
+    expect(screen.getByTestId('invite-role-description')).toHaveTextContent('Access to assigned organizations, can execute scripts');
+    expect(screen.getByTestId('invite-role-select')).toHaveAccessibleDescription('Access to assigned organizations, can execute scripts');
+    chooseRole('role-viewer-uuid');
+    expect(screen.getByTestId('invite-role-select')).toHaveAccessibleDescription('Read-only access to assigned organizations');
+  });
+
+  it('announces a change: the live region is there before its text', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    const region = screen.getByTestId('invite-role-description-live');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+    chooseRole('role-tech-uuid');
+    expect(region).toContainElement(screen.getByTestId('invite-role-description'));
+  });
+
+  it.each(['role-own-uuid', 'role-blank-uuid'])('leaves no empty line for a role without a description (%s)', (id) => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    chooseRole('role-tech-uuid');
+    chooseRole(id);
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
+    expect(screen.getByTestId('invite-role-select')).not.toHaveAttribute('aria-describedby');
+  });
+});
+
 describe('UserInviteForm — organization access', () => {
   it('submits the chosen specific organizations', async () => {
     const onSubmit = vi.fn();

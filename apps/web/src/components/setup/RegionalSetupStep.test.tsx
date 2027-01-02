@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -51,7 +51,7 @@ describe('RegionalSetupStep (#3204)', () => {
 
   async function renderLoaded(props: Partial<React.ComponentProps<typeof RegionalSetupStep>> = {}) {
     const onNext = vi.fn();
-    render(<RegionalSetupStep siteId="site-1" onNext={onNext} {...props} />);
+    render(<RegionalSetupStep orgId={null} siteId="site-1" onNext={onNext} {...props} />);
     await waitFor(() => expect(screen.getByTestId('setup-currency')).toBeInTheDocument());
     return { onNext };
   }
@@ -194,7 +194,7 @@ describe('RegionalSetupStep (#3204)', () => {
     const user = userEvent.setup();
     const onNext = vi.fn();
     const { unmount } = render(
-      <RegionalSetupStep siteId="site-1" onNext={onNext} onBack={vi.fn()} />,
+      <RegionalSetupStep orgId={null} siteId="site-1" onNext={onNext} onBack={vi.fn()} />,
     );
     await waitFor(() => expect(screen.getByTestId('setup-currency')).toBeInTheDocument());
 
@@ -237,5 +237,141 @@ describe('RegionalSetupStep (#3204)', () => {
 
     expect(screen.getByText(/couldn't load|could not load/i)).toBeInTheDocument();
     expect(screen.getByTestId('setup-currency')).toHaveValue('USD');
+  });
+});
+
+/**
+ * #14905: the first organization exists before this step, with the currency the
+ * company had then. An invoice takes the currency of its organization, never the
+ * company's, so without this write the first invoice is in the old one.
+ */
+describe('RegionalSetupStep: the currency of the first organization', () => {
+  const ORG = '/orgs/organizations/org-1';
+  const ORG_BILLING = '/orgs/org-1/billing-settings';
+  /** What the organization bills in, on the server. */
+  let orgCurrency: string;
+  /** What the next change of it is answered with, instead of being done. */
+  let refusal: (() => Response) | null;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    i18nMocks.applyLocale.mockResolvedValue({ locale: 'en', usedFallback: false });
+    orgCurrency = 'USD';
+    refusal = null;
+    authMocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === ORG) return jsonRes({ id: 'org-1', currencyCode: orgCurrency });
+      if (url === ORG_BILLING) {
+        const refused = refusal;
+        refusal = null;
+        if (refused) return refused();
+        const sent = JSON.parse(init!.body as string);
+        if (sent.expectedCurrentCurrencyCode !== orgCurrency) return jsonRes({ error: 'stale', code: 'ORG_CURRENCY_CHANGED' }, false, 409);
+        orgCurrency = sent.currencyCode;
+        return jsonRes({ data: {} });
+      }
+      return jsonRes(PARTNER);
+    });
+  });
+
+  async function save(onNext = vi.fn()) {
+    render(<RegionalSetupStep orgId="org-1" siteId="site-1" onNext={onNext} />);
+    await waitFor(() => expect(screen.getByTestId('setup-currency')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    return onNext;
+  }
+  const changes = () => authMocks.fetchWithAuth.mock.calls.filter(([url]) => url === ORG_BILLING);
+
+  it('changes it to the chosen one, names the one it replaces, and only then goes on', async () => {
+    const onNext = await save();
+    await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(orgCurrency).toBe('EUR');
+    expect(patchBody(ORG_BILLING)).toEqual({
+      currencyCode: 'EUR',
+      expectedCurrentCurrencyCode: 'USD',
+      confirmSnapshotRetention: true,
+    });
+  });
+
+  it('asks for no organization of the header: the path names the one that is set up', async () => {
+    await save();
+    await waitFor(() => expect(changes()).toHaveLength(1));
+    for (const [url, init] of authMocks.fetchWithAuth.mock.calls) {
+      if (url === ORG || url === ORG_BILLING) expect(init?.skipOrgIdInjection).toBe(true);
+    }
+  });
+
+  it('sends no change when the organization has that currency already', async () => {
+    orgCurrency = 'EUR';
+    const onNext = await save();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(changes()).toEqual([]);
+  });
+
+  it.each([
+    ['is refused', () => jsonRes({ error: 'Permission denied' }, false, 403), /permission denied/i],
+    ['gets no answer', () => { throw new TypeError('Failed to fetch'); }, /unexpected error/i],
+  ] as [string, () => Response, RegExp][])('when it %s, says what was saved, stays, and Save tries again', async (_name, answer, reason) => {
+    refusal = answer;
+    const onNext = await save();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/time zone and the currency of your company are saved/i);
+    expect(alert).toHaveTextContent(/currency of the organization is not/i);
+    expect(alert).toHaveTextContent(reason);
+    expect(patchBody('/partner/billing-settings')).toMatchObject({ currencyCode: 'EUR' });
+    expect(onNext).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(orgCurrency).toBe('EUR');
+  });
+
+  it('reads the currency anew for each Save: a change by somebody else does not block the step', async () => {
+    refusal = () => { orgCurrency = 'GBP'; return jsonRes({ error: 'stale', code: 'ORG_CURRENCY_CHANGED' }, false, 409); };
+    const onNext = await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/organization is not/i);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(JSON.parse(changes()[1]![1].body)).toMatchObject({ expectedCurrentCurrencyCode: 'GBP', currencyCode: 'EUR' });
+  });
+
+  it('does not guess the old currency when the organization cannot be read', async () => {
+    const route = authMocks.fetchWithAuth.getMockImplementation()!;
+    authMocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === ORG ? jsonRes({ error: 'Organization not found' }, false, 404) : route(url, init));
+    const onNext = await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/organization not found/i);
+    expect(changes()).toEqual([]);
+    expect(onNext).not.toHaveBeenCalled();
+  });
+
+  it.each([[false, 'EUR'], [true, 'GBP']])(
+    'when the company could not be read, USD on the screen is a guess: the organization changes only when the person chose (chosen: %s)',
+    async (chosen, expected) => {
+      orgCurrency = 'EUR';
+      const route = authMocks.fetchWithAuth.getMockImplementation()!;
+      authMocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === '/orgs/partners/me' && !init?.method ? jsonRes({}, false, 500) : route(url, init));
+      const onNext = vi.fn();
+      render(<RegionalSetupStep orgId="org-1" siteId="site-1" onNext={onNext} />);
+      const select = await screen.findByTestId('setup-currency');
+      if (chosen) fireEvent.change(select, { target: { value: 'GBP' } });
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+      await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+      expect(orgCurrency).toBe(expected);
+    },
+  );
+
+  it('two presses of Save in a row save once', async () => {
+    const onNext = vi.fn();
+    render(<RegionalSetupStep orgId="org-1" siteId="site-1" onNext={onNext} />);
+    const form = (await screen.findByRole('button', { name: /save/i })).closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await screen.findByText('Regional settings saved');
+    fireEvent.submit(form);
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(changes()).toHaveLength(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
   });
 });

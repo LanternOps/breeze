@@ -27,6 +27,7 @@ import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
+import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
 import { ActionError, runAction, handleActionError, mayHaveHappened } from "../../lib/runAction";
 import { HttpError } from "../../lib/httpError";
@@ -35,6 +36,7 @@ import { RowOrganization } from "../security/RowOrganization";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { useMappingMove, type MappedThing } from "./useMappingMove";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 
 type Integration = {
@@ -574,6 +576,7 @@ export default function HuntressIntegration() {
       syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });
       setIntegration(null);
+      setHuntressOrgs([]);
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -754,6 +757,7 @@ export default function HuntressIntegration() {
     }
   };
 
+  const mappingDrafts = useMappingDrafts(huntressOrgs, asThing, orgOptions);
   const mappingMove = useMappingMove({
     current: (id) => {
       const row = huntressOrgs.find((org) => org.huntressOrgId === id);
@@ -762,11 +766,17 @@ export default function HuntressIntegration() {
     orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
     isSaving: (id) => !!mappingSaving[id],
     read: async () => (await fetchHuntressOrgs())?.map(asThing) ?? null,
-    send: handleMap,
+    send: async (id, orgId) => {
+      const done = await handleMap(id, orgId);
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
     moveText: (names) => t("mappingMove.huntressMove", { ...names }),
     unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
     testId: "huntress-org",
   });
+  const mappingRef = useRef<HTMLDivElement>(null);
+  useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
 
   const header = (
     <IntegrationPanelHeader
@@ -1240,7 +1250,7 @@ export default function HuntressIntegration() {
       )}
 
       {isPartnerAdmin && integration && (
-        <div className="rounded-xl border bg-card p-6 shadow-xs">
+        <div ref={mappingRef} className="rounded-xl border bg-card p-6 shadow-xs">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold">
@@ -1357,6 +1367,7 @@ export default function HuntressIntegration() {
                 {mappingList.pageRows.map((row) => (
                   <tr
                     key={row.huntressOrgId}
+                    data-focus-row={row.huntressOrgId}
                     className="border-b last:border-0"
                   >
                     <td className="py-3 pr-4">
@@ -1375,32 +1386,21 @@ export default function HuntressIntegration() {
                       {row.incidentsCount}
                     </td>
                     <td className="py-3 pr-4">
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={row.mappedOrgId ?? ""}
-                          onChange={(event) =>
-                            mappingMove.ask(asThing(row), event.target.value || null)
-                          }
-                          aria-label={t("mappingMove.field", { name: asThing(row).name })}
-                          disabled={!mayChange || mappingMove.busy(row.huntressOrgId)}
-                          className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                        >
-                          <option value="">
-                            {t("huntressIntegration.selectOrganization")}
-                          </option>
-                          {row.mappedOrgId && !orgOptions.some((org) => org.id === row.mappedOrgId) && (
-                            <option value={row.mappedOrgId}>{row.mappedOrgName ?? row.mappedOrgId}</option>
-                          )}
-                          {orgOptions.map((org) => (
-                            <option key={org.id} value={org.id}>
-                              {org.name}
-                            </option>
-                          ))}
-                        </select>
+                      <MappingOrgField
+                        thing={asThing(row)}
+                        organizations={orgOptions}
+                        placeholder={t("huntressIntegration.selectOrganization")}
+                        drafts={mappingDrafts}
+                        mayChange={mayChange}
+                        busy={mappingMove.busy(row.huntressOrgId)}
+                        onSave={(orgId) => mappingMove.ask(asThing(row), orgId)}
+                        testId={`huntress-org-map-${row.huntressOrgId}`}
+                      >
                         {row.mappedOrgId && (
                           <button
                             type="button"
                             onClick={() => mappingMove.ask(asThing(row), null)}
+                            aria-label={t("mappingDraft.unmapFor", { name: asThing(row).name })}
                             disabled={!mayChange || mappingMove.busy(row.huntressOrgId)}
                             className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
                           >
@@ -1408,7 +1408,7 @@ export default function HuntressIntegration() {
                             {t("huntressIntegration.unmap")}
                           </button>
                         )}
-                      </div>
+                      </MappingOrgField>
                     </td>
                     <td className="py-3">
                       {mappingMove.busy(row.huntressOrgId) ? (
@@ -1514,6 +1514,7 @@ function SecretInput(props: {
   onToggle: () => void;
   placeholder: string;
 }) {
+  const { t } = useTranslation("integrations");
   const inputId = useId();
   return (
     <div>
@@ -1537,7 +1538,9 @@ function SecretInput(props: {
         <button
           type="button"
           aria-label={
-            props.visible ? `Hide ${props.label}` : `Show ${props.label}`
+            props.visible
+              ? t("huntressIntegration.hideSecret", { label: props.label })
+              : t("huntressIntegration.showSecret", { label: props.label })
           }
           onClick={props.onToggle}
           className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"

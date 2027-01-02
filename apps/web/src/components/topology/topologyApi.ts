@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { z } from 'zod';
 import { graphNodeSchema, graphRelationshipSchema, graphResponseSchema, relationshipDetailResponseSchema, relationshipEvidenceResponseSchema, topologyViewSchema } from '@breeze/shared/validators/topology';
 import { topologyInterfaceHistoryResponseSchema, topologyLinkHealthResponseSchema } from '@breeze/shared/validators/topologyTelemetry';
@@ -41,9 +42,9 @@ export async function topologyRead<T>(path: string, schema: z.ZodType<T>, signal
   });
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null) as { error?: unknown; code?: unknown } | null;
-    const message = response.status === 403 ? 'Access to this topology is denied'
-      : typeof errorBody?.code === 'string' && errorBody.code === 'target_not_configured' ? 'Target not configured'
-      : typeof errorBody?.error === 'string' ? errorBody.error : 'Unable to load topology';
+    const message = response.status === 403 ? i18n.t('topology:accessDenied')
+      : typeof errorBody?.code === 'string' && errorBody.code === 'target_not_configured' ? i18n.t('topology:targetNotConfigured')
+      : typeof errorBody?.error === 'string' ? errorBody.error : i18n.t('topology:loadFailed');
     throw new TopologyReadError(message, response.status, typeof errorBody?.code === 'string' ? errorBody.code : undefined);
   }
   return schema.parse(await response.json());

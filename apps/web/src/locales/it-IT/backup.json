@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Processo di backup",
     "search": "Cerca per dispositivo o configurazione",
-    "notHere": "L’elenco dei processi di backup non può essere filtrato in base a questo"
+    "notHere": "L’elenco dei processi di backup non può essere filtrato in base a questo",
+    "unknownDevice": "Dispositivo sconosciuto"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Dispositivi in ritardo",
     "attentionShown": "Sono mostrati {{shown}} avvisi su {{total}}.",
     "attentionShownAtLeast": "Sono mostrati {{shown}} avvisi su almeno {{total}}.",
-    "attentionSeeStatuses": "Mostra tutti i backup con lo stato {{unsuccessful}} o {{withErrors}}",
+    "attentionSeeAll": "Mostra tutti gli avvisi",
+    "attentionUnread": "Breeze non ha potuto leggere l'elenco di tutti gli avvisi.",
     "runOverdueUnread": "Breeze non ha potuto leggere quali dispositivi sono in ritardo. Nessun backup è stato avviato.",
     "overdueUnknown": "Breeze non ha potuto verificare quali dispositivi sono in ritardo. Questo non significa che non ce ne siano.",
     "attentionUnknown": "Breeze non ha potuto cercare problemi di backup. Questo non significa che non ce ne siano.",
@@ -474,7 +476,7 @@
     "jobHistory": "Cronologia processi",
     "jobsLoadFailed": "Impossibile leggere la cronologia dei processi.",
     "jobsLimit": "Questi sono i {{count}} processi più recenti; quelli precedenti non sono mostrati.",
-    "searchAllJobs": "Cerca {{device}} in tutti i processi di backup",
+    "allDeviceJobs": "Tutti i processi di backup di {{device}}",
     "type": "Tipo",
     "status": "Stato",
     "started": "Avviato",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Database",
     "typeApplication": "Applicazione",
     "rootFolder": "Radice",
+    "subfoldersOf": "Sottocartelle di {{name}}",
     "selectFile": "Seleziona {{name}}",
     "pickFolder": "Seleziona una cartella nell'albero per vederne i file.",
     "noFiles": "Nessun file in questo snapshot. Il backup potrebbe essere ancora in elaborazione."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Sposta gruppo giu",
     "removeGroup": "Rimuovi gruppo",
     "groupName": "Nome gruppo",
+    "unnamedGroup": "Gruppo di ripristino {{number}}",
     "coreServices": "Servizi core",
     "estimatedDuration": "Durata stimata",
     "dependency": "Dipendenza",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). Mostra nell'elenco",
     "atLeast": "almeno {{value}}",
     "countsAreLowerLimits": "Non è stato possibile contare tutti i backup. Ogni numero qui è un limite minimo.",
+    "filtersLabel": "Filtri dell'elenco sullo stato dei backup",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} endpoint su {{total}} hanno un backup recente",
     "definition": "«Recente» indica un backup riuscito nelle ultime 48 ore. Lo stato di un dispositivo riflette la sua ultima esecuzione: può avere un backup recente e mostrare comunque Critico se quell’esecuzione è fallita.",

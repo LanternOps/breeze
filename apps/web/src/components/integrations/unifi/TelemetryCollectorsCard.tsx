@@ -188,7 +188,7 @@ export default function TelemetryCollectorsCard({
                 <label className="text-sm">
                   <span className="text-muted-foreground">
                     {t("unifiIntegration.localAPIKey")}
-                    {collector ? " (leave blank to keep)" : ""}
+                    {collector ? ` ${t("unifiIntegration.leaveBlankToKeepKey")}` : ""}
                   </span>
                   <input
                     type="password"

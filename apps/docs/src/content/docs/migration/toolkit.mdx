@@ -344,7 +344,7 @@ set -euo pipefail
 ORG_ID="$1"; EXPECTED="$2"
 
 curl -sf -H "Authorization: Bearer $BREEZE_TOKEN" \
-  "$BREEZE_URL/devices?orgId=$ORG_ID&limit=100" \
+  "$BREEZE_URL/devices?orgId=$ORG_ID&limit=1000" \
   | jq -r '[.data[]?,.devices[]?][] | .hostname' \
   | tr '[:upper:]' '[:lower:]' | sort -u > /tmp/breeze-devices.txt
 
@@ -462,6 +462,6 @@ These are real friction points in the current release. Each is tracked; if one b
 
 | Gap | Workaround |
 |---|---|
-| No bulk import for **devices** (orgs and sites now have one — Recipe 1) | Devices arrive by enrolling agents: Recipes 2–3 |
+| No bulk import for **devices** (organizations and sites have one — Recipe 1) | Devices arrive by enrolling agents: Recipes 2–3 |
 | Bulk org import lives on the main API only (JWT + MFA), not the Partner API | One interactive run, or the web UI; unattended provisioning goes through Recipe 2's per-record Partner API creates |
 | `POST /devices/provision` is single-device only | Loop it |

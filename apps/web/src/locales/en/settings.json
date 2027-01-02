@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Run",
@@ -1602,6 +1603,7 @@
     "recordsFqdn": "Full name",
     "recordsValue": "Value",
     "recordsPriority": "Priority",
+    "recordsCopyOne": "Copy: {{type}} {{name}}",
     "recordsCopied": "Copied to the clipboard",
     "recordsCopyFailed": "Could not copy. Select the value and copy it by hand.",
     "checkNow": "Check now",
@@ -1963,7 +1965,12 @@
     "localPart": "Inbound address local part",
     "domainNotConfigured": "The platform inbound domain isn't configured yet. Contact your administrator.",
     "domainNotConfiguredSelfHosted": "No platform inbound domain is configured, so an inbound address can't be generated. Set <var>TICKETS_INBOUND_DOMAIN</var> on your Breeze server and restart the API — see <docs>Inbound email-to-ticket setup</docs>. Alternatively, connect a Microsoft 365 shared mailbox — that path needs no inbound domain.",
-    "addressViaMailbox": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below — that path needs no inbound domain.",
+    "addressViaMailbox": {
+      "any": "No native inbound address is configured, but email is still arriving through your connected mailbox below. That path needs no inbound domain.",
+      "m365": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below. That path needs no inbound domain.",
+      "gmail": "No native inbound address is configured, but email is still arriving through your connected Google Workspace mailbox below. That path needs no inbound domain.",
+      "both": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 and Google Workspace mailboxes below. That path needs no inbound domain."
+    },
     "triageOrganization": "Default triage organization",
     "unknownSenders": "Unknown senders",
     "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, a contact of exactly one organization, or a reply to an existing ticket.",
@@ -2007,7 +2014,16 @@
     },
     "changeAddressTitle": "Change the inbound address?",
     "changeAddress": "Change address",
-    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}."
+    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}.",
+    "off": {
+      "address": "Email-to-ticket is off. Mail to this address does not become a ticket, and turning it on later does not bring it back.",
+      "mailboxes": "Email-to-ticket is off. Mail from your connected mailboxes does not become a ticket, and turning it on later does not bring it back.",
+      "m365": "Email-to-ticket is off. New mail in this mailbox is marked as read but does not become a ticket, and turning it on later does not change that.",
+      "gmail": "Email-to-ticket is off. New mail in this mailbox does not become a ticket, and turning it on later does not change that.",
+      "turnOn": "Turn on email-to-ticket",
+      "turnedOn": "Email-to-ticket is on",
+      "askSomebody": "Ask somebody who may change these settings to turn it on."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consent not completed",
@@ -5978,6 +5994,8 @@
     "ssoVerified": "Identity verified. Register this device within 5 minutes."
   },
   "cannedResponsesCard": {
+    "newTitle": "New canned response",
+    "editTitle": "Edit canned response",
     "cannedResponses": "Canned responses",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Reusable reply templates with merge variables. Shared across all of your technicians.",
     "new": "New",
@@ -6057,8 +6075,10 @@
     "couldNotLoadThisBundleSComponentsReopenTheItemToRetrySav": "Could not load this bundle’s components. Reopen the item to retry — saving now is disabled to avoid wiping the bundle.",
     "noComponentsYetAddTheItemsThisBundleIncludes": "No components yet. Add the items this bundle includes.",
     "selectItem": "Select item…",
-    "quantity": "Quantity",
-    "removeComponent": "Remove component",
+    "componentNumber": "Component {{number}}",
+    "quantityOf": "Quantity: {{item}}",
+    "removeComponentNamed": "Remove component: {{item}}",
+    "showThisLineOnTheInvoiceOf": "Show this line on the invoice: {{item}}",
     "showThisLineOnTheInvoice": "Show this line on the invoice",
     "perOrganizationPricing": "Per-organization pricing",
     "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Override the base unit price for one organization. Every other organization is billed the catalog price.",
@@ -6102,10 +6122,13 @@
     "priceBook": "Price book",
     "addCurrencyPrice": "Add a price in another currency…",
     "removePrice": "Remove {{currency}} price",
+    "unitPriceIn": "Unit price: {{currency}}",
+    "productImageUrl": "Address of the product image",
     "priceCurrency": "Price currency",
     "costCurrency": "Cost currency",
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "overrideCurrency": "Override currency",
+    "overrideOrganization": "Organization for the override price",
     "noPricesYet": "No prices yet. Add at least one currency.",
     "loadingPartnerCurrency": "Loading partner currency…",
     "partnerCurrencyUnavailable": "Could not load your partner currency.",
@@ -6449,6 +6472,7 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
+    "tourReset": "Tour reset. It will appear on your next page load.",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
@@ -6768,6 +6792,8 @@
     "yourClientId": "your-client-id",
     "clientSecret": "Client Secret",
     "yourClientSecret": "your-client-secret",
+    "showClientSecret": "Show client secret",
+    "hideClientSecret": "Hide client secret",
     "leaveBlankToKeepExisting": "(leave blank to keep existing)",
     "scopes": "Scopes",
     "openidProfileEmail": "openid profile email",
@@ -6939,6 +6965,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
+    "marginSummary": "Margin {{margin}} · Markup {{markup}} · Profit {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX settings failed to load.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX settings saved",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX connection test succeeded",
@@ -7138,6 +7165,7 @@
     "languageLoadFailed": "Preference saved, but the language failed to load — showing English. Check your connection and try again."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "Enter a whole number of minutes from 1 to 1440, or leave it empty.",
     "defaultTimeEntryMinutes": "Default time entry (minutes)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA minutes and hourly rate must be numbers.",
     "categoryUpdated": "Category updated",
@@ -7254,6 +7282,7 @@
     "routing": "Routing"
   },
   "ticketFormsCard": {
+    "editTitle": "Edit intake form",
     "heading": "Intake forms",
     "subheading": "Custom fields collected when a ticket is created. Share one form across all organizations or scope it to a single org.",
     "newForm": "New form",
@@ -7637,6 +7666,7 @@
       "decreaseBlocked": "This commitment does not allow quantity decreases.",
       "cancelBlocked": "This commitment does not allow early cancellation.",
       "confirmCancel": "Stage cancellation for {{product}}?",
+      "confirmDetail": "Subscription {{subscription}}, quantity: {{quantity}}",
       "feeWarning": "Pax8 reports that an early-cancellation fee applies.",
       "confirm": "Stage cancellation",
       "keep": "Keep subscription"
@@ -8421,6 +8451,7 @@
       "importFromRmm": "Import from another RMM",
       "addFirst": "Add your first custom field",
       "addChoice": "Add Choice",
+      "removeChoice": "Remove choice {{number}}",
       "createField": "Create Field",
       "saveChanges": "Save Changes",
       "deleteField": "Delete Field"
@@ -8491,6 +8522,8 @@
       "dropdownChoices": "Dropdown Choices",
       "choiceLabel": "Label",
       "choiceValue": "Value",
+      "choiceLabelNumbered": "Label of choice {{number}}",
+      "choiceValueNumbered": "Value of choice {{number}}",
       "minValue": "Minimum Value (optional)",
       "maxValue": "Maximum Value (optional)",
       "maxLength": "Max Length (optional)",
@@ -8532,6 +8565,7 @@
     "object": "known guests",
     "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
+    "removeGuest": "Remove: {{label}}",
     "removeConfirm": {
       "title": "Remove known guest?",
       "message": "Remove {{label}} ({{mac}})? Devices with this MAC address will no longer be approved automatically across your managed organizations."
@@ -9996,7 +10030,6 @@
       "addin_user": "AI for Office add-in"
     },
     "selectAll": "Select all requests",
-    "selectOne": "Select the request from {{email}}",
     "selectedElsewhere": "Selected on other pages: {{count}}",
     "failedElsewhere": "Not decided, on other pages: {{people}}",
     "accountExists": "Already has an account — Deny to dismiss",
@@ -10004,9 +10037,7 @@
     "domainUnverifiedReason": "Approve is unavailable: invite this person directly if they should have access.",
     "actions": {
       "approve": "Approve",
-      "deny": "Deny",
-      "approveSelected": "Approve selected ({{count}})",
-      "denySelected": "Deny selected ({{count}})"
+      "deny": "Deny"
     },
     "results": {
       "accountExists": "Already has an account",
@@ -10250,5 +10281,9 @@
     "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
     "saved": "Preferred remote tool saved.",
     "saveFailed": "Failed to save your preferred remote tool"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Delete key date?"
   }
 }

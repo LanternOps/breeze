@@ -10,24 +10,33 @@ An [agent run](/features/ai-agents/#runs) is a single pass: it fires on a trigge
 An AI task is not a separate actor. It is **handled by** an [agent](/features/ai-agents/), and when [Wisp](/features/wisp/#specialists) hands a job to a specialist, the result shows up as a run or an AI task that says who it was done for.
 
 <Aside type="caution" title="Off by default, and a thin first slice">
-  AI tasks ship **disabled**, behind two flags of their own *and* the main
-  `BREEZE_AI_AGENTS_ENABLED` kill switch. Exactly one recipe, **service
-  recovery**, is shipped in this release. Nothing appears in the UI and no task
-  can be created until an operator turns it on. See
-  [Environment Variables](/deploy/environment/#ai).
+  AI tasks ship **disabled**, behind flags of their own *and* the main
+  `BREEZE_AI_AGENTS_ENABLED` kill switch. **AI Tasks** and the start buttons
+  appear when both `AI_OPERATOR_TASKS_ENABLED` and
+  `AI_OPERATOR_RECIPE_SERVICE_RECOVERY_ENABLED` are on. The kill switch does not
+  hide them, but no agent run starts while it is off. The two recipes for
+  people, **Offboard a person** and **Onboard a person**, are previews and each
+  has one more flag. See
+  [Environment Variables](/deploy/environment/#ai-operator-preview-off-by-default).
 </Aside>
 
 ## Recipes and the Library
 
-A **recipe** is a task template. The **Library** is where recipes live. Each recipe is an ordered list of steps and states which of them change anything. Starting an AI task means choosing a recipe and filling in what it needs.
+A **recipe** is a task template. The **Library** is where recipes live: open **AI → AI Tasks** and select the **Library** tab, with one organization selected. Each card says whether the organization is **Ready** for the recipe, **Setup required** or **Not available**, and which steps will be done by hand. Starting an AI task means choosing a recipe and filling in what it needs.
+
+| Recipe | What it does | Where you start it |
+|---|---|---|
+| **Restore a stopped service** | Investigates a stopped Windows service, restarts it with approval, and verifies that it stays up. | A device or an alert |
+| **Offboard a person** | Routes a leaver's mail and removes their access in Microsoft 365 and Google Workspace, with one approval. | The **Library**, a ticket, or a person in the organization's contacts |
+| **Onboard a person** | Creates a person's Microsoft 365 account with one approval, then assigns licences and groups with a second. Google Workspace accounts are created by hand. | The **Library**, a ticket, or the organization's contacts |
 
 ## Starting an AI task
 
-With the feature on, a **Start an AI task** button appears on the device page and on alert detail. Choose it, name the service that needs recovering, confirm, and Breeze opens the task's own page and starts work. Starting one needs **`ai_agents:write`** and a multi-factor confirmation, the same bar as moving an agent to Act mode.
+With the feature on, a **Start an AI task** button appears on the device page and on the page of an active or acknowledged device alert. Choose it, enter the **Service name** that needs recovering, and select **Start**. Breeze opens the task's own page and starts work. The organization needs an enabled **Alert triage** agent. Starting a task needs **`ai_agents:write`** and a session signed in with multi-factor authentication, the same bar as moving an agent to Act mode. The two recipes for people also need **`organizations:write`**; without it their cards in the **Library** have no start button. A person who is limited to certain sites cannot start them.
 
 ## Finding a task
 
-**AI Tasks** lists the tasks you can see, newest first. Above the list you can:
+**AI → AI Tasks** lists the tasks you can see, newest first, on its **Tasks** tab. Above the list you can:
 
 - **search** the objective and the name of the target (a device or a person). Upper and lower case are the same.
 - choose a **state**.
@@ -38,15 +47,15 @@ The choices are kept in the address of the page, so a reload and a copied link s
 
 ## What the task page shows
 
-The task page is the record of the whole hand-off: the task's current state and phase, what it is waiting for if it is waiting, each operation it has performed, its final outcome, **Handled by** (the agent doing the work), and links to the underlying agent runs so you can read the detail of any single step. The device page also carries an **AI Tasks** feed so you can see task activity in the device's own timeline.
+The task page is the record of the whole hand-off: the task's current state and phase, what it is waiting for if it is waiting, each operation it has performed, its final outcome, **Handled by** (the agent doing the work), and links to the underlying agent runs so you can read the detail of any single step. The device page also has an **AI Tasks** tab that lists the tasks for that device.
 
 Reading tasks needs **`ai_agents:read`**. A task belonging to an organization or site you cannot see is reported as not found rather than as forbidden, so the route never confirms that someone else's task exists.
 
 ## The service-recovery recipe
 
-The one shipped recipe walks five ordered steps: **investigate, execute, observe, verify, document**. Only the `execute` step changes anything, and it is **always supervised**: the AI task raises a service-restart request into your existing [Approvals](/features/ai-agents/#approving-what-an-agent-proposes) page and waits there. There is no path in this recipe where an AI task restarts a service without a human approving it.
+**Restore a stopped service** walks five ordered steps: **investigate, execute, observe, verify, document**. Only the `execute` step changes anything, and it is **always supervised**: the AI task raises a service-restart request into your existing [Action approvals](/features/ai-agents/#approving-what-an-agent-proposes) page and waits there. If the request is denied or expires, the task is handed off and does not ask again. There is no path in this recipe where an AI task restarts a service without a human approving it.
 
-A service you have listed as a protected resource is refused **at start time**, before any request reaches Approvals, so a domain controller's critical services can never become a pending approval someone might wave through.
+A restart of a service you have listed as a protected resource is refused when the task proposes it, before any request reaches **Action approvals**, so a domain controller's critical services can never become a pending approval someone might wave through.
 
 ## What runs in the background
 

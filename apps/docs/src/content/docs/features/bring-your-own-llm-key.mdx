@@ -21,7 +21,7 @@ Knowledge indexing also uses your configured AI provider, so it's billed the sam
 
 ### Requirements
 
-You must be a partner admin with access to all organizations and the billing management permission. You must also complete MFA when you connect, replace, or disconnect a key.
+You must be a partner admin with access to all organizations and the billing management permission. You must also be signed in with MFA: every change on this page is refused in a session that did not pass it.
 
 ### Connect a key
 
@@ -31,7 +31,7 @@ You must be a partner admin with access to all organizations and the billing man
 
 2. Choose **Anthropic API key**, give the connection a name, and paste the key into the write-only field.
 
-3. Click **Save** and complete MFA. Breeze verifies the key with Anthropic before storing it.
+3. Click **Save**. Breeze verifies the key with Anthropic before storing it.
 
 </Steps>
 
@@ -39,7 +39,7 @@ Your first Anthropic connection takes over every AI feature that was using the B
 
 The page shows that your key is active and displays only its last four characters. Breeze never returns the full key after you save it.
 
-To rotate a key, open the connection's drawer, paste the replacement and save; Breeze verifies it before replacing the stored key, so a failed verification leaves the working key in place. **Disconnect** (with MFA) moves the features that used this connection back to the same models on the Breeze platform key and revokes the stored key. Breeze never switches back on its own.
+To rotate a key, click **Edit** on the connection's row, paste the new key under **Replace API key** and click **Save**; Breeze verifies it before replacing the stored key, so a failed verification leaves the working key in place. **Disconnect**, in the same drawer, asks you to confirm, then moves the features that used this connection back to the same models on the Breeze platform key and revokes the stored key. Breeze never switches back on its own.
 
 ### Usage, budgets, and failures
 
@@ -48,7 +48,7 @@ Organization AI budgets and rate limits still apply. With BYOK enabled, those co
 While the partner key is active, the AI usage page shows the note **"Billed to your key — AI usage goes to your own Anthropic account, not Breeze AI credits."**
 
 <Aside type="caution">
-  If the key is invalid, revoked, or rejected by Anthropic, AI is unavailable and Breeze shows an error banner. Breeze never silently falls back to the platform key, because doing so could consume Breeze AI credits without your intent. Replace the key or disconnect it explicitly to restore service.
+  If the key is invalid, revoked, or rejected by Anthropic, AI is unavailable and the connection shows the status **Error**; its drawer says "This connection's key stopped working". Breeze never silently falls back to the platform key, because doing so could consume Breeze AI credits without your intent. The one exception is your own choice: a feature with **Allow failover between Breeze credits and your own API key** switched on may use a backup model paid from the other source. Replace the key or disconnect it explicitly to restore service.
 </Aside>
 
 ### Route your key through a platform-vetted endpoint
@@ -61,25 +61,23 @@ Breeze maintains this list itself. **You choose from the list — you never ente
 
 1. Open the connection's drawer in the **Connections** card and choose an **Endpoint**: Anthropic (direct) or one of the vetted endpoints. Breeze checks that the endpoint serves the model your **chat** feature uses before switching. Switching keeps the same connection and its feature assignments.
 
-2. Selecting Anthropic (direct) applies immediately — it always requires zero confirmation, since it is the safe fallback.
+2. If the endpoint has a data-handling note, the drawer shows it under your choice and requires you to check **"I understand that \<endpoint name\> handles my requests under the data note above."** before you can save. The note describes what that specific endpoint does with your traffic and content — read it before agreeing, since it varies per endpoint and Breeze cannot vouch for a third party's own data handling beyond the technical checks it ran. Anthropic (direct) has no note to accept.
 
-3. Selecting a third-party endpoint opens a confirmation dialog. If the endpoint has a data-handling note, the dialog quotes it verbatim and requires you to check **"I understand my AI traffic and content will be processed by \<endpoint name\>"** before you can confirm. The note describes what that specific endpoint does with your traffic and content — read it before agreeing, since it varies per endpoint and Breeze cannot vouch for a third party's own data handling beyond the technical checks it ran.
-
-4. Confirm. As with connecting or disconnecting a key, changing your endpoint requires MFA.
+3. Click **Save**. Change the key and the endpoint in two separate saves: save the new key first.
 
 </Steps>
 
 While a third-party endpoint is selected, the AI usage page's "billed to your key" note also names the endpoint, so it's clear both that billing goes to your Anthropic account and which endpoint carried the traffic.
 
 <Aside type="caution">
-  **If Breeze delists an endpoint you're using, AI is paused — not silently rerouted.** Breeze shows a banner explaining the endpoint was delisted, and no further AI requests succeed until you either pick another listed endpoint or switch back to **Anthropic (direct)**. The same fail-loud behavior applies if your selected endpoint stops verifying a model you rely on: Breeze pauses AI for that model rather than silently falling back to the platform key or a different provider.
+  **If Breeze delists an endpoint you're using, AI is paused — not silently rerouted.** The connection's drawer says that the endpoint is no longer listed, and no further AI requests succeed until you either pick another listed endpoint or switch back to **Anthropic (direct)**. The same fail-loud behavior applies if your selected endpoint stops verifying a model you rely on: Breeze pauses AI for that model rather than silently falling back to the platform key or a different provider.
 </Aside>
 
-This platform-vetted endpoint list is a hosted-only feature. If you're self-hosting, you point the instance at any Anthropic-compatible or OpenAI-compatible endpoint yourself with environment variables — see [Self-hosted: configure an instance-wide provider](#self-hosted-configure-an-instance-wide-provider) below for the variable matrix. Hosted partners can also [connect an OpenAI-compatible endpoint](#connect-an-openai-compatible-endpoint) of their own. There is no vetting step on self-hosted deployments: you're trusting whatever endpoint you configure.
+This platform-vetted endpoint list is off unless the deployment switches it on (`LLM_PROVIDER_CATALOG_ENABLED`). If you're self-hosting, you point the instance at any Anthropic-compatible or OpenAI-compatible endpoint yourself with environment variables — see [Self-hosted: configure an instance-wide provider](#self-hosted-configure-an-instance-wide-provider) below for the variable matrix. Hosted partners can also [connect an OpenAI-compatible endpoint](#connect-an-openai-compatible-endpoint) of their own. There is no vetting step on self-hosted deployments: you're trusting whatever endpoint you configure.
 
 ### Connect an OpenAI-compatible endpoint
 
-Connect any server that speaks the OpenAI `chat/completions` API with function calling, such as vLLM, Ollama, LiteLLM, or OpenRouter. Once a model passes verification, every AI feature works on it, including tools: chat, the helper, the script builder, AI agents, and Office chat.
+Connect any server that speaks the OpenAI `chat/completions` API with function calling, such as vLLM, Ollama, LiteLLM, or OpenRouter. Once a model passes verification, every AI feature works on it, including tools: chat, Breeze Assist, the script builder, AI agents, and Office chat.
 
 <Steps>
 
@@ -87,17 +85,17 @@ Connect any server that speaks the OpenAI `chat/completions` API with function c
 
 2. Enter a **name**, the **base URL** (it ends at the API root, for example `https://llm.example.com/v1`), and optionally an **API key** (at least 8 characters). The key is write-only.
 
-3. Get models onto the connection. Breeze discovers them from `GET {base_url}/models`, or you can click **Add model** and enter a model ID by hand. Discovered and manual models arrive **disabled, unpriced, and unverified**.
+3. Get models onto the connection. Breeze discovers them from `GET {base_url}/models`, or you can click **Add model** in the **Models** card and enter a model ID by hand. Discovered and manual models arrive **disabled, unpriced, and unverified**.
 
-4. Open the model and set a **price** in US dollars per million tokens. `0` is fine for a local model. A model without a price cannot be enabled.
+4. Click **Details** on the model's row and set a **Price** in US dollars per million tokens. Fill in all four fields (input, output, cache read, cache write). `0` is fine for a local model. A model without a price cannot be enabled.
 
-5. Click **Verify**. Breeze runs a fidelity test through the endpoint, including a tool call, then one real tool round trip for each tool-using feature the model is assigned to. This is real traffic on your own endpoint, billed by your provider, not by Breeze: the basic check is a few thousand tokens, but a round trip sends that feature's whole prompt and tool list on each of up to 4 model turns, so on chat with the **Full** tool profile one request is about 128,000 tokens and one chat check can approach 500,000. See [Tool profiles and context window](#tool-profiles-and-context-window).
+5. In the same drawer, click **Verify**. Breeze runs a fidelity test through the endpoint, including a tool call, then one real tool round trip for each tool-using feature the model is assigned to. This is real traffic on your own endpoint, billed by your provider, not by Breeze: the basic check is a few thousand tokens, but a round trip sends that feature's whole prompt and tool list on each of up to 4 model turns, so on chat with the **Full** tool profile one request is about 128,000 tokens and one chat check can approach 500,000. See [Tool profiles and context window](#tool-profiles-and-context-window).
 
-6. Enable the model, then assign it as the default for the features you want under **Defaults by feature**.
+6. Enable the model with the switch on its row, assign it under **Default model** for the features you want in **Defaults by feature**, and click **Save** for the partner settings.
 
 </Steps>
 
-Until a model is verified it has no tool calling and cannot be used for chat, the helper, the script builder, AI agents, or Office chat. If you change a connection's base URL, its models are marked **Re-verify: endpoint changed** and must be verified again. Rotating the API key does not require re-verification.
+Until a model is verified it has no tool calling and cannot be used for chat, Breeze Assist, the script builder, AI agents, or Office chat. The stored key is never sent to a new URL: when you change the **Base URL** of a connection that has a key, enter the key again or tick **Remove the stored key**. If you change a connection's base URL, its models are marked **Re-verify: endpoint changed** and must be verified again. Rotating the API key does not require re-verification.
 
 Breeze limits response length with the `max_tokens` field. If an endpoint refuses `max_tokens` for a model, Breeze retries that request once with `max_completion_tokens` and remembers, per model, which field the endpoint accepts, so later requests (including verification) use it straight away (v0.133.0). What it remembers is kept with the model, so it survives a restart, and Breeze learns it again after the connection's settings change. Endpoints that accept `max_tokens` see no change.
 
@@ -126,34 +124,34 @@ Breeze limits response length with the `max_tokens` field. If an endpoint refuse
 
 The platform default model is **Claude Sonnet 5.5** (`claude-sonnet-5-5`) with adaptive thinking at medium effort (v0.120.0+; earlier releases defaulted to Sonnet 4.6). A self-hosted `ANTHROPIC_MODEL` still overrides the default. Existing chats keep the model they were started with; only new chats pick up the new default.
 
-A new chat can only use a model the platform offers, the configured default, or (on a vetted endpoint) a model that endpoint maps. Requesting anything else when creating a chat returns `400` with code `invalid_model`, and no chat is created.
+A new chat uses the default model set for chat under **Defaults by feature**. A person can pick another enabled model only when **Users may choose** is on and **Allowed models** includes it. Requesting anything else when creating a chat returns `400` with code `not_permitted`, and no chat is created.
 
 ## Platform AI models (platform administrators)
 
-Platform administrators manage the models Breeze knows about at **Administration → AI Models** (`/admin/ai-models`, v0.120.0+). Each row shows the model's discovery status (**Available**, **Missing**, or **Retired**), its thinking support, its input and output price per million tokens, whether it is offered, and whether it is the platform default. Open a row to edit:
+Platform administrators manage the models Breeze knows about at **Administration → AI Models** (`/admin/ai-models`, v0.120.0+). Each row shows the model's discovery status (**Available**, **Missing**, or **Retired**), its thinking support, its input and output price per million tokens, whether it is offered, and whether it is the platform default. Click **Edit** on a row to change:
 
 - **Prices** in US dollars per million tokens (input, output, cache read, cache write). Breeze asks you to confirm any change of more than 10× from the stored value, to catch unit mistakes.
 - **Fast mode prices**, optional. Fast mode can't be selected for a model until all four fast prices are set.
 - **Option support**: effort levels, thinking display, fast mode, and inference geographies.
 - **Minimum plan** that may use the model, and the **prompt profile** Breeze uses with it.
 - **Offered on the platform key**. A model can only be offered once all four standard prices are set.
-- **Platform default**. In v0.120.0 this choice is recorded but does not yet change routing; the deployment default still comes from `ANTHROPIC_MODEL` or the built-in default.
+- **Platform default**. New partners start with this model as their default. Partners that already have their defaults keep them. On a self-hosted deployment `ANTHROPIC_MODEL`, when set, wins over this choice. Only an offered, available model can be the default; to change it, make another model the default.
 
-Every change requires MFA. The **AI Providers & Models** settings and the **LLM Provider Catalog** page read their model lists from this catalog.
+Every change requires a session signed in with MFA. The **AI Providers & Models** settings and the **LLM Provider Catalog** page read their model lists from this catalog.
 
 **Discovery.** Once a day (06:38 UTC) Breeze lists the models available to the platform Anthropic key. A model it has not seen before appears with a **New** badge and the platform operators are alerted. Discovery only flags models for review: it never offers, prices, or removes a model on its own, and a new model stays unpriced and offered to no one until you set it up. A model that stops appearing is marked **Missing** after several successful checks and two days, and **Retired** after 14 days; a model discovery has never seen is never moved. **Refresh models** queues a discovery run immediately. Discovery is skipped when no platform key is configured or when `ANTHROPIC_BASE_URL` points at a gateway rather than Anthropic.
 
 ## AI Providers & Models
 
-**Settings → Partner → AI Providers & Models** is the single home for where AI requests are sent, which models are available, and which model each feature uses. It requires the billing management permission. The sections below describe each card. Per-model spend by feature, technician, and organization is under **Settings → AI Usage**.
+**Settings → Partner → AI Providers & Models** is the single home for where AI requests are sent, which models are available, and which model each feature uses. It requires the billing management permission and access to all organizations. You can also open it from the **AI** group on the **Settings** page. The sections below describe each card. Per-model spend by feature, technician, and organization is under **Settings → AI Usage**.
 
 ### Connections and residency
 
-The **Connections** card lists the Breeze platform connection plus any connection you add, with its status, key state, inference region, and who is billed. Adding or editing a connection opens a drawer where you can set a name and inference region, replace the write-only API key, pick a catalog endpoint, or disconnect; **Refresh models** queues a fresh model discovery for that connection. The **Require data residency** switch restricts every feature to models that can keep data in the required region. Before it applies, Breeze shows which features and organization overrides would stop working so you can confirm or cancel.
+The **Connections** card lists the Breeze platform connection plus any connection you add, with its status, key state, inference region, and who is billed. **Edit** opens a drawer where you can set a name, replace the write-only API key, or disconnect; for an Anthropic connection you can also set the inference region and pick a catalog endpoint. **Refresh models** in the drawer queues a fresh model discovery for that connection. The **Require data residency** checkbox restricts every feature to models that can keep data in the required region. Before it applies, Breeze shows which features and organization overrides would stop working so you can confirm or cancel.
 
 ### Models
 
-The **Models** card groups the models each connection offers, with context size and per-1M-token prices. The switch on a row enables or disables the model and saves immediately; a model with no price cannot be enabled, and disabling a model that is still a feature default asks you to confirm and lists the affected features. A row's details drawer sets a display name, price, premium flag, default and allowed effort or speed options, and an optional refusal fallback, which must be another enabled model on the same connection. It also has a **Tools and context** section, described next.
+The **Models** card groups the models each connection offers, with context size and per-1M-token prices. The switch on a row enables or disables the model and saves immediately; a model with no price cannot be enabled, and disabling a model that is still a feature default asks you to confirm and lists the affected features. **Details** on a model's row (a Breeze platform model must be enabled once first) opens a drawer that sets a display name, price, **Require the premium-model permission**, default and allowed effort or speed options, and an optional **Refusal fallback**, which must be another enabled model on the same connection. It also has a **Tools and context** section, described next.
 
 #### Tool profiles and context window
 
@@ -171,7 +169,7 @@ A profile only hides tools from the model. It never grants anything: permissions
 
 **Context window.** Breeze learns a window only for models on your own OpenAI-compatible endpoint: from the endpoint's model listing, or from the endpoint's own "context length exceeded" reply. The drawer shows the window **Auto** is using and where it came from. A window the endpoint reported is shown with its age. After an hour it still limits the model when the endpoint's listing states no window: Breeze keeps it as a floor rather than forgetting it and being refused again. It stops counting when the endpoint lists a window, when you set an override, when the connection's settings change, or when the endpoint states a different window or serves a prompt larger than it. A reported window over an hour old narrows the tools a feature offers, but it never refuses a chat or other session up front: the feature starts on the smallest profile it can work with, and the endpoint's own reply settles the window. A window that no longer counts is shown only as a hint. If the endpoint reports nothing, set **Context window override (tokens)** yourself. The override is accepted only on OpenAI-compatible endpoint models; clear it to go back to what the endpoint lists or reports.
 
-**What each feature uses now.** The drawer lists chat, the helper, the script builder, AI agents and Office chat with the profile each one resolves to and why (chosen by you, picked by **Auto** from the window, **Auto** with the window unknown, or **Auto** on a feature Breeze does not narrow yet, which is Office chat today). If you chose a profile larger than **Auto** would pick for the current window, the drawer says so.
+**What each feature uses now.** The drawer lists chat, Breeze Assist, the script builder, AI agents and Office chat with the profile each one resolves to and why (chosen by you, picked by **Auto** from the window, **Auto** with the window unknown, or **Auto** on a feature Breeze does not narrow yet, which is Office chat today). If you chose a profile larger than **Auto** would pick for the current window, the drawer says so.
 
 **Required tools.** Some features cannot work without certain tools: the script builder needs to run and apply scripts, and a device-troubleshooting agent run needs to run commands and scripts. Saving a profile, custom list or override is refused when it would take one of those away from a feature this model is configured for (as a default, a model on a feature's permitted list, a fallback, or an agent's pinned model), or leave that feature with a context window too small for any profile. The drawer lists each feature and what it would lose. Choose a larger profile, add the tools to the custom list, raise or clear the override, or assign another model to that feature first.
 
@@ -183,7 +181,7 @@ A feature can still end up below its floor without such a save: you assign the m
 
 ### Defaults by feature (and org overrides)
 
-The **Defaults by feature** card sets the default model, effort, and speed for each AI feature (chat, helper, script builder, script reviewer, and so on), which models are permitted, and whether users may choose their own. Changing the script reviewer's model requires the approvals decide permission. Each organization can narrow these under **Organizations → (organization) → Settings → AI → Model defaults**: leave a field on **Inherit** to follow the partner default, or override it. An organization can only narrow what its partner allows, and the partner can lock user choice. The script-authoring and client-AI policy pages link here instead of holding their own model fields.
+The **Defaults by feature** card sets the default model, effort, and speed for each AI feature (chat, Breeze Assist, script builder, script reviewer, and so on), which models are permitted, whether users may choose their own, and the **Backup models, in order** that Breeze tries when the default fails or is unavailable. Changes on this card apply when you click **Save** for the partner settings. A backup paid from a different source (Breeze credits or your own key) is used only when **Allow failover between Breeze credits and your own API key** is on. Changing the script reviewer's model requires the approvals decide permission. Each organization can narrow these under **Organizations → (organization) → Settings → AI → Model defaults**: leave a field on **Inherit** to follow the partner default, or override it. An organization can only narrow what its partner allows, and the partner can lock user choice. Changing these needs the organization write permission. The script-authoring and client-AI policy pages link here instead of holding their own model fields.
 
 ## Self-hosted: configure an instance-wide provider
 
@@ -205,7 +203,7 @@ Use this path to route the full, tool-capable Breeze Agent through an endpoint t
 
 ### Instance-wide OpenAI-compatible endpoint
 
-Use this path to give every partner on a self-hosted instance a shared OpenAI-compatible backend. At boot, Breeze creates an **env-managed connection** for each partner from these variables. It appears in **AI Providers & Models → Connections** as read-only, labelled *managed by environment*, with one priced, enabled model that Breeze verifies automatically.
+Use this path to give every partner on a self-hosted instance a shared OpenAI-compatible backend. At boot, Breeze creates an **env-managed connection** for each partner from these variables. It appears in **AI Providers & Models → Connections** as read-only, labelled **Managed by environment**, with one priced, enabled model that Breeze verifies automatically.
 
 | Variable | Required | Purpose |
 |---|---|---|

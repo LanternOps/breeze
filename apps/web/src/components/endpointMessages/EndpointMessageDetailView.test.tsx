@@ -52,6 +52,21 @@ describe('EndpointMessageDetailView delivery rows', () => {
   });
 });
 
+describe('EndpointMessageDetailView reasons', () => {
+  it('a refused delivery says nothing about what the reader may do', () => {
+    render(
+      <EndpointMessageDetailView
+        detail={{ ...detail, deliveries: [delivery({ status: 'failed', errorCode: 'no_permission' }), delivery({ id: 'd2', deviceId: 'dev-2', status: 'failed', errorCode: 'agent_unsupported' })] }}
+        canSend busy={false} onRetract={vi.fn()} onResend={vi.fn()}
+      />,
+    );
+    const refused = screen.getByTestId('endpoint-delivery-row-d1');
+    expect(refused).toHaveTextContent('Sending to this device was not permitted.');
+    expect(refused).not.toHaveTextContent(/you do not have permission/i);
+    expect(screen.getByTestId('endpoint-delivery-row-d2')).toHaveTextContent('The agent on this device does not support messages yet.');
+  });
+});
+
 describe('EndpointMessageDetailView dates', () => {
   afterEach(async () => { window.localStorage.removeItem(LOCALE_STORAGE_KEY); await act(() => i18n.changeLanguage('en')); });
 

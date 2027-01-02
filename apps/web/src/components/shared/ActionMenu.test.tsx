@@ -369,6 +369,17 @@ describe('ActionMenu', () => {
 
 // A question opened by a menu item can draw its confirm button where the item was: the rest of a double
 // click or double tap must not press it. `detail` is the platform's count of presses in a row.
+describe('ActionMenu: noTitle', () => {
+  const items = [{ id: 'open', label: 'Open', onSelect: () => {} }];
+  it('draws its label as a tooltip, unless the name must not appear in one', () => {
+    const { rerender } = render(<ActionMenu label="Actions for Kim" items={items} testId="menu" />);
+    expect(screen.getByTestId('menu')).toHaveAttribute('title', 'Actions for Kim');
+    rerender(<ActionMenu label="Actions for Kim" items={items} testId="menu" noTitle />);
+    expect(screen.getByTestId('menu')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('menu')).toHaveAccessibleName('Actions for Kim');
+  });
+});
+
 describe('ActionMenu: the rest of a double press', () => {
   function QuestionMenu({ onConfirm, onCancel }: { onConfirm: () => void; onCancel?: () => void }) {
     const [asking, setAsking] = useState(false);

@@ -54,7 +54,7 @@ describe('a test of a channel reads the lists again', () => {
     let answer!: (res: Response) => void;
     rails.channels = () => new Promise<Response>((resolve) => { answer = resolve; });
     const before = fetchMock.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test: / }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before + 3));
     expect(screen.queryByText('Loading delivery settings…')).toBeNull();
     expect(search().value).toBe('chat');
@@ -67,7 +67,7 @@ describe('a test of a channel reads the lists again', () => {
     render(<DeliveryPage />);
     await screen.findByTestId('routing-row-r-1');
     rails.routing = () => json({}, 500);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Test' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Test: / })[0]!);
     expect(await screen.findByTestId('delivery-refresh-failed')).toHaveTextContent('may be out of date');
     expect(screen.getByTestId('routing-row-r-1')).toBeInTheDocument();
     rails.routing = () => json({ data: [{ ...rule, name: 'Day shift' }] });

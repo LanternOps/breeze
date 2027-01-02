@@ -44,7 +44,7 @@ import { accountingProviderDisplayName, LEGACY_UNTARGETED_JOB_PROVIDER } from '.
 import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTicketBillables, mergeAssembly, type AssemblyResult, type DraftLineSpec, type MissingRateSpec } from './invoiceAssembly';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
-import { invoiceTimeChanges, planTimeLineRefresh, summarizeRefresh, type InvoiceTimeChange, type RefreshEntry, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
+import { asShown, invoiceTimeChanges, planTimeLineRefresh, sameTimeChanges, summarizeRefresh, type InvoiceTimeChange, type RefreshEntry, type ShownTimeChange, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
 import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
 import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
 import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
@@ -757,21 +757,22 @@ export async function getInvoiceTimeChanges(invoiceId: string, actor: InvoiceAct
 /**
  * Takes the hours of the timesheet over into the named lines of a draft, at the
  * price of each line, with the rest of what the refresh copies (#15335). The
- * caller names the hours it saw: when the entry says something else by now,
- * nothing is written (409 TIME_ENTRY_CHANGED), so nobody agrees to one number
+ * caller names the hours it saw, and may name the amounts: when they are others
+ * by now, nothing is written (409 TIME_ENTRY_CHANGED), so nobody agrees to one number
  * and gets another.
  */
 export async function takeOverTimeHours(
-  invoiceId: string, wanted: ReadonlyArray<{ lineId: string; entryQuantity: string }>, actor: InvoiceActor,
+  invoiceId: string, wanted: ReadonlyArray<{ lineId: string; entryQuantity: string } & Partial<ShownTimeChange>>, actor: InvoiceActor,
 ): Promise<{ invoiceId: string; orgId: string; lines: InvoiceTimeChange[] }> {
   return db.transaction(async (tx) => {
     const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     const { lines, byId, ctx } = await readDraftTimeLines(tx, inv, { lock: true });
     const changes = new Map(invoiceTimeChanges(lines, byId, ctx).map((change) => [change.lineId, change]));
     const taken: InvoiceTimeChange[] = [];
-    for (const { lineId, entryQuantity } of wanted) {
+    for (const shown of wanted) {
+      const { lineId } = shown;
       const change = changes.get(lineId);
-      if (!change || Number(change.entryQuantity) !== Number(entryQuantity)) {
+      if (!change || !asShown(change, shown)) {
         throw new InvoiceServiceError('The hours of a time entry changed again. Read the differences once more.', 409, 'TIME_ENTRY_CHANGED');
       }
       const line = lines.find((l) => l.id === lineId)!;
@@ -1724,6 +1725,13 @@ export interface IssueInvoiceOptions {
    *  from it refuses the issue. Automatic contract issue marks its own issue
    *  here (services/contractAutoIssue.ts). */
   underDraftLock?: () => Promise<void>;
+  /** What a person answered about hours corrected since the draft was made:
+   *  `kept` are the differences to issue as they are, `taken` the lines that
+   *  took the hours of the timesheet over before this call. Anything else under
+   *  the locks refuses the issue (409 TIME_ENTRY_CHANGED) and nothing is
+   *  written. Left out: issued with the hours on the invoice, and the answer
+   *  names the differences. */
+  timeChanges?: { kept: readonly ShownTimeChange[]; taken: readonly ShownTimeChange[] };
 }
 
 export async function issueInvoice(
@@ -1866,6 +1874,20 @@ export async function issueInvoice(
         throw new InvoiceServiceError(
           `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${held.join(', ')}`,
           409, 'SOURCE_HELD_FOR_HOUR_BLOCK', { heldEntryIds: held });
+      }
+    }
+    // The lines whose entry says something else than the invoice (#15335), on the
+    // locked rows; held time was refused above. Hours and amounts do not depend
+    // on the partner's zone, and the work date named is the line's own.
+    const timeEntryChanges = invoiceTimeChanges(lines.filter((l) => l.sourceType === 'time_entry'), lockedTimeById, {
+      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: 'UTC', isHeld: () => false,
+    });
+    if (opts.timeChanges) {
+      const { kept, taken } = opts.timeChanges;
+      const tookOver = taken.every((shown) => lines.some((l) => l.id === shown.lineId
+        && Number(l.quantity) === Number(shown.entryQuantity) && Number(l.lineTotal) === Number(shown.entryTotal)));
+      if (!tookOver || !sameTimeChanges(timeEntryChanges, kept)) {
+        throw new InvoiceServiceError('The hours of a time entry were corrected since this draft was made.', 409, 'TIME_ENTRY_CHANGED');
       }
     }
     if (partIds.length) {
@@ -2027,11 +2049,6 @@ export async function issueInvoice(
     await planAutopayForInvoice(db, invoiceId);
     // The accounting push is owed from here on; the job below is only a nudge.
     await oweInvoicePush(db, invoiceId, inv.partnerId);
-    // Issued with the hours on the invoice; the answer names the lines whose
-    // entry says something else (#15335). Held time was refused above.
-    const timeEntryChanges = invoiceTimeChanges(lines.filter((l) => l.sourceType === 'time_entry'), lockedTimeById, {
-      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: partner?.timezone || 'UTC', isHeld: () => false,
-    });
     return { inv, timeEntryChanges };
   }));
 

@@ -283,11 +283,11 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
         </div>
 
         {/* Step indicator */}
-        <div className="flex flex-wrap items-center gap-2 border-b px-6 py-3">
+        <ol className="flex flex-wrap items-center gap-2 border-b px-6 py-3">
           {stepLabels.map((label, i) => {
             const stepNum = (i + 1) as Step;
             return (
-              <div key={label} className="flex items-center gap-2">
+              <li key={label} aria-current={step === stepNum ? 'step' : undefined} className="flex items-center gap-2">
                 {i > 0 && <div className="h-px w-4 bg-border" />}
                 <div
                   className={cn(
@@ -299,25 +299,31 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                         : 'bg-muted text-muted-foreground'
                   )}
                 >
-                  {step > stepNum ? <CheckCircle2 className="h-3.5 w-3.5" /> : stepNum}
+                  {step > stepNum ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="sr-only">{stepNum}</span>
+                    </>
+                  ) : stepNum}
                 </div>
                 <span className={cn('text-xs', step === stepNum ? 'font-medium' : 'text-muted-foreground')}>
                   {label}
                 </span>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ol>
 
         <div className="p-6 space-y-4">
           {/* Step 1: Provider */}
           {step === 1 && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectProvider')}</p>
-              <div className="grid grid-cols-2 gap-3">
+              <p id="c2c-wizard-provider-label" className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectProvider')}</p>
+              <div role="group" aria-labelledby="c2c-wizard-provider-label" className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => chooseProvider('microsoft_365')}
+                  aria-pressed={provider === 'microsoft_365'}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'microsoft_365' ? 'border-primary bg-primary/5' : 'hover:bg-muted'
@@ -331,6 +337,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 <button
                   type="button"
                   onClick={() => chooseProvider('google_workspace')}
+                  aria-pressed={provider === 'google_workspace'}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'google_workspace' ? 'border-primary bg-primary/5' : 'hover:bg-muted'
@@ -370,8 +377,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 />
               </div>
 
-              <div className="space-y-2">
-                <p className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.selectBackupScope')}</p>
+              <div role="group" aria-labelledby="c2c-wizard-scope-label" className="space-y-2">
+                <p id="c2c-wizard-scope-label" className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.selectBackupScope')}</p>
                 {provider && SCOPES[provider].map((scope) => (
                   <label
                     key={scope}
@@ -400,6 +407,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 <button
                   type="button"
                   onClick={() => setShowManualFallback(!showManualFallback)}
+                  aria-expanded={showManualFallback}
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
                 >
                   <ChevronDown className={cn('h-3 w-3 transition-transform', showManualFallback && 'rotate-180')} />
@@ -496,8 +504,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
           {/* Step 3: Manual mode — Scope selection */}
           {step === 3 && !isPlatformMode && provider && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectBackupScopeSentence')}</p>
-              <div className="space-y-2">
+              <p id="c2c-wizard-scope-label" className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectBackupScopeSentence')}</p>
+              <div role="group" aria-labelledby="c2c-wizard-scope-label" className="space-y-2">
                 {SCOPES[provider].map((scope) => (
                   <label
                     key={scope}

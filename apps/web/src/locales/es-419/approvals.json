@@ -30,7 +30,9 @@
   },
   "batch": {
     "approveAll": "Aprobar todo ({{count}})",
+    "approveAllNamed": "Aprobar todo ({{count}}): {{title}}",
     "declineAll": "Denegar todo ({{count}})",
+    "declineAllNamed": "Denegar todo ({{count}}): {{title}}",
     "groupTitle": "{{count}} solicitudes similares · {{tool}}",
     "moreHostnames": "+{{count}} más",
     "denyConfirmSummary": "Esto deniega {{count}} solicitudes de {{org}}.",
@@ -81,9 +83,12 @@
   "denyReasonPlaceholder": "Opcional: se comparte con quien lo solicitó",
   "denyReasonShownToUserHint": "El usuario final ve esto en su notificación (primeros 500 caracteres).",
   "confirmDeny": "Confirmar rechazo",
+  "confirmDenyNamed": "Confirmar rechazo: {{title}}",
   "cancel": "Cancelar",
   "deny": "Rechazar",
+  "denyNamed": "Rechazar: {{title}}",
   "approve": "Aprobar",
+  "approveNamed": "Aprobar: {{title}}",
   "deciding": "Enviando…",
   "expiresIn": "Vence en {{minutes}} min",
   "expiresSoon": "Vence en menos de un minuto",
@@ -150,6 +155,7 @@
   "registerDevice": "Registrar dispositivo",
   "alwaysAllow": {
     "button": "Aprobar y permitir siempre",
+    "buttonNamed": "Aprobar y permitir siempre: {{title}}",
     "confirm": {
       "title": "Aprobar y solicitar preautorización",
       "message": "Esto aprueba la solicitud que estás viendo ahora mismo. Además, pide a un segundo aprobador que preautorice {{opKey}} para el agente de esta organización, así que se aplica solo a ejecuciones futuras y nunca autoriza esta solicitud ni ninguna otra que ya esté esperando una decisión.",

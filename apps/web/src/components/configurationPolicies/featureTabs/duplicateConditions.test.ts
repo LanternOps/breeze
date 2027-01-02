@@ -1,5 +1,6 @@
 // duplicateConditions.test.ts
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import type { FeatureLink } from './types';
 import { effectiveAttachedMonitors, findDuplicateConditions } from './duplicateConditions';
 
@@ -111,5 +112,23 @@ describe('effectiveAttachedMonitors', () => {
     expect(effectiveAttachedMonitors(link(items), undefined)).toEqual(items);
     expect(effectiveAttachedMonitors(undefined, link(items))).toEqual(items);
     expect(effectiveAttachedMonitors(undefined, undefined)).toEqual([]);
+  });
+});
+
+describe('an alert rule without a name, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('is called an alert rule in that language', () => {
+    const hits = findDuplicateConditions({
+      attached: [{ monitorId: 'm-cpu', enabled: true }],
+      catalog,
+      inlineRules: [{ name: ' ', conditions: [{ type: 'metric', metric: 'cpuPercent', operator: 'gt', value: 80 }] }],
+      watches: [],
+    });
+    expect(hits.map((hit) => hit.legacyLabel)).toEqual(['Alarmregel']);
   });
 });

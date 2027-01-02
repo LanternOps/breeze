@@ -32,7 +32,8 @@ vi.mock('../services/sentry', () => ({ captureException: sentry.captureException
 // outboundThreading.ts reads TICKETS_INBOUND_DOMAIN via getConfig(). The specifier
 // from this file (in jobs/) is '../config/validate', which resolves to the same
 // apps/api/src/config/validate.ts that outboundThreading imports as '../../config/validate'.
-vi.mock('../config/validate', () => ({ getConfig: () => ({ TICKETS_INBOUND_DOMAIN: 'tickets.example.com' }) }));
+const inboundConfig = vi.hoisted(() => ({ domain: 'tickets.example.com' as string | undefined }));
+vi.mock('../config/validate', () => ({ getConfig: () => ({ TICKETS_INBOUND_DOMAIN: inboundConfig.domain }) }));
 vi.mock('../db', () => ({
   // Correct mock name: the worker uses withSystemDbAccessContext (not runWithSystemDbAccess)
   withSystemDbAccessContext: withSystemDbAccessContextMock,
@@ -141,6 +142,8 @@ vi.mock('../services/expoPush', async (orig) => {
 });
 
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
+import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
+import { sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { handleTicketEvent, processTicketEventJob, ticketPayloadKey, TICKET_HELD_MAX_AGE_MS } from './ticketNotifyWorker';
 
 describe('handleTicketEvent', () => {
@@ -466,24 +469,67 @@ describe('handleTicketEvent', () => {
     expect(arg.subject).toBe(subject);
   });
 
-  it('does NOT thread the Resolved status-changed email (no headers / no Reply-To / no anchor collision)', async () => {
-    // Only ONE select (ticket) — no partner lookup happens because commentId is absent.
-    selectMock.mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }]);
+  describe('a reply to the Resolved email', () => {
+    const HINT = 'reply to this email instead';
+    const resolve = async (settings: Record<string, unknown> = {}) => {
+      selectMock
+        .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@example.com', emailThreadKey: null, status: 'resolved' }])
+        .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings }]);
+      await handleTicketEvent({
+        type: 'ticket.status_changed',
+        ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+        actorUserId: 'u-1', eventId: 'evt-11',
+        payload: { from: 'open', to: 'resolved', resolutionNote: null }
+      } as never);
+    };
+    const sent = () => {
+      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      return sendEmailMock.mock.calls[0]![0] as { subject: string; html: string; headers?: Record<string, string>; replyTo?: string };
+    };
+    afterEach(() => { inboundConfig.domain = 'tickets.example.com'; });
 
-    await handleTicketEvent({
-      type: 'ticket.status_changed',
-      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
-      actorUserId: 'u-1', eventId: 'evt-11',
-      payload: { from: 'open', to: 'resolved', resolutionNote: null }
-    } as never);
+    it('goes to the ticket address, without thread headers (no anchor collision with the autoresponse)', async () => {
+      await resolve();
+      const arg = sent();
+      expect(arg.replyTo).toBe('acme@tickets.example.com');
+      expect(arg.html).toContain(HINT);
+      // The subject carries the number that files the reply.
+      expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
+      expect(arg.headers).toBeUndefined();
+      expect(updateSetMock).not.toHaveBeenCalled();
+    });
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; headers?: Record<string, string>; replyTo?: string };
-    expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
-    expect(arg.headers).toBeUndefined();   // no Message-ID → no collision with the autoresponse anchor
-    expect(arg.replyTo).toBeUndefined();
-    // And no anchor was stamped on the Resolved path.
-    expect(updateSetMock).not.toHaveBeenCalled();
+    it('goes to the address of a self-hosted override', async () => {
+      await resolve({ ticketing: { inbound: { enabled: true, address: 'support@example.com' } } });
+      expect(sent().replyTo).toBe('support@example.com');
+    });
+
+    it('is not asked for where no address takes replies', async () => {
+      inboundConfig.domain = undefined;
+      await resolve();
+      const arg = sent();
+      expect(arg.replyTo).toBeUndefined();
+      expect(arg.html).not.toContain(HINT);
+    });
+
+    it('is not asked for, nor led to the address that drops it, while email-to-ticket is off', async () => {
+      await resolve({ ticketing: { inbound: { enabled: false } } });
+      const arg = sent();
+      expect(arg.replyTo).toBeUndefined();
+      expect(arg.html).not.toContain(HINT);
+    });
+
+    it.each([[true, true], [false, false]])(
+      'from a connected Microsoft 365 mailbox, needs no address (email-to-ticket %s: asked for %s)',
+      async (enabled, asked) => {
+        inboundConfig.domain = undefined;
+        vi.mocked(resolveOutboundMailbox).mockResolvedValueOnce({ tenantId: 'x', mailbox: 'support@example.com', originalMessageId: null });
+        await resolve({ ticketing: { inbound: { enabled } } });
+        expect(sendEmailMock).not.toHaveBeenCalled();
+        const html = vi.mocked(sendNewMail).mock.calls[0]![3];
+        expect(html.includes(HINT)).toBe(asked);
+      },
+    );
   });
 
   it('sends a threaded, Auto-Submitted autoresponse on ticket.autoresponse', async () => {

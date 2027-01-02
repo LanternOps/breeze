@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Check, Pencil, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { DeviceFunctionDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useListFocus } from '../shared/list/useListFocus';
 import {
   CUSTOM_FUNCTION_PREFIX,
   CUSTOM_FUNCTION_SLUG_PATTERN,
@@ -53,6 +54,10 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
   const [detail, setDetail] = useState<DeviceFunctionDto | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [localLabel, setLocalLabel] = useState<string | null>(functionLabel ?? null);
+  const selectId = useId();
+  // The field goes with Save, Clear or Cancel: the focus stays in the row.
+  const row = useRef<HTMLDivElement>(null);
+  useListFocus(row, t('deviceInfoTab.function'));
 
   const current = functionKey ?? null;
   const source = (functionSource === 'ai' || functionSource === 'manual') ? functionSource : null;
@@ -72,6 +77,7 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
   };
 
   const submit = async (body: { functionKey: string | null; label?: string }, successMessage: string) => {
+    if (saving) return;
     setSaving(true);
     try {
       const dto = await runAction<DeviceFunctionDto>({
@@ -135,12 +141,15 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
 
   return (
     <>
-      <div className="flex items-center justify-between py-2">
-        <dt className="text-sm text-muted-foreground">{t('deviceInfoTab.function')}</dt>
-        <dd className="text-sm font-medium text-right flex items-center gap-2 flex-wrap justify-end">
+      <div ref={row} className="flex items-center justify-between py-2">
+        <dt className="text-sm text-muted-foreground">
+          {editing ? <label htmlFor={selectId}>{t('deviceInfoTab.function')}</label> : t('deviceInfoTab.function')}
+        </dt>
+        <dd data-focus-row="function" className="text-sm font-medium text-right flex items-center gap-2 flex-wrap justify-end">
           {editing ? (
             <>
               <select
+                id={selectId}
                 value={selected}
                 onChange={(e) => setSelected(e.target.value)}
                 className="h-8 w-48 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -159,6 +168,7 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
                     type="text"
                     value={customSlug}
                     onChange={(e) => setCustomSlug(e.target.value.trim().toLowerCase())}
+                    aria-label={t('deviceInfoTab.functionCustomSlugName')}
                     placeholder={t('deviceInfoTab.functionCustomSlug')}
                     maxLength={40}
                     className="h-8 w-40 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -167,6 +177,7 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
                     type="text"
                     value={customLabel}
                     onChange={(e) => setCustomLabel(e.target.value)}
+                    aria-label={t('deviceInfoTab.functionCustomLabelName')}
                     placeholder={t('deviceInfoTab.functionCustomLabel')}
                     maxLength={80}
                     className="h-8 w-40 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -176,8 +187,10 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || !canSave}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 disabled:opacity-50"
+                disabled={!canSave}
+                aria-disabled={saving || undefined}
+                aria-label={t('deviceInfoTab.saveNamed', { name: t('deviceInfoTab.function') })}
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 title={t('deviceInfoTab.save')}
               >
                 <Check className="h-4 w-4" />
@@ -186,17 +199,19 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
                 <button
                   type="button"
                   onClick={handleClear}
-                  disabled={saving}
-                  className="inline-flex h-7 items-center rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-disabled={saving || undefined}
+                  aria-label={t('deviceInfoTab.functionClearNamed', { name: t('deviceInfoTab.function') })}
+                  className="inline-flex h-7 items-center rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t('deviceInfoTab.functionClear')}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setEditing(false)}
-                disabled={saving}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                onClick={() => { if (!saving) setEditing(false); }}
+                aria-disabled={saving || undefined}
+                aria-label={t('deviceInfoTab.cancelNamed', { name: t('deviceInfoTab.function') })}
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 title={t('deviceInfoTab.cancel')}
               >
                 <X className="h-4 w-4" />
@@ -220,6 +235,8 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
                 type="button"
                 onClick={beginEdit}
                 className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                data-focus-first=""
+                aria-label={t('deviceInfoTab.changeFunction')}
                 title={t('deviceInfoTab.changeFunction')}
               >
                 <Pencil className="h-3.5 w-3.5" />

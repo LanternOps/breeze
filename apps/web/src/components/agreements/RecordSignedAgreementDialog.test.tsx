@@ -156,6 +156,18 @@ describe('RecordSignedAgreementDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('asks nothing about a method that was set back to the one the form opened with', async () => {
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+    const method = (await screen.findByTestId('agreements-record-method')) as HTMLSelectElement;
+    const first = method.value;
+    fireEvent.change(method, { target: { value: 'email' } });
+    fireEvent.change(method, { target: { value: first } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
   it('asks before an attached signed copy goes', async () => {
     renderDialog();
     fireEvent.change(await screen.findByTestId('agreements-record-file'), { target: { files: [new File(['%PDF'], 'msa.pdf', { type: 'application/pdf' })] } });

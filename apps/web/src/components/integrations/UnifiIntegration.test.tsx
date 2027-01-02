@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import UnifiIntegration from "./UnifiIntegration";
 import SyncHistoryCard from "./unifi/SyncHistoryCard";
 import type { SyncRun } from "./unifi/unifiTypes";
@@ -1219,6 +1220,18 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
       await vi.advanceTimersByTimeAsync(3100);
     });
   };
+
+  it("says in another language that an empty key keeps the stored one", async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+    try {
+      render(<UnifiIntegration />);
+      expect((await screen.findAllByText(/\(leer lassen, um den Schlüssel zu behalten\)$/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/leave blank/)).not.toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage("en"); });
+    }
+  });
 
   it("waits for the sync, shows its result and keeps what was typed", async () => {
     render(<UnifiIntegration />);

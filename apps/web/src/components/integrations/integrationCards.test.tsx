@@ -1,7 +1,9 @@
 import "@/lib/i18n";
 import type { ComponentType } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asksBeforeLeaving } from "../settings/unsavedFormsFixture";
 
 /**
  * What the connection cards say when a read fails, and what they ask before a
@@ -109,23 +111,28 @@ afterEach(() => {
 });
 
 const MAPPED = [
-  { vendor: "Huntress", Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
-  { vendor: "SentinelOne", Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
-  { vendor: "Pax8", Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
+  { vendor: "Huntress", draft: true, integration: "GET /huntress/integration", disconnect: "huntress-disconnect", Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
+  { vendor: "SentinelOne", draft: true, integration: "GET /s1/integration", disconnect: "s1-disconnect", Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
+  { vendor: "Pax8", draft: false, integration: "GET /pax8/integration", disconnect: "pax8-disconnect", Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
 ] as const;
 
-describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", ({ Card, map, list, question, body, says }) => {
+describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", ({ draft, Card, map, list, question, body, says }) => {
   const field = async () => (await screen.findAllByRole("combobox", { name: /Contoso/ }))[0] as HTMLSelectElement;
-  const choose = async (orgId: string) => fireEvent.change(await field(), { target: { value: orgId } });
+  const choose = async (orgId: string) => {
+    fireEvent.change(await field(), { target: { value: orgId } });
+    if (draft) fireEvent.click(screen.getByRole("button", { name: "Save: Contoso" }));
+  };
+  /** What the field shows while the change is not made: a draft stays, a field without one never left. */
+  const unsent = draft ? "org-b" : "org-a";
 
-  it("names both organizations, sends nothing until it is confirmed, and keeps the field as it is", async () => {
+  it("names both organizations and sends nothing until it is confirmed", async () => {
     render(<Card />);
     await choose("org-b");
     const dialog = await screen.findByTestId(question);
     expect(dialog).toHaveTextContent("Change the organization of Contoso?");
     expect(dialog).toHaveTextContent("mapped to Acme");
     expect(dialog).toHaveTextContent(says);
-    expect((await field()).value).toBe("org-a");
+    expect((await field()).value).toBe(unsent);
     expect(sent("POST", map)).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId(`${question}-confirm`));
@@ -143,7 +150,7 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByTestId(question)).toBeNull());
     expect(sent("POST", map)).toHaveLength(0);
-    expect((await field()).value).toBe("org-a");
+    expect((await field()).value).toBe(unsent);
   });
 
   it("asks before it is unmapped and says what stays", async () => {
@@ -182,7 +189,7 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not this one" })));
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId(question)).toBeInTheDocument();
-    expect((await field()).value).toBe("org-a");
+    expect((await field()).value).toBe(unsent);
   });
 
   it("without an answer it reads the list again, and closes the question when the change is there", async () => {
@@ -259,9 +266,172 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
   });
 });
 
+describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the organizations changes nothing", ({ Card, map, list, question, integration, disconnect }) => {
+  const field = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Breeze organization of Contoso" });
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it("marks the row, and Save asks with the keyboard alone; afterwards the focus is on the list of that row", async () => {
+    const user = userEvent.setup();
+    render(<Card />);
+    const list = await field();
+    expect(button("Save: Contoso")).toBeNull();
+    list.focus();
+    // What an arrow key does in a closed list: each step is a change.
+    for (const step of ["", "org-b", "", "org-b"]) await user.selectOptions(list, step);
+    expect(sent("POST", map)).toHaveLength(0);
+    expect(screen.queryByTestId(question)).toBeNull();
+    expect(list).toHaveFocus();
+    expect(screen.getByText("Not saved")).toHaveAttribute("role", "status");
+    expect(list).toHaveAccessibleDescription("Not saved");
+
+    await user.tab();
+    expect(button("Save: Contoso")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByTestId(question);
+    expect(dialog).toHaveTextContent("Change the organization of Contoso?");
+    while (document.activeElement !== screen.getByTestId(`${question}-confirm`)) await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByTestId(question)).toBeNull());
+    expect(sent("POST", map)).toHaveLength(1);
+    expect(button("Save: Contoso")).toBeNull();
+    expect(screen.queryByText("Not saved")).toBeNull();
+    await waitFor(async () => expect(await field()).toHaveFocus());
+    expect((await field()).value).toBe("org-b");
+  });
+
+  it("Discard puts the old organization back and the focus on the list", async () => {
+    const user = userEvent.setup();
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.tab();
+    await user.tab();
+    expect(button("Discard: Contoso")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect((await field()).value).toBe("org-a");
+    expect(button("Discard: Contoso")).toBeNull();
+    await waitFor(async () => expect(await field()).toHaveFocus());
+    expect(sent("POST", map)).toHaveLength(0);
+  });
+
+  it("back on its own organization, the row is not changed", async () => {
+    const user = userEvent.setup();
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    expect(asksBeforeLeaving()).toBe(true);
+    await user.selectOptions(await field(), "org-a");
+    expect(button("Save: Contoso")).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("cancelled, the change is kept and the focus is back on Save", async () => {
+    const user = userEvent.setup();
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId(question);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(button("Save: Contoso")).toHaveFocus());
+    expect((await field()).value).toBe("org-b");
+    expect(sent("POST", map)).toHaveLength(0);
+  });
+
+  it("a first mapping: Save keeps the focus while it is sent, and a second press sends nothing more", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    let answer!: () => void;
+    server[`POST ${map}`] = (init) => new Promise<Response>((resolve) => { answer = () => resolve(remap(init) as Response); });
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(answer).toBeDefined());
+    const save = button("Save: Contoso")!;
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    await act(async () => answer());
+    await waitFor(() => expect(button("Save: Contoso")).toBeNull());
+    expect(sent("POST", map)).toHaveLength(1);
+    await waitFor(async () => expect(await field()).toHaveFocus());
+  });
+
+  it("refused, the choice stays to be sent again and the focus stays on Save", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    server[`POST ${map}`] = () => json({ error: "Not this one" }, 400);
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not this one" })));
+    await waitFor(() => expect(button("Save: Contoso")).toHaveAttribute("aria-disabled", "false"));
+    expect(button("Save: Contoso")).toHaveFocus();
+    expect((await field()).value).toBe("org-b");
+  });
+
+  it("saved, nothing is left to save, also when the list cannot be read after it", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    server[`POST ${map}`] = (init) => { server[list] = () => json({ error: "busy" }, 500); return remap(init); };
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.click(button("Save: Contoso")!);
+    await waitFor(() => expect(button("Save: Contoso")).toBeNull());
+    expect(sent("POST", map)).toHaveLength(1);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("disconnected, nothing is left to save, also when nothing can be read after it", async () => {
+    const user = userEvent.setup();
+    server[integration.replace("GET", "DELETE")] = () => {
+      server[integration] = () => json({ error: "busy" }, 500);
+      return json({ success: true, data: {} });
+    };
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.click(screen.getByTestId(disconnect));
+    await user.click(await screen.findByTestId(`${disconnect}-confirm`));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: /Contoso/ })).toBeNull());
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+  });
+
+  it("an organization that is no longer there to choose is no change to save", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    server["GET /orgs/organizations"] = () => json({ data: ORGS.filter((org) => org.id !== "org-b") });
+    await user.click(screen.getByRole("button", { name: /^Update$/ }));
+    await waitFor(() => expect(button("Save: Contoso")).toBeNull());
+    expect((await field()).value).toBe("");
+  });
+});
+
+it("Huntress: a changed row that a search hides is still changed when it is back", async () => {
+  const user = userEvent.setup();
+  render(<HuntressIntegration />);
+  await user.selectOptions(await screen.findByRole("combobox", { name: /Contoso/ }), "org-b");
+  const search = screen.getByRole("textbox", { name: "Search Huntress or Breeze organizations" });
+  await user.type(search, "zzz");
+  expect(screen.queryByRole("combobox", { name: /Contoso/ })).toBeNull();
+  await user.clear(search);
+  expect(screen.getByRole("combobox", { name: /Contoso/ })).toHaveValue("org-b");
+  expect(screen.getByRole("button", { name: "Save: Contoso" })).toBeInTheDocument();
+});
+
+it.each([
+  { vendor: "SentinelOne", Card: SecurityIntegration, names: [/^Name$/, /^Management URL/, /^API Token/] },
+  { vendor: "Pax8", Card: Pax8Integration, names: [/^Display name/i, /^Client ID/, /^Client secret/, /^Webhook secret \(optional\)/] },
+])("$vendor: each field of the connection is named by its label", async ({ Card, names }) => {
+  render(<Card />);
+  await screen.findAllByRole("combobox");
+  for (const name of names) expect(screen.getAllByLabelText(name, { selector: "input" }), String(name)).toHaveLength(1);
+});
+
 it("Huntress: the Unmap button asks too", async () => {
   render(<HuntressIntegration />);
-  fireEvent.click(await screen.findByRole("button", { name: "Unmap" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Unmap: Contoso" }));
   expect(await screen.findByTestId("huntress-org-move")).toHaveTextContent("Remove the mapping of Contoso?");
   expect(sent("POST", "/huntress/organizations/map")).toHaveLength(0);
 });
@@ -453,7 +623,7 @@ it("Huntress: a late answer does not replace the numbers read after it", async (
   await waitFor(() => expect(answerLate).toBeDefined());
   server["GET /huntress/status"] = () => total(222);
   contoso = "org-a";
-  fireEvent.click(screen.getByRole("button", { name: "Unmap" }));
+  fireEvent.click(screen.getByRole("button", { name: "Unmap: Contoso" }));
   fireEvent.click(await screen.findByTestId("huntress-org-move-confirm"));
   expect(await screen.findByText("222")).toBeInTheDocument();
   await act(async () => answerLate(total(111)));

@@ -24,7 +24,7 @@ Disaster Recovery (DR) plans let you define how to bring your systems back onlin
 1. Navigate to **Backup → Disaster Recovery**.
 2. Click **Create Plan**.
 3. Enter the plan details:
-   - **Name** — descriptive label (e.g., "Primary site failover")
+   - **Plan name** — descriptive label (e.g., "Primary site failover")
    - **Description** — operator notes explaining the plan's scope and assumptions
    - **RPO target** — maximum acceptable data loss in minutes
    - **RTO target** — maximum acceptable recovery time in minutes
@@ -43,11 +43,12 @@ Recovery groups define which devices to recover and in what order. Groups execut
 1. Open the menu in the plan's row and choose **Edit**. For a new plan, stay in its form.
 2. Click **Add group**.
 3. Configure the group:
-   - **Name** — e.g., "Domain Controllers", "Database Servers", "Application Tier"
-   - **Devices** — select which devices belong to this group
+   - **Group name** — e.g., "Domain Controllers", "Database Servers", "Application Tier"
    - **Step type** — how to restore each device in the group; see [Step Types](#step-types) below
-   - **Sequence order** — execution priority (lower numbers run first)
-   - **Dependencies** — optionally set a group to depend on another group completing first; that group has to run before it
+   - **Estimated duration** — optional, in minutes; shown in the execution view
+   - **Dependency** — optionally set a group to depend on another group completing first; that group has to run before it
+   - **Device selection** — select which devices belong to this group
+   - Use the up and down arrows of a group to change its place. The groups run from top to bottom.
 4. Repeat for each recovery tier.
 </Steps>
 
@@ -57,14 +58,14 @@ Every recovery group has one step type, which determines how its devices are res
 
 | Step type | What it does |
 |---|---|
-| Hyper-V restore | Restores a Hyper-V export/backup back onto a Hyper-V host. |
-| SQL Server restore | Restores a SQL Server backup chain. |
-| Bare-metal recover (boot media) | Boots the device from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and enters a recovery code. |
-| Bare-metal rebuild (rebuild engine) | Runs the [rebuild engine](/backup/bare-metal-recovery/#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) against a rebuild host running the same platform as the snapshot. See [Bare-metal rebuild step](#bare-metal-rebuild-step) below. |
+| Hyper-V restore | Restores a virtual machine on each device of the group, which is its Hyper-V host. Needs a source, see below. |
+| SQL Server restore | Restores a database on each device of the group and replaces a database of the same name. Needs a source, see below. |
+| Bare-metal recover (boot media) | Sends a restore to the running agent of each device, which replaces the device's system and data with those of the backup. It does not wait for recovery media. Needs a source, see below. To recover with recovery media and a code, use **Bare-metal rebuild (rebuild engine)**. |
+| Bare-metal rebuild (rebuild engine) | In a rehearsal, runs the [rebuild engine](/backup/bare-metal-recovery/#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) on a rebuild host. In a failover or failback, waits until each device is booted from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and its code is entered. See [Bare-metal rebuild step](#bare-metal-rebuild-step) below. |
 
 Only the bare-metal rebuild step can run in a rehearsal. See [What can be rehearsed](#what-can-be-rehearsed).
 
-The bare-metal rebuild step uses each device's latest **Bare-metal restorable** snapshot. The other step types need a recovery source, such as a snapshot, and the plan editor cannot set one yet: it says so under the step type and does not save such a new group. Set the source through the [API](/backup/api-reference/), in the `payload` of the group's `restoreConfig`.
+The bare-metal rebuild step uses each device's latest **Bare-metal restorable** snapshot. The other step types need a recovery source, such as a snapshot, and the plan editor cannot set one yet: it says so under the step type and does not save such a new group. Set the source through the [API](/backup/api-reference/), in the `payload` of the group's `restoreConfig`. Without a source, every start of the plan is refused with "Cannot start: a recovery group names no recovery source."
 
 <Aside type="caution" title="Steps never store credentials (v0.118.0+)">
   A step's restore settings cannot include a recovery token or storage credentials. Breeze resolves the storage destination from the snapshot when the step runs. Saving a step that includes one is rejected. Steps saved on an earlier release that stored one **fail when they run**; the v0.118.0 upgrade removes those keys, so open each such step and save it again.
@@ -80,9 +81,9 @@ The **bare-metal rebuild** step type behaves differently depending on the execut
   - Rehearsals only write the VHDX — they never create a Hyper-V VM automatically, even on a Windows rebuild host; that automatic VM creation is a **Restore as VM** feature (see [Restore as VM](/backup/bare-metal-recovery/#restore-as-vm)).
 - **Failover** and **Failback** — boot each group device from Breeze recovery media instead, restoring it in place with its original device identity. The rebuild host and output directory settings are only used for rehearsals, so a failover also starts when the rebuild host was deleted or moved.
 
-The **Wait timeout (minutes)** setting applies to all three execution types. It is how long each device's recovery may run before the step marks that device failed and cancels its recovery. For a failover or failback, this includes the time before someone boots the recovery media. The default is **1440** (24 hours), which is also the maximum. A whole-machine rebuild can take several hours: in testing, a Windows rebuild of about 133,000 files (20.6 GB) took over 5 hours. Steps saved on an earlier release stored the old default of **240** (4 hours) and keep it. On such a plan, a large rehearsal is cancelled at 4 hours, so open the step and raise the value.
+The **Wait timeout (min)** setting applies to all three execution types. It is how long each device's recovery may run before the step marks that device failed and cancels its recovery. For a failover or failback, this includes the time before someone boots the recovery media. The default is **1440** (24 hours), which is also the maximum. A whole-machine rebuild can take several hours: in testing, a Windows rebuild of about 133,000 files (20.6 GB) took over 5 hours. Steps saved on an earlier release stored the old default of **240** (4 hours) and keep it. On such a plan, a large rehearsal is cancelled at 4 hours, so open the step and raise the value.
 
-Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress. A reissued code stays on screen only while its recovery waits for it, and no longer than it is valid.
+Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress. A cancelled recovery ends as failed and cannot be resumed. A code is valid for 15 minutes. A reissued code stays on screen only while its recovery waits for it, and no longer than it is valid.
 
 ##### Rebuild host requirements
 
@@ -130,14 +131,14 @@ To rehearse the rest of the plan, move those groups to a plan of their own. Test
 <Steps>
 1. On the **Plans** tab, click **Execute** in the plan's row.
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
-3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its number of devices, its groups and what each group's step does. A bare-metal rebuild group creates recoveries that wait for the recovery media and a code; the other steps run on the devices as soon as their group's turn comes. The dialog also says how many of the devices are offline. Check them, then type the plan's name to confirm.
+3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its number of devices, its groups and what each group's step does. A bare-metal rebuild group creates recoveries that wait for the recovery media and a code; the other steps run on the devices as soon as their group's turn comes. The dialog also says how many of the devices are offline. Check them, type the plan's name, then click **Start failover** or **Start failback**.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
 5. To stop a running execution, open it and click **Abort execution**, then confirm. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
 </Steps>
 
 If no answer comes to a start, an abort or an archival, the console reads what the server has before it says anything: it opens the execution that was started, or offers the action again when it did not happen. If that cannot be read either, the dialog offers only **Check again**.
 
-Starting and aborting need the permission to execute on devices. A plan with a bare-metal rebuild group also needs the backup write permission. The console does not offer what your role does not allow.
+Creating, changing and archiving a plan need the permission to change devices. Starting and aborting need the permission to execute on devices. All of these need two-factor authentication. A plan with a bare-metal rebuild group also needs the backup write permission. The console does not offer what your role does not allow.
 
 ### Archiving a plan
 

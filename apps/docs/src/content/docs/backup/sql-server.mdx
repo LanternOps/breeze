@@ -30,12 +30,12 @@ Breeze can discover, back up, and restore SQL Server databases directly — no t
 
 <Steps>
 1. Go to **Backup > Device Backup > SQL Server**.
-2. Choose the device and click **Discover instances** to scan it for SQL Server installations.
+2. Choose the device and click **Discover instances**. If the list is still empty, the button is **Run discovery**. Only Windows devices whose backup policy includes SQL Server are offered, and the device must be online. So assign the policy first.
 3. Discovered instances appear in the list.
 </Steps>
 
 <Aside type="caution">
-  Discovery is not automatic. A profile protects every database on a discovered instance, but only against the **discovered** inventory — scheduled runs don't rescan the instance themselves. Run **Discover instances** again after creating a new database, or it won't be backed up until you do. There's also no per-database pick-list: a profile protects everything minus whatever you exclude.
+  Discovery is not automatic. A profile protects every database on a discovered instance, but only against the **discovered** inventory — scheduled runs don't rescan the instance themselves. Run **Discover instances** again after creating a new database, or it won't be backed up until you do. There's also no per-database pick-list: a profile protects everything discovered minus whatever you exclude. Discovery leaves out the system databases `master`, `model`, `msdb` and `tempdb`, so a policy does not back them up.
 </Aside>
 
 Each instance shows:
@@ -64,7 +64,7 @@ SQL Server supports three backup types:
 | **Transaction Log** | Log entries since last log backup | `.trn` | Every 15–60 min (typical) |
 
 <Aside type="caution" title="No chain orchestration">
-  The **SQL Server** tab lists the backup chains, broken ones first, and says why a chain is broken: no full backup is stored for the chain, or a differential backup does not build on the chain's full backup. See [SQL Server backup chain broken](/backup/troubleshooting/#sql-server-backup-chain-broken). **No break recorded** means only that Breeze has not recorded a break; it doesn't check that every backup since the full one is still stored. Breeze doesn't use a chain for a restore, and there is no point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
+  The **SQL Server** tab lists the backup chains, broken ones first, and says why a chain is broken: no full backup is stored for the chain, or a differential backup does not build on the chain's full backup. See [SQL Server backup chain broken](/backup/troubleshooting/#sql-server-backup-chain-broken). **No break recorded** means only that Breeze has not recorded a break; it doesn't check that every backup since the full one is still stored. Breeze doesn't use a chain for a restore, and there is no point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay, and Breeze never runs `RESTORE LOG`. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
 </Aside>
 
 ---
@@ -77,15 +77,15 @@ SQL Server supports three backup types:
 3. The page says whether the backup was queued, has started, or has already finished. It follows the job for about two hours while the page is open; after that, and for more detail, open the job with **View backup jobs**.
 </Steps>
 
-There's no field to choose the output path. Breeze runs `BACKUP DATABASE ... TO DISK` into the instance's **default backup directory**, under a `breeze` subfolder, then uploads the resulting `.bak`/`.trn` file and deletes the local copy — it doesn't accumulate on the SQL Server host. Backups are compressed except on **Express Edition**, which doesn't support backup compression.
+There's no field to choose the output path. Breeze runs `BACKUP DATABASE ... TO DISK` into the instance's **default backup directory**, under a `breeze` subfolder (or in `%ProgramData%\Breeze\mssql-staging` when the instance reports none), then uploads the resulting `.bak`/`.trn` file and deletes the local copy — it doesn't accumulate on the SQL Server host. Backups are compressed except on **Express Edition**, which doesn't support backup compression.
 
-**How long it may take.** A backup can run for up to 24 hours, whether you start it by hand or a policy does, on its schedule or with **Run now**. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**. A backup that waits for another one on the same device keeps waiting until the time in which its result can be recorded runs out, 7 days after it was sent to the device; its 24 hours to run are counted from its own start. The job is marked failed earlier if the device goes offline or stops reporting.
+**How long it may take.** A backup can run for up to 24 hours, whether you start it by hand or a policy does, on its schedule or with **Run backup now**. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**. A backup that waits for another one on the same device keeps waiting until the time in which its result can be recorded runs out, 7 days after it was sent to the device; its 24 hours to run are counted from its own start. The job is marked failed earlier if the device goes offline or stops reporting.
 
 **A result that arrives late.** If a successful result still arrives after the job was marked failed for one of these reasons, it is recorded as a restore point, unless you cancelled the job. This is possible for 7 days after the backup was sent to the device. For a backup that a policy started, the result must also arrive within 24 hours of the last sign of life Breeze recorded for the running job. On a destination that uses a storage session, the upload must have finished before the job was marked failed, because the session ends with the job. The session also lasts at most 24 hours from when the backup was sent, including any time the backup waited for another one, so on such a destination a backup that waited longer than that cannot be stored.
 
 ### Scheduled Backups
 
-Create a [backup policy](/backup/policies/) with the **MSSQL** mode to automate SQL Server backups. Like Hyper-V, MSSQL mode uses **all-by-default targeting** against the discovered inventory — see the discovery note above. Use exclude lists for databases that don't need backup (e.g., `tempdb`).
+Add the **Backup** feature to a [configuration policy](/backup/policies/) with the backup type **SQL Server**, or link a backup profile that includes SQL Server. Choose **Full**, **Differential** or **Transaction Log** there. Like Hyper-V, this uses **all-by-default targeting** against the discovered inventory — see the discovery note above. List databases that don't need backup under **Exclude Databases**. The system databases are never included, so you need not list `tempdb`.
 
 <Aside type="note">
   Scheduling a combination — weekly full + daily differential + frequent log — gives you the raw backups needed to reconstruct a point in time, but Breeze doesn't chain them for you; see the caution in [Backup Types](#backup-types) above. The backup policy schedule controls the primary backup type; you may want separate policies for different backup frequencies.
@@ -113,20 +113,20 @@ The newest full backup of a database always stays until the next one has taken i
 
 ## Restoring a Database
 
-<Steps>
-1. On the **SQL Server** tab, find the database and click **Restore**.
-2. The restore dialog walks you through:
-   - **Source** — select the instance and source database
-   - **Backup to restore** — pick one specific backup (full, differential, or log) from the list; there's no point-in-time picker — each restore applies exactly one backup file
-   - **Target database** — name of the database to restore into; it can differ from the source name
-   - **No Recovery mode** — optionally leave the database in a restoring state so you can apply additional log backups before bringing it online
-3. Review and confirm.
-</Steps>
+The web interface cannot restore a SQL Server backup yet. Use the API: `POST /backup/mssql/restore` with
 
-The restore runs in the background. Starting it queues the command on the device and returns straight away; Breeze does not wait for SQL Server to finish, which on a large database can take hours. Follow its progress and final result like any other restore job — see [Monitoring a Restore](/backup/restoring/#monitoring-a-restore). Before v0.117.0 a SQL Server restore that ran longer than 10 minutes was reported as failed even though the agent was still working.
+- `snapshotId`: the one backup to restore. There is no point-in-time picker; each restore applies exactly one backup file
+- `deviceId`: the device to restore on, in the same organization
+- `targetDatabase`: the name of the database to restore into; it can differ from the source name
+- `instance`: optional; without it, Breeze uses the instance the backup came from
+- `noRecovery`: optional; `true` leaves the database in a restoring state so that you can apply more backups yourself before you bring it online
+
+The call needs the **backup:read** and **devices:execute** permissions and MFA. The **Restore** tab does not restore databases.
+
+The restore runs in the background. Starting it queues the command on the device and returns straight away; Breeze does not wait for SQL Server to finish, which on a large database can take hours. Follow its progress and final result like any other restore job — see [Monitoring a Restore](/backup/restoring/#monitoring-a-restore).
 
 <Aside type="caution">
-  Restoring a database overwrites the target database if it already exists (`WITH REPLACE`). Restoring under a **different** name while the source database is still attached is not supported today — Breeze doesn't relocate the backup's data/log file paths (no `MOVE` clause), so the new database's files would collide with the original's. To restore a copy alongside the original, restore onto a different **instance** instead.
+  Restoring a database overwrites the target database if it already exists (`WITH REPLACE`). When you restore under a **different** name, Breeze places the new data and log files in the instance's default data and log folders (`MOVE`), so the source database can stay attached. This works for backup files that Breeze named itself, and it needs the instance to report those folders; otherwise the restore fails and says which step failed.
 </Aside>
 
 ---

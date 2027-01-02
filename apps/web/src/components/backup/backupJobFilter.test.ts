@@ -5,7 +5,7 @@ import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { parseListHash } from '../shared/list/useListHashState';
 import { JOB_STATUSES } from './backupJobFilterCatalog';
 import {
-  BACKUP_JOBS_HASH, backupJobFilterSupports, jobListAcrossOrgSwitch, jobOfHash, keepListOnJobLink, matchesBackupJob,
+  BACKUP_JOBS_HASH, backupJobFilterSupports, devicesOfJobs, jobListAcrossOrgSwitch, jobOfHash, jobsOfDeviceHash, keepListOnJobLink, matchesBackupJob,
 } from './backupJobFilter';
 
 type Entry = FilterConditionGroup['conditions'][number];
@@ -14,12 +14,13 @@ const or = (...conditions: Entry[]): FilterConditionGroup => ({ operator: 'OR', 
 const status = (value: string): Entry => ({ field: 'status', operator: 'equals', value });
 const statusIn = (...value: string[]): Entry => ({ field: 'status', operator: 'in', value });
 const config = (value: string): Entry => ({ field: 'config', operator: 'equals', value });
+const device = (value: string): Entry => ({ field: 'device', operator: 'equals', value });
 const link = (filter: FilterConditionGroup) => `filters=${encodeListFilter(filter)}`;
 
 const JOBS = [
-  { id: 'run', status: 'running', configName: 'Nightly', deviceName: 'Alpha', deviceHostname: 'al-01' },
-  { id: 'bad', status: 'failed', configName: 'Nightly', deviceName: 'Beta', deviceHostname: null },
-  { id: 'ok', status: 'completed', configName: 'Weekly, full', deviceName: 'Gamma', deviceHostname: 'zz-09' },
+  { id: 'run', deviceId: 'd-a', status: 'running', configName: 'Nightly', deviceName: 'Alpha', deviceHostname: 'al-01' },
+  { id: 'bad', deviceId: 'd-b', status: 'failed', configName: 'Nightly', deviceName: 'Beta', deviceHostname: null },
+  { id: 'ok', deviceId: 'd-c', status: 'completed', configName: 'Weekly, full', deviceName: 'Gamma', deviceHostname: 'zz-09' },
   { id: 'none', status: 'failed', configName: '--', deviceName: 'Delta' },
 ];
 const shown = (filter: FilterConditionGroup | null, search = '') => JOBS.filter((j) => matchesBackupJob(j, { filter, search })).map((j) => j.id);
@@ -36,6 +37,9 @@ describe('which jobs the filter leaves', () => {
     ['a device name', null, ' ALPHA ', ['run']],
     ['a hostname', null, 'zz-', ['ok']],
     ['a configuration name', null, 'weekly', ['ok']],
+    ['a device', and(device('d-b')), '', ['bad']],
+    ['a device and a status it does not have', and(device('d-b'), status('running')), '', []],
+    ['any of a device and a status', or(device('d-a'), status('completed')), '', ['run', 'ok']],
     ['a filter and a search', and(status('failed')), 'delta', ['none']],
   ])('%s', (_name, filter, search, ids) => {
     expect(shown(filter as FilterConditionGroup | null, search as string)).toEqual(ids);
@@ -47,8 +51,33 @@ describe('which jobs the filter leaves', () => {
   });
 });
 
+describe('the devices to choose from', () => {
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const of = (deviceId: string | null, deviceName: string, deviceHostname: string | null = null) => ({ deviceId, deviceName, deviceHostname });
+
+  it('are each device once, by name, with the hostname where it is another', () => {
+    expect(devicesOfJobs([of('2', 'Web', 'srv-2'), of('1', 'db', 'db'), of('2', 'Web', 'srv-2'), of('3', 'Web', 'srv-3'), of(null, '--')])).toEqual([
+      { id: '1', name: 'db' }, { id: '2', name: 'Web (srv-2)' }, { id: '3', name: 'Web (srv-3)' },
+    ]);
+  });
+  it('have no name when the list shows a part of the id in its place', () => {
+    expect(devicesOfJobs([of(ID, ID.slice(0, 8))])).toEqual([{ id: ID, name: null }]);
+  });
+});
+
+describe('the link to the jobs of one device', () => {
+  it('opens the job list with that device and nothing else', () => {
+    const hash = `#${jobsOfDeviceHash('d-b')}`;
+    expect(hash).toMatch(/^#overview&filters=[\w-]+$/);
+    const { filter, search } = parseListHash(hash, { ...BACKUP_JOBS_HASH, knownTabs: ['overview'] });
+    expect(search).toBe('');
+    expect(shown(filter)).toEqual(['bad']);
+    expect(backupJobFilterSupports('no')(filter!)).toEqual({ ok: true });
+  });
+});
+
 describe('a condition with a value that is none', () => {
-  it.each(['status', 'config'].flatMap((field) => ['equals', 'in'].flatMap((operator) =>
+  it.each(['status', 'config', 'device'].flatMap((field) => ['equals', 'in'].flatMap((operator) =>
     [undefined, null, 7, true, {}, 'running', 'Nightly and more', []].map((value) => [field, operator, value] as const),
   )))('%s %s %j never throws', (field, operator, value) => {
     const entry = { field, operator, value } as Entry;
@@ -68,6 +97,8 @@ describe('what the list accepts', () => {
     ['a list with one of them', statusIn('failed', 'exploded')],
     ['an empty list', statusIn()],
     ['a configuration without a name', config(' ')],
+    ['a device without an id', device(' ')],
+    ['several devices at once', { field: 'device', operator: 'in', value: ['d-a'] } as Entry],
     ['an operator the list does not have', { field: 'config', operator: 'contains', value: 'N' } as Entry],
     ['a field of another list', { field: 'hostname', operator: 'equals', value: 'a' } as Entry],
   ])('refuses %s, with its place', (_name, entry) => {
@@ -153,6 +184,11 @@ describe('what stays when the organization changes', () => {
   });
   it.each(['', '#overview', '#overview&job=a', '#config=Nightly', '#restore?snapshot=s1', '#profiles'])('keeps nothing of "%s"', (hash) => {
     expect(jobListAcrossOrgSwitch(hash)).toBeNull();
+  });
+  it('a device goes, as the configuration does', () => {
+    expect(kept(`#${link(and(status('failed'), device('d-b')))}`)).toEqual(and(status('failed')));
+    expect(kept(`#${link(and(device('d-b')))}`)).toBeNull();
+    expect(kept(`#${link(or(status('failed'), device('d-b')))}`)).toBeNull();
   });
   it('a filter that cannot be read goes on holding the list', () => {
     expect(parseListHash(jobListAcrossOrgSwitch('#filters=%21%21')!).unreadableFilter).toBe('!!');

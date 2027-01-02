@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
+import { useListAddress } from '@/lib/listAddress';
 import { fetchWithAuth } from '../../stores/auth';
 import { RecordFacts, RecordPage, type RecordFact, type RecordHeaderSpec, type RecordLoadError } from '../shared/record';
 import { readBody } from '../shared/states';
@@ -54,6 +55,7 @@ async function loadProposal(proposalId: string): Promise<ScriptProposalDetailDto
 export default function ScriptProposalDetail({ proposalId }: { proposalId: string }) {
   const { t } = useTranslation(['scripts', 'ai']);
   const statusLabel = useProposalStatusLabel();
+  const home = useListAddress('scripts');
 
   const header = ({ proposal }: ScriptProposalDetailDto): RecordHeaderSpec<ScriptProposalDetailDto> => ({
     // Written by a model, and as long as it likes: not clamped, because all of it has to be read.
@@ -82,13 +84,13 @@ export default function ScriptProposalDetail({ proposalId }: { proposalId: strin
       kind="script"
       id={proposalId}
       object={t('scriptProposalDetail.object')}
-      home={{ href: '/scripts', label: t('scriptEditPage.actions.backToScripts') }}
+      home={{ href: home, label: t('scriptEditPage.actions.backToScripts') }}
       copy={{ errorTitle: t('scriptProposalDetail.loadError') }}
       notFoundDetail={async () => <p data-testid="script-proposal-evidence-erased">{t('scriptProposalDetail.evidenceErased')}</p>}
       testId="script-proposal"
       load={loadProposal}
       breadcrumbs={() => [
-        { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
+        { label: t('scriptEditPage.breadcrumb.scripts'), href: home },
         { label: t('scriptProposalDetail.pageName') },
       ]}
       header={header}

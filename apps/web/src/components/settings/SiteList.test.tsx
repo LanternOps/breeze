@@ -15,7 +15,7 @@ const search = (value: string) => {
   fireEvent.keyDown(box, { key: 'Enter' });
 };
 const list = (props: Partial<Parameters<typeof SiteList>[0]> & { sites: Site[] }) => (
-  <SiteList listId="test.sites" onSiteClick={vi.fn()} {...props} />
+  <SiteList listId="test.sites" {...props} />
 );
 
 describe('SiteList', () => {
@@ -111,26 +111,19 @@ describe('SiteList', () => {
   });
 
   it('"Open" on the row opens the site; the name is a real link (#9022)', () => {
-    const onSiteClick = vi.fn();
-    render(list({ sites: [site(1)], onSiteClick, onEdit: vi.fn(), onDelete: vi.fn() }));
+    render(list({ sites: [site(1)], editHref: () => '/edit', onDelete: vi.fn() }));
     const open = within(row('s1')).getByTestId('sites-list-inline-open-s1');
     expect(open).toHaveTextContent('Open');
-    fireEvent.click(open);
-    return vi.waitFor(() => {
-      expect(onSiteClick).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
-      expect(within(row('s1')).getByRole('link', { name: 'Site 1' })).toHaveAttribute('href', '/sites/s1');
-    });
+    expect(open).toHaveAttribute('href', '/sites/s1');
+    expect(within(row('s1')).getByRole('link', { name: 'Site 1' })).toHaveAttribute('href', '/sites/s1');
   });
 
   it('Edit and Delete are in the menu of the row, Delete destructive (#9022)', async () => {
     const onDelete = vi.fn();
-    const onEdit = vi.fn();
-    render(list({ sites: [site(1), site(2)], onEdit, onDelete }));
+    render(list({ sites: [site(1), site(2)], editHref: ({ id }) => `/sites/${id}#details`, onDelete }));
     const menu = within(row('s2')).getByRole('button', { name: /Site 2/ });
     fireEvent.click(menu);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    await vi.waitFor(() => expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' })));
-    fireEvent.click(menu);
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('href', '/sites/s2#details');
     const del = screen.getByRole('menuitem', { name: 'Delete' });
     expect(del.className).toContain('text-destructive');
     fireEvent.click(del);

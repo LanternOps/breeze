@@ -2,10 +2,14 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Globe, Shield, User } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
+import { usePermissions } from '@/lib/permissions';
+import { UserLink } from '../remote/UserLink';
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
+import { auditResourceLink } from './auditResourceLink';
 
 export type AuditActionResult = 'success' | 'failure' | 'denied' | 'dispatched';
 
@@ -54,8 +58,30 @@ export type AuditLogEntry = {
   errorMessage?: string;
 };
 
+/**
+ * The actor's name. Only a person has a row in Settings, Users (an agent or a key has an
+ * id as well), and only one of `linkableUsers` stands in the list there.
+ */
+export function AuditActorName({ user, linkableUsers }: { user: AuditLogEntry['user']; linkableUsers: ReadonlySet<string> }) {
+  return <UserLink id={user.role === 'user' && user.id && linkableUsers.has(user.id) ? user.id : null} name={user.name} />;
+}
+
+/** What the entry is about, as a link where that has a page which the person may open. */
+export function AuditResourceName({ entry }: { entry: AuditLogEntry }) {
+  const { can } = usePermissions();
+  const link = auditResourceLink(entry, can);
+  return link
+    ? <EntityLink {...link} name={entry.resource} className="font-medium" />
+    : <span className="font-medium text-foreground">{entry.resource}</span>;
+}
+
+/** A link cuts a long name after one line; the details have room for all of it. */
+const WHOLE_LINK = '[&_a>span]:whitespace-normal [&_a>span]:wrap-anywhere';
+
 type AuditLogDetailProps = {
   entry: AuditLogEntry;
+  /** The people whose name can be a link (`useLinkableUsers`). */
+  linkableUsers: ReadonlySet<string>;
   isOpen: boolean;
   onClose: () => void;
   /** Shows the entry with this id in place of this one. */
@@ -68,7 +94,7 @@ const formatJson = (value: Record<string, unknown>) => JSON.stringify(value, nul
 const hasFields = (value: Record<string, unknown> | null | undefined): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && Object.keys(value).length > 0;
 
-export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, timezone }: AuditLogDetailProps) {
+export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, onOpenEntry, timezone }: AuditLogDetailProps) {
   const { t } = useTranslation('admin');
   const formatAuditAction = useAuditActionFormatter();
   const correctionText = useAuditCorrectionText();
@@ -139,8 +165,9 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
               {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
               {corrects ? correctionText.label(corrects.outcome) : <AuditResultChip result={entry.result} />}
             </p>
-            <p>
-              <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.resource')}</span> {entry.resource}{' '}
+            <p data-testid="audit-detail-resource" className={`wrap-break-word ${WHOLE_LINK}`}>
+              <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.resource')}</span>{' '}
+              <AuditResourceName entry={entry} />{' '}
               <span className="text-xs text-muted-foreground">({entry.resourceType})</span>
             </p>
             <p>
@@ -192,7 +219,9 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
             {t('audit.auditLogDetail.userInfo')}
           </div>
           <div className="mt-4 space-y-2 text-sm text-muted-foreground">
-            <p className="wrap-break-word text-base font-semibold text-foreground">{entry.user.name}</p>
+            <p className={`wrap-break-word text-base font-semibold text-foreground ${WHOLE_LINK}`}>
+              <AuditActorName user={entry.user} linkableUsers={linkableUsers} />
+            </p>
             <p className="break-all">{entry.user.email}</p>
             {[entry.user.role, entry.user.department].filter(Boolean).length > 0 && (
               <p className="wrap-break-word">

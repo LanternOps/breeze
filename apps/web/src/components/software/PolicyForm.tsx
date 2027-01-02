@@ -10,7 +10,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useRead } from "../shared/states";
 import { readPolicyCoverage } from "./policyCoverageReads";
 const softwareRuleSchema = z.object({
-  name: z.string().min(1, "Software name is required").max(500),
+  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.softwareNameIsRequiredForAllRules") }).max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
   // Blocklist only: uninstall the title wherever this list finds it (keep removing).
   autoRemove: z.boolean().optional(),
@@ -30,7 +30,7 @@ const softwareRuleSchema = z.object({
   addedTitle: z.boolean().optional(),
 });
 const policyFormSchema = z.object({
-  name: z.string().min(1, "Policy name is required").max(200),
+  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.nameMissing") }).max(200),
   description: z.string().max(4000).optional().or(z.literal("")),
   mode: z.enum(["allowlist", "blocklist", "audit"]),
   // Ownership axis (#2126, mirrors config policies #1724): 'partner' =
@@ -40,7 +40,7 @@ const policyFormSchema = z.object({
   ownerScope: z.enum(["organization", "partner"]).optional(),
   software: z
     .array(softwareRuleSchema)
-    .min(1, "At least one software rule is required"),
+    .min(1, { error: () => i18n.t("policies:software.policyForm.atLeastOneRule") }),
   allowUnknown: z.boolean().optional(),
   enforceMode: z.boolean(),
   autoUninstall: z.boolean().optional(),

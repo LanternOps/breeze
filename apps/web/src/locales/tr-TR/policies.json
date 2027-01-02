@@ -1024,6 +1024,9 @@
         "saturday": "Cumartesi",
         "sunday": "Pazar",
         "failedToLoadUpdateRings": "Güncelleme halkaları yüklenemedi",
+        "ringUpdateError": "Güncelleme halkası güncellenemedi",
+        "ringCreateError": "Güncelleme halkası oluşturulamadı",
+        "ringSaveError": "Güncelleme halkası kaydedilemedi",
         "patchSettingsSaved": "Yama ayarları kaydedildi",
         "patchSettingsRemoved": "Yama ayarları kaldırıldı",
         "revertedToInheritedPatchSettings": "Devralınan yama ayarlarına geri dönüldü",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Paket oluşturulamadı",
+      "addPackageError": "Paket eklenemedi",
       "missingPackageId": "Paket kimliği eksik",
       "packageCreatedButAddingTheFirstVersion": "Paket oluşturuldu, ancak ilk sürümün eklenmesi başarısız oldu",
       "addSoftwarePackage": "Yazılım paketi ekle",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "web sitesi",
+      "resolveFirst": "Önce giderin: {{step}}",
+      "blurb": {
+        "huntress": "Yönetilen uç nokta algılama ve yanıt: en yeni aracıyı otomatik olarak kurar.",
+        "sentinelone": "Yüklediğiniz yükleyiciyle dağıtılan otonom EDR aracısı."
+      },
       "checkingSetup": "Kurulum kontrol ediliyor…",
       "couldnTVerifySetupDeployWillConfirm": "Kurulum doğrulanamadı — dağıtım sunucuda onaylanacak.",
       "readyToDeploy": "Dağıtıma hazır",
@@ -2677,6 +2686,8 @@
       "reason": "Sebep",
       "removeRule": "Kuralı kaldır",
       "softwareNameIsRequiredForAllRules": "Tüm kurallar için yazılım adı gereklidir",
+      "nameMissing": "İlke adı gerekli",
+      "atLeastOneRule": "En az bir yazılım kuralı gerekli",
       "noSoftwareRulesDefinedClickAddTo": "Tanımlanmış yazılım kuralı yok. Bir tane oluşturmak için \"Ekle\"yi tıklayın.",
       "allowUnknownSoftwareNotInTheAllowlist": "Bilinmeyen yazılıma izin ver (izin verilenler listesinde değil)",
       "policySettings": "Politika Ayarları",

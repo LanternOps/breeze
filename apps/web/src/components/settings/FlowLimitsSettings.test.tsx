@@ -90,7 +90,7 @@ describe('FlowLimitsSettings', () => {
     await user.clear(input);
     await user.type(input, '501');
     expect(screen.getByTestId('flow-limit-error-monthlyRunsPerFlow').textContent).toMatch(/500 or lower/);
-    expect((screen.getByTestId('flow-limits-save') as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByTestId('flow-limits-save'));
     expect(api.saveFlowLimits).not.toHaveBeenCalled();
   });
 
@@ -245,7 +245,7 @@ describe('FlowLimitsSettings: unsaved limits', () => {
     await type('400');
     api.saveFlowLimits.mockRejectedValueOnce(new ActionError('x', 500));
     fireEvent.click(screen.getByTestId('flow-limits-save'));
-    await waitFor(() => expect(screen.getByTestId('flow-limits-save')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('flow-limits-save')).not.toHaveAttribute('aria-disabled'));
     expect(asksBeforeLeaving()).toBe(true);
 
     const saved = partnerView();
@@ -276,5 +276,68 @@ describe('FlowLimitsSettings: unsaved limits', () => {
     fireEvent.change(picker, { target: { value: 'org-1' } });
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(api.getFlowLimits).toHaveBeenLastCalledWith('org-1'));
+  });
+});
+
+describe('FlowLimitsSettings: with a screen reader and the keyboard', () => {
+  const input = (key: string) => screen.getByTestId(`flow-limit-input-${key}`);
+  const save = () => screen.getByTestId('flow-limits-save');
+
+  it('Save with a wrong limit puts the focus in the first one, with the reason tied to it', async () => {
+    const user = userEvent.setup();
+    render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow');
+    await user.type(input('monthlyRunsPerOwner'), '5000000');
+    await user.type(input('aiTokensPerRun'), '0');
+    expect(input('monthlyRunsPerOwner')).toBeInvalid();
+    expect(input('monthlyRunsPerOwner')).toHaveAccessibleDescription(/1,000,000/);
+    await user.tab();
+    expect(save()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(input('monthlyRunsPerOwner')).toHaveFocus();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(api.saveFlowLimits).not.toHaveBeenCalled();
+  });
+
+  it('ties the inherited value and the partner ceiling to the field', async () => {
+    window.location.hash = '#org=org-1';
+    render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limit-ceiling-monthlyRunsPerOwner');
+    for (const id of ['inherited', 'ceiling']) {
+      const text = screen.getByTestId(`flow-limit-${id}-monthlyRunsPerOwner`).textContent!;
+      expect(input('monthlyRunsPerOwner')).toHaveAccessibleDescription(expect.stringContaining(text));
+    }
+  });
+
+  it('saves with Enter in a field, once, and the focus stays there; a refusal of the server comes back to its field', async () => {
+    const user = userEvent.setup();
+    let refuse!: (error: unknown) => void;
+    api.saveFlowLimits.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow');
+    await user.type(input('aiTokensPerRun'), '5000{Enter}');
+    expect(input('aiTokensPerRun')).not.toBeDisabled();
+    expect(input('aiTokensPerRun')).toHaveAttribute('readonly');
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(api.saveFlowLimits).toHaveBeenCalledTimes(1);
+    expect(input('aiTokensPerRun')).toHaveFocus();
+    save().focus();
+    refuse(new ActionError('x', 422, undefined, { error: 'limit_above_partner_ceiling', field: 'aiTokensPerRun', ceiling: 7 }));
+    await waitFor(() => expect(input('aiTokensPerRun')).toHaveFocus());
+    expect(input('aiTokensPerRun')).toHaveAccessibleDescription(/7 or lower/);
+  });
+
+  it('a late refusal leaves alone who went on to another control', async () => {
+    const user = userEvent.setup();
+    let refuse!: (error: unknown) => void;
+    api.saveFlowLimits.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow');
+    await user.type(input('aiTokensPerRun'), '5000{Enter}');
+    input('monthlyRunsPerOwner').focus();
+    refuse(new ActionError('x', 422, undefined, { error: 'limit_above_partner_ceiling', field: 'aiTokensPerRun', ceiling: 7 }));
+    await screen.findByTestId('flow-limit-error-aiTokensPerRun');
+    expect(input('monthlyRunsPerOwner')).toHaveFocus();
   });
 });

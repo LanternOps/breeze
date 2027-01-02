@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import deDevices from '@/locales/de-DE/devices.json';
 import dePolicies from '@/locales/de-DE/policies.json';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 const DE_CARD = deDevices.deviceEffectiveConfigTab.containment;
 const DE_TAB = dePolicies.configurationPolicies.featureTabs.containmentTab;

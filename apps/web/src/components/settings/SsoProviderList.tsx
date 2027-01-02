@@ -191,9 +191,11 @@ export default function SsoProviderList({
             ) : (
               list.pageRows.map(provider => {
                 const statusStyle = statusConfig[provider.status];
+                const toggle = provider.status === 'active' ? t('ssoProviderList.deactivate') : t('ssoProviderList.activate');
                 return (
                   <tr
                     key={provider.id}
+                    data-focus-row={provider.id}
                     className="transition hover:bg-muted/40"
                   >
                     <td className="px-4 py-3 text-sm font-medium">
@@ -245,30 +247,33 @@ export default function SsoProviderList({
                         {mayChange(provider) && <button
                           type="button"
                           onClick={() => onEdit?.(provider)}
+                          aria-label={`${t('ssoProviderList.edit')}: ${provider.name}`}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
                           {t('ssoProviderList.edit')}</button>}
                         {mayTest && <button
                           type="button"
                           onClick={() => onTest?.(provider)}
+                          aria-label={`${t('ssoProviderList.test')}: ${provider.name}`}
                           className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                         >
                           {t('ssoProviderList.test')}</button>}
                         {mayChange(provider) && <>
                         <button
                           type="button"
-                          onClick={() => onToggleStatus?.(
-                            provider,
-                            provider.status === 'active' ? 'inactive' : 'active'
-                          )}
-                          disabled={statusBusy}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => {
+                            if (!statusBusy) onToggleStatus?.(provider, provider.status === 'active' ? 'inactive' : 'active');
+                          }}
+                          aria-label={`${toggle}: ${provider.name}`}
+                          aria-disabled={statusBusy}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
-                          {provider.status === 'active' ? t('ssoProviderList.deactivate') : t('ssoProviderList.activate')}
+                          {toggle}
                         </button>
                         <button
                           type="button"
                           onClick={() => onDelete?.(provider)}
+                          aria-label={`${t('ssoProviderList.delete')}: ${provider.name}`}
                           className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
                         >
                           {t('ssoProviderList.delete')}</button>

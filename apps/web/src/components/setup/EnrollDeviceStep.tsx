@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, Download, Link, ArrowLeft, Info } from 'lucide-re
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { buildInstallCommands } from '@/lib/installCommands';
 import { showToast } from '../shared/Toast';
@@ -24,6 +25,18 @@ function detectPlatform(): Platform {
   if (ua.includes('mac')) return 'macos';
   if (ua.includes('linux')) return 'linux';
   return 'windows';
+}
+
+/** When a token or a link ends, as the server answered it; nothing when the answer has no date. */
+function WorksUntil({ expiresAt, testId }: { expiresAt: unknown; testId: string }) {
+  const { t } = useTranslation('auth');
+  const date = typeof expiresAt === 'string' ? formatDateTime(expiresAt, { fallback: '' }) : '';
+  if (!date) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid={testId}>
+      {t('setup.enroll.worksUntil', { date })}
+    </p>
+  );
 }
 
 export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onFinish }: EnrollDeviceStepProps) {
@@ -47,6 +60,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
 
   // Generate link state
   const [generatedLink, setGeneratedLink] = useState('');
+  const [linkExpiresAt, setLinkExpiresAt] = useState<unknown>(null);
   const [linkLoading, setLinkLoading] = useState(false);
   const [linkError, setLinkError] = useState<string>();
   const [linkCopied, setLinkCopied] = useState(false);
@@ -54,6 +68,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
   // CLI state (lazy-loaded)
   const [cliInitialized, setCliInitialized] = useState(false);
   const [onboardingToken, setOnboardingToken] = useState('');
+  const [tokenExpiresAt, setTokenExpiresAt] = useState<unknown>(null);
   const [enrollmentSecret, setEnrollmentSecret] = useState('');
   // Server URL agents enroll against, as the API reports it at runtime (#8120).
   const [tokenServerUrl, setTokenServerUrl] = useState('');
@@ -69,6 +84,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
     setCliInitialized(true);
     setTokenLoading(true);
     setOnboardingToken('');
+    setTokenExpiresAt(null);
     setEnrollmentSecret('');
     setTokenServerUrl('');
     setTokenError(undefined);
@@ -86,6 +102,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
         return;
       }
       setOnboardingToken(data.token);
+      setTokenExpiresAt(data.expiresAt);
       if (data.enrollmentSecret) setEnrollmentSecret(data.enrollmentSecret);
       if (typeof data.serverUrl === 'string' && data.serverUrl) setTokenServerUrl(data.serverUrl);
     } catch {
@@ -218,6 +235,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
 
       const linkData = await linkRes.json();
       setGeneratedLink(linkData.shortUrl ?? linkData.url);
+      setLinkExpiresAt(linkData.expiresAt);
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : t('setup.common.unknownError'));
     } finally {
@@ -404,6 +422,7 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
                 {t('setup.enroll.linkValidity', { count: deviceCount })}{' '}
                 {t('setup.enroll.noLoginRequired')}
               </p>
+              <WorksUntil expiresAt={linkExpiresAt} testId="setup-link-expiry" />
             </div>
           )}
 
@@ -468,9 +487,12 @@ export default function EnrollDeviceStep({ orgId, siteId, onBack, onFinish: _onF
                   </button>
                 </div>
               ) : (
-                <code className="block rounded-md bg-background p-3 text-sm font-mono break-all">
-                  {onboardingToken || t('setup.enroll.cli.noTokenAvailable')}
-                </code>
+                <div className="space-y-2">
+                  <code className="block rounded-md bg-background p-3 text-sm font-mono break-all">
+                    {onboardingToken || t('setup.enroll.cli.noTokenAvailable')}
+                  </code>
+                  <WorksUntil expiresAt={tokenExpiresAt} testId="setup-token-expiry" />
+                </div>
               )}
             </div>
           </div>

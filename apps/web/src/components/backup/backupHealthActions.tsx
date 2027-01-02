@@ -2,12 +2,12 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { BackupHealthRow } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 
-import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { useAuthStore } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { entityHref } from '../shared/EntityLink';
 import type { ObjectAction } from '../shared/list';
+import { opensPage } from '../shared/list/opensPage';
 import { backUpOne, backUpSeveral, listNames, type BackupTarget } from './backupHealthRun';
 import '../../lib/i18n';
 
@@ -65,11 +65,8 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
       if (!canStart(row)) return { reason: t('backupHealth.backUpNow.otherProduct') };
       return starting.has(row.key) ? { reason: t('backupHealth.backUpNow.starting') } : true as const;
     };
-    const open = (tab?: string) => async (targets: { mode: string; ids?: string[] }) => {
-      const row = rowOf(targets.ids?.[0]);
-      const deviceId = row && linkedDevice(row);
-      if (deviceId) await navigateTo(entityHref('device', deviceId, tab));
-    };
+    // `hasDevice` leaves the entry out for a row without one.
+    const open = (tab?: string) => opensPage<BackupHealthRow>((row) => entityHref('device', linkedDevice(row) ?? '', tab));
     const hasDevice = (row: BackupHealthRow) => linkedDevice(row) !== null;
     return [
       {
@@ -110,8 +107,8 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
           });
         },
       },
-      { id: 'openTab', label: t('backupHealth.backUpNow.openTab'), surfaces: ['row'], visibleFor: hasDevice, appliesTo: () => true, run: open('backup') },
-      { id: 'openDevice', label: t('backupHealth.backUpNow.openDevice'), surfaces: ['row'], visibleFor: hasDevice, appliesTo: () => true, run: open() },
+      { id: 'openTab', label: t('backupHealth.backUpNow.openTab'), surfaces: ['row'], visibleFor: hasDevice, appliesTo: () => true, ...open('backup') },
+      { id: 'openDevice', label: t('backupHealth.backUpNow.openDevice'), surfaces: ['row'], visibleFor: hasDevice, appliesTo: () => true, ...open() },
     ];
   }, [t, starting, progress, nameOf]);
 

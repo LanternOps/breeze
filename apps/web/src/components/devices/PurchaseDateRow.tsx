@@ -3,7 +3,7 @@
 // feeds the Hardware Lifecycle report. A vendor-sourced date (the
 // manufacturer's ship date) says so; saving any date makes it manual, and
 // clearing sends null.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, Loader2, Pencil, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -11,6 +11,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { showToast } from '../shared/Toast';
+import { useListFocus } from '../shared/list/useListFocus';
 
 export default function PurchaseDateRow({
   deviceId,
@@ -29,13 +31,18 @@ export default function PurchaseDateRow({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The field goes with Save or Cancel: the focus stays in the row.
+  const row = useRef<HTMLDivElement>(null);
+  useListFocus(row, t('deviceInfoTab.purchaseDate'));
+
   const cancel = () => {
+    if (saving) return;
     setError(null);
     setEditing(false);
   };
 
   const save = async () => {
-    // Enter can fire again while the request is out; the buttons are disabled, the key is not.
+    // Neither Enter nor the button, which keeps the focus, sends it twice.
     if (saving) return;
     const next = draft || null;
     if (next === value) {
@@ -59,24 +66,29 @@ export default function PurchaseDateRow({
       setEditing(false);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      setError(err instanceof Error ? err.message : t('deviceInfoTab.purchaseDateSaveFailed'));
+      // `runAction` has said its own failure in a toast; any other is said here.
+      const message = err instanceof ActionError ? err.message : t('deviceInfoTab.purchaseDateSaveFailed');
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message });
+      setError(message);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div data-testid="device-purchase-date" className="py-2">
+    <div ref={row} data-testid="device-purchase-date" className="py-2">
       <div className="flex items-center justify-between gap-4">
         <dt className="text-sm text-muted-foreground">
           {editing ? <label htmlFor="device-purchase-date-input">{t('deviceInfoTab.purchaseDate')}</label> : t('deviceInfoTab.purchaseDate')}
         </dt>
-        <dd className="flex items-center gap-2 text-right text-sm font-medium">
+        <dd data-focus-row="purchase-date" className="flex items-center gap-2 text-right text-sm font-medium">
           {editing ? (
             <>
               <input
                 id="device-purchase-date-input"
                 type="date"
+                aria-invalid={error !== null}
+                aria-describedby={`device-purchase-date-help${error ? ' device-purchase-date-error' : ''}`}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -89,19 +101,20 @@ export default function PurchaseDateRow({
               <button
                 type="button"
                 onClick={() => void save()}
-                disabled={saving}
-                aria-label={t('deviceInfoTab.save')}
+                aria-disabled={saving}
+                aria-label={t('deviceInfoTab.saveNamed', { name: t('deviceInfoTab.purchaseDate') })}
                 title={t('deviceInfoTab.save')}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
               </button>
               <button
                 type="button"
                 onClick={cancel}
-                aria-label={t('deviceInfoTab.cancel')}
+                aria-disabled={saving}
+                aria-label={t('deviceInfoTab.cancelNamed', { name: t('deviceInfoTab.purchaseDate') })}
                 title={t('deviceInfoTab.cancel')}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -125,6 +138,7 @@ export default function PurchaseDateRow({
                   setError(null);
                   setEditing(true);
                 }}
+                data-focus-first=""
                 aria-label={t('deviceInfoTab.editPurchaseDate')}
                 title={t('deviceInfoTab.editPurchaseDate')}
                 className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -136,11 +150,11 @@ export default function PurchaseDateRow({
         </dd>
       </div>
       {editing && (
-        <p className="mt-1 text-right text-xs text-muted-foreground">
+        <p id="device-purchase-date-help" className="mt-1 text-right text-xs text-muted-foreground">
           {source === 'vendor' && draft === (value ?? '') ? t('deviceInfoTab.purchaseDateVendorHint') : t('deviceInfoTab.purchaseDateHelp')}
         </p>
       )}
-      {error && <p role="alert" className="mt-1 text-right text-sm text-destructive">{error}</p>}
+      {error && <p id="device-purchase-date-error" className="mt-1 text-right text-sm text-destructive">{error}</p>}
     </div>
   );
 }

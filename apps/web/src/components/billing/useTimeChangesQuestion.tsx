@@ -12,7 +12,7 @@ import { formatMoney, type InvoiceReload } from './invoiceTypes';
 import { formatDate } from './shared/format';
 
 /** One line of GET /invoices/:id/time-changes: its time entry was corrected after the draft was created. */
-interface TimeChange {
+export interface TimeChange {
   lineId: string;
   description: string | null;
   workDate: string | null;

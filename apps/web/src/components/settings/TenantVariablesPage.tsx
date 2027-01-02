@@ -43,6 +43,13 @@ interface Draft {
 /** `chooseOrg`: no organization was selected when the form opened, so it asks for one. */
 type Editing = { id?: string; original?: TenantVariable; chooseOrg?: boolean; draft: Draft } | null;
 
+/** What is missing, and the field of the form it is about. */
+interface Issue {
+  field: 'key' | 'value' | 'orgId';
+  text: string;
+}
+const issueId = (field: Issue['field']) => `tenant-variable-issue-${field}`;
+
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -189,7 +196,9 @@ export default function TenantVariablesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
-  const [issues, setIssues] = useState<string[]>([]);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  // Counts the refusals: the same list drawn anew is read out again.
+  const [refusals, setRefusals] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<TenantVariable | null>(null);
   const [usage, setUsage] = useState<Usage>('loading');
@@ -254,28 +263,39 @@ export default function TenantVariablesPage() {
   const dirty = editing !== null && JSON.stringify(editing.draft) !== JSON.stringify(blankDraft);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: closeEditor });
 
-  const patchDraft = (patch: Partial<Draft>) =>
+  const patchDraft = (patch: Partial<Draft>) => {
     setEditing((e) => (e ? { ...e, draft: { ...e.draft, ...patch } } : e));
+    // A reason goes with the change that answers it: a new owner may need no
+    // organization, and a secret that stays one no new value.
+    const answered = new Set<string>(Object.keys(patch));
+    if ('ownerScope' in patch) answered.add('orgId');
+    if (patch.isSecret && editing?.original?.isSecret) answered.add('value');
+    setIssues((shown) => shown.filter(({ field }) => !answered.has(field)));
+  };
+  const refusal = (field: Issue['field']) =>
+    (issues.some((issue) => issue.field === field) ? { 'aria-invalid': true, 'aria-describedby': issueId(field) } : {});
 
   const save = useCallback(async () => {
     if (!editing || saving) return;
     const draft = editing.draft;
     const isCreate = editing.id === undefined;
-    const problems: string[] = [];
+    const problems: Issue[] = [];
+    const refuse = (field: Issue['field'], text: string) => problems.push({ field, text });
 
-    if (isCreate && !KEY_PATTERN.test(draft.key)) problems.push(t('tenantVariablesPage.issues.key'));
-    if (isCreate && !draft.value) problems.push(t('tenantVariablesPage.issues.value'));
+    if (isCreate && !KEY_PATTERN.test(draft.key)) refuse('key', t('tenantVariablesPage.issues.key'));
+    if (isCreate && !draft.value) refuse('value', t('tenantVariablesPage.issues.value'));
     // Turning off "secret" cannot reveal the stored value, so the API demands a
     // replacement — say so here rather than round-tripping for the 400.
     if (!isCreate && editing.original?.isSecret && !draft.isSecret && !draft.value) {
-      problems.push(t('tenantVariablesPage.issues.unsecret'));
+      refuse('value', t('tenantVariablesPage.issues.unsecret'));
     }
-    if (editing.original && !keepsStoredValue(editing.original) && !draft.value) problems.push(t('tenantVariablesPage.issues.value'));
+    if (editing.original && !keepsStoredValue(editing.original) && !draft.value) refuse('value', t('tenantVariablesPage.issues.value'));
     if (isCreate && draft.ownerScope === 'organization' && !draft.orgId) {
-      problems.push(t('tenantVariablesPage.issues.org'));
+      refuse('orgId', t('tenantVariablesPage.issues.org'));
     }
     if (problems.length > 0) {
       setIssues(problems);
+      setRefusals((count) => count + 1);
       return;
     }
 
@@ -566,17 +586,6 @@ export default function TenantVariablesPage() {
         {editing && (
         <div className="overflow-y-auto p-4" data-testid="tenant-variable-editor">
 
-          {issues.length > 0 && (
-            <ul
-              className="mb-3 list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive-ink"
-              data-testid="tenant-variable-issues"
-            >
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          )}
-
           <div className="grid gap-4">
             {editing.id === undefined && isPartnerScope && (
               <fieldset className="space-y-2 rounded-md border p-3" data-testid="tenant-variable-owner-scope">
@@ -615,6 +624,7 @@ export default function TenantVariablesPage() {
                 <select
                   className={inputCls}
                   value={editing.draft.orgId}
+                  {...refusal('orgId')}
                   onChange={(e) => patchDraft({ orgId: e.target.value })}
                   data-testid="tenant-variable-org-select"
                 >
@@ -629,6 +639,7 @@ export default function TenantVariablesPage() {
               <input
                 className={inputCls}
                 value={editing.draft.key}
+                {...refusal('key')}
                 disabled={editing.id !== undefined}
                 onChange={(e) => patchDraft({ key: e.target.value })}
                 placeholder="s1_site_token"
@@ -650,6 +661,7 @@ export default function TenantVariablesPage() {
                   type="password"
                   autoComplete="new-password"
                   value={editing.draft.value}
+                  {...refusal('value')}
                   onChange={(e) => patchDraft({ value: e.target.value })}
                   data-testid="tenant-variable-value-input"
                 />
@@ -658,6 +670,7 @@ export default function TenantVariablesPage() {
                   className={inputCls}
                   rows={3}
                   value={editing.draft.value}
+                  {...refusal('value')}
                   onChange={(e) => patchDraft({ value: e.target.value })}
                   data-testid="tenant-variable-value-input"
                 />
@@ -691,12 +704,28 @@ export default function TenantVariablesPage() {
             </label>
           </div>
 
+          {/* Beside Save, where the person is; in the page before the text comes, or it would not be read out. */}
+          <div role="alert">
+            {issues.length > 0 && (
+              <ul
+                key={refusals}
+                className="mt-4 list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive-ink"
+                data-testid="tenant-variable-issues"
+              >
+                {issues.map(({ field, text }) => (
+                  <li key={field} id={issueId(field)}>{text}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <div className="mt-4 flex gap-2">
             <button
               type="button"
+              // `save` itself sends nothing twice; `disabled` would drop the focus.
               onClick={() => void save()}
-              disabled={saving}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-60"
+              aria-disabled={saving}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               data-testid="tenant-variable-save"
             >
               {t('tenantVariablesPage.actions.save')}

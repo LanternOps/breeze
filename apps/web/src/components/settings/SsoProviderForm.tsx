@@ -176,6 +176,22 @@ function samePresetFields(a: PresetFields, b: PresetFields): boolean {
     && a.attributeMapping.groups === b.attributeMapping.groups;
 }
 
+/**
+ * Why a field was refused. It is in the page before the text comes: the focus goes into
+ * the field before the reason is drawn, so the reason is read from here, not with the field.
+ */
+function FieldError({ id, message, again }: { id: string; message?: string; again: number }) {
+  return (
+    <p id={id} role="alert" className={message && 'mt-2 text-sm text-destructive'}>
+      {message && <span key={again}>{message}</span>}
+    </p>
+  );
+}
+
+/** What a field says of its own refusal. */
+const refusal = (id: string, message?: string) =>
+  (message ? { 'aria-invalid': true, 'aria-describedby': id } : {});
+
 export default function SsoProviderForm({
   onSubmit,
   onCancel,
@@ -345,15 +361,24 @@ export default function SsoProviderForm({
     setPendingPreset(null);
   };
 
+  // Enter again in a refused field moves nothing, so its reason is drawn anew to be read again.
+  const [again, setAgain] = useState(0);
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
 
   return (
     <form
-      onSubmit={handleSubmit(async values => {
-        // Enter in a field submits even while the Save button is disabled.
-        if (noOwnerAvailable || organizationGone) return;
-        await onSubmit?.(values);
-      })}
+      onSubmit={event => {
+        // Enter in a field submits too, and Save can be pressed while it is being sent.
+        if (isLoading) {
+          event.preventDefault();
+          return;
+        }
+        if (document.activeElement?.getAttribute('aria-invalid') === 'true') setAgain(count => count + 1);
+        void handleSubmit(async values => {
+          if (noOwnerAvailable || organizationGone) return;
+          await onSubmit?.(values);
+        })(event);
+      }}
       className="space-y-6"
     >
       {/* Ownership scope — partner-scope creators only, create-only (#2183) */}
@@ -403,13 +428,16 @@ export default function SsoProviderForm({
           <div className="space-y-2">
             <label htmlFor="provider-name" className="text-sm font-medium">
               {t('ssoProviderForm.providerName')}</label>
-            <input
-              id="provider-name"
-              placeholder={t('ssoProviderForm.eGOktaProduction')}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('name')}
-            />
-            {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
+            <div>
+              <input
+                id="provider-name"
+                placeholder={t('ssoProviderForm.eGOktaProduction')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('name')}
+                {...refusal('provider-name-error', errors.name?.message)}
+              />
+              <FieldError id="provider-name-error" message={errors.name?.message} again={again} />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -447,14 +475,17 @@ export default function SsoProviderForm({
           <div className="space-y-2 md:col-span-2">
             <label htmlFor="provider-issuer" className="text-sm font-medium">
               {t('ssoProviderForm.issuerURL')}</label>
-            <input
-              id="provider-issuer"
-              type="url"
-              placeholder={t('ssoProviderForm.httpsYourTenantOktaCom')}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('issuer')}
-            />
-            {errors.issuer && <p className="text-sm text-destructive">{errors.issuer.message}</p>}
+            <div>
+              <input
+                id="provider-issuer"
+                type="url"
+                placeholder={t('ssoProviderForm.httpsYourTenantOktaCom')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('issuer')}
+                {...refusal('provider-issuer-error', errors.issuer?.message)}
+              />
+              <FieldError id="provider-issuer-error" message={errors.issuer?.message} again={again} />
+            </div>
             <p className="text-xs text-muted-foreground">
               {t('ssoProviderForm.theOpenIDConnectDiscoveryURLWithoutWellKnownOpenidConfig')}</p>
           </div>
@@ -492,14 +523,15 @@ export default function SsoProviderForm({
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
+                aria-label={showSecret ? t('ssoProviderForm.hideClientSecret') : t('ssoProviderForm.showClientSecret')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
                 {showSecret ? (
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
                   </svg>
                 ) : (
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                   </svg>
@@ -534,29 +566,31 @@ export default function SsoProviderForm({
           <div className="space-y-2">
             <label htmlFor="attr-email" className="text-sm font-medium">
               {t('ssoProviderForm.emailAttribute')}</label>
-            <input
-              id="attr-email"
-              placeholder={t('ssoProviderForm.email')}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('attributeMapping.email')}
-            />
-            {errors.attributeMapping?.email && (
-              <p className="text-sm text-destructive">{errors.attributeMapping.email.message}</p>
-            )}
+            <div>
+              <input
+                id="attr-email"
+                placeholder={t('ssoProviderForm.email')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('attributeMapping.email')}
+                {...refusal('attr-email-error', errors.attributeMapping?.email?.message)}
+              />
+              <FieldError id="attr-email-error" message={errors.attributeMapping?.email?.message} again={again} />
+            </div>
           </div>
 
           <div className="space-y-2">
             <label htmlFor="attr-name" className="text-sm font-medium">
               {t('ssoProviderForm.displayNameAttribute')}</label>
-            <input
-              id="attr-name"
-              placeholder={t('ssoProviderForm.name')}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('attributeMapping.name')}
-            />
-            {errors.attributeMapping?.name && (
-              <p className="text-sm text-destructive">{errors.attributeMapping.name.message}</p>
-            )}
+            <div>
+              <input
+                id="attr-name"
+                placeholder={t('ssoProviderForm.name')}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('attributeMapping.name')}
+                {...refusal('attr-name-error', errors.attributeMapping?.name?.message)}
+              />
+              <FieldError id="attr-name-error" message={errors.attributeMapping?.name?.message} again={again} />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -782,9 +816,9 @@ export default function SsoProviderForm({
         {onTestConnection && (
           <button
             type="button"
-            onClick={onTestConnection}
-            disabled={testing}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+            onClick={testing ? undefined : onTestConnection}
+            aria-disabled={testing}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {testing ? (
               <>
@@ -810,8 +844,10 @@ export default function SsoProviderForm({
           <button
             type="submit"
             data-testid="provider-save"
-            disabled={isLoading || noOwnerAvailable || organizationGone}
-            className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+            disabled={noOwnerAvailable || organizationGone}
+            // Not `disabled` while it is sent: that would drop the focus.
+            aria-disabled={isLoading}
+            className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {isLoading ? t('ssoProviderForm.saving') : submitLabel ?? t('ssoProviderForm.saveProvider')}
           </button>

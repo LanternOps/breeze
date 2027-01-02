@@ -24,6 +24,11 @@ const fmt = (iso: string | null) => (iso ? formatDateTime(iso) : null);
 export default function EndpointMessageDetailView({ detail, showOrg = false, canSend, busy, onRetract, onResend }: EndpointMessageDetailViewProps) {
   const { t } = useTranslation('devices');
   const errorText = useMessageErrorText();
+  const reason = (code: string) => {
+    // The shared sentence speaks to the sender; the reader may be somebody else.
+    if (code === 'no_permission') return t('endpointMessages.history.notPermitted');
+    return errorText(code) ?? t('endpointMessages.errors.undelivered');
+  };
   const orgName = useOrgName(showOrg ? detail.orgId : null);
   const retracted = detail.retractedAt !== null;
   const resendCount = detail.deliveries.filter((d) => RESENDABLE.includes(d.status)).length;
@@ -123,7 +128,7 @@ export default function EndpointMessageDetailView({ detail, showOrg = false, can
                       <td className="px-3 py-2 text-xs">{t('endpointMessages.history.retractStates.failedHint')}</td>
                     ) : (
                       <td className="px-3 py-2 text-xs">
-                        {d.errorCode ? errorText(d.errorCode) ?? t('endpointMessages.errors.undelivered') : '-'}
+                        {d.errorCode ? reason(d.errorCode) : '-'}
                       </td>
                     )}
                     <td className="px-3 py-2 text-xs text-muted-foreground">

@@ -35,6 +35,7 @@ type Entry = FilterConditionGroup['conditions'][number];
 const and = (...conditions: Entry[]): FilterConditionGroup => ({ operator: 'AND', conditions });
 const status = (value: string): Entry => ({ field: 'status', operator: 'equals', value });
 const config = (value: string): Entry => ({ field: 'config', operator: 'equals', value });
+const device = (value: string): Entry => ({ field: 'device', operator: 'equals', value });
 const link = (...conditions: Entry[]) => `filters=${encodeListFilter(and(...conditions))}`;
 
 let rows: Record<string, unknown>[] = JOBS;
@@ -117,6 +118,60 @@ describe('the bar', () => {
     expect(await screen.findByTestId('backup-job-config-filter')).toHaveValue('Retired');
     expect(linked()).toEqual(and(config('Retired')));
     expect(await screen.findByTestId('backup-jobs-state-no-match')).toBeInTheDocument();
+  });
+
+  describe('the device', () => {
+    const ID = '11111111-1111-4111-8111-111111111111';
+    const chip = () => screen.getByTestId('backup-job-filter-chip-device');
+
+    it('is chosen by name, and the bar and the editor show the name, never the id', async () => {
+      rows = [job('a', { deviceId: ID, deviceName: 'Front desk', deviceHostname: 'pc-7' }), job('b', { deviceName: 'Front desk 2', configName: 'Front desk' })];
+      render(<BackupJobList />);
+      await settled('a', 'b');
+      press('backup-job-filter-add');
+      press('backup-job-filter-field-device');
+      const select = await screen.findByTestId('backup-job-device-filter');
+      expect(select).toHaveValue('');
+      expect([...select.querySelectorAll('option:not([disabled])')].map((o) => o.textContent)).toEqual(['Front desk (pc-7)', 'Front desk 2']);
+      expect(linked()).toBeNull();
+      fireEvent.change(select, { target: { value: ID } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settled('a');
+      expect(linked()).toEqual(and(device(ID)));
+      expect(chip()).toHaveTextContent('Device is Front desk (pc-7)');
+      expect(screen.getByTestId('backup-job-filter')).not.toHaveTextContent(ID.slice(0, 8));
+    });
+
+    it('of a link that has no jobs is an unknown device, in the bar and in its editor', async () => {
+      window.location.hash = link(device(ID));
+      render(<BackupJobList />);
+      expect(await screen.findByTestId('backup-jobs-state-no-match')).toBeInTheDocument();
+      expect(chip()).toHaveTextContent('Device is Unknown device');
+      fireEvent.click(screen.getByRole('button', { name: /^Device is/ }));
+      const select = await screen.findByTestId('backup-job-device-filter');
+      expect(select).toHaveValue(ID);
+      expect(select).toHaveDisplayValue('Unknown device');
+      expect(linked()).toEqual(and(device(ID)));
+    });
+
+    it('whose jobs carry no name is an unknown device', async () => {
+      rows = [job('a', { deviceId: ID, deviceName: null })];
+      window.location.hash = link(device(ID));
+      render(<BackupJobList />);
+      await settled('a');
+      expect(chip()).toHaveTextContent('Device is Unknown device');
+    });
+
+    it.each([
+      ['while the jobs are read', () => new Promise<Response>(() => {})],
+      ['when they could not be read', async () => json({ error: 'x' }, 500)],
+    ])('is not called unknown %s', async (_when, answer) => {
+      fetchMock.mockImplementation(answer);
+      window.location.hash = link(device(ID));
+      render(<BackupJobList />);
+      await act(async () => {});
+      expect(chip()).toHaveTextContent('Device is …');
+    });
   });
 
   it('Clear empties the status, the configuration and the search, and keeps the job, the tab and the sort', async () => {

@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
       "description": "Filonuzu izlemeye başlamak için ilk cihazınızı kaydedin.",
-      "add": "Cihaz Ekle"
+      "add": "Cihaz Ekle",
+      "noneVisible": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin."
+    },
+    "noCards": {
+      "title": "Kontrol panelinde rolünüze uygun bir şey yok",
+      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
     },
     "fleetStatus": {
       "title": "Filo Durumu",
@@ -799,6 +804,10 @@
       "description": "Breeze mobil uygulamasıyla eşleştirdiğiniz telefonlar ve tabletler. Bu cihazlar sizin adınıza yüksek riskli MCP isteklerini onaylayabilir. Artık kullanmadığınız tüm cihazları iptal edin.",
       "empty": "Eşleştirilmiş cihaz yok",
       "emptyDescription": "Breeze mobil uygulamasını yükleyin ve bir cihazı eşleştirmek için oturum açın. Onaylar daha sonra telefonunuzda görünecektir.",
+      "appStore": "Breeze RMM’i App Store’dan yükleyin",
+      "opensInNewTab": "(yeni sekmede açılır)",
+      "android": "Android: henüz Google Play’de yayımlanmadı.",
+      "ownServer": "Breeze kendi sunucunuzda çalışıyorsa uygulamada “Custom server” seçeneğini belirleyin ve şu adresi girin:",
       "loadFailed": "Güvenilir cihazlarınız yüklenemedi",
       "thisDevice": "Bu cihaz",
       "unknownDevice": "Bilinmeyen cihaz",
@@ -2159,6 +2168,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "stoppedElsewhere": "Bu zamanlayıcı zaten durdurulmuş, bu yüzden metin kaydedilmedi. Zaman girişi için gerekiyorsa kopyalayın.",
+        "stoppedUnanswered": "Zamanlayıcı durdu. Bu metin zaten kaydedilmiş olabilir: önce zaman girişini kontrol edin, metin orada yoksa kopyalayın.",
         "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
         "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
@@ -2195,6 +2206,7 @@
           "entryUpdated": "Giriş güncellendi",
           "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
+          "timeLoggedIn": "Zaman kaydedildi. {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
           "approvalRemoved": "Onayı kaldırıldı, bu nedenle yeniden onaylanması gerekiyor.",
           "entryDeleted": "Giriş silindi"
@@ -3345,6 +3357,38 @@
     "cta": "MFA'yı zorunlu kıl",
     "dismiss": "MFA ilkesi hatırlatmasını bugünlük kapat"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Doğrulama bekleniyor",
+      "restricted": "Hesap kısıtlandı"
+    },
+    "unavailable": {
+      "remote_control": "Uzaktan kontrol geçici olarak kullanılamıyor.",
+      "device_execute": "Komut dosyası çalıştırma geçici olarak kullanılamıyor.",
+      "installer_distribute": "Yükleyici dağıtımı geçici olarak kullanılamıyor.",
+      "agent_enroll": "Aracı kaydı geçici olarak kullanılamıyor.",
+      "custom_sending_domain": "Özel gönderim alan adı geçici olarak kullanılamıyor.",
+      "trust_page_publish": "Güven Merkezi yayını geçici olarak kullanılamıyor."
+    },
+    "body": {
+      "pending": "Uzaktan kontrol ve komut dosyası çalıştırma, ilk kart ödemeniz tamamlandığında (yaklaşık 24 saat) veya hesabınızı incelediğimizde açılır.",
+      "restricted": "Hesabınız inceleniyor. İnceleme tamamlanana kadar bazı özellikler kullanılamaz. İnceleme isteyin veya bir görüşme planlayın; sizinle iletişime geçeceğiz."
+    },
+    "checklist": {
+      "label": "Doğrulama kontrol listesi",
+      "ageOk": "Kayıttan bu yana 24 saat",
+      "emailVerified": "E-posta doğrulandı",
+      "cardSettled": "Kart ödemesi tamamlandı",
+      "complete": "tamamlandı",
+      "pending": "bekliyor"
+    },
+    "requestReview": "İnceleme iste",
+    "requestingReview": "İsteniyor…",
+    "reviewRequested": "İnceleme istendi",
+    "requestFailed": "İnceleme istenemedi",
+    "bookCall": "Görüşme planla",
+    "dismiss": "Doğrulama bildirimini kapat"
+  },
   "inheritedField": {
     "inheritsFrom": "{{source}} değerinden devralır",
     "noneConfigured": "Yapılandırılmış {{source}} yok",
@@ -3438,6 +3482,27 @@
     "description": "Bir görüntüleme hatası bu sayfanın gösterilmesini engelledi. Tekrar deneyin; sorun devam ederse bildirirken aşağıdaki mesajı ekleyin.",
     "retry": "Tekrar dene"
   },
+  "listReadErrors": {
+    "partners": "İş ortakları yüklenemedi",
+    "organizations": "Kuruluşlar yüklenemedi",
+    "sites": "Siteler yüklenemedi",
+    "devices": "Cihazlar yüklenemedi",
+    "devicesStatus": "Cihazlar yüklenemedi (HTTP {{status}})",
+    "devicesMalformed": "Cihazları içeren yanıt eksikti"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}}: {{org}} içindeki {{count}} cihazda yapılsın mı?",
+    "oneOrg_other": "{{action}}: {{org}} içindeki {{count}} cihazda yapılsın mı?",
+    "severalOrgs_one": "{{action}}: {{orgs}} kuruluştaki ({{names}}) {{count}} cihazda yapılsın mı?",
+    "severalOrgs_other": "{{action}}: {{orgs}} kuruluştaki ({{names}}) {{count}} cihazda yapılsın mı?",
+    "selectedOrg": "seçili kuruluş"
+  },
+  "extensionHost": {
+    "unavailable": "Bu uzantı şu anda kullanılamıyor.",
+    "pageNotFound": "Sayfa bulunamadı",
+    "pageNotFoundHint": "Bu uzantı sayfası yok veya uzantı etkin değil.",
+    "chooseOrganization": "Bu uzantı sayfası tek bir kuruluşa aittir."
+  },
   "featureLock": {
     "lockedLabel": "Kilitli",
     "upgrade": "Planları gör"
@@ -3458,6 +3523,7 @@
       "pageSelected_one": "Bu sayfadaki {{formatted}} satır seçili.",
       "pageSelected_other": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
       "clear": "Seçimi temizle",
+      "notShown": "Seçili, burada gösterilmiyor: {{formatted}}",
       "announceSelected": "{{formatted}} seçili",
       "announceSelected_one": "{{formatted}} seçili",
       "announceSelected_other": "{{formatted}} seçili",

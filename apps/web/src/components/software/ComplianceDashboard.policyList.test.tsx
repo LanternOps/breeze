@@ -30,6 +30,7 @@ vi.mock('../../stores/orgStore', () => {
   return { useOrgStore: (sel?: (s: typeof state) => unknown) => (sel ? sel(state) : state) };
 });
 const showToast = vi.fn();
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import ComplianceDashboard from './ComplianceDashboard';

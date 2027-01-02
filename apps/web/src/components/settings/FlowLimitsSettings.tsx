@@ -21,6 +21,8 @@ type Drafts = Record<FlowLimitKey, string>;
 type FieldErrors = Partial<Record<FlowLimitKey, string>>;
 
 const PARTNER = '__partner__';
+const inputIdOf = (key: FlowLimitKey) => `flow-limit-${key}`;
+const focusLimit = (key: FlowLimitKey) => document.getElementById(inputIdOf(key))?.focus();
 
 /** The chosen level is `#org=<id>`; no such part means the partner default. */
 const levelFromHash = (hash: string): string | undefined => new URLSearchParams(hash).get('org') || undefined;
@@ -59,6 +61,7 @@ export default function FlowLimitsSettings() {
   // The level the operator is looking at right now; a save result for another level is stale.
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const saveRef = useRef<HTMLButtonElement>(null);
 
   const fmt = useCallback((n: number) => n.toLocaleString(i18n.language || undefined), [i18n.language]);
 
@@ -127,10 +130,18 @@ export default function FlowLimitsSettings() {
     return <StateRegion label={t('limits.title')}><FlowsUnavailable offText={t('runDetail.error.flows_disabled')} /></StateRegion>;
   }
 
+  const errors: FieldErrors = { ...clientErrors, ...serverErrors };
+
   const save = async () => {
     if (!view || saving) return;
     const limits = changes();
     if (Object.keys(limits).length === 0) return;
+    const wrong = FLOW_LIMIT_KEYS.find((key) => errors[key]);
+    if (wrong) {
+      focusLimit(wrong);
+      return;
+    }
+    const origin = document.activeElement;
     const savedLevel = selected;
     setSaving(true);
     setServerErrors({});
@@ -148,6 +159,9 @@ export default function FlowLimitsSettings() {
         const b = err.body as { error?: string; field?: FlowLimitKey; ceiling?: number } | undefined;
         if (b?.error === 'limit_above_partner_ceiling' && b.field && typeof b.ceiling === 'number') {
           setServerErrors({ [b.field]: t('limits.aboveCeilingError', { value: fmt(b.ceiling) }) });
+          // Not away from a control that the person went on to meanwhile.
+          const active = document.activeElement;
+          if (!active || [document.body, origin, saveRef.current].includes(active as HTMLElement)) focusLimit(b.field);
         } else if (b?.error === 'limit_above_partner_ceiling') {
           // The API client suppressed the toast for this code, so a malformed body would otherwise fail silently.
           showToast({ type: 'error', message: t('limits.saveFailed') });
@@ -159,9 +173,6 @@ export default function FlowLimitsSettings() {
       setSaving(false);
     }
   };
-
-  const errors: FieldErrors = { ...clientErrors, ...serverErrors };
-  const hasErrors = Object.values(errors).some(Boolean);
 
   return (
     <div className="max-w-3xl space-y-6 p-4" data-testid="flow-limits">
@@ -222,11 +233,19 @@ export default function FlowLimitsSettings() {
             // platform default reads as the default (same number either way).
             const inheritedSource = view.level === 'org' && inheritedValue !== view.defaults[key] ? 'partner' : 'default';
             const aboveCeiling = view.level === 'org' && stored !== null && ceiling !== undefined && stored > ceiling;
-            const inputId = `flow-limit-${key}`;
+            const inputId = inputIdOf(key);
+            const inherits = drafts[key].trim() === '';
+            const describedBy = [
+              'help',
+              inherits && 'inherited',
+              view.level === 'org' && ceiling !== undefined && 'ceiling',
+              aboveCeiling && 'above',
+              errors[key] && 'error',
+            ].filter(Boolean).map((part) => `${inputId}-${part}`).join(' ');
             return (
               <div key={key} className="space-y-1">
                 <label htmlFor={inputId} className="text-sm font-medium">{t(/* i18n-dynamic */ `limits.fields.${key}.label`)}</label>
-                <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `limits.fields.${key}.help`)}</p>
+                <p id={`${inputId}-help`} className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `limits.fields.${key}.help`)}</p>
                 <input
                   id={inputId}
                   type="number"
@@ -235,7 +254,9 @@ export default function FlowLimitsSettings() {
                   max={view.level === 'org' && ceiling !== undefined ? ceiling : view.ceilings[key]}
                   className="w-48 rounded border bg-background px-2 py-1.5 text-sm"
                   placeholder={t('limits.placeholder')}
-                  disabled={!view.canManage || saving}
+                  disabled={!view.canManage}
+                  // Not `disabled` while it is saved: Enter in the field would drop the focus.
+                  readOnly={saving}
                   value={drafts[key]}
                   onChange={(e) => {
                     setDrafts({ ...drafts, [key]: e.target.value });
@@ -245,10 +266,11 @@ export default function FlowLimitsSettings() {
                     });
                   }}
                   aria-invalid={errors[key] ? true : undefined}
+                  aria-describedby={describedBy}
                   data-testid={`flow-limit-input-${key}`}
                 />
-                {drafts[key].trim() === '' && (
-                  <p className="text-xs text-muted-foreground" data-testid={`flow-limit-inherited-${key}`}>
+                {inherits && (
+                  <p id={`${inputId}-inherited`} className="text-xs text-muted-foreground" data-testid={`flow-limit-inherited-${key}`}>
                     {t('limits.inherited', {
                       value: fmt(inheritedValue),
                       source: t(/* i18n-dynamic */ `limits.source.${inheritedSource}`),
@@ -256,26 +278,28 @@ export default function FlowLimitsSettings() {
                   </p>
                 )}
                 {view.level === 'org' && ceiling !== undefined && (
-                  <p className="text-xs text-muted-foreground" data-testid={`flow-limit-ceiling-${key}`}>
+                  <p id={`${inputId}-ceiling`} className="text-xs text-muted-foreground" data-testid={`flow-limit-ceiling-${key}`}>
                     {t('limits.ceilingNote', { value: fmt(ceiling) })}
                   </p>
                 )}
                 {aboveCeiling && (
-                  <p className="text-xs text-amber-700 dark:text-amber-400" data-testid={`flow-limit-above-${key}`}>
+                  <p id={`${inputId}-above`} className="text-xs text-amber-700 dark:text-amber-400" data-testid={`flow-limit-above-${key}`}>
                     {t('limits.aboveCeiling', { value: fmt(stored) })}
                   </p>
                 )}
                 {errors[key] && (
-                  <p className="text-xs text-destructive" data-testid={`flow-limit-error-${key}`}>{errors[key]}</p>
+                  <p id={`${inputId}-error`} role="alert" className="text-xs text-destructive" data-testid={`flow-limit-error-${key}`}>{errors[key]}</p>
                 )}
               </div>
             );
           })}
           {view.canManage && (
             <button
+              ref={saveRef}
               type="submit"
-              className="rounded bg-primary px-4 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-              disabled={saving || hasErrors || !dirty}
+              className="rounded bg-primary px-4 py-1.5 text-sm text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              // Stays on with a wrong limit: a press leads to it.
+              aria-disabled={saving || !dirty || undefined}
               data-testid="flow-limits-save"
             >
               {saving ? t('limits.saving') : t('limits.save')}

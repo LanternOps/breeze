@@ -6,7 +6,7 @@ import DashboardPage from './DashboardPage';
 const state = vi.hoisted(() => ({ ticks: [] as number[] }));
 
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: () => ({ user: { name: 'Test User' } }),
+  useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test User' } }), { getState: () => ({}), subscribe: () => () => {} }),
   registerOrgIdProvider: vi.fn(),
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));

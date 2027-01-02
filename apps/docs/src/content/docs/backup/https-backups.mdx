@@ -46,7 +46,7 @@ Open **Fleet → Config Policies**, choose a policy with a **Backup** feature, a
 <Steps>
 1. **Create a new key** with your storage provider for the same bucket. Give it only the permissions Breeze needs on that bucket: read, write, delete and list objects, and multipart uploads.
 
-2. **Replace the key on the destination.** Edit the destination in Breeze, enter the new access key and secret key, and save. The old key moves to **Replaced** on the card. Run **Test connection**, then a backup and a restore, to confirm the new key works.
+2. **Replace the key on the destination.** Edit the destination in Breeze, enter the new access key and secret key, and save. The old key moves to **Replaced** on the card. Run **Test**, then a backup and a restore, to confirm the new key works.
 
 3. **Disable the old key** with your storage provider. Deleting it is best: only a key that no longer exists can be checked conclusively.
 

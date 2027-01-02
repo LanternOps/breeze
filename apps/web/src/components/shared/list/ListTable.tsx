@@ -62,6 +62,8 @@ export interface ListTableProps<Row> {
   rows: readonly Row[];
   getRowId(row: Row): string;
   sort: ListSort | null;
+  /** The sort key whose order is being read; the rows, and `sort`, are still of the one before. */
+  sortPendingKey?: string;
   /** The caller flips the direction. */
   onSort(key: string): void;
   /** null = unknown. */
@@ -225,6 +227,7 @@ export function ListTable<Row>({
   rows,
   getRowId,
   sort,
+  sortPendingKey,
   onSort,
   total,
   offset,
@@ -254,6 +257,7 @@ export function ListTable<Row>({
   const columnCount = columns.length + (selection ? 1 : 0) + (renderRowActions ? 1 : 0);
   // Every drawn body row takes the next index, a line after a row included.
   let drawnRows = 0;
+  const fixedOrderOf = (col: ListColumn<Row>) => col.fixedOrder && (col.fixedOrder === 'asc' ? 'ascending' : 'descending');
   const hintOf = (col: ListColumn<Row>) =>
     col.hint ? <HelpTooltip text={col.hint} ariaLabel={t('list.columns.about', { column: col.label })} className="ml-1 align-middle" /> : undefined;
 
@@ -282,7 +286,7 @@ export function ListTable<Row>({
                 disabled={selectPageDisabled || selection.pageReason != null}
                 title={selection.pageReason || undefined}
                 onChange={() => selection.onTogglePage()}
-                aria-label={t('list.selection.selectPage')}
+                aria-label={selection.pageLabel ?? t('list.selection.selectPage')}
                 data-testid={`${testId}-select-page`}
                 className={checkboxClass}
               />
@@ -296,6 +300,7 @@ export function ListTable<Row>({
                 sortKey={col.sortKey}
                 activeSort={sort?.key}
                 direction={sort?.dir ?? 'asc'}
+                busy={sortPendingKey === col.sortKey}
                 onSort={onSort}
                 align={col.align}
                 namespace="common"
@@ -306,6 +311,7 @@ export function ListTable<Row>({
               <th
                 key={col.id}
                 scope="col"
+                aria-sort={fixedOrderOf(col)}
                 title={col.sortDisabledReason}
                 className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
                 data-testid={`${testId}-sort-disabled-${col.id}`}
@@ -318,6 +324,7 @@ export function ListTable<Row>({
               <th
                 key={col.id}
                 scope="col"
+                aria-sort={fixedOrderOf(col)}
                 className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
               >
                 {col.label}

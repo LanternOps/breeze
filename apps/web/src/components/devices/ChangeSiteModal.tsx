@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { ActionError } from "@/lib/runAction";
 import { showToast } from "../shared/Toast";
 import { moveDevicesToSite, type BulkSiteMoveResponse } from "./bulkSiteMove";
-import "../../lib/i18n";
+import { i18n } from "../../lib/i18n";
 
 type Site = {
   id: string;
@@ -107,7 +107,7 @@ function deviceSubmit(deviceId: string, expectedSiteId: string): ChangeSiteSubmi
           typeof data.currentSiteId === "string" ? data.currentSiteId : undefined,
         );
       }
-      throw new Error(extractApiError(data, "Failed to change site"));
+      throw new Error(extractApiError(data, i18n.t("devices:changeSiteModal.failedToChangeSite")));
     }
     return res;
   };

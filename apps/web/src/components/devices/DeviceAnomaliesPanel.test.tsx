@@ -311,12 +311,14 @@ describe('DeviceAnomaliesPanel', () => {
   });
 
   it('splices an updated episode out of the open list after a resolve', async () => {
+    let resolved = false;
     fetchWithAuthMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') return Promise.resolve(makeJsonResponse({ data: [episode('episode-1')], focusedEpisodeId: null }));
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') return Promise.resolve(makeJsonResponse({ data: resolved ? [] : [episode('episode-1')], focusedEpisodeId: null }));
       if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=1') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
       if (url === '/devices/dev-1/anomaly-episodes/episode-1' && init?.method === 'PATCH') {
+        resolved = true;
         return Promise.resolve(makeJsonResponse({
           data: episode('episode-1', { status: 'resolved', closeReason: 'user', ongoing: false }),
           meta: { alertId: null, alertResolved: false, labelledMembers: 2 },
@@ -326,7 +328,7 @@ describe('DeviceAnomaliesPanel', () => {
     });
 
     render(<DeviceAnomaliesPanel deviceId="dev-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
     await waitFor(() => expect(screen.queryByTestId('anomaly-episode-episode-1')).toBeNull());
   });
   it('brings the next older episode when one leaves a list that was cut', async () => {
@@ -342,7 +344,7 @@ describe('DeviceAnomaliesPanel', () => {
     });
     render(<DeviceAnomaliesPanel deviceId="dev-1" />);
     await screen.findByText('The newest 25 anomalies are shown. There are more.');
-    fireEvent.click(screen.getAllByRole('button', { name: /^resolve$/i })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^resolve:/i })[0]!);
     expect(await screen.findByTestId('anomaly-episode-e25')).toBeInTheDocument();
     expect(screen.queryByTestId('anomaly-episode-e0')).toBeNull();
     expect(screen.queryByText(/There are more/)).toBeNull();
@@ -366,7 +368,7 @@ describe('DeviceAnomaliesPanel', () => {
     });
 
     render(<DeviceAnomaliesPanel deviceId="dev-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
     await waitFor(() => expect(screen.queryByTestId('anomaly-episode-episode-1')).toBeNull());
     expect(listCalls).toBe(2);
   });

@@ -326,7 +326,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         {siteLimited ? <div className="mt-2"><SiteLimitNotice about="googleWorkspace" /></div> : <>
         <p className="mb-4 text-sm text-muted-foreground">
           {t("googleWorkspaceIntegration.pasteTheServiceAccountJSONKeyAndThe")}
-          {!isConnected && " Saving requires MFA verification."}
+          {!isConnected && ` ${t("googleWorkspaceIntegration.savingRequiresMfa")}`}
         </p>
 
         <details className="mb-4 rounded-md border bg-muted/40 p-3 text-sm">
@@ -446,8 +446,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                 rows={showKey ? 10 : 3}
                 placeholder={
                   keepsStoredKey
-                    ? "•••••••••• (stored, encrypted)"
-                    : "Paste the full service-account JSON key file here"
+                    ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
+                    : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
                 className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 ${showKey ? "" : "blur-[3px] focus:blur-0"}`}
               />

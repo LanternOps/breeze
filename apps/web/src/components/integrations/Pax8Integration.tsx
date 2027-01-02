@@ -757,10 +757,11 @@ export default function Pax8Integration() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-name" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.displayName")}
             </label>
             <input
+              id="pax8-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -771,7 +772,7 @@ export default function Pax8Integration() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-client-id" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.clientID")}
               {integration?.hasClientId && (
                 <span
@@ -784,13 +785,14 @@ export default function Pax8Integration() {
               )}
             </label>
             <input
+              id="pax8-client-id"
               type="text"
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
               placeholder={
                 integration?.hasClientId
-                  ? "•••••••••• (stored)"
-                  : "Pax8 client ID"
+                  ? t("pax8Integration.storedSecret")
+                  : t("pax8Integration.clientIdPlaceholder")
               }
               className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
               data-testid="pax8-client-id"
@@ -798,7 +800,7 @@ export default function Pax8Integration() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-client-secret" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.clientSecret")}
               {integration?.hasClientSecret && (
                 <span
@@ -812,6 +814,7 @@ export default function Pax8Integration() {
             </label>
             <div className="relative">
               <input
+                id="pax8-client-secret"
                 type={showSecret ? "text" : "password"}
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
@@ -843,11 +846,11 @@ export default function Pax8Integration() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-webhook-secret" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.webhookSecret")}
               <span className="text-xs text-muted-foreground">
                 {t("pax8Integration.optional")}
-              </span>
+              </span>{" "}
               {integration?.hasWebhookSecret && (
                 <span
                   className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
@@ -859,6 +862,7 @@ export default function Pax8Integration() {
               )}
             </label>
             <input
+              id="pax8-webhook-secret"
               type="password"
               value={webhookSecret}
               onChange={(e) => setWebhookSecret(e.target.value)}

@@ -13,7 +13,7 @@ This page covers what Breeze acts on, what it does not do, how enforcement is ro
 
 Deprovisioning is not offboarding.
 
-- A person who also has a portal password keeps password access while the organization's password mode is **Allowed**. The panel tags these people **Keeps password access**. To offboard such a person, disable their portal account by hand in **Organizations › [organization] › Settings › Customer Portal › Portal users**.
+- A person who also has a portal password keeps password access while the organization's password mode is **Allowed**. The panel tags these people **Keeps password access**. To offboard such a person, choose **Disable** on their row in **Organizations › [organization] › Settings › Customer Portal › Portal users**.
 - Under **Off — Microsoft/Google only** the password is not a credential, so the account is disabled.
 - Re-enabling the person in Entra or Google restores nothing in Breeze. Use [Restore](#restore-a-sign-in).
 - An account your team disabled is never re-enabled by the directory.
@@ -42,7 +42,7 @@ Evidence comes from the Microsoft 365 users sync.
 
 - The organization's customer-graph-read connection must be active or degraded, and the users sync must be on.
 - The organization's proven Microsoft tenant must equal the connection's tenant. Otherwise the panel says the tenant is not proven or does not match.
-- A directory larger than the sync's user limit (default 25,000) shows **unavailable**. SCIM provisioning, planned for a later release, is the fallback.
+- A directory larger than the sync's user limit (default 25,000) shows **unavailable**. Use [SCIM provisioning](/features/portal-entra-scim/) for such a tenant.
 - Disconnecting Microsoft 365 never deprovisions anyone. Reconnecting starts the evidence over.
 
 ### Google
@@ -66,6 +66,8 @@ With enforcement on, some batches wait for an MSP decision:
 
 A held batch sends one email to the partner's active admins. The email lists no people.
 
+**Apply** and **Dismiss** each ask you to confirm.
+
 **Apply** acts on the exact batch you saw. A batch older than 72 hours, or one a newer read has replaced, must be reviewed again. Each change is re-checked when it is applied.
 
 **Dismiss** changes nobody. Each person in the batch is exempt until a newer complete read shows them enabled in the directory. The panel shows "Restored or dismissed by your team; the directory still reports this person disabled".
@@ -74,8 +76,8 @@ A held batch sends one email to the partner's active admins. The email lists no 
 
 In the **Portal users** list, a disabled sign-in method shows a red badge that names who disabled it. Click **Restore** beside it.
 
-- Restore turns the sign-in method back on and clears every block on it: Microsoft directory, Google directory, and later SCIM.
-- **Also re-enable the account** reactivates the account in the same step. It is pre-ticked only when the directory disabled the account.
+- Restore turns the sign-in method back on and clears every block on it: Microsoft directory, Google directory, and SCIM provisioning.
+- **Also re-enable the account** reactivates the account in the same step. It is offered when the account is disabled, and is pre-ticked unless your team disabled it.
 - An account your team disabled needs a second, explicit confirmation.
 
 After a Restore, the directory will not turn the method off again until a newer complete read shows the person enabled. While the directory still says disabled, this exemption can last indefinitely.
@@ -85,8 +87,8 @@ After a Restore, the directory will not turn the method off again until a newer 
 A recreated person gets a new directory ID. The old, disabled sign-in method blocks linking the new one.
 
 1. Use **Remove sign-in** on the disabled method. It is offered only for methods the directory disabled.
-2. If that was the account's last sign-in method, the account becomes an ordinary account you can invite. Reactivate it (it moves to pending setup).
-3. Send an invite, or a Microsoft or Google sign-in invite. The person's new directory identity links when they accept.
+2. If that was the account's last sign-in method, the account becomes an ordinary account you can invite. Choose **Reactivate** on its row (it moves to **Pending setup**).
+3. Choose **Resend** on the row to send the invite. It offers the sign-in methods that are on for the organization. The person's new directory identity links when they accept.
 
 ## Turning on enforcement (self-hosted)
 

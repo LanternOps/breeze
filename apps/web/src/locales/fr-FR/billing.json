@@ -250,7 +250,10 @@
         "qty": "Qté",
         "tax": "Taxe",
         "empty": "Aucune ligne pour le moment. Ajoutez une ligne récurrente ci-dessous.",
-        "edit": "Modifier"
+        "edit": "Modifier",
+        "editNamed": "Modifier : {{item}}",
+        "removeNamed": "Retirer : {{item}}",
+        "listName": "Lignes du contrat"
       },
       "addLine": {
         "integrationHint": "Ajouter depuis une intégration : une ligne sera préremplie.",
@@ -2550,7 +2553,23 @@
       "title": "Émettre les factures sélectionnées ?",
       "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, il peut seulement être annulé. La facture n'est pas envoyée par e-mail, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Une facture qui n'est pas un brouillon ou qui ne peut pas être émise est ignorée.",
       "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, elles peuvent seulement être annulées. Les factures ne sont pas envoyées par e-mail, mais les clients en paiement automatique reçoivent l'avis du prélèvement à venir. Les factures qui ne sont pas des brouillons ou qui ne peuvent pas être émises sont ignorées.",
-      "confirm": "Émettre les factures"
+      "confirm": "Émettre les factures",
+      "notIssuedNamed": "Non émises : {{names}}",
+      "hours": {
+        "title_one": "Les heures de {{count}} brouillon ont été corrigées depuis sa création",
+        "title_other": "Les heures de {{count}} brouillons ont été corrigées depuis leur création",
+        "intro": "Choisissez pour chaque brouillon les heures à facturer. Un brouillon sans choix est laissé de côté et reste un brouillon.",
+        "forAll": "Pour tous :",
+        "choiceFor": "Heures pour {{name}}",
+        "leaveOut": "Laisser de côté, ne pas émettre maintenant",
+        "tickHint": "Les lignes cochées reprennent les heures de la feuille de temps. Les autres gardent les heures de la facture.",
+        "checking": "Vérification des saisies de temps modifiées depuis la création de ces brouillons…",
+        "leftOut_one": "{{count}} brouillon est laissé de côté et n'est pas émis.",
+        "leftOut_other": "{{count}} brouillons sont laissés de côté et ne sont pas émis.",
+        "notChecked": "Impossible de vérifier si des saisies de temps ont changé depuis la création de ces brouillons. Rien ne peut être émis avant cette vérification.",
+        "takenNotIssued": "Ces brouillons facturent maintenant les heures de la feuille de temps, mais n'ont pas pu être émis : {{names}}",
+        "leftOutNamed": "Laissés de côté et non émis, car les heures ont été corrigées : {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer à nouveau, ouvrez la facture et annulez-la depuis sa page avec « {{reissue}} ».",
@@ -2599,7 +2618,8 @@
       "loadSites": "Impossible de charger les sites."
     },
     "filters": {
-      "searchPlaceholder": "Rechercher par numéro ou org."
+      "searchPlaceholder": "Rechercher par numéro ou org.",
+      "issuedNotSent": "Émise, non envoyée"
     },
     "newInvoice": "Nouvelle facture",
     "stats": {
@@ -2812,8 +2832,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Comptabilité",
-      "description": "Stripe, QuickBooks et Xero se connectent sous Intégrations — gérez-les là-bas.",
+      "description": "QuickBooks et Xero se connectent sous Intégrations — gérez-les là-bas.",
       "cta": "Gérer les connexions comptables →"
+    },
+    "payments": {
+      "title": "Paiements en ligne",
+      "description": "Stripe encaisse les paiements par carte des factures et les acomptes des devis. La connexion se fait sous Intégrations.",
+      "cta": "Ouvrir la connexion Stripe →"
     },
     "catalog": {
       "title": "Catalogue et distributeurs",
@@ -3189,10 +3214,12 @@
     "invalidAttestation": "Cochez les deux déclarations, ou aucune.",
     "listUnread": "La liste n'a pas pu être lue.",
     "listStale": "La liste n'a pas pu être relue. Les statuts ci-dessous sont peut-être obsolètes.",
+    "sendUnknown": "Aucune réponse n'est arrivée ; on ne sait donc pas si la demande a été envoyée à {{names}}. Vérifiez le statut dans la liste avant de la renvoyer.",
     "sendNowConfirm": {
       "title": "Envoyer les demandes maintenant ?",
       "message_one": "{{count}} organisation recevra un e-mail lui demandant le paiement automatique :",
-      "message_other": "{{count}} organisations recevront un e-mail leur demandant le paiement automatique :"
+      "message_other": "{{count}} organisations recevront un e-mail leur demandant le paiement automatique :",
+      "linkEnds": "Tout lien envoyé auparavant ne fonctionnera plus."
     },
     "selectFirst": "Sélectionnez au moins une organisation."
   },

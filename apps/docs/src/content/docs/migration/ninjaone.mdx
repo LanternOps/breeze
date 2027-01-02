@@ -117,12 +117,13 @@ Ninja's automation library is PowerShell, batch, and shell, so bodies port direc
 | NinjaOne | Breeze |
 |---|---|
 | Script parameters / `$env:` variables | Script [parameters](/features/scripts/) |
-| `Ninja-Property-Get` / `Ninja-Property-Set` | [Custom field](/features/custom-fields/) reads/writes via the API |
+| `Ninja-Property-Get` | A script parameter with source **From a device custom field** |
+| `Ninja-Property-Set` | The `::breeze:custom-fields::` marker in the script output; see [Writing custom fields from a script](/features/custom-fields/#writing-custom-fields-from-a-script) |
 | Exit code `0` = success | Same, plus `exitCodeSeverityMapping` for severity by exit code |
 | Run As: System / Logged-on user | `runAs: "system"` / `"user"` |
 | Script categories | `category` field |
 
-The only real work is `Ninja-Property-Get` / `Ninja-Property-Set`, which have no drop-in replacement — replace with an authenticated call to the Breeze device custom-field-values endpoint.
+The only real work is `Ninja-Property-Get` / `Ninja-Property-Set`, which Breeze has no cmdlets for. Bind a parameter to the custom field for each read, and print the marker for each write. The field must have **Allow scripts to write this field** turned on.
 
 Bulk-load the converted scripts with [Recipe 6](/migration/toolkit/#recipe-6--bulk-script-import), setting `availability: "partner"`.
 
@@ -139,7 +140,7 @@ Ninja custom fields exist at four scopes — global, organization, location, and
 | Location | **One organization** | Breeze has no site-level custom field; a location-scoped Ninja field becomes org-owned. If two locations under one organization disagree on a value, the later import wins — decide which location's values are authoritative before you run it. |
 | Device | (not a definition scope) | Device-scope is where *values* live, regardless of which scope owns the *definition* — see below. |
 
-Use the **Import from another RMM** wizard (Settings → Custom Fields, or the Devices page) rather than the raw `/v2/queries/custom-fields` export on its own:
+Use the **Import from another RMM** wizard (**Settings → Custom Fields**, or the **Devices & Assets** page) rather than the raw `/v2/queries/custom-fields` export on its own:
 
 <Steps>
 

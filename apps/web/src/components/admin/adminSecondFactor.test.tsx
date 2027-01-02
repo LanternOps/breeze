@@ -11,7 +11,8 @@ import TrustQueue from './TrustQueue';
 import { adminRow, adminRowAction } from './adminListTestKit';
 import { answer, sendingDomain } from './adminPagesTestServer';
 
-const { fetchMock, showToast } = vi.hoisted(() => ({ fetchMock: vi.fn(), showToast: vi.fn() }));
+const { fetchMock, showToast, navigateTo } = vi.hoisted(() => ({ fetchMock: vi.fn(), showToast: vi.fn(), navigateTo: vi.fn() }));
+vi.mock('@/lib/navigation', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/navigation')>()), navigateTo }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
@@ -19,6 +20,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast }));
 
 const WORDS = 'This requires a session signed in with two-factor authentication. Sign in again with your second factor.';
+const UNCLEAR = 'There was no clear answer, so this may have happened all the same. Look at the status of mail.acme.test in the list before you try again.';
 const CODES = ['MFA_REQUIRED', 'MFA_STEP_UP_REQUIRED'];
 const factorNeeded = (code = 'MFA_REQUIRED') => answer({ error: 'MFA required', code }, 403);
 
@@ -44,6 +46,7 @@ const press = async (text: string, name: string): Promise<void> => {
 beforeEach(() => {
   fetchMock.mockReset();
   showToast.mockReset();
+  navigateTo.mockReset();
   window.localStorage.clear();
   window.history.replaceState(null, '', '/admin/x');
   useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
@@ -156,6 +159,43 @@ describe('the sending domains without the second factor', () => {
     },
   );
 
+  it('"Sign in again" in the window goes to the sign-in page, which brings the person back to this page of the list', async () => {
+    window.history.replaceState(null, '', '/admin/sending-domains#page=1&size=50');
+    server(() => domains());
+    render(<SendingDomainsAdmin />);
+    await press('mail.acme.test', 'Suspend');
+    await confirm();
+    fireEvent.click(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Sign in again' }));
+    expect(navigateTo.mock.calls).toEqual([[`/login?next=${encodeURIComponent(window.location.pathname + window.location.hash)}`]]);
+    expect(window.location.hash).toContain('size=50');
+  });
+
+  it.each([
+    ['409', () => answer({ error: 'The domain is being removed.' }, 409), 'The domain is being removed.'],
+    ['404 with a code', () => answer({ error: 'not_found', message: 'Sending domain not found.' }, 404), 'This domain is no longer here. It may have been released already.'],
+    ['500', () => answer({ error: 'Internal Server Error' }, 500), UNCLEAR],
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), UNCLEAR],
+  ] as const)('Suspend refused with %s says why in the window, which stays and can be sent again', async (_what, refuse, words) => {
+    let ok = false;
+    server(() => domains(), () => (ok ? answer({ success: true, status: 'suspended' }) : refuse()));
+    render(<SendingDomainsAdmin />);
+    await press('mail.acme.test', 'Suspend');
+    await confirm();
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(words);
+    expect(within(dialog).queryByRole('button', { name: 'Sign in again' })).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+    // The row may not be as it is shown: it is read again, under the window that keeps the focus.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method !== 'POST')).toHaveLength(2));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+
+    ok = true;
+    await confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes()).toHaveLength(2);
+  });
+
   it('the refusal is not there when the next question opens', async () => {
     server(() => domains());
     render(<SendingDomainsAdmin />);
@@ -199,7 +239,11 @@ describe('the sending domains without the second factor', () => {
     server(() => domains({ status: 'suspended' }));
     render(<SendingDomainsAdmin />);
     await press('mail.acme.test', 'Unsuspend');
-    await waitFor(() => expect(showToast.mock.calls).toEqual([[{ message: WORDS, type: 'error' }]]));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast).toEqual({ type: 'warning', message: WORDS, duration: 10_000, action: { label: 'Sign in again', onClick: expect.any(Function) } });
+    toast.action.onClick();
+    expect(navigateTo.mock.calls).toEqual([[`/login?next=${encodeURIComponent(window.location.pathname + window.location.hash)}`]]);
     expect(screen.queryByTestId('sending-domains-admin-requires-platform-admin')).toBeNull();
     await adminRow('mail.acme.test');
   });

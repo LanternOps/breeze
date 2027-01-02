@@ -52,6 +52,21 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'linux', labelKey: 'customFieldsPage.deviceTypes.linux' }
 ];
 
+/** Why the form was refused. `told`: a toast has read it out already. */
+interface FormError {
+  message: string;
+  field?: 'name' | 'key' | 'choices' | 'limits' | 'organization';
+  told?: boolean;
+}
+/** `id` tells the rows apart: with the place as the key, the last row would go in place of the removed one. */
+interface DropdownChoice {
+  id: number;
+  label: string;
+  value: string;
+  valueTouched?: boolean;
+}
+
+const ERROR_BOX = 'rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive';
 const DEFAULT_COLUMNS = ['name', 'organization', 'key', 'type', 'required', 'scriptWrite', 'deviceTypes'];
 const fieldId = (field: CustomField) => field.id;
 const fieldName = (field: CustomField) => field.name;
@@ -69,7 +84,17 @@ export default function CustomFieldsPage() {
   const [showRmmImport, setShowRmmImport] = useState(false);
   const [selectedField, setSelectedField] = useState<CustomField | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<FormError | null>(null);
+  // Counts the refusals: the same reason drawn anew is read out again.
+  const [refusals, setRefusals] = useState(0);
+  const refuse = (message: string, field?: FormError['field']) => {
+    setFormError({ message, field });
+    setRefusals((count) => count + 1);
+  };
+  /** A change of these fields answers their reason; that of another field stays. */
+  const answer = (...fields: FormError['field'][]) => {
+    if (formError?.field && fields.includes(formError.field)) setFormError(null);
+  };
 
   // Form state
   const [formName, setFormName] = useState('');
@@ -82,9 +107,10 @@ export default function CustomFieldsPage() {
   const [formOptions, setFormOptions] = useState<CustomFieldOptions>({});
   // `valueTouched`: Value was hand-edited (or loaded from a saved choice), so
   // it stops following the Label (#9677).
-  const [dropdownChoices, setDropdownChoices] = useState<
-    Array<{ label: string; value: string; valueTouched?: boolean }>
-  >([]);
+  const [dropdownChoices, setDropdownChoices] = useState<DropdownChoice[]>([]);
+  const choiceIds = useRef(0);
+  const addChoiceRef = useRef<HTMLButtonElement>(null);
+  const removeChoiceRefs = useRef(new Map<number, HTMLButtonElement>());
 
   // Partner-wide ownership (#2135 step 6). A partner-scope tech whose token
   // never resolved partner-wide capability (orgAccess='selected') got a 403
@@ -200,9 +226,9 @@ export default function CustomFieldsPage() {
 
   useCloseWhenSiteLimited(siteLimited, modalMode !== 'closed', handleCloseModal);
 
-  // The form as it was opened, to tell whether closing it loses anything.
+  // The form as it was opened, to tell whether closing it loses anything. The id of a choice is not part of it.
   const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
-    formDeviceTypes, formOptions, dropdownChoices, formOwnerScope, fleet.orgId]);
+    formDeviceTypes, formOptions, dropdownChoices.map(({ id: _id, ...choice }) => choice), formOwnerScope, fleet.orgId]);
   const latestForm = useRef(formState);
   latestForm.current = formState;
   const [openedForm, setOpenedForm] = useState<string | null>(null);
@@ -223,14 +249,13 @@ export default function CustomFieldsPage() {
   // blank (reading .label/.value off a string), and the length-only guard at
   // submit didn't catch it, so saving silently wiped the dropdown's choices
   // (options.choices = dropdownChoices.filter(c => c.label && c.value) => []).
-  const normalizeChoices = (
-    raw: unknown
-  ): Array<{ label: string; value: string; valueTouched: boolean }> => {
+  const normalizeChoices = (raw: unknown): DropdownChoice[] => {
     if (!Array.isArray(raw)) return [];
     return raw.map((entry) =>
       typeof entry === 'string'
-        ? { label: entry, value: entry, valueTouched: true }
+        ? { id: ++choiceIds.current, label: entry, value: entry, valueTouched: true }
         : {
+            id: ++choiceIds.current,
             label: (entry as { label?: string })?.label ?? '',
             value: (entry as { value?: string })?.value ?? '',
             valueTouched: true
@@ -247,17 +272,22 @@ export default function CustomFieldsPage() {
 
   const handleNameChange = (name: string) => {
     setFormName(name);
+    answer('name');
     if (modalMode === 'create') {
+      answer('key');
       setFormFieldKey(generateFieldKey(name));
     }
   };
 
   const handleAddDropdownChoice = () => {
-    setDropdownChoices([...dropdownChoices, { label: '', value: '' }]);
+    setDropdownChoices([...dropdownChoices, { id: ++choiceIds.current, label: '', value: '' }]);
   };
 
   const handleRemoveDropdownChoice = (index: number) => {
     setDropdownChoices(dropdownChoices.filter((_, i) => i !== index));
+    // The bin goes with its row: on to the bin of the next one, or to "Add" after the last.
+    const next = dropdownChoices[index + 1];
+    ((next && removeChoiceRefs.current.get(next.id)) ?? addChoiceRef.current)?.focus();
   };
 
   const handleDropdownChoiceChange = (
@@ -268,6 +298,7 @@ export default function CustomFieldsPage() {
     const updated = [...dropdownChoices];
     const current = updated[index];
     updated[index] = {
+      id: current?.id ?? ++choiceIds.current,
       label: current?.label ?? '',
       value: current?.value ?? '',
       valueTouched: current?.valueTouched ?? false,
@@ -280,6 +311,12 @@ export default function CustomFieldsPage() {
       updated[index].value = generateFieldKey(newValue);
     }
     setDropdownChoices(updated);
+    answer('choices');
+  };
+
+  const setLimit = (limit: 'min' | 'max' | 'minLength' | 'maxLength', text: string) => {
+    setFormOptions({ ...formOptions, [limit]: text ? Number(text) : undefined });
+    answer('limits');
   };
 
   const handleToggleDeviceType = (deviceType: string) => {
@@ -292,29 +329,31 @@ export default function CustomFieldsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Save keeps the focus while it is sent, so it can be pressed again.
+    if (submitting) return;
 
     const trimmedName = formName.trim();
     const trimmedKey = formFieldKey.trim();
 
     if (!trimmedName) {
-      setFormError(t('customFieldsPage.errors.nameRequired'));
+      refuse(t('customFieldsPage.errors.nameRequired'), 'name');
       return;
     }
 
     if (!trimmedKey) {
-      setFormError(t('customFieldsPage.errors.keyRequired'));
+      refuse(t('customFieldsPage.errors.keyRequired'), 'key');
       return;
     }
 
     if (!/^[a-z][a-z0-9_]*$/.test(trimmedKey)) {
-      setFormError(t('customFieldsPage.errors.keyFormat'));
+      refuse(t('customFieldsPage.errors.keyFormat'), 'key');
       return;
     }
 
     // A row without a label or a value is not saved, so it does not count either.
     const completeChoices = dropdownChoices.filter((c) => c.label.trim() && c.value.trim());
     if (formType === 'dropdown' && completeChoices.length < 2) {
-      setFormError(t('customFieldsPage.errors.dropdownChoices'));
+      refuse(t('customFieldsPage.errors.dropdownChoices'), 'choices');
       return;
     }
 
@@ -323,16 +362,15 @@ export default function CustomFieldsPage() {
       (formType === 'number' && largerThan(formOptions.min, formOptions.max))
       || (formType === 'text' && largerThan(formOptions.minLength, formOptions.maxLength))
     ) {
-      setFormError(t('customFieldsPage.errors.limitsContradict'));
+      refuse(t('customFieldsPage.errors.limitsContradict'), 'limits');
       return;
     }
 
     if (modalMode === 'create' && createsForOneOrg && !fleet.bodyOrgId) {
       // The picker is there only with all organizations in view. Without it the
       // open organization is not known (yet), and there is nothing to choose.
-      setFormError(fleet.isFleetScope
-        ? t('customFieldsPage.errors.organizationRequired')
-        : t('customFieldsPage.errors.organizationUnknown'));
+      if (fleet.isFleetScope) refuse(t('customFieldsPage.errors.organizationRequired'), 'organization');
+      else refuse(t('customFieldsPage.errors.organizationUnknown'));
       return;
     }
 
@@ -403,7 +441,7 @@ export default function CustomFieldsPage() {
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: err instanceof Error ? err.message : t('customFieldsPage.errors.save') });
       }
-      setFormError(err instanceof Error ? err.message : t('customFieldsPage.errors.save'));
+      setFormError({ message: err instanceof Error ? err.message : t('customFieldsPage.errors.save'), told: true });
     } finally {
       setSubmitting(false);
     }
@@ -431,7 +469,7 @@ export default function CustomFieldsPage() {
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: err instanceof Error ? err.message : t('customFieldsPage.errors.delete') });
       }
-      setFormError(err instanceof Error ? err.message : t('customFieldsPage.errors.delete'));
+      setFormError({ message: err instanceof Error ? err.message : t('customFieldsPage.errors.delete') });
     } finally {
       setSubmitting(false);
     }
@@ -504,6 +542,9 @@ export default function CustomFieldsPage() {
     { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
   ];
 
+  const errorId = `${uid}-form-error`;
+  const refusal = (field: FormError['field']) =>
+    (formError?.field === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {});
   const asksDelete = modalMode === 'delete' && selectedField !== null;
   const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
@@ -624,6 +665,7 @@ export default function CustomFieldsPage() {
                     type="text"
                     data-testid="custom-field-name"
                     value={formName}
+                    {...refusal('name')}
                     onChange={(e) => handleNameChange(e.target.value)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     placeholder={t('customFieldsPage.form.displayNamePlaceholder')}
@@ -642,7 +684,8 @@ export default function CustomFieldsPage() {
                     type="text"
                     data-testid="custom-field-key"
                     value={formFieldKey}
-                    onChange={(e) => setFormFieldKey(e.target.value)}
+                    {...refusal('key')}
+                    onChange={(e) => { setFormFieldKey(e.target.value); answer('key'); }}
                     disabled={modalMode === 'edit'}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                     placeholder={t('customFieldsPage.form.fieldKeyPlaceholder')}
@@ -665,7 +708,7 @@ export default function CustomFieldsPage() {
                       value="partner"
                       data-testid="custom-field-owner-partner"
                       checked={formOwnerScope === 'partner'}
-                      onChange={() => setFormOwnerScope('partner')}
+                      onChange={() => { setFormOwnerScope('partner'); answer('organization'); }}
                     />
                     {t('customFieldsPage.ownerScope.allOrganizations')}
                   </label>
@@ -676,7 +719,7 @@ export default function CustomFieldsPage() {
                       value="organization"
                       data-testid="custom-field-owner-org"
                       checked={formOwnerScope === 'organization'}
-                      onChange={() => setFormOwnerScope('organization')}
+                      onChange={() => { setFormOwnerScope('organization'); answer('organization'); }}
                     />
                     {fleet.isFleetScope
                       ? t('customFieldsPage.ownerScope.oneOrganizationOnly')
@@ -692,7 +735,8 @@ export default function CustomFieldsPage() {
                     id={`${uid}-ownerOrg`}
                     data-testid="custom-field-owner-org-select"
                     value={fleet.orgId}
-                    onChange={(e) => fleet.setOrgId(e.target.value)}
+                    {...refusal('organization')}
+                    onChange={(e) => { fleet.setOrgId(e.target.value); answer('organization'); }}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     <option value="">{t('customFieldsPage.ownerScope.chooseOrganization')}</option>
@@ -703,14 +747,18 @@ export default function CustomFieldsPage() {
                 </div>
               )}
 
-              <div>
-                <label className="text-sm font-medium">{t('customFieldsPage.form.fieldType')}</label>
+              <div role="group" aria-labelledby={`${uid}-type`}>
+                <span id={`${uid}-type`} className="text-sm font-medium">{t('customFieldsPage.form.fieldType')}</span>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
                   {FIELD_TYPES.map((type) => (
                     <button
                       key={type.value}
                       type="button"
+                      aria-pressed={formType === type.value}
                       onClick={() => {
+                        // The chosen type pressed again keeps what was entered for it.
+                        if (formType === type.value) return;
+                        answer('choices', 'limits');
                         setFormType(type.value);
                         setFormDefaultValue(null);
                         setFormOptions({});
@@ -734,11 +782,15 @@ export default function CustomFieldsPage() {
 
               {/* Type-specific options */}
               {formType === 'dropdown' && (
-                <div>
-                  <label className="text-sm font-medium">{t('customFieldsPage.form.dropdownChoices')}</label>
+                <div
+                  role="group"
+                  aria-labelledby={`${uid}-choices`}
+                  aria-describedby={formError?.field === 'choices' ? errorId : undefined}
+                >
+                  <span id={`${uid}-choices`} className="text-sm font-medium">{t('customFieldsPage.form.dropdownChoices')}</span>
                   <div className="mt-2 space-y-2">
                     {dropdownChoices.map((choice, index) => (
-                      <div key={index} className="flex items-center gap-2">
+                      <div key={choice.id} className="flex items-center gap-2">
                         <input
                           type="text"
                           value={choice.label}
@@ -746,6 +798,7 @@ export default function CustomFieldsPage() {
                             handleDropdownChoiceChange(index, 'label', e.target.value)
                           }
                           placeholder={t('customFieldsPage.form.choiceLabel')}
+                          aria-label={t('customFieldsPage.form.choiceLabelNumbered', { number: index + 1 })}
                           className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         />
                         <input
@@ -755,18 +808,25 @@ export default function CustomFieldsPage() {
                             handleDropdownChoiceChange(index, 'value', e.target.value)
                           }
                           placeholder={t('customFieldsPage.form.choiceValue')}
+                          aria-label={t('customFieldsPage.form.choiceValueNumbered', { number: index + 1 })}
                           className="h-9 w-32 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         />
                         <button
                           type="button"
+                          ref={(el) => {
+                            if (el) removeChoiceRefs.current.set(choice.id, el);
+                            else removeChoiceRefs.current.delete(choice.id);
+                          }}
                           onClick={() => handleRemoveDropdownChoice(index)}
+                          aria-label={[t('customFieldsPage.actions.removeChoice', { number: index + 1 }), choice.label.trim()].filter(Boolean).join(': ')}
                           className="h-9 w-9 rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                         >
-                          <Trash2 className="h-4 w-4 mx-auto" />
+                          <Trash2 className="h-4 w-4 mx-auto" aria-hidden="true" />
                         </button>
                       </div>
                     ))}
                     <button
+                      ref={addChoiceRef}
                       type="button"
                       onClick={handleAddDropdownChoice}
                       className="inline-flex h-9 items-center gap-1 rounded-md border px-3 text-sm font-medium hover:bg-muted"
@@ -786,12 +846,8 @@ export default function CustomFieldsPage() {
                       id={`${uid}-minValue`}
                       type="number"
                       value={formOptions.min ?? ''}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          min: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      {...refusal('limits')}
+                      onChange={(e) => setLimit('min', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -801,12 +857,8 @@ export default function CustomFieldsPage() {
                       id={`${uid}-maxValue`}
                       type="number"
                       value={formOptions.max ?? ''}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          max: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      {...refusal('limits')}
+                      onChange={(e) => setLimit('max', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -821,12 +873,8 @@ export default function CustomFieldsPage() {
                       id={`${uid}-minLength`}
                       type="number"
                       value={formOptions.minLength ?? ''}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          minLength: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      {...refusal('limits')}
+                      onChange={(e) => setLimit('minLength', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -836,12 +884,8 @@ export default function CustomFieldsPage() {
                       id={`${uid}-maxLength`}
                       type="number"
                       value={formOptions.maxLength ?? ''}
-                      onChange={(e) =>
-                        setFormOptions({
-                          ...formOptions,
-                          maxLength: e.target.value ? Number(e.target.value) : undefined
-                        })
-                      }
+                      {...refusal('limits')}
+                      onChange={(e) => setLimit('maxLength', e.target.value)}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
@@ -864,16 +908,16 @@ export default function CustomFieldsPage() {
                 </div>
               )}
 
-              <div>
-                <label className="text-sm font-medium">{t('customFieldsPage.form.deviceTypes')}</label>
-                <p className="text-xs text-muted-foreground">
+              <div role="group" aria-labelledby={`${uid}-deviceTypes`} aria-describedby={`${uid}-deviceTypesHelp`}>
+                <span id={`${uid}-deviceTypes`} className="text-sm font-medium">{t('customFieldsPage.form.deviceTypes')}</span>
+                <p id={`${uid}-deviceTypesHelp`} className="text-xs text-muted-foreground">
                   {t('customFieldsPage.form.deviceTypesHelp')}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {DEVICE_TYPE_OPTIONS.map((dt) => (
                     <label
                       key={dt.value}
-                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm cursor-pointer transition ${
+                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm cursor-pointer transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
                         formDeviceTypes.includes(dt.value)
                           ? 'border-primary bg-primary/10 text-primary'
                           : 'hover:bg-muted'
@@ -923,33 +967,35 @@ export default function CustomFieldsPage() {
                 </p>
               </div>
 
-              {formError && (
-                <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {formError}
+              <div>
+                {/* In the page before the text comes, or it would not be read out. */}
+                <div role="alert">
+                  {formError && !formError.told && <p key={refusals} id={errorId} className={ERROR_BOX}>{formError.message}</p>}
                 </div>
-              )}
+                {formError?.told && <p className={ERROR_BOX}>{formError.message}</p>}
 
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  data-testid="custom-field-cancel"
-                  onClick={requestClose}
-                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {t('common:actions.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  data-testid="custom-field-submit"
-                  disabled={submitting}
-                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-                >
-                  {submitting
-                    ? t('common:states.saving')
-                    : modalMode === 'create'
-                      ? t('customFieldsPage.actions.createField')
-                      : t('customFieldsPage.actions.saveChanges')}
-                </button>
+                <div className="mt-4 flex justify-end gap-3">
+                  <button
+                    type="button"
+                    data-testid="custom-field-cancel"
+                    onClick={requestClose}
+                    className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    {t('common:actions.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="custom-field-submit"
+                    aria-disabled={submitting}
+                    className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                  >
+                    {submitting
+                      ? t('common:states.saving')
+                      : modalMode === 'create'
+                        ? t('customFieldsPage.actions.createField')
+                        : t('customFieldsPage.actions.saveChanges')}
+                  </button>
+                </div>
               </div>
             </form>
         </Dialog>
@@ -967,7 +1013,8 @@ export default function CustomFieldsPage() {
         confirmTestId="custom-field-delete-confirm"
         dialogTestId="custom-field-delete-dialog"
       >
-        {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+        {/* The toast reads it out. */}
+        {formError && <p className="text-sm text-destructive">{formError.message}</p>}
       </ConfirmDialog>
 
       {showRmmImport && (

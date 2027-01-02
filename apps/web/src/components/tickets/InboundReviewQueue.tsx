@@ -18,6 +18,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
 import { EmptyState } from '../shared/EmptyState';
+import { inboundReviewReason } from './inboundReviewReason';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -249,10 +250,13 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     <span className="rounded border px-1 py-0.5">{t(/* i18n-dynamic */ `inboundReviewQueue.parseStatus.${r.parseStatus}`)}</span>{' '}
                     {formatDateTime(r.createdAt)}
-                    {r.parseStatus === 'failed' && r.error && (
-                      <span className="ml-2 text-destructive-ink">{r.error}</span>
-                    )}
                   </div>
+                  <p
+                    className={`mt-0.5 text-xs ${r.parseStatus === 'failed' ? 'text-destructive-ink' : 'text-muted-foreground'}`}
+                    data-testid={`inbound-reason-${r.id}`}
+                  >
+                    {inboundReviewReason(t, r)}
+                  </p>
                   {convertOpenId === r.id && (
                     <div
                       className="mt-2 flex items-center gap-2"

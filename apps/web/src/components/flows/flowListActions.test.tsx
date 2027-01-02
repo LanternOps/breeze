@@ -6,8 +6,6 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchWithAuth }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
-const nav = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/navigation', () => ({ navigateTo: nav }));
 
 import { FLOW_BULK_MAX } from '@breeze/shared';
 import { useFlowListActions } from './flowListActions';
@@ -172,8 +170,7 @@ describe('useFlowListActions', () => {
   it('Open is a row action that goes to the flow page; Enable and Disable are row and bulk', () => {
     const { get } = setup();
     expect(get('open').surfaces).toEqual(['row']);
-    get('open').run({ mode: 'ids', ids: ['a'], facts: [] });
-    expect(nav).toHaveBeenCalledWith('/flows/a');
+    expect(get('open').href?.({ id: 'a' } as Row)).toBe('/flows/a');
     expect(get('enable').surfaces).toEqual(['row', 'bulk']);
     expect(get('disable').surfaces).toEqual(['row', 'bulk']);
     expect(get('delete_draft').surfaces).toEqual(['bulk']);

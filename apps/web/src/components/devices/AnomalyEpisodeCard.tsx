@@ -75,6 +75,7 @@ export default function AnomalyEpisodeCard({
   const { headline, attributionLine } = formatEpisodeSentence(episode, t);
 
   async function applyAction(action: EpisodeAction) {
+    if (updating) return;
     setUpdating(true);
     try {
       const result = await runAction<EpisodeActionResponse>({
@@ -108,6 +109,7 @@ export default function AnomalyEpisodeCard({
   return (
     <div
       data-testid={`anomaly-episode-${episode.id}`}
+      data-focus-row={episode.id}
       className={`rounded-md border p-4 ${focused ? 'border-primary/60 bg-primary/5 ring-2 ring-primary/20' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -147,7 +149,8 @@ export default function AnomalyEpisodeCard({
           </span>
         )}
         {episode.promoted && episode.linkedAlertId && (
-          <a href={`/alerts/${episode.linkedAlertId}`} className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline">
+          <a href={`/alerts/${episode.linkedAlertId}`} aria-label={t('deviceAnomaliesPanel.openAlertNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline">
             <ExternalLink className="h-3 w-3" />
             {t('deviceAnomaliesPanel.openAlert')}
           </a>
@@ -159,6 +162,9 @@ export default function AnomalyEpisodeCard({
           <button
             type="button"
             data-testid="anomaly-episode-chip-detections"
+            data-focus-first
+            aria-expanded={membersOpen}
+            aria-label={t('deviceAnomaliesPanel.detectionsCountNamed', { count: episode.bucketCount, anomaly: headline })}
             onClick={() => setMembersOpen((v) => !v)}
             className="rounded-full border px-2 py-0.5 text-muted-foreground hover:bg-muted"
           >
@@ -169,19 +175,22 @@ export default function AnomalyEpisodeCard({
 
       {!compact && episode.status === 'open' && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={updating} onClick={() => void applyAction('dismiss')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('dismiss')}
+            aria-label={t('deviceAnomaliesPanel.dismissFor7DaysNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <XCircle className="h-4 w-4" />
             {t('deviceAnomaliesPanel.dismissFor7Days')}
           </button>
-          <button type="button" disabled={updating} onClick={() => void applyAction('resolve')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('resolve')}
+            aria-label={t('deviceAnomaliesPanel.resolveNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <CheckCircle className="h-4 w-4" />
             {t('deviceAnomaliesPanel.resolve')}
           </button>
           {!episode.promoted && (
-            <button type="button" disabled={updating} onClick={() => void applyAction('promote')}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="button" aria-disabled={updating} onClick={() => void applyAction('promote')}
+              aria-label={t('deviceAnomaliesPanel.promoteToAlertNamed', { anomaly: headline })}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
               <ExternalLink className="h-4 w-4" />
               {t('deviceAnomaliesPanel.promoteToAlert')}
             </button>
@@ -190,8 +199,9 @@ export default function AnomalyEpisodeCard({
       )}
       {!compact && episode.status === 'dismissed' && episode.snoozed && (
         <div className="mt-3">
-          <button type="button" disabled={updating} onClick={() => void applyAction('unsnooze')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('unsnooze')}
+            aria-label={t('deviceAnomaliesPanel.stopSnoozingNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <RefreshCw className="h-4 w-4" />
             {t('deviceAnomaliesPanel.stopSnoozing')}
           </button>

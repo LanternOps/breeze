@@ -219,6 +219,19 @@ describe('POST /register-partner — SR2-21: email-first, no account created bef
     expect(db.select).not.toHaveBeenCalled();
   });
 
+  it('parks the time zone of the browser, and answers as without one', async () => {
+    const res = await postRegisterPartner({ ...VALID_BODY, timezone: 'America/Denver' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, message: 'If registration can proceed, you will receive next steps shortly.' });
+    expect(vi.mocked(createPendingRegistration).mock.calls[0]![0]).toMatchObject({ timezone: 'America/Denver' });
+  });
+
+  it.each([['none is sent', {}], ['it is unknown', { timezone: 'Mars/Olympus' }]])('parks no time zone when %s', async (_name, extra) => {
+    const res = await postRegisterPartner({ ...VALID_BODY, ...extra });
+    expect(res.status).toBe(200);
+    expect(Object.hasOwn(vi.mocked(createPendingRegistration).mock.calls[0]![0], 'timezone')).toBe(false);
+  });
+
   it('defaults to the cloud intent when the client sends no intent fields', async () => {
     await postRegisterPartner(VALID_BODY);
     const arg = vi.mocked(createPendingRegistration).mock.calls[0]![0];

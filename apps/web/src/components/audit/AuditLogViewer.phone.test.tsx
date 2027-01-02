@@ -27,10 +27,13 @@ const full = {
 const bare = { id: 'log-2', timestamp: '2026-09-04T10:00:00.000Z', action: 'user.login', resource: '', details: '', ipAddress: '' };
 
 async function open() {
-  vi.mocked(fetchWithAuth).mockImplementation(async () =>
-    new Response(JSON.stringify({ data: [full, bare], pagination: { total: 2, totalPages: 1 } }), { status: 200 }));
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
+    new Response(JSON.stringify(url === '/users' ? { data: [{ id: USER }] } : { data: [full, bare], pagination: { total: 2, totalPages: 1 } }), { status: 200 }));
   render(<AuditLogViewer orgId="org-1" />);
-  return screen.findByRole('table');
+  const table = await screen.findByRole('table');
+  // A name is a link once the list of users is read.
+  await within(table).findByRole('link', { name: 'Dana Reed' });
+  return table;
 }
 
 beforeEach(() => {
@@ -47,7 +50,7 @@ describe('the audit trail as a table', () => {
     expect(first).toHaveTextContent('Dana Reed');
     expect(first).toHaveTextContent('10.0.0.1');
     expect(second).not.toHaveTextContent('Dana Reed');
-    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url, init]) => [url, (init as { orgIdOverride?: string }).orgIdOverride]))
+    expect(vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url !== '/users').map(([url, init]) => [url, (init as { orgIdOverride?: string }).orgIdOverride]))
       .toEqual([['/audit-logs?page=1&limit=25&skipCount=true', 'org-1']]);
   });
 

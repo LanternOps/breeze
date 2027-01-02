@@ -10,9 +10,9 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 <Image src={patchesScreenshot} alt="Breeze Patch Management showing update rings, compliance, and deployment controls" />
 
-Patch Management gives you full control over the complete update lifecycle for every device in your fleet: discover available patches, review and approve them, deploy to targets, and roll back if something goes wrong. The system is designed to make large-scale patching auditable and safe — every action is recorded, partial failures are surfaced immediately, and no patch reaches a device without an explicit approval step.
+Patch Management gives you full control over the complete update lifecycle for every device in your fleet: discover available patches, review and approve them, deploy to targets, and roll back if something goes wrong. The system is designed to make large-scale patching auditable and safe — every action is recorded, partial failures are surfaced immediately, and a patch reaches a device only when a person or a rule of its update ring approves it.
 
-Every patch goes through an approval workflow before it can be deployed. Approvals are managed at the **partner (MSP) level**: a patch you approve, decline, or defer applies across all the organizations you manage, so you set each patch's posture once instead of repeating the decision per customer. Approvals can optionally be tied to a specific [update ring](/features/update-rings/), in which case they apply only to the devices that ring covers; a ring-less approval is a partner-wide blanket decision. Only partner-level and system administrators can approve patches — organization-scoped users cannot.
+Every patch goes through an approval workflow before it can be deployed. Approvals are managed at the **partner (MSP) level**: a patch you approve, decline, or defer applies across all the organizations you manage, so you set each patch's posture once instead of repeating the decision per customer. Approvals can optionally be tied to a specific [update ring](/features/update-rings/), in which case they apply only to the devices that ring covers; a ring-less approval is a partner-wide blanket decision. Only partner-level and system administrators with access to all organizations, `devices:execute` and MFA can approve, decline or defer patches — organization-scoped users cannot.
 
 Compliance reports give you a point-in-time snapshot of your fleet's patch status, suitable for internal audit reviews and customer-facing reporting. Reports are generated asynchronously and exported as CSV.
 
@@ -29,7 +29,7 @@ Compliance reports give you a point-in-time snapshot of your fleet's patch statu
 | Source | Description |
 |--------|-------------|
 | **`microsoft`** | Windows Update patches sourced from Microsoft, including cumulative updates, security fixes, and Windows feature releases when the device's [update ring allows or pins them](/features/update-rings/#windows-feature-updates) |
-| **`apple`** | macOS and iOS system updates distributed through Apple Software Update |
+| **`apple`** | macOS system updates distributed through Apple Software Update |
 | **`linux`** | Distribution packages managed via apt (Debian, Ubuntu) or dnf/yum (RHEL, Fedora, Rocky, AlmaLinux). Distributions that use another package manager (pacman, zypper, apk) are inventoried where possible but not patched yet -- see [Supported Linux Distributions](/agents/installation/#supported-linux-distributions) |
 | **`third_party`** | Updates for non-OS applications (browsers, runtimes, productivity tools) detected via winget and Chocolatey on Windows devices, and Homebrew on macOS devices. Enriched with vendor metadata and CVE data through the [Third-Party Package Catalog](#third-party-application-patching) |
 | **`custom`** | Internally published updates distributed through Breeze's custom patch channel |
@@ -58,9 +58,9 @@ A patch whose source published no severity, and that the agent cannot rate, is s
 
 | State | Meaning |
 |-------|---------|
-| **`pending`** | Not yet reviewed; patch will not be deployed until approved |
+| **`pending`** | Not yet reviewed; the patch is deployed only when a person or a ring rule approves it. The **Patches** tab shows **Not approved**, or **Approved by the ring** |
 | **`approved`** | Cleared for deployment; eligible for inclusion in patch jobs |
-| **`rejected`** | Explicitly declined via `POST /patches/:id/decline` — will not be installed. Non-destructive; can be reversed by approving the patch at any time. |
+| **`rejected`** | Explicitly declined — will not be installed. The **Patches** tab shows **Declined**. Non-destructive; can be reversed by approving the patch at any time. |
 | **`deferred`** | Postponed until the `deferUntil` date. Until then no ring approves the patch by itself. When the date is reached, the ring's own rules count again |
 
 ### Device Patch Status
@@ -71,7 +71,7 @@ A patch whose source published no severity, and that the agent cannot rate, is s
 | **`installed`** | Patch successfully applied |
 | **`failed`** | Installation attempted but returned an error |
 | **`skipped`** | Patch was not applied during a job run (e.g., device was rebooting or a dependency was missing) |
-| **`missing`** | Patch is approved and should be present but is not detected on the device |
+| **`missing`** | The device reported the patch before, but its latest scan no longer does. It does not count as outstanding |
 
 A patch whose latest install reported success but needs a restart stays pending on the device until it restarts. From v0.121.0 the device's **Patches** tab shows such a row as **Installed, reboot required** instead of an untouched pending patch, and it no longer counts as awaiting approval. An install started from the device's **Patches** tab (or from vulnerability remediation) also counts as an install attempt: a newer one replaces an older failed patch job in the **Install failed** status, and its own failure shows its own reason.
 
@@ -91,8 +91,9 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Auto-approved** | The device's update ring approves the patch, through a category rule or the ring's auto-approve settings. The next scheduled run installs it. |
 | **Auto-approves *date*** | The ring will approve the patch once its deferral window ends on that date. The window is measured from the patch's release date. A third-party app or Linux package with no release date is measured from when the device first reported it (Linux package managers never report a release date). A Windows or macOS update with no release date has no fallback. If neither date is usable, the badge reads **Deferred** and the patch stays held until you approve it by hand. |
 | **Deferred until *date*** | A technician deferred the patch. No scheduled run installs it before that date. **Deferred until somebody decides** means the deferral has no date. |
-| **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
-| **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
+| **Pending Approval** | Nothing approves the patch. The ring's rules do not approve it, or no ring is linked. Approve it by hand to install it. |
+| **Excluded by policy** | The patch policy's sources, the ring's category filter, an app block or pin rule, or the ring's Windows feature update setting keeps the patch out of scheduled runs. Also shown for a declined patch, a per-user install, and when the linked ring no longer exists. Hover over the badge for the reason. |
+| **Managed by Vendor updates** | The manufacturer's update tool delivers this update on this device, so scheduled runs skip it. |
 | **Held** or **Held until *date*** | The version is [held](#holding-a-version), so no scheduled run installs it. The line under the badge says why. |
 | **Breeze advisory** or **Breeze advisory until *date*** | Breeze advises against the version, so no scheduled run installs it. The date is when the advisory expires. |
 
@@ -100,7 +101,7 @@ Excluded patches do not count as pending: the total and the number beside each l
 
 Hover over a badge to see which ring made the decision. The line under **Patch Controls** names the ring for the whole device, or says that none is linked.
 
-The **Install** button on a row installs a patch that is **Approved** or **Auto-approved**, without waiting for the next scheduled run. A patch that is deferred, excluded or pending approval stays blocked. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
+The **Install** button on a row installs a patch that is **Approved** or **Auto-approved**, without waiting for the next scheduled run. Breeze first asks **Install this patch?** You need `devices:execute` and MFA. A patch without an approval by hand or by the ring stays blocked. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
 
 A row marked **Pending Approval** has an **Approve** button for those who may approve patches. It opens the same review as the Patches page. The decision counts for the update ring that the device follows, on every device in it, or for all organizations when the device follows no ring; the confirmation says which. After it, **Install** works on the row.
 
@@ -108,7 +109,7 @@ A row marked **Pending Approval** has an **Approve** button for those who may ap
 
 ## Third-Party Application Patching
 
-Beyond operating-system updates, Breeze patches third-party applications — browsers, runtimes, and productivity tools such as Chrome, Firefox, Edge, Zoom, Teams, Git, Node.js, Python, and Visual Studio Code. Detection uses **winget** and **Chocolatey** on Windows devices and **Homebrew** on macOS devices. These patches flow through the same approval, deployment, and rollback workflow as OS patches. On macOS, the Homebrew engine upgrades formulae and casks and runs `brew cleanup --prune=all` after a batch of upgrades to prune outdated kegs and cached downloads instead of leaving that to Homebrew's own periodic cleanup.
+Beyond operating-system updates, Breeze patches third-party applications — browsers, runtimes, and productivity tools such as Chrome, Firefox, Edge, Zoom, Teams, Git, Node.js, Python, and Visual Studio Code. Detection uses **winget** and **Chocolatey** on Windows devices and **Homebrew** on macOS devices. These patches flow through the same approval and deployment workflow as OS patches. A rollback is different: it removes the application (see [Rollback](#rollback)). On macOS, the Homebrew engine upgrades formulae and casks and runs `brew cleanup --prune=all` after a batch of upgrades to prune outdated kegs and cached downloads instead of leaving that to Homebrew's own periodic cleanup.
 
 ### How Windows Third-Party Patching Runs (winget)
 
@@ -142,23 +143,23 @@ To add or edit an entry:
 
 2. Click **Add package**, or the edit icon on an existing row.
 
-3. Set the winget package ID, vendor, friendly name, and default severity. Optionally add a homepage link, notes, and — to enable CVE lookups — an **OSV ecosystem** name (see below).
+3. Set **Winget package ID**, **Vendor**, **Friendly name** and **Default severity**. Optionally add **Homepage URL** and **Notes**. The package ID cannot be changed after you save. An OSV ecosystem for CVE lookups has no field here: set it through the API (see below).
 
-4. Save. The catalog updates immediately and future third-party patches from that vendor are enriched.
+4. Choose **Add package**, or **Save changes** for an existing entry. The catalog updates immediately and future third-party patches from that vendor are enriched.
 
 </Steps>
 
-Deleting an entry removes future enrichment for that vendor but does not delete patches that were already detected.
+Deleting an entry does not delete patches that were already detected, but they lose the name, severity, category and CVE identifiers the entry gave them. The entry goes for every customer on the server.
 
 ### CVE Enrichment from OSV.dev
 
-Breeze automatically enriches third-party patches with vulnerability data from [OSV.dev](https://osv.dev), a free public vulnerability database. For any catalog entry that has an **OSV ecosystem** configured, a background job queries OSV roughly once a day, attaches the matching CVE identifiers to the patch, and raises the patch's severity if OSV reports a higher rating than the catalog default.
+Breeze automatically enriches third-party patches with vulnerability data from [OSV.dev](https://osv.dev), a free public vulnerability database. For any catalog entry that has an OSV ecosystem (`osvEcosystem`, set with `PATCH /third-party-catalog/:id`), a background job queries OSV roughly once a day, attaches the matching CVE identifiers to the patch, and raises the patch's severity if OSV reports a higher rating than the catalog default.
 
 The job queries OSV for the catalog entry's own package ID and last tested version. A patch is matched to its catalog entry by the patch's ID, never by a package ID a device reported, so no device's report changes the severity other customers see.
 
 In the **Patches** list, patches with known vulnerabilities show red **CVE chips** beneath the patch title (the first few CVEs, with a "+N more" indicator). Each chip links to the corresponding entry in the NIST National Vulnerability Database.
 
-Above the list, the **search** finds patches by name, vendor, description, package ID, KB number or CVE. **Add filter** narrows the list by severity, approval status, operating system or source. The **source buttons** beside it (Microsoft, Apple, Linux, Third-party) set the same source filter in one click, and the number on each is how many patches it would leave with the rest of your filter. The filter, search, sort and page are part of the page's address, so they stay when you reload, open a patch or change the ring, and you can share a filtered list as a link. Filters also stay when you switch to another organization. Changing the filter or the search clears the patches you had selected.
+Above the list, the **search** finds patches by name, vendor, description, package ID, KB number or CVE. **Add filter** narrows the list by severity, approval status, operating system or source. The **source buttons** beside it (Microsoft, Apple, Linux, Third-party) set the same source filter in one click, and the number on each is how many patches it would leave with the rest of your filter. The filter, search, sort and page are part of the page's address, so they stay when you reload, open a patch or change the ring, and you can share a filtered list as a link. Filters also stay when you switch to another organization. Changing the filter or the search clears the patches you had selected. **Only patches a device needs** is on by default and hides patches that no device waits for. Turn it off to see every reported patch.
 
 <Aside type="note">
 A third-party patch only receives CVE data if its catalog entry has an OSV ecosystem set (for example `npm`, `PyPI`, `Go`) **and** a last tested version, which a release test records when it finishes (whatever its result). If CVE chips are missing, confirm both conditions before investigating further — the first enrichment pass can also take up to a day to run.
@@ -174,7 +175,7 @@ Smoke testing is **off by default** and only runs when the platform operator has
 
 1. Go to **Administration → Third-Party Catalog**.
 
-2. On a Breeze-tested entry, click the **re-test** action and enter the version to test.
+2. On a Breeze-tested entry, click **Re-test**, enter the **Version to test** and choose **Run smoke test**.
 
 3. The result — **pass**, **fail**, **inconclusive**, or **skipped** (when no test VM is configured) — appears in the entry's **Last test** column within a few minutes.
 
@@ -225,7 +226,9 @@ Scanning is asynchronous. The scan command is sent to the agent on each target d
 
 ## Reviewing and Approving Patches
 
-All approval endpoints below are **partner-scoped** (partner or system scope, plus MFA). The partner is resolved from your login; system administrators may pass an optional `partnerId` (in the body or as `?partnerId=`). An optional `ringId` field (UUID) ties the approval to a specific [update ring](/features/update-rings/); omit it for a partner-wide approval and the response returns `ringId: null`. No `orgId` is required or accepted — a single decision spans every organization you manage.
+To decide on one patch, open **Fleet → Patches → Patches** and choose **Review** on its row. Pick **Approve**, **Decline** or **Defer**, add notes if you like, and confirm. The decision counts for the update ring chosen on the page, or for all rings when none is chosen. **Unapprove** on an approved patch takes the approval back. When you decline, tick **Clear all ring approvals** to also revoke the approvals given in other rings.
+
+All approval endpoints below are **partner-scoped** (partner or system scope, access to all organizations, `devices:execute`, plus MFA). The partner is resolved from your login; system administrators may pass an optional `partnerId` (in the body or as `?partnerId=`). An optional `ringId` field (UUID) ties the approval to a specific [update ring](/features/update-rings/); omit it for a partner-wide approval and the response returns `ringId: null`. No `orgId` is required or accepted — a single decision spans every organization you manage.
 
 ### Approving
 
@@ -246,7 +249,7 @@ POST /patches/:id/decline
 }
 ```
 
-Rejection creates an audit record but is not a permanent block. The stored approval status is `rejected`, though the decline endpoint's own response body echoes `"status": "declined"` rather than `rejected` — the two strings refer to the same action. A rejected patch can be approved at any time by calling the approve endpoint. No data is deleted when a patch is rejected.
+Rejection creates an audit record but is not a permanent block. The stored approval status is `rejected`, though the decline endpoint's own response body echoes `"status": "declined"` rather than `rejected` — the two strings refer to the same action. A rejected patch can be approved at any time by calling the approve endpoint. No data is deleted when a patch is rejected. Send `"allRings": true` instead of a `ringId` to also revoke the approvals given in single rings.
 
 A rejection also counts for an install that a patch job has already queued for an offline device: when the device reconnects, it gets the install without the rejected patch (see [Offline devices](#offline-devices)).
 
@@ -272,7 +275,7 @@ The patch list shows **Deferred until** with the date and time.
 
 ### Bulk Approval
 
-In the patch list, tick patches and choose **Approve**. When some of them are deferred, the confirmation says how many, and until when at most: the approval ends those deferrals.
+In the patch list, tick patches and choose **Approve** with their number, for example **Approve 3**, then confirm. **Decline** with the number does the same for a decline. When some of them are deferred, the confirmation says how many, and until when at most: the approval ends those deferrals.
 
 ```bash
 POST /patches/bulk-approve
@@ -283,13 +286,13 @@ POST /patches/bulk-approve
 }
 ```
 
-The response contains two arrays:
+The response contains two lists of patch IDs:
 
 ```json
-{ "approved": [...], "failed": [...] }
+{ "success": true, "approved": [...], "failed": [...] }
 ```
 
-Partial success is possible. Patches that could not be approved (e.g., already in a terminal state for this org) are returned in `failed` with a reason. Successfully approved patches are returned in `approved`.
+Partial success is possible, and `success` is `true` then too. The IDs of patches that could not be approved are in `failed`, without a reason. An ID fails when no device you can see has reported the patch, or when the approval could not be saved.
 
 ### Holding a version
 
@@ -433,7 +436,7 @@ Patch installs on Windows can be set up to request a System Restore checkpoint f
 
 ## Rollback
 
-To roll back an installed patch, post to the rollback endpoint:
+There is no rollback button in the dashboard. To roll back an installed patch, post to the rollback endpoint (needs `devices:execute` and MFA):
 
 ```bash
 POST /patches/:id/rollback
@@ -449,6 +452,10 @@ POST /patches/:id/rollback
 </Aside>
 
 <Aside type="caution">
+  A rollback uninstalls. Windows Update removes the update, if Windows allows it. For winget, Chocolatey, Homebrew and Linux packages, the whole application or package is removed; the earlier version does not come back. Apple updates cannot be rolled back.
+</Aside>
+
+<Aside type="caution">
   Scheduled rollback (`scheduleType: "scheduled"`) is not yet implemented. Only `"immediate"` is currently supported.
 </Aside>
 
@@ -456,13 +463,11 @@ The response includes:
 
 - **`queuedCommandIds`** — list of `rollback_patches` commands dispatched to target devices
 - **`deviceCount`** — number of devices targeted
-- **`failedDeviceIds`** — devices that could not be reached or queued
+- **`dispatchedCommandIds`** and **`pendingCommandIds`** — the commands already sent, and those that wait for the device
+- **`failedDeviceIds`** — devices whose command could not be queued
+- **`skipped`** — devices left out: `missingDeviceIds`, `notInstalledDeviceIds` and `inaccessibleDeviceIds`
 
-Rollback status follows this lifecycle:
-
-```
-pending → running → completed / failed / cancelled
-```
+To see the result, open the device's **Patches** tab and look under **Patch Operation History**.
 
 ---
 
@@ -497,12 +502,12 @@ GET /patches/compliance/report?orgId=uuid&source=microsoft&severity=critical&for
 Response:
 
 ```json
-{ "reportId": "uuid", "status": "pending" }
+{ "reportId": "uuid", "status": "queued", "format": "csv", "source": "microsoft", "severity": "critical" }
 ```
 
-The initial status is `pending`. Note: the creation response may show `queued` as a display hint, but polling via `GET /patches/compliance/report/:id` will return `pending` until the worker picks up the job.
+The creation response always says `queued`; polling via `GET /patches/compliance/report/:id` will return `pending` until the report is `completed` or `failed`.
 
-Available query parameters: `orgId`, `source`, `severity`, `format` (`csv` only — PDF is not yet supported).
+Available query parameters: `orgId`, `source`, `severity`, `format` (`csv` only — PDF is not yet supported). `orgId` is required when you can access more than one organization. Requesting and downloading a report needs `reports:export`.
 
 ### Checking Report Status
 
@@ -558,7 +563,7 @@ Outstanding patches are split into **Approved** and **Pending Approval**: approv
 
 Patch *scheduling and settings* — which sources to patch, when to run, and what reboot policy to apply — are managed through [Configuration Policies](/features/configuration-policies/). *Approval* — which severities and categories auto-approve, after what deferral, and which applications are blocked or pinned — is set on the [update ring](/features/update-rings/) the patch feature links to. This is the primary way to automate patching at scale. The legacy `PATCH /patch-policies` and `DELETE /patch-policies` routes have been removed; `GET /patch-policies` is deprecated and will not be removed before 22 December 2026 (see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires)).
 
-A patch feature can be added to a [partner-wide (all organizations)](/features/configuration-policies/#managed-by-your-msp-or-one-organization) configuration policy, including linking an [update ring](/features/update-rings/) directly to it — you set the schedule, auto-approve rules, and ring once and it schedules across every organization you manage. Deployment jobs created from a partner-wide policy are still grouped and tracked one-per-organization, so per-customer compliance reporting is unaffected.
+A patch feature can be added to a [partner-wide (all organizations)](/features/configuration-policies/#managed-by-your-msp-or-one-organization) configuration policy, including linking an [update ring](/features/update-rings/) directly to it — you set the schedule and ring once and it schedules across every organization you manage. Deployment jobs created from a partner-wide policy are still grouped and tracked one-per-organization, so per-customer compliance reporting is unaffected.
 
 ### Adding a patch feature to a policy
 
@@ -596,7 +601,7 @@ Content-Type: application/json
 | `rebootPromptTitle` | string \| null | Replaces the title of every restart warning (up to 100 characters). `null` or blank keeps the built-in English title. See [Custom restart-prompt text](#custom-restart-prompt-text). Default: `null` |
 | `rebootPromptBody` | string \| null | Replaces the message of every restart warning (up to 500 characters, line breaks allowed). `{{countdown}}` is replaced with the time left until the restart. `null` or blank keeps the built-in English message. Default: `null` |
 | `rebootPromptButton` | string \| null | Replaces the **Restart now** button label (up to 40 characters). `null` or blank keeps the built-in label. Default: `null` |
-| `rebootSuspendBitLocker` | boolean | From v0.133.0. Suspend BitLocker on Windows devices before each restart Breeze sends them, so a PC with a BitLocker startup PIN or key does not stop at the PIN prompt. Turning it on needs `devices:execute` and MFA. Set with the **Suspend BitLocker before restart** switch in the **Patch** tab. See [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). Default: `false` |
+| `rebootSuspendBitLocker` | boolean | From v0.133.0. Suspend BitLocker on Windows devices before each restart Breeze sends them, so a PC with a BitLocker startup PIN or key does not stop at the PIN prompt. Turning it on needs `devices:execute` and MFA. Set with the **Suspend BitLocker before restart** switch in the **Patches** tab. See [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). Default: `false` |
 | `exclusiveWindowsUpdate` | boolean | **Manage Windows Update exclusively through Breeze.** When enabled, Breeze disables the device's native Windows Update automatic-install channel, so updates on that device only arrive through Breeze's approval rings and schedule — no unexpected OS-initiated installs or reboots outside your policy. Turning it back off restores Windows' native update behavior. **Windows-only** — has no effect on macOS or Linux devices. Default: `false` |
 | `offlineBehavior` | string | What happens when a patch job targets a device that's offline: `queue` (default) holds the install and delivers it the moment the device reconnects, up to a 7-day deadline; `skip` leaves the device out of the job entirely rather than waiting for it. See [Offline devices](#offline-devices) below. |
 
@@ -652,7 +657,7 @@ The settings that control all of this — `rebootAllowDeferral`, `rebootMaxDefer
 
 **Audit.** Each answer a person gives at the device is recorded against the device as **Restart postponed at the device** (`device.reboot.user_postponed`) or **Restart now chosen at the device** (`device.reboot.user_restart_now`), once per decision, with which renderer showed the prompt (`assist`, `native` or `headless`). They appear on the device's activity feed and in the Audit Log. The rows are attributed to the device's agent, because the person at the keyboard is not a signed-in Breeze user. Doing nothing records nothing.
 
-**Preview.** The **Patch** tab of a Configuration Policy previews the restart card as your users would get it, built from the delay, postponement settings and restart text you have entered, so you can check your wording and the Postpone time before saving.
+**Preview.** The **Patches** tab of a Configuration Policy previews the restart card as your users would get it, built from the delay, postponement settings and restart text you have entered, so you can check your wording and the Postpone time before saving.
 
 #### Custom restart-prompt text
 
@@ -670,7 +675,7 @@ By default the restart warnings are in English. To show them in your users' lang
 
 From v0.133.0, off by default. A Windows PC protected by a BitLocker **startup PIN or startup key** stops at the PIN prompt after a restart until someone types it in, which strands an unattended machine. With `rebootSuspendBitLocker` on in a policy's patch settings, each restart Breeze sends to a Windows device the policy reaches asks the agent to suspend BitLocker on the system drive just before the restart. The agent switches protection back on after the restart. This covers post-patch restarts, maintenance-window restarts, vendor-update restarts, restarts a technician sends from the console or the mobile app, and automatic fixes. A device with no PIN or startup-key protector, or no BitLocker, restarts as before, and macOS and Linux devices are unchanged. What the agent does in each case is described in [Suspending BitLocker before a restart](/agents/commands/#suspending-bitlocker-before-a-restart) in the agent command reference.
 
-**Turning it on.** In the policy's **Patch** tab, under the restart settings, turn on **Suspend BitLocker before restart**. The switch shows whatever the reboot policy is, because it covers every restart Breeze sends to the device. Through the API, set `"rebootSuspendBitLocker": true` in the patch feature's `inlineSettings` (see [Adding a patch feature to a policy](#adding-a-patch-feature-to-a-policy)). Any change that puts the setting into effect on devices needs `devices:execute` and an MFA-verified session: turning it on, and also assigning or activating a policy that has it on, or creating a policy based on a parent that has it on. Turning it off needs only the usual policy permission. The AI assistant can keep the setting or turn it off, but never turn it on (see [AI tools](/features/ai-tools/#full-inline-settings-reference)). Patch settings are replaced on each API update, so an update that leaves the key out turns it off. Saving the **Patch** tab in the console keeps it. Every user sees a note on the switch that turning it on needs `devices:execute` and MFA, and a save that turns it on without both is refused.
+**Turning it on.** In the policy's **Patches** tab, under the restart settings, turn on **Suspend BitLocker before restart**. The switch shows whatever the reboot policy is, because it covers every restart Breeze sends to the device. Through the API, set `"rebootSuspendBitLocker": true` in the patch feature's `inlineSettings` (see [Adding a patch feature to a policy](#adding-a-patch-feature-to-a-policy)). Any change that puts the setting into effect on devices needs `devices:execute` and an MFA-verified session: turning it on, and also assigning or activating a policy that has it on, or creating a policy based on a parent that has it on. Turning it off needs only the usual policy permission. The AI assistant can keep the setting or turn it off, but never turn it on (see [AI tools](/features/ai-tools/#full-inline-settings-reference)). Patch settings are replaced on each API update, so an update that leaves the key out turns it off. Saving the **Patches** tab in the console keeps it. Every user sees a note on the switch that turning it on needs `devices:execute` and MFA, and a save that turns it on without both is refused.
 
 **What changes when it is on:**
 
@@ -704,7 +709,7 @@ Each patch policy must declare which **patch sources** it manages, and at least 
 
 #### Application Rules
 
-Application rules give you per-app control over third-party and custom updates, and over individual Linux OS packages (apt and dnf/yum). They are part of the [update ring](/features/update-rings/) (the ring's `appRules` list, under **Application rules** in the ring editor), so they apply to every configuration policy that links that ring. Each rule targets a specific package and chooses one of two actions:
+Application rules give you per-app control over third-party and custom updates, and over individual Linux OS packages (apt and dnf/yum). They are part of the [update ring](/features/update-rings/) (the ring's `appRules` list, under **Application Rules** in the ring editor), so they apply to every configuration policy that links that ring. Each rule targets a specific package and chooses one of two actions:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -736,7 +741,7 @@ Content-Type: application/json
 - `name` — optional; defaults to `"Config Policy Patch Job — {policy name}"`
 - `scheduledAt` — optional ISO 8601 datetime; defaults to immediately
 
-Devices currently inside an active Maintenance Window with patching suppression enabled are excluded and returned in `skipped.maintenanceSuppressedDeviceIds`. Devices that don't exist or are outside your org scope are returned in `skipped.missingDeviceIds` and `skipped.inaccessibleDeviceIds`.
+The request needs `devices:execute` and MFA. Devices currently inside an active Maintenance Window with patching suppression enabled are excluded and returned in `skipped.maintenanceSuppressedDeviceIds`. Devices that don't exist or are outside your org scope are returned in `skipped.missingDeviceIds` and `skipped.inaccessibleDeviceIds`.
 
 The response includes the IDs of all created jobs, total device counts, and skipped device lists.
 
@@ -747,12 +752,15 @@ The response includes the IDs of all created jobs, total device counts, and skip
 | Method | Path | Description |
 |--------|------|-------------|
 | **GET** | `/patches` | List patches with approval status (`?source=&severity=&os=&orgId=`, and the [catalog view](#the-catalog-view)) |
-| **GET** | `/update-rings/:id/patches` | List the patches of a ring, with the ring's approval status (`?source=&severity=&os=&orgId=&held=indefinitely`, and the [catalog view](#the-catalog-view)) |
+| **GET** | `/update-rings/:id/patches` | List the patches of a ring, with the ring's approval status (`?source=&severity=&orgId=&held=indefinitely`, and the [catalog view](#the-catalog-view)) |
 | **GET** | `/patches/sources` | List available patch sources (`?os=`) |
 | **GET** | `/patches/:id` | Get full patch details |
 | **POST** | `/patches/scan` | Trigger patch scan on devices (up to 500 per request) |
 | **POST** | `/patches/install` | Install the approved pending patches on 1–100 devices, one patch job per organization; needs `devices:execute` and MFA |
-| **GET** | `/patches/approvals` | List approval records (`?status=&patchId=&orgId=`) |
+| **POST** | `/patches/install/preview` | Show what that install would leave out, without installing |
+| **GET** | `/patches/held-versions` | List held versions |
+| **POST** | `/patches/held-versions` | Hold or release a version; needs `devices:execute`, access to all organizations and MFA |
+| **GET** | `/patches/approvals` | List approval records (`?status=&patchId=&ringId=&partnerId=`); needs access to all organizations |
 | **POST** | `/patches/:id/approve` | Approve patch |
 | **POST** | `/patches/:id/decline` | Reject patch |
 | **POST** | `/patches/:id/defer` | Defer patch to date |
@@ -784,13 +792,13 @@ Scanning is asynchronous — allow a few minutes for devices to report back. If 
 Approval does not automatically trigger a deployment. Once a patch is approved, it becomes eligible for installation, but a patch job must still be scheduled — either via a Configuration Policy schedule or by creating a job manually through the UI or API.
 
 **Rollback failed.**
-The patch's `uninstallCommand` returned a non-zero exit code on the target device. Check the `errorMessage` field on the rollback record for the specific error output. Note that some patches, particularly certain cumulative OS updates, do not support programmatic uninstall and cannot be rolled back through this mechanism.
+The device could not uninstall the patch. Open the device's **Patches** tab and read the error under **Patch Operation History**. Note that Apple updates and some other patches, particularly certain cumulative OS updates, do not support programmatic uninstall and cannot be rolled back through this mechanism.
 
 **Compliance percentage lower than expected.**
-Check for devices with `failed` or `missing` patch status — these reduce the compliance score. Also verify that the relevant patches are in `approved` state at the partner level (optionally for the relevant update ring). Unapproved patches are not deployed and show as `pending`, which counts against compliance.
+Check for devices with pending patches — these reduce the compliance score. Patches with the status `missing` or `skipped` do not count. Also verify that the relevant patches are in `approved` state at the partner level (optionally for the relevant update ring). Unapproved patches are not deployed and show as `pending`, which counts against compliance.
 
-**Compliance report stuck in `running`.**
-Check the background queue worker status in your infrastructure. The compliance report worker is a separate worker process from the main API worker. If that worker is down or backlogged, reports will remain in `running` or `pending` indefinitely. Restarting the compliance worker will resume processing.
+**Compliance report stuck in `pending`.**
+Reports are made by the background workers. They run in the `api` container, or in the `worker` container if you use the `worker-split` profile. Check that this container and Redis are up, and restart it if needed. A report that was interrupted is picked up again after a while.
 
 **Third-party patches disappeared after an OS-only scan.**
 A full scan only clears out (marks `missing`) patches from the sources it **actually scanned**. If a scan ran without a particular provider — for example, a Windows device where winget was unavailable, so no third-party source was scanned — that source's previously detected patches are preserved rather than being wrongly removed. Re-run a scan that includes the missing source to refresh those patches.
@@ -805,5 +813,6 @@ A full scan only clears out (marks `missing`) patches from the sources it **actu
 | `search` | Text in the title, package ID, external ID, vendor, CVE IDs or description, up to 200 characters |
 | `filter` | A filter group as JSON, up to 8,000 characters: `{"operator":"AND","conditions":[{"field":"approvalStatus","operator":"equals","value":"pending"}]}`. Fields: `severity`, `approvalStatus`, `os`, `source`. Operators: `equals`, `notEquals`, `in`, `notIn` |
 | `sortBy`, `sortDir` | `title`, `severity`, `source`, `os`, `releaseDate` or `approvalStatus`; `asc` or `desc` |
+| `needed=true` | Only patches that a device still needs |
 | `page`, `limit` | The page of matching patches |
 | `rows=selection` | Every matching patch in one answer instead of a page, each with its ID, source, title, version, external ID and approval status. It holds up to 10,000 patches, with `truncated: true` when there are more, and takes neither `page` nor `limit` |

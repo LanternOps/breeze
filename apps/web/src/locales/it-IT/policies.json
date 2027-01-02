@@ -1024,6 +1024,9 @@
         "saturday": "Sabato",
         "sunday": "Domenica",
         "failedToLoadUpdateRings": "Impossibile caricare gli anelli di aggiornamento",
+        "ringUpdateError": "Impossibile aggiornare l’anello di aggiornamento",
+        "ringCreateError": "Impossibile creare l’anello di aggiornamento",
+        "ringSaveError": "Impossibile salvare l’anello di aggiornamento",
         "patchSettingsSaved": "Impostazioni patch salvate",
         "patchSettingsRemoved": "Impostazioni patch rimosse",
         "revertedToInheritedPatchSettings": "Ripristinate le impostazioni patch ereditate",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Impossibile creare il pacchetto",
+      "addPackageError": "Impossibile aggiungere il pacchetto",
       "missingPackageId": "ID pacchetto mancante",
       "packageCreatedButAddingTheFirstVersion": "Pacchetto creato, ma l'aggiunta della prima versione non è riuscita",
       "addSoftwarePackage": "Aggiungi pacchetto software",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "sito web",
+      "resolveFirst": "Da risolvere: {{step}}",
+      "blurb": {
+        "huntress": "Rilevamento e risposta gestiti per gli endpoint: installa automaticamente l’agente più recente.",
+        "sentinelone": "Agente EDR autonomo distribuito dal programma di installazione che hai caricato."
+      },
       "checkingSetup": "Controllo configurazione…",
       "couldnTVerifySetupDeployWillConfirm": "Impossibile verificare la configurazione: la distribuzione confermerà sul server.",
       "readyToDeploy": "Pronto per la distribuzione",
@@ -2677,6 +2686,8 @@
       "reason": "Motivo",
       "removeRule": "Rimuovi regola",
       "softwareNameIsRequiredForAllRules": "Il nome del software è obbligatorio per tutte le regole",
+      "nameMissing": "Il nome del criterio è obbligatorio",
+      "atLeastOneRule": "È necessaria almeno una regola software",
       "noSoftwareRulesDefinedClickAddTo": "Nessuna regola software definita. Fai clic su \"Aggiungi\" per crearne una.",
       "allowUnknownSoftwareNotInTheAllowlist": "Consenti software sconosciuto (non nella lista consentiti)",
       "policySettings": "Impostazioni criterio",

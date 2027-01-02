@@ -37,7 +37,7 @@ export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false
         data-testid={testId}
         className={boxClass}
       />
-      <span className={hideLabel ? 'sr-only' : undefined}>{label ?? t('list.selection.selectPage')}</span>
+      <span className={hideLabel ? 'sr-only' : undefined}>{label ?? selection.pageLabel ?? t('list.selection.selectPage')}</span>
     </label>
   );
 }

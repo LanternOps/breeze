@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
       "description": "Inscrivez votre premier appareil pour commencer à surveiller votre flotte.",
-      "add": "Ajouter un dispositif"
+      "add": "Ajouter un dispositif",
+      "noneVisible": "Aucun appareil visible pour vous pour l’instant. Demandez à un administrateur d’en ajouter un."
+    },
+    "noCards": {
+      "title": "Rien sur le tableau de bord pour votre rôle",
+      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
     },
     "fleetStatus": {
       "title": "Statut de la flotte",
@@ -799,6 +804,10 @@
       "description": "Téléphones et tablettes que vous avez associés à l’application mobile Breeze. Ces appareils peuvent approuver les demandes MCP à haut risque en votre nom. Révoquez tout appareil que vous n’utilisez plus.",
       "empty": "Pas d’appareils appariés",
       "emptyDescription": "Installez l’application mobile Breeze et connectez-vous pour appairer un appareil. Les approbations apparaîtront alors sur votre téléphone.",
+      "appStore": "Installer Breeze RMM depuis l’App Store",
+      "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
+      "android": "Android : pas encore publiée sur Google Play.",
+      "ownServer": "Si Breeze fonctionne sur votre propre serveur, choisissez « Custom server » dans l’application et entrez cette adresse :",
       "loadFailed": "Vos appareils de confiance n’ont pas pu être chargés",
       "thisDevice": "Cet appareil",
       "unknownDevice": "Appareil inconnu",
@@ -2159,6 +2168,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Arrêter le minuteur",
+        "stoppedElsewhere": "Ce minuteur a déjà été arrêté, ce texte n'a donc pas été enregistré. Copiez-le si vous en avez besoin pour l'entrée de temps.",
+        "stoppedUnanswered": "Le minuteur est arrêté. Ce texte est peut-être déjà enregistré : vérifiez d'abord l'entrée de temps et copiez le texte s'il n'y figure pas.",
         "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
         "openEntry": "Ouvrir l’entrée",
         "descriptionPlaceholder": "Sur quoi avez-vous travaillé ?",
@@ -2195,6 +2206,7 @@
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
+          "timeLoggedIn": "Temps enregistré. Il figure à la date du {{day}}, dans la semaine du {{week}}.",
           "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
           "approvalRemoved": "Son approbation a été retirée; elle doit donc être approuvée de nouveau.",
           "entryDeleted": "Entrée supprimée"
@@ -3345,6 +3357,38 @@
     "cta": "Exiger l'AMF",
     "dismiss": "Masquer le rappel de politique AMF pour aujourd'hui"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Vérification en attente",
+      "restricted": "Compte restreint"
+    },
+    "unavailable": {
+      "remote_control": "Le contrôle à distance est temporairement indisponible.",
+      "device_execute": "L’exécution de scripts est temporairement indisponible.",
+      "installer_distribute": "La distribution des programmes d’installation est temporairement indisponible.",
+      "agent_enroll": "L’inscription d’agents est temporairement indisponible.",
+      "custom_sending_domain": "Le domaine d’envoi personnalisé est temporairement indisponible.",
+      "trust_page_publish": "La publication du Centre de confiance est temporairement indisponible."
+    },
+    "body": {
+      "pending": "Le contrôle à distance et l’exécution de scripts sont débloqués une fois votre premier paiement par carte réglé (environ 24 heures) ou après l’examen de votre compte.",
+      "restricted": "Votre compte est en cours d’examen. Certaines fonctionnalités sont indisponibles jusqu’à la fin de l’examen. Demandez un examen ou réservez un appel et nous vous recontacterons."
+    },
+    "checklist": {
+      "label": "Liste de vérification",
+      "ageOk": "24 heures depuis l’inscription",
+      "emailVerified": "Courriel vérifié",
+      "cardSettled": "Paiement par carte réglé",
+      "complete": "terminé",
+      "pending": "en attente"
+    },
+    "requestReview": "Demander un examen",
+    "requestingReview": "Demande en cours…",
+    "reviewRequested": "Examen demandé",
+    "requestFailed": "Impossible de demander un examen",
+    "bookCall": "Réserver un appel",
+    "dismiss": "Fermer l’avis de vérification"
+  },
   "inheritedField": {
     "inheritsFrom": "Hérite de {{source}}",
     "noneConfigured": "Aucun {{source}} configuré",
@@ -3438,6 +3482,27 @@
     "description": "Une erreur d’affichage a empêché cette page de s’afficher. Réessayez et, si le problème persiste, incluez le message ci-dessous dans votre signalement.",
     "retry": "Réessayer"
   },
+  "listReadErrors": {
+    "partners": "Impossible de charger les partenaires",
+    "organizations": "Impossible de charger les organisations",
+    "sites": "Impossible de charger les sites",
+    "devices": "Impossible de charger les appareils",
+    "devicesStatus": "Impossible de charger les appareils (HTTP {{status}})",
+    "devicesMalformed": "La réponse contenant les appareils était incomplète"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} sur {{count}} appareil dans {{org}} ?",
+    "oneOrg_other": "{{action}} sur {{count}} appareils dans {{org}} ?",
+    "severalOrgs_one": "{{action}} sur {{count}} appareil dans {{orgs}} organisations ({{names}}) ?",
+    "severalOrgs_other": "{{action}} sur {{count}} appareils dans {{orgs}} organisations ({{names}}) ?",
+    "selectedOrg": "l’organisation sélectionnée"
+  },
+  "extensionHost": {
+    "unavailable": "Cette extension est indisponible pour le moment.",
+    "pageNotFound": "Page introuvable",
+    "pageNotFoundHint": "Cette page d’extension n’existe pas, ou l’extension n’est pas activée.",
+    "chooseOrganization": "Cette page d’extension concerne une seule organisation."
+  },
   "featureLock": {
     "lockedLabel": "Verrouillé",
     "upgrade": "Voir les forfaits"
@@ -3458,6 +3523,7 @@
       "pageSelected_one": "La ligne ({{formatted}}) de cette page est sélectionnée.",
       "pageSelected_other": "Les {{formatted}} lignes de cette page sont sélectionnées.",
       "clear": "Effacer la sélection",
+      "notShown": "Sélectionnés, non affichés ici : {{formatted}}",
       "announceSelected": "{{formatted}} sélectionnées",
       "announceSelected_one": "{{formatted}} sélectionnée",
       "announceSelected_other": "{{formatted}} sélectionnées",

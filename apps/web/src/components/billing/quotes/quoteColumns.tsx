@@ -15,6 +15,9 @@ const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
 // status missing here is invisible rather than loud — keep it exhaustive.
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'];
 
+/** The status filter: the stored statuses, and `awaiting`, the quotes behind the "Out for signature" figure. */
+export const QUOTE_FILTER_STATUSES: readonly string[] = [...QUOTE_STATUSES, 'awaiting'];
+
 export const quoteStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:quotes.status.${status}`);
 
 /** A quote where its name stands alone: a draft without a number by the start of its id, so that two can be told apart. */
@@ -22,7 +25,7 @@ export const quoteName = (t: TFunction<'billing'>, quote: Pick<Quote, 'id' | 'qu
   quote.quoteNumber ?? `${t('billing:quotes.page.table.draftQuote')} ${quote.id.slice(0, 8)}`;
 
 export function quoteFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
-  return [statusField(QUOTE_STATUSES, (status) => quoteStatusLabel(t, status), t('common:labels.status'), t('billing:quotes.page.title'))];
+  return [statusField(QUOTE_FILTER_STATUSES, (status) => (status === 'awaiting' ? t('billing:quotes.page.stats.outForSignature') : quoteStatusLabel(t, status)), t('common:labels.status'), t('billing:quotes.page.title'))];
 }
 
 export const QUOTE_COLUMNS = ['number', 'organization', 'status', 'total', 'created'];

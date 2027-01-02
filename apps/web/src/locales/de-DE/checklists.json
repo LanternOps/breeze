@@ -17,7 +17,11 @@
     "edit": "Bearbeiten",
     "save": "Speichern",
     "cancel": "Abbrechen",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "moveUpStep": "Nach oben: {{step}}",
+    "moveDownStep": "Nach unten: {{step}}",
+    "editStep": "Bearbeiten: {{step}}",
+    "deleteStep": "Löschen: {{step}}"
   },
   "source": {
     "manual": "Manuell",

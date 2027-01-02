@@ -1,11 +1,11 @@
 ---
 title: Customer Portal
-description: Self-service customer portal where end-users view organization devices, submit and track tickets, and check out assets, with per-org feature toggles.
+description: Self-service customer portal where end-users view organization devices, submit and track tickets, and pay invoices, with per-org feature toggles.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-The Customer Portal gives end-users in your managed organizations a self-service interface for common IT tasks. Portal users can view their organization's devices, submit and track support tickets, check out and return shared assets, and manage their own profile -- all without needing access to the full Breeze admin dashboard.
+The Customer Portal gives end-users in your managed organizations a self-service interface for common IT tasks. Portal users can view their organization's devices, submit and track support tickets, view and pay invoices, and manage their own profile -- all without needing access to the full Breeze admin dashboard.
 
 Each organization gets its own portal instance with customizable branding, a dedicated user directory, and granular feature toggles. Portal users authenticate with their own credentials, separate from admin accounts, and sessions are scoped to their organization.
 
@@ -16,7 +16,7 @@ Each organization gets its own portal instance with customizable branding, a ded
 The portal is served under the `/portal` path on your Breeze domain — for example, if your dashboard is at `https://breeze.example.com`, portal users sign in at **`https://breeze.example.com/portal/login`**. No separate hostname or DNS record is required. Share this link (or the per-quote/invoice links Breeze emails, which already point at `/portal`) with your end-users.
 
 <Aside type="note" title="Custom portal domains">
-You can configure a per-organization custom domain in branding (`customDomain`, e.g. `support.acme.com`), but **serving the portal on a custom domain is not available yet** — for now all organizations reach the portal at `https://<your-breeze-domain>/portal`. The branding for an organization still applies once a user signs in.
+**Serving the portal on a custom domain is not available yet.** The `customDomain` field exists in the branding data, but no settings page sets it. For now all organizations reach the portal at `https://<your-breeze-domain>/portal`. The branding for an organization still applies once a user signs in.
 </Aside>
 
 ### Portal invite email
@@ -68,7 +68,7 @@ A saved change applies from the next portal request. Nothing is cached.
 |---------|--------|----------------|
 | Password sign-in | **Allowed**, **Off — Microsoft/Google only** | Allowed |
 
-**Off — Microsoft/Google only** can be chosen only while Microsoft or Google sign-in is on for the organization. Sign in with Microsoft is available once the organization's Microsoft tenant is proven and your deployment has the portal Microsoft app configured; see [Microsoft sign-in for the Customer Portal](/features/portal-microsoft-sign-in/). Sign in with Google is available once the organization has a verified domain matching its people's Google Workspace domain; the Google row appears on the card only when your deployment has a portal Google OAuth client configured. See [Google sign-in for the Customer Portal](/features/portal-google-sign-in/). Features that rely on a customer's email domains need those domains verified; see [Customer domain verification](/features/portal-domain-verification/).
+**Off — Microsoft/Google only** can be chosen only while Microsoft or Google sign-in is on for the organization. If your deployment offers only one of the two, the option names that one, for example **Off — Microsoft only**. Sign in with Microsoft is available once the organization's Microsoft tenant is proven and your deployment has the portal Microsoft app configured; see [Microsoft sign-in for the Customer Portal](/features/portal-microsoft-sign-in/). Sign in with Google is available once the organization has a verified domain matching its people's Google Workspace domain; the Google row appears on the card only when your deployment has a portal Google OAuth client configured. See [Google sign-in for the Customer Portal](/features/portal-google-sign-in/). Features that rely on a customer's email domains need those domains verified; see [Customer domain verification](/features/portal-domain-verification/).
 
 If the policy says **Off** but no Microsoft or Google sign-in is in effect any more (for example, the partner default that enabled it was changed), password sign-in stays on. The card shows: "Password sign-in is on because no Microsoft or Google sign-in is enabled."
 
@@ -89,24 +89,25 @@ When someone asks for portal access through a route that needs your approval, th
 
 - **Approve:** for a self-registration request, Breeze creates the login and sends the normal invite email. For a Microsoft or Google request, it creates the account and emails the person that they can now sign in. For an AI for Office user, it turns on browser access for their existing login and sends the same "you can now sign in" email.
 - **Deny:** asks you to confirm, then emails the person that the request was not approved.
-- **Several at once:** tick the rows and choose **Approve selected** or **Deny selected**. Each row reports its own result, and rows that could not be decided are marked in the list.
+- **Several at once:** tick the rows and choose **Approve** or **Deny** in the bar with the number of ticked rows. Each row reports its own result, and rows that could not be decided are marked in the list.
 - A request whose email already has a portal login shows **Already has an account — Deny to dismiss**. Approve is disabled for it.
+- A self-registration or Google request shows **Domain no longer verified** when its domain is no longer verified for the organization. Approve is disabled for it; invite the person directly if they should have access.
 - A request expires after 14 days. An organization holds at most 200 pending requests.
 
-The partner **Customer portal** tab lists every organization with pending requests, with a link to each organization's Customer Portal tab.
+The partner **Customer portal** tab lists every organization with pending requests under **Pending access requests**. **Review requests** opens that organization's Customer Portal tab.
 
 ## Key Concepts
 
 ### Portal Feature Toggles
 
-Each organization can enable or disable portal features independently through the branding configuration.
+Each organization can enable or disable portal features independently, in the **Portal features** panel of its **Customer Portal** settings tab.
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `enableTickets` | `true` | Allow portal users to submit and track support tickets |
-| `enableAssetCheckout` | `false` | Allow portal users to check out and return shared devices (parked: API only, no portal UI yet) |
-| `enableSelfService` | `true` | Allow portal users to view organization devices |
-| `enablePasswordReset` | `true` | Allow portal users to reset their password via email |
+| `enableTickets` | `true` | **Ticket submission**: allow portal users to submit and track support tickets |
+| `enableAssetCheckout` | `false` | **Asset checkout**: allow portal users to check out and return shared devices (parked: API only; the portal shows a read-only **Equipment** page) |
+| `enableSelfService` | `true` | **Self-service**: allow portal users to view organization devices |
+| `enablePasswordReset` | `true` | **Password reset**: allow portal users to reset their password via email |
 | `enableTrustPageEditing` | `false` | **Customer trust page editing** (v0.124.0+): let the customer's admin contacts with a portal login edit the trust page draft -- security contact, website, hidden controls and what the page shows -- and withdraw the published page. You still publish their changes. Changing it needs MFA, and **Enable all visibility** leaves it off. See [Customer trust page editing](/security/trust-center-portal-editing/) |
 
 ### Visibility settings
@@ -117,18 +118,20 @@ The service-insight sections — Dashboard, Security, Backups, Reports, support 
 |--------|---------|------------------------|
 | **Dashboard** | Off | A service-health summary when they sign in |
 | **Devices** | Off (v0.114.0+) | The devices page — see [Devices](#devices) below |
-| **Network** | Off (v0.116.0+) | The network overview page — see [Network](#network) below |
+| **Network visibility** | Off (v0.116.0+) | The network overview page — see [Network](#network) below |
+| **Network alerts** | Off | Active alert counts and linked open tickets on the network assets. Requires **Network visibility**. Not turned on by **Enable all visibility** |
 | **Security** | Off | Security posture, protection, threats, and vulnerabilities |
+| **Endpoint protection (EDR)** | Off | Counts a healthy, online endpoint from a connected EDR provider as protected, and shows its threat counts, in the existing sections. Vendor names are never shown |
 | **Backups** | Off | Backup coverage, verification, restore tests, and readiness |
 | **Reports** | Off | The ability to generate and download approved reports |
 | **Support usage** | Off | Month-to-date billable support-time totals, and SLA badges in the ticket list |
 | **Support hours** | Off | A read-only card inside the Support section showing prepaid block hours used and remaining. Requires **Support usage**. Not turned on by **Enable all visibility** -- switch it on per customer |
-| **Patch detail** | Off | A read-only list of each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization sees which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
-| **Vulnerability detail** | Off | A read-only list of each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization sees which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
-| **Physical placement** | Off | A **Location** column in the network assets table (room, rack and rack position). Requires **Network**. **Sensitive:** it reveals the physical layout of the customer's environment, so **Enable all visibility** deliberately leaves it off -- switch it on per customer |
+| **Patch detail** | Off | API only for now: a read-only list of each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization sees which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
+| **Vulnerability detail** | Off | API only for now: a read-only list of each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization sees which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
+| **Physical placement** | Off | A **Location** column in the network assets table (room, rack and rack position). Requires **Network visibility**. **Sensitive:** it reveals the physical layout of the customer's environment, so **Enable all visibility** deliberately leaves it off -- switch it on per customer |
 | **Service** | Off | Scheduled deliverables, what was delivered, and key dates (v0.113.0+) |
 | **Documents** | Off | The documents you have shared with them, for download (v0.113.0+) |
-| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines — see [Hardware Lifecycle](#hardware-lifecycle) below |
+| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines — see [Hardware Lifecycle](#hardware-lifecycle) below. Requires **Reports** |
 | **Hardware health** | Off (v0.122.1+) | Component health, hardware events, disks and battery for their machines — API only for now, see [Hardware and performance data](#hardware-and-performance-data) |
 | **Hardware inventory** | Off (v0.122.1+) | Per-device make, model, processor, memory and network adapters — API only for now |
 | **Performance metrics** | Off (v0.122.1+) | Read-only CPU, memory, disk and network trends — API only for now |
@@ -136,14 +139,14 @@ The service-insight sections — Dashboard, Security, Backups, Reports, support 
 
 #### Advanced visibility families (complete)
 
-The advanced visibility feature adds six read-only families, each behind its own per-organization toggle and each off by default (a missing or non-`true` setting is refused with `403`):
+The advanced visibility feature adds seven read-only families, each behind its own per-organization toggle and each off by default (a missing or non-`true` setting is refused with `403`):
 
 | Toggle | Setting | Enable all visibility |
 |--------|---------|-----------------------|
 | Hardware health | `enableHardwareHealth` | Turns it on |
 | Hardware inventory | `enableHardwareInventory` | Turns it on |
-| Performance | `enablePerformanceMetrics` | Turns it on |
-| Software inventory | `enableSoftwareInventory` | Turns it on |
+| Performance metrics | `enablePerformanceMetrics` | Turns it on |
+| Software inventory | `enableSoftwareInventory` | Left off; switch it on individually |
 | Endpoint protection (EDR) | `enableEdrVisibility` | Turns it on |
 | Patch detail | `enablePatchDetail` | **Sensitive: left off** |
 | Vulnerability detail | `enableVulnerabilityDetail` | **Sensitive: left off** |
@@ -158,9 +161,9 @@ To change them:
 
 2. Open the **Customer Portal** tab (under **Portal & Branding**).
 
-3. In the **Visibility** panel, turn on the sections this customer should see. **Enable all visibility** turns them all on at once, except **Software inventory** and **Network alerts**, which you switch on individually.
+3. In the **Visibility** panel, turn on the sections this customer should see. **Enable all visibility** turns them on at once, except **Software inventory**, **Network alerts**, **Support hours**, **Patch detail**, **Vulnerability detail** and **Physical placement**, which you switch on individually.
 
-4. Save. The customer's next page load reflects the change.
+4. Click **Save portal settings**. The customer's next page load reflects the change. The **Customer view** panel above the button shows what the customer sees with the saved settings.
 
 </Steps>
 
@@ -211,7 +214,7 @@ This is a presentation-layer redirect on top of an access control the API alread
 
 ## Authentication
 
-Portal authentication is separate from the main Breeze admin auth system. Portal users have their own credentials stored in the `portal_users` table and sessions are managed through either Redis (production) or in-memory storage (development).
+Portal authentication is separate from the main Breeze admin auth system. Portal users have their own credentials stored in the `portal_users` table and sessions are kept in Redis (always in production, and elsewhere when Redis is configured) or in memory (development without Redis).
 
 ### Session Management
 
@@ -238,6 +241,7 @@ The portal rate-limits its authentication endpoints to slow down password guessi
 | Login | 5 minutes | 10 | 15 minutes |
 | Forgot password | 15 minutes | 5 | 30 minutes |
 | Reset password | 15 minutes | 10 | 30 minutes |
+| Change password (signed in) | 5 minutes | 5 | 15 minutes |
 
 - **Login** counts every request per IP address and per email address from that IP address. A separate per-email-address limit counts only wrong passwords, so correct sign-ins never use it up.
 - **Forgot password** counts every request per IP address and per email address from that IP address. Each email address also receives at most 5 reset emails per window. Past that cap, no reset email is sent to the address for the next 30 minutes (the block duration), and the page still shows the usual confirmation, so the cap is not visible to the person asking. The response takes the same minimum time whether or not the address has a portal account.
@@ -250,13 +254,15 @@ Each organization can customize the portal appearance and contact information. B
 
 ### Branding Fields
 
+Set the logo, the primary and secondary color and the custom CSS on the organization's **Branding** settings tab. A logo or color left empty uses the partner's. Set the **Portal accent**, support contact, welcome message and footer text on its **Customer Portal** tab. `faviconUrl`, `accentColor`, `customDomain` and `domainVerified` have no control on either tab.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `logoUrl` | URL | Organization logo displayed in the portal header |
 | `faviconUrl` | URL | Browser tab icon |
-| `primaryColor` | CSS color | Main brand color |
-| `secondaryColor` | CSS color | Secondary accent color |
-| `accentColor` | CSS color | Highlight color for interactive elements |
+| `primaryColor` | Hex color | Accent color on quotes, invoices and other customer documents |
+| `secondaryColor` | Hex color | Heading color on quote PDFs and accent color on report PDFs |
+| `chromeAccent` | Preset | Color of buttons and links in the portal (**Portal accent**), one of eight presets |
 | `customDomain` | String | Custom domain for the portal (e.g., `support.acme.com`) |
 | `domainVerified` | Boolean | Whether the custom domain has been verified |
 | `welcomeMessage` | Text | Plain-text welcome shown at the top of the customer's landing page (Dashboard when enabled, otherwise Proposals) and on the sign-in page of a verified custom domain. Line breaks are kept; HTML is shown as text |
@@ -275,7 +281,7 @@ Each organization can customize the portal appearance and contact information. B
 
 When **Dashboard** visibility is on, signing in lands the customer on a service-health summary instead of a device list: what is being looked after, what needs attention, and what has been done for them recently. It is the answer to "what am I paying you for", written for a business owner rather than a technician.
 
-Leave it off and portal users land on their devices as before.
+Leave it off and portal users land on their proposals.
 
 While the organization's public trust page is live, the dashboard also carries a **Public trust page** link to it (v0.124.0+). Nothing is shown while the page is unpublished.
 
@@ -283,17 +289,17 @@ While the organization's public trust page is live, the dashboard also carries a
 
 ## Devices
 
-The device list shows what the customer's own devices are doing, in plain language: operating system, whether the device is protected, when it was last patched, whether the disk is encrypted, when it last backed up, and when the manufacturer warranty ends. Values Breeze cannot establish read **Not known** rather than being guessed at.
+The device list shows what the customer's own devices are doing, in plain language: operating system, whether the device is protected, when it was last patched, whether the disk is encrypted, when it last backed up, and when the manufacturer warranty ends. Last patch, encryption, last backup and warranty are under **More about this device** on each row. Values Breeze cannot establish read **Not known** or **Not available** rather than being guessed at.
 
 **Export CSV** downloads the same list for a customer who wants it in a spreadsheet — for an insurance questionnaire, an asset register, or their own auditor.
 
-The device list is controlled by its own **Devices** visibility toggle (v0.114.0+), off by default and included in **Enable all visibility**. Organizations that already had **Self-service** turned on before this change kept portal access to their device list — Self-service still grants it as an alternate path, so you don't need to also turn on Devices for those customers unless you've since turned Self-service off.
+The device list is controlled by its own **Devices** visibility toggle (v0.114.0+), off by default and included in **Enable all visibility**. **Self-service**, which is on by default, grants the same page. To hide the device list, turn off both **Devices** and **Self-service**.
 
 ---
 
 ## Network
 
-With **Network** visibility on, the customer sees a summary of their discovered network assets: total assets, how many are verified online or offline, how many SNMP devices are being polled, and how many monitors are currently down. Online and offline counts don't have to add up to the total — an asset whose reachability hasn't been verified yet counts in neither figure. If discovery hasn't found any assets for the organization yet, the page says so instead of showing an empty table.
+With **Network visibility** on, the customer sees a summary of their discovered network assets: total assets, how many are verified online or offline, how many SNMP devices are being polled, and how many monitors are currently down. Online and offline counts don't have to add up to the total — an asset whose reachability hasn't been verified yet counts in neither figure. If discovery hasn't found any assets for the organization yet, the page says so instead of showing an empty table.
 
 Below the summary, the network assets table can be filtered by type and status and, when the organization's assets span more than one site, by **Site**. The selected filters are kept in the page link, so a filtered view can be bookmarked or shared.
 
@@ -323,8 +329,9 @@ With **Reports** visibility on, the customer can generate and download reports t
 
 - **Generate security summary** — the security and compliance posture report
 - **Generate executive summary** — the executive summary report
+- **Generate hardware lifecycle plan** — the replacement plan; it needs [Hardware lifecycle](#hardware-lifecycle) visibility on as well
 
-A finished run offers both **PDF** and **CSV** downloads. These are the same report types described in [Reports](/features/reports/); only the trigger is different.
+A finished run offers a **PDF** download, and a **CSV** download when the report has table rows. These are the same report types described in [Reports](/features/reports/); only the trigger is different.
 
 Reports you produce as evidence for a [service deliverable](/features/contracts/#service-deliverables) also appear here, once you deliver the occurrence and not before. The customer can download these but can't generate them. They include the [SLA performance](/features/reports/#sla-performance-report) report, which shows how the organization's support tickets did against their SLA for the period. Every portal user of the organization can read a delivered report, and the SLA report never shows ticket subjects.
 
@@ -334,9 +341,9 @@ With Reports off, a customer who navigates to the reports URL is redirected to t
 
 ## Hardware Lifecycle
 
-With **Hardware lifecycle** visibility on, the customer sees a live replacement plan for the machines you manage for them: a status bar and schedule summary, then plan tables broken out by **Workstations and laptops** and, if the customer has any, **Servers**. Each table lists every device with its operating system, age, purchase date, warranty status, current status, and replacement timeline, color-coded (Replace now / Due soon / On track / Unknown) and with risk tags on devices whose OS has stopped or is about to stop receiving security updates. Below the tables, a **What we recommend** section calls out specific actions, and **Other equipment we manage** lists devices that aren't on a replacement timeline.
+With **Hardware lifecycle** and **Reports** visibility both on, the customer gets a **Hardware lifecycle** tab on the **Devices** page, and a link to it on the **Reports** page. If the customer cannot open **Devices**, the link opens the plan on its own page. It is a live replacement plan for the machines you manage for them: a status bar and schedule summary, then the plan table (**Device replacement plan**). If the customer has servers, it is split into **Workstations and laptops** and **Servers**. Each table lists every device with its operating system, age, purchase date, warranty status, current status, and replacement timeline, color-coded (Replace now / Due soon / On track / Purchase date unknown) and with risk tags on devices whose OS has stopped or is about to stop receiving security updates. Below the tables, a list of recommendations calls out specific actions, and **Other equipment we manage** lists devices that aren't on a replacement timeline.
 
-A **Refresh** button regenerates the plan on demand. Device names link back to the device's entry in the portal's device list only when **Devices** visibility (or Self-service) is also on for that organization.
+**Generate plan** creates the first plan; after that, **Refresh** regenerates it on demand. Device names link back to the device's entry in the portal's device list only when **Devices** visibility (or Self-service) is also on for that organization.
 
 ---
 
@@ -377,9 +384,9 @@ Portal users can submit support tickets, track their status, and add comments to
 
 <Steps>
 1. Log in to the customer portal.
-2. Navigate to the **Tickets** section.
-3. Click **New Ticket** and fill in the subject, description, and priority.
-4. Submit the ticket. A ticket number is auto-generated.
+2. Click **New ticket** at the top of any page. The customer's existing tickets are under **Support**.
+3. If you have set up intake forms, choose what the request is about, or **Something else**. Fill in the form, or the title, priority and description.
+4. Click **Submit ticket**. A ticket number is auto-generated.
 </Steps>
 
 Tickets are automatically associated with the submitter's portal user account and organization. Customers see the ticket's T-number (for example `T-2026-0003`), the same number technicians see, in the portal and in emails. A ticket without a T-number shows its 10-character code. The ticket list and detail show the ticket's [type](/features/ticketing/#ticket-types) (Incident, Service request, Problem or Change) as a label beside the number; customers cannot choose it, so a portal ticket starts as an Incident until a technician changes it.
@@ -390,7 +397,7 @@ A resolved or closed ticket shows the technician's resolution note under **Resol
 
 When a technician starts a Breeze Assist request, the conversation opens with a line such as “Sam started this request”. The first message appears once, under the technician's name. Replies from technicians carry the **Your IT team** label. Other participants appear by name when available, without that label.
 
-Both portal users and technicians can add comments to tickets. When a technician sends a public reply from the [Tickets queue](/features/ticketing/), it appears in the portal user's ticket conversation. Portal users only see public comments (`isPublic: true`). Internal notes added by technicians with `isPublic: false` are never shown in the portal view.
+Both portal users and technicians can add comments to tickets. The customer writes under **Add a reply** and clicks **Send reply**; a closed ticket takes no replies in the portal and offers **Start a new ticket** instead. When a technician sends a public reply from the [Tickets queue](/features/ticketing/), it appears in the portal user's ticket conversation. Portal users only see public comments (`isPublic: true`). Internal notes added by technicians with `isPublic: false` are never shown in the portal view.
 
 Files a technician attaches to a public reply appear beneath it in the portal conversation — images inline, other files as download links. Attachments on internal notes are never exposed. Portal users cannot upload attachments of their own.
 
@@ -408,7 +415,7 @@ Turning on **Support usage** visibility adds two things to the customer's view: 
 
 ### Support hours (block hours)
 
-If a customer has a [Block hours](/features/contracts/#block-hours) line on an active contract, you can show them their balance. Turn on **Support hours** in the organization's portal settings (Org, Portal; it needs **Support usage** on as well, and **Enable all visibility** deliberately leaves it off). The card appears above the support-time table and shows:
+If a customer has a [Block hours](/features/contracts/#block-hours) line on an active contract, you can show them their balance. Turn on **Support hours** on the organization's **Customer Portal** settings tab (it needs **Support usage** on as well, and **Enable all visibility** deliberately leaves it off). The card appears above the support-time table and shows:
 
 - hours used against the block (the included hours plus anything carried over), the hours remaining, or the hours over the block;
 - the current billing period; and
@@ -433,11 +440,11 @@ A customer does **not** need a portal account to pay. Every issued invoice also 
 <Steps>
 1. Log in to the customer portal and open **Invoices**.
 2. Select an invoice to see its line items, total, and balance due.
-3. Click **Pay now** to open a secure Stripe Checkout page and pay by card.
+3. Click **Pay** with the amount, for example **Pay $250.00** (**Pay deposit** when a deposit is due), to open a secure Stripe Checkout page and pay by card. If you offer automatic payments, the customer first chooses under **How would you like to pay?**
 4. Once payment succeeds, the invoice's balance and status update automatically.
 </Steps>
 
-Only issued invoices appear in the portal -- drafts are never shown. The **Pay now** button appears only on invoices with a balance due, and only when the partner has connected Stripe. Payments collected here settle directly into the MSP's own Stripe account; see [Online Payments](/features/online-payments/) for how to connect Stripe and send payment links.
+Only issued invoices appear in the portal -- drafts are never shown. The **Pay** button appears only on invoices with a balance due, and only when the partner has connected Stripe. Payments collected here settle directly into the MSP's own Stripe account; see [Online Payments](/features/online-payments/) for how to connect Stripe and send payment links.
 
 <Aside>
   Invoice line items shown in the portal are limited to customer-visible lines -- internal cost and margin information is never exposed to portal users.
@@ -448,29 +455,10 @@ Only issued invoices appear in the portal -- drafts are never shown. The **Pay n
 ## Asset Checkout
 
 <Aside type="caution">
-  Parked. The checkout/check-in API and the admin toggle exist, but the customer portal does not yet offer the Check Out / Check In actions described below, so the setting defaults to off, and upgrading parks it for organizations that had it on. Enabling it today only adds a read-only "Equipment" page listing the devices currently checked out to the signed-in portal user; a browsable list of devices available to borrow will arrive with the Check Out action.
+  Parked. The checkout/check-in API and the admin toggle exist, but the customer portal does not yet offer Check Out / Check In actions, so the setting defaults to off, and upgrading parks it for organizations that had it on. Enabling it today only adds a read-only "Equipment" page listing the devices currently checked out to the signed-in portal user; a browsable list of devices available to borrow will arrive with the Check Out action.
 </Aside>
 
-The asset checkout system lets portal users borrow shared devices from their organization's inventory and return them when finished.
-
-### Checking Out an Asset
-
-<Steps>
-1. Navigate to **Assets** in the portal.
-2. Browse the list of available devices (devices not currently checked out).
-3. Select a device and click **Check Out**.
-4. Optionally provide an expected return date, condition notes, and checkout notes.
-5. Confirm the checkout.
-</Steps>
-
-### Returning an Asset
-
-<Steps>
-1. Navigate to **Assets** in the portal.
-2. Find your checked-out asset and click **Check In**.
-3. Optionally provide return condition notes and check-in notes.
-4. Confirm the check-in.
-</Steps>
+Through the API, a portal user's session can check out a device of its organization and check it in again. The fields below go in the request body; see [Assets](#assets) for the endpoints.
 
 <Aside>
   A device can only have one active checkout at a time. Attempting to check out a device that is already checked out returns a 409 conflict error.
@@ -505,17 +493,18 @@ Send a PATCH to the profile endpoint with any combination of:
 |-------|------|-------------|
 | `name` | String (1-255 chars) | Display name |
 | `receiveNotifications` | Boolean | Whether to receive email notifications |
-| `password` | String (min 8 chars) | New password (replaces current) |
+
+A request with a `password` field is refused. Use the password endpoint below.
 
 ### Changing Password
 
-The dedicated password change endpoint requires the current password for verification before accepting a new password. After a successful password change, all existing sessions for the user are invalidated.
+The dedicated password change endpoint requires the current password for verification before accepting a new password. A new password has 8 to 128 characters, with at least one uppercase letter, one lowercase letter and one number. After a successful password change, all existing sessions for the user are invalidated.
 
 ---
 
 ## API Reference
 
-All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding, auth) do not require authentication. Protected routes require a valid portal session token.
+All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding by domain, auth) do not require authentication. Protected routes require a valid portal session token.
 
 ### Authentication
 
@@ -530,7 +519,7 @@ All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/branding` | No | Get branding for the current domain (resolved from Host header) |
+| `GET` | `/branding` | Yes | Get branding and feature toggles for the signed-in user's organization |
 | `GET` | `/branding/:domain` | No | Get branding for a specific domain |
 
 ### Devices
@@ -591,10 +580,12 @@ All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/tickets` | Yes | List tickets submitted by the current portal user |
+| `GET` | `/tickets` | Yes | List tickets submitted by the current portal user, or requested by the contact linked to their login |
 | `POST` | `/tickets` | Yes | Create a new support ticket |
 | `GET` | `/tickets/:id` | Yes | Get ticket details with public comments |
 | `POST` | `/tickets/:id/comments` | Yes | Add a comment to a ticket |
+| `PATCH` | `/tickets/:id/comments/:commentId` | Yes | Edit your own comment, until support has replied |
+| `DELETE` | `/tickets/:id/comments/:commentId` | Yes | Delete your own comment, until support has replied |
 | `GET` | `/tickets/usage` | Yes | Month-to-date billable support time. Requires **Support usage** visibility |
 | `GET` | `/support-usage/hour-block` | Yes | The live block-hours balance for the organization, or `null`. Requires **Support usage** and **Support hours** visibility |
 | `GET` | `/patches/summary` | Yes | Per-patch counts of pending, failed and installed devices for the organization. Requires **Patch detail** visibility |
@@ -615,7 +606,7 @@ All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/assets` | Yes | List available devices for checkout |
+| `GET` | `/assets` | Yes | List devices currently checked out to the signed-in portal user |
 | `POST` | `/assets/:id/checkout` | Yes | Check out a device |
 | `POST` | `/assets/:id/checkin` | Yes | Check in a device |
 
@@ -624,7 +615,7 @@ All portal endpoints are mounted under `/api/v1/portal`. Public routes (branding
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/profile` | Yes | Get current portal user profile |
-| `PATCH` | `/profile` | Yes | Update profile (name, notifications, password) |
+| `PATCH` | `/profile` | Yes | Update profile (name, notifications) |
 | `POST` | `/profile/password` | Yes | Change password (requires current password) |
 
 ---
@@ -635,11 +626,11 @@ Portal API responses use HTTP cache headers for optimal performance.
 
 | Route Type | Cache Scope | Browser Max-Age | Stale-While-Revalidate |
 |------------|-------------|-----------------|------------------------|
-| Branding | `public` | 5 minutes | 24 hours |
-| Devices, Tickets, Assets | `private` | 15 seconds | 90 seconds |
+| Branding by domain | `public` | 5 minutes | 24 hours |
+| Devices, Tickets, Invoices, Assets | `private` | 15 seconds | 90 seconds |
 | Profile | `private` | 15 seconds | 60 seconds |
 
-All authenticated endpoints also return `ETag` headers. Clients that send `If-None-Match` receive a `304 Not Modified` response when the data has not changed, saving bandwidth.
+These endpoints also return `ETag` headers. Clients that send `If-None-Match` receive a `304 Not Modified` response when the data has not changed, saving bandwidth.
 
 ---
 
@@ -651,6 +642,9 @@ All mutating portal actions are recorded in the audit log with an `actorType` of
 |--------|---------|
 | `portal.ticket.create` | New ticket submitted |
 | `portal.ticket.comment.create` | Comment added to a ticket |
+| `portal.ticket.comment.edit` | Comment edited by its author |
+| `portal.ticket.comment.delete` | Comment deleted by its author |
+| `portal.ticket_approval.approve`, `portal.ticket_approval.deny` | Customer decided an approval request |
 | `portal.asset.checkout` | Device checked out |
 | `portal.asset.checkin` | Device checked in |
 | `portal.profile.update` | Profile updated |
@@ -678,7 +672,7 @@ The forgot-password page always shows the same confirmation, so it does not say 
 
 ### "Service temporarily unavailable" (503) on login
 
-In production mode, portal sessions require Redis. If Redis is unreachable, the portal returns 503. Verify your Redis connection is healthy and the `PORTAL_STATE_BACKEND` environment variable is set correctly.
+In production mode, portal sessions require Redis. If Redis is unreachable, the portal returns 503. Verify your Redis connection is healthy. `PORTAL_STATE_BACKEND` has no effect in production.
 
 ### Rate limited (429) responses
 

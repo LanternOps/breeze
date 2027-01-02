@@ -87,7 +87,6 @@
     "refreshFailed": "La liste n’a pas pu être actualisée.",
     "incomplete": "Des tickets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
     "showMore": "Afficher plus",
-    "searchLabel": "Rechercher dans les tickets de cet appareil",
     "statusFilter": {
       "any": "Tous les statuts",
       "allOpen": "Tous les tickets ouverts",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Répondre à {{name}} · via Breeze Assist",
-      "email": "Répondre à {{name}} · par e-mail"
+      "assist": "Répondre à {{name}} · via Breeze Assist"
     },
     "pendingSend": "Envoi en cours…",
     "failedSend": "Échec de l’envoi : {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
       "none": "Aucune adresse e-mail du demandeur enregistrée. La réponse est enregistrée dans le ticket, sans envoi d'e-mail."
+    },
+    "replyMail": {
+      "notice": "{{name}} reçoit un avis par e-mail. Il ne contient pas votre texte.",
+      "inPortal": "{{name}} peut lire votre texte dans le portail.",
+      "nothingSent": "Rien n’est envoyé : aucun fournisseur de messagerie n’est configuré.",
+      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte.",
+      "wholeText": "{{name}} reçoit votre texte par e-mail.",
+      "someEmail": "{{name}} reçoit un e-mail au sujet de votre réponse."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Ce courriel entrant n’est plus disponible.",
       "rowAlreadyResolved": "Ce mail entrant était déjà traité. Actualiser de la liste.",
       "noSender": "Cet e-mail n’a pas d’adresse expéditrice utilisable, il ne peut donc pas devenir un ticket. Écartez-le ou faites un suivi hors groupe."
+    },
+    "reason": {
+      "unknownSender": "L’expéditeur ne correspond à aucun client, à aucun utilisateur du portail ni à un contact d’une seule organisation.",
+      "notVerified": "L’expéditeur n’a pas pu être vérifié (SPF, DKIM, DMARC).",
+      "checkFailed": "La vérification de l’expéditeur a échoué (DMARC). L’adresse est peut-être falsifiée.",
+      "otherDomain": "La vérification de l’expéditeur portait sur un autre domaine que celui de son adresse.",
+      "beforeCheck": "L’e-mail est arrivé avant la vérification de l’adresse de l’expéditeur, qui n’est donc pas vérifié.",
+      "tooOld": "L’e-mail n’a pas été traité dans un délai de {{hours}} heures.",
+      "tooManyAttempts": "Le traitement ne s’est pas terminé après plusieurs tentatives.",
+      "mailboxChanged": "La boîte aux lettres a été déconnectée ou reconnectée avant le traitement de cet e-mail.",
+      "attachmentsLeft": "Les pièces jointes sont toujours dans la boîte aux lettres.",
+      "notProcessed": "L’e-mail n’a pas pu être traité."
     }
   },
   "createTicketPage": {
@@ -506,7 +524,7 @@
       "newest": "Les dernières premières",
       "oldest": "Les plus anciens d’abord",
       "updated": "Mis à jour récemment",
-      "due": "Date d’accouchement"
+      "due": "Date d’échéance"
     },
     "priority": {
       "urgent": "Urgent",
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "Aucun ticket ouvert",
-      "description": "Les tickets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
-      "viewClosed": "Afficher les tickets fermés"
+      "description": "Les tickets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent par e-mail, depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les tickets fermés",
+      "setUpEmail": "Configurer l’e-mail-to-ticket"
     },
     "bulk": {
       "fieldAria": "Champ à modifier",
@@ -636,7 +655,8 @@
     "assigneeValue": "Responsable : {{assignee}}",
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
-    "dueDate": "Date d’accouchement",
+    "dueDate": "Date d’échéance",
+    "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",

@@ -1,4 +1,6 @@
+import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Check, Circle, ShieldAlert, X } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -18,25 +20,10 @@ interface TrustStatus {
   meetingUrl: string | null;
 }
 
-const CHECKLIST_ITEMS: ReadonlyArray<{
-  key: keyof TrustStatus['checklist'];
-  label: string;
-}> = [
-  { key: 'ageOk', label: '24 hours since signup' },
-  { key: 'emailVerified', label: 'Email verified' },
-  { key: 'cardSettled', label: 'Card payment settled' },
-];
-
-const CAPABILITY_LABELS: Record<TrustDenial['capability'], string> = {
-  remote_control: 'Remote control',
-  device_execute: 'Script execution',
-  installer_distribute: 'Installer distribution',
-  agent_enroll: 'Agent enrollment',
-  custom_sending_domain: 'Custom sending domain',
-  trust_page_publish: 'Trust Center publishing',
-};
+const CHECKLIST_ITEMS: ReadonlyArray<keyof TrustStatus['checklist']> = ['ageOk', 'emailVerified', 'cardSettled'];
 
 export default function TrustProbationBanner() {
+  const { t } = useTranslation('common');
   const [denial, setDenial] = useState<TrustDenial | null>(null);
   const [status, setStatus] = useState<TrustStatus | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -82,8 +69,8 @@ export default function TrustProbationBanner() {
     try {
       await runAction<{ requested: true }>({
         request: () => fetchWithAuth('/partner/trust/request-review', { method: 'POST' }),
-        errorFallback: 'Unable to request a review',
-        successMessage: 'Review requested',
+        errorFallback: t('trustProbationBanner.requestFailed'),
+        successMessage: t('trustProbationBanner.reviewRequested'),
       });
       setReviewRequested(true);
     } catch (error) {
@@ -111,28 +98,28 @@ export default function TrustProbationBanner() {
       <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-foreground">
-          {restricted ? 'Account restricted' : 'Verification pending'}
+          {restricted ? t('trustProbationBanner.title.restricted') : t('trustProbationBanner.title.pending')}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {CAPABILITY_LABELS[denial.capability]} is temporarily unavailable.
+          {t(/* i18n-dynamic */ `trustProbationBanner.unavailable.${denial.capability}`)}
         </p>
         {/* Restricted copy stays neutral: it never says why (trust-review rule). */}
         <p className="mt-1 text-sm text-foreground">
           {restricted
-            ? 'Your account is under review. Some features are unavailable until the review is complete. Request a review or book a call and we will follow up.'
-            : "Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we've reviewed your account."}
+            ? t('trustProbationBanner.body.restricted')
+            : t('trustProbationBanner.body.pending')}
         </p>
         {status && !restricted && (
-          <ul className="mt-3 grid gap-1 sm:grid-cols-2" aria-label="Verification checklist">
-            {CHECKLIST_ITEMS.map(({ key, label }) => {
+          <ul className="mt-3 grid gap-1 sm:grid-cols-2" aria-label={t('trustProbationBanner.checklist.label')}>
+            {CHECKLIST_ITEMS.map((key) => {
               const complete = status.checklist[key] === true;
               return (
                 <li key={key} className="flex items-center gap-2 text-sm text-foreground">
                   {complete
                     ? <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
                     : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                  <span>{label}</span>
-                  <span className="sr-only">{complete ? 'complete' : 'pending'}</span>
+                  <span>{t(/* i18n-dynamic */ `trustProbationBanner.checklist.${key}`)}</span>
+                  <span className="sr-only">{complete ? t('trustProbationBanner.checklist.complete') : t('trustProbationBanner.checklist.pending')}</span>
                 </li>
               );
             })}
@@ -145,7 +132,9 @@ export default function TrustProbationBanner() {
             disabled={reviewRequested || requestingReview}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-70"
           >
-            {reviewRequested ? 'Review requested' : requestingReview ? 'Requesting…' : 'Request review'}
+            {reviewRequested
+              ? t('trustProbationBanner.reviewRequested')
+              : requestingReview ? t('trustProbationBanner.requestingReview') : t('trustProbationBanner.requestReview')}
           </button>
           {meetingUrl && (
             <a
@@ -154,7 +143,7 @@ export default function TrustProbationBanner() {
               rel="noreferrer"
               className="text-sm font-medium text-foreground underline"
             >
-              Book a call
+              {t('trustProbationBanner.bookCall')}
             </a>
           )}
         </div>
@@ -162,7 +151,7 @@ export default function TrustProbationBanner() {
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        aria-label="Dismiss verification notice"
+        aria-label={t('trustProbationBanner.dismiss')}
         className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
       >
         <X className="h-4 w-4" aria-hidden="true" />

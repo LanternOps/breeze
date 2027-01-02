@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Öncekileri yükle"
   },
+  "topologyAnswer": {
+    "hypothesis": "Varsayım: {{text}}",
+    "missingData": "Eksik veri: {{text}}",
+    "suggestedCheck": "Önerilen denetim ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Geçmiş",
     "title": "Breeze AI",
+    "backToConversation": "Konuşmaya dön",
     "conversationHistory": "Konuşma geçmişi",
     "newConversation": "Yeni görüşme",
     "unflagConversation": "Konuşmanın işaretini kaldır",
@@ -564,6 +570,7 @@
       "restoreHint": "Mesajları hâlâ kayıtlı. Okumak için yeniden deneyin.",
       "rename": "Sohbet yeniden adlandırılamadı.",
       "start": "Konuşma başlatılamadı.",
+      "sessionLoad": "Konuşma yüklenemedi",
       "send": "Mesaj gönderilemedi.",
       "abortPlan": "Plan iptal edilemedi.",
       "pause": "Yapay zekâ duraklatılamadı.",
@@ -710,6 +717,7 @@
     "files": "Dosyalar:"
   },
   "aiModelPicker": {
+    "modelInUse": "Model: {{model}}",
     "chooseModel": "Model seçin",
     "default": "(varsayılan)",
     "suggested": "Önerilen",
@@ -798,7 +806,9 @@
       "actingExplain": "Bu, Wisp'in durmuş bir hizmeti sormadan yeniden başlatmasına izin verir; ancak yalnızca yapay zeka aracısı ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde. Bunu istediğiniz zaman düşürebilirsiniz.",
       "actingNeedsFactor": "Bunu açmak için bir geçiş anahtarı veya kimlik doğrulayıcı uygulaması gerekir. Önce profilinizde birini kurun.",
       "levelNotAvailable": "İlke dahilinde işlem yapma bu organizasyon için açık değil.",
-      "grantChanged": "Bu Wisp yetkisi, onaylarken değişti. Bunu kapatıp tekrar deneyin."
+      "grantChanged": "Bu Wisp yetkisi, onaylarken değişti. Bunu kapatıp tekrar deneyin.",
+      "prepareError": "Wisp yetkisi hazırlanamadı.",
+      "threadOpenError": "Wisp konuşması açılamadı."
     },
     "header": {
       "scopeAll": "Tüm kuruluşlar",

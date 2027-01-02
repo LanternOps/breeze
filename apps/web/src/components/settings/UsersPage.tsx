@@ -146,7 +146,8 @@ export default function UsersPage() {
         (data.data ?? []).map((r: Record<string, unknown>) => ({
           id: r.id as string,
           name: r.name as string,
-          scope: r.scope as string
+          scope: r.scope as string,
+          description: r.description as string | null | undefined
         }))
       );
     } catch {

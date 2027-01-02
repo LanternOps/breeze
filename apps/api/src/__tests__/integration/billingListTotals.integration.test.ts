@@ -72,6 +72,45 @@ describe('invoice totals', () => {
     }
   });
 
+  it('open exactly the rows they count: outstanding, overdue and drafts, for every caller', async () => {
+    const t = await seedTenant();
+    await seedInvoices(t, invoiceBook(t, 130));
+    for (const c of [
+      { run: t.asPartner, actor: t.partnerActor, query: {} },
+      { run: t.asPartner, actor: t.partnerActor, query: { orgId: t.orgB } },
+      { run: t.asOrgA, actor: t.siteActor, query: {} },
+    ]) {
+      await c.run(async () => {
+        const totals = await getInvoiceTotals(c.query, c.actor);
+        const everything = await allPages((cursor) => listInvoices({ ...c.query, limit: 100, cursor }, c.actor), 100);
+        for (const [status, figure] of [['open', totals.openCount], ['overdue', totals.overdueCount], ['draft', totals.draftCount]] as const) {
+          const rows = await allPages((cursor) => listInvoices({ ...c.query, status, limit: 25, cursor }, c.actor), 25);
+          expect(figure, status).toBeGreaterThan(0);
+          expect(rows, status).toHaveLength(figure);
+          expect(await countInvoices({ ...c.query, status }, c.actor), status).toBe(figure);
+        }
+        const open = await allPages((cursor) => listInvoices({ ...c.query, status: 'open', limit: 100, cursor }, c.actor), 100);
+        expect([...pageInvoiceSummary(open).outstanding].sort()).toEqual([...showTotals(totals.outstanding)].sort());
+        expect(open.map((r) => r.id).sort()).toEqual(everything.filter((r) => !['draft', 'void', 'refunded'].includes(r.status) && Number(r.balance) > 0).map((r) => r.id).sort());
+      });
+    }
+  });
+
+  it('issued invoices are told apart by whether they were emailed', async () => {
+    const t = await seedTenant();
+    const [issued, emailed] = await seedInvoices(t, [
+      { status: 'sent', balance: '1.00' }, { status: 'sent', balance: '1.00', sentAt: new Date('2026-02-01T00:00:00Z') },
+      { status: 'overdue', balance: '1.00' }, { status: 'draft' },
+    ]);
+    await t.asPartner(async () => {
+      for (const [status, ids] of [['issued_not_emailed', [issued!.id]], ['issued_emailed', [emailed!.id]], ['sent', [issued!.id, emailed!.id]]] as const) {
+        const rows = await listInvoices({ status, limit: 100 }, t.partnerActor);
+        expect(rows.map((r) => r.id).sort(), status).toEqual([...ids].sort());
+        expect(await countInvoices({ status }, t.partnerActor)).toBe(ids.length);
+      }
+    });
+  });
+
   it('refuse an organization the caller cannot reach, like the list', async () => {
     const t = await seedTenant();
     await expect(t.asPartner(() => getInvoiceTotals({ orgId: t.foreignOrg }, t.partnerActor)))
@@ -99,6 +138,30 @@ describe('quote totals', () => {
         expect(totals).toMatchObject({ totalCount: page.total, awaitingCount: page.awaiting, draftCount: page.drafts });
         expect(showTotals(totals.outForSignature)).toEqual(page.outForSignature);
       }
+    }
+  });
+
+  it('open exactly the quotes they count: awaiting and drafts, for every caller', async () => {
+    const t = await seedTenant();
+    await seedQuotes(t, quoteBook(t, 120));
+    for (const c of [
+      { run: t.asPartner, actor: t.partnerActor, query: {} },
+      { run: t.asPartner, actor: t.partnerActor, query: { orgId: t.orgB } },
+      { run: t.asOrgA, actor: t.siteActor, query: {} },
+    ]) {
+      await c.run(async () => {
+        const totals = await getQuoteTotals(c.query, c.actor);
+        for (const [status, figure] of [['awaiting', totals.awaitingCount], ['draft', totals.draftCount]] as const) {
+          const rows = await allPages((cursor) => listQuotes({ ...c.query, status, limit: 25, cursor }, c.actor), 25);
+          expect(figure, status).toBeGreaterThan(0);
+          expect(rows, status).toHaveLength(figure);
+          expect(await countQuotes({ ...c.query, status }, c.actor), status).toBe(figure);
+          if (status === 'awaiting') {
+            expect(new Set(rows.map((r) => r.status))).toEqual(new Set(['sent', 'viewed']));
+            expect([...pageQuoteSummary(rows).outForSignature].sort()).toEqual([...showTotals(totals.outForSignature)].sort());
+          }
+        }
+      });
     }
   });
 

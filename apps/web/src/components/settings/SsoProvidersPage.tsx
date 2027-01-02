@@ -16,6 +16,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { useListFocus } from '../shared/list/useListFocus';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { useMayChange } from './PermissionFieldset';
@@ -660,6 +661,10 @@ export default function SsoProvidersPage() {
     }
   };
 
+  // A deleted provider takes its row, and the button that had the focus, with it.
+  const listRoot = useRef<HTMLDivElement>(null);
+  useListFocus(listRoot, t('ssoProviderList.sSOProviders'));
+
   // The organization is still being chosen: what was read so far is not the answer.
   const pending = loading || (isPartnerScope && !customersRead && orgScope.status === 'loading');
   const addProvider = mayChangeSso && (
@@ -726,19 +731,21 @@ export default function SsoProvidersPage() {
                 {t('ssoProvidersPage.customersNotShown')}
               </p>
             )}
-            {(!error || providers.length > 0) && (customersRead || isPartnerScope) && (
-              <SsoProviderList
-                mayChange={mayChangeProvider}
-                mayTest={mayChangeSso}
-                providers={providers}
-                partnerWideOnly={!customersRead}
-                onEdit={handleEdit}
-                onTest={handleTest}
-                onToggleStatus={handleToggleStatus}
-                onDelete={handleDelete}
-                statusBusy={statusBusy}
-              />
-            )}
+            <div ref={listRoot}>
+              {(!error || providers.length > 0) && (customersRead || isPartnerScope) && (
+                <SsoProviderList
+                  mayChange={mayChangeProvider}
+                  mayTest={mayChangeSso}
+                  providers={providers}
+                  partnerWideOnly={!customersRead}
+                  onEdit={handleEdit}
+                  onTest={handleTest}
+                  onToggleStatus={handleToggleStatus}
+                  onDelete={handleDelete}
+                  statusBusy={statusBusy}
+                />
+              )}
+            </div>
           </>
         )}
       </StateRegion>

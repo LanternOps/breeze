@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
@@ -64,7 +64,7 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
     fireEvent.change(screen.getByTestId('audit-details-search'), { target: { value: 'disk & fan' } });
     fireEvent.click(screen.getByTestId('audit-user-filter-trigger'));
-    await screen.findByText(`${DANA.name} · ${DANA.email}`);
+    await screen.findByText(`${DANA.name} (${DANA.email})`);
     fireEvent.change(screen.getByPlaceholderText('Search users'), { target: { value: DANA.email } });
     apply();
     await tableScreen.findByText('Person p1');

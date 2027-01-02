@@ -101,7 +101,7 @@ const posts = (path: string) => fetchMock.mock.calls
   .map(([, init]) => JSON.parse(String((init as RequestInit).body ?? '{}')));
 
 async function openMenu(user: ReturnType<typeof userEvent.setup>, keyId = KEY) {
-  await user.click(screen.getByTestId(`deploy-key-actions-${keyId}`));
+  await user.click(screen.getByTestId(`deploy-keys-menu-${keyId}`));
 }
 
 beforeEach(() => {
@@ -250,7 +250,7 @@ describe('DeployKeysPanel — mint and rotate', () => {
     render(<DeployKeysPanel />);
     await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-rotate-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-rotate-${KEY}`));
     expect(screen.getByTestId('issue-dialog-mode').textContent).toBe(`rotate:${KEY}`);
   });
 
@@ -267,7 +267,7 @@ describe('DeployKeysPanel — mint and rotate', () => {
     expect(mint.title).toMatch(/good standing/);
     expect(screen.getByTestId('deploy-keys-ineligible').textContent).toMatch(/good standing/);
     await openMenu(user);
-    const rotate = screen.getByTestId(`deploy-key-rotate-${KEY}`);
+    const rotate = screen.getByTestId(`deploy-keys-action-rotate-${KEY}`);
     expect(rotate.getAttribute('aria-disabled')).toBe('true');
     await user.click(rotate);
     expect(screen.queryByTestId('issue-dialog-stub')).toBeNull();
@@ -292,7 +292,7 @@ describe('DeployKeysPanel — revoke', () => {
     render(<DeployKeysPanel />);
     await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     const dialog = screen.getByTestId('deploy-key-revoke-dialog');
     expect(dialog.textContent).toMatch(/3 devices it parked/);
     expect(dialog.textContent).toMatch(/cannot be undone/);
@@ -308,7 +308,7 @@ describe('DeployKeysPanel — revoke', () => {
     render(<DeployKeysPanel />);
     await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     const dialog = screen.getByTestId('deploy-key-revoke-dialog');
     expect(dialog.textContent).toMatch(/No device it parked is waiting now/);
     expect(dialog.textContent).not.toMatch(/0 devices/);
@@ -331,13 +331,13 @@ describe('DeployKeysPanel — revoke', () => {
     render(<DeployKeysPanel />);
     await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     await user.click(screen.getByTestId('deploy-key-revoke-confirm'));
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/1 device could not be expired/) })));
     await waitFor(() => expect(screen.getByTestId(`deploy-key-state-${KEY}`).textContent).toContain('Revoked'));
     await openMenu(user);
-    expect(screen.queryByTestId(`deploy-key-rotate-${KEY}`)).toBeNull();
-    expect(screen.getByTestId(`deploy-key-expire-${KEY}`)).toBeTruthy();
+    expect(screen.queryByTestId(`deploy-keys-action-rotate-${KEY}`)).toBeNull();
+    expect(screen.getByTestId(`deploy-keys-action-expire-${KEY}`)).toBeTruthy();
   });
 });
 
@@ -429,7 +429,7 @@ describe('DeployKeysPanel — system scope', () => {
     await waitFor(() => expect(posts(`/pre-assignment/switch${Q}`)).toEqual([{ enabled: false }]));
 
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     await user.click(screen.getByTestId('deploy-key-revoke-confirm'));
     await waitFor(() => expect(posts(`/pre-assignment/deploy-keys/${KEY}/revoke${Q}`)).toHaveLength(1));
 

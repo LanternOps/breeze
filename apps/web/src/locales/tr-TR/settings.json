@@ -1,4 +1,5 @@
 {
+  "rowAction": "{{action}}: {{name}}",
   "aiAgentsRuns": {
     "filters": {
       "category": "Çalıştırma",
@@ -1602,6 +1603,7 @@
     "recordsFqdn": "Tam ad",
     "recordsValue": "Değer",
     "recordsPriority": "Öncelik",
+    "recordsCopyOne": "Kopyala: {{type}} {{name}}",
     "recordsCopied": "Panoya kopyalandı",
     "recordsCopyFailed": "Kopyalanamadı. Değeri seçip elle kopyalayın.",
     "checkNow": "Şimdi denetle",
@@ -1963,7 +1965,12 @@
     "localPart": "Gelen adresin yerel kısmı",
     "domainNotConfigured": "Platform gelen etki alanı henüz yapılandırılmadı. Yöneticinizle iletişime geçin.",
     "domainNotConfiguredSelfHosted": "Platform gelen etki alanı yapılandırılmadığı için gelen adres oluşturulamıyor. Breeze sunucunuzda <var>TICKETS_INBOUND_DOMAIN</var> değerini ayarlayın ve API'yi yeniden başlatın — bkz. <docs>E-postadan talebe kurulumu</docs>. Alternatif olarak, bir Microsoft 365 paylaşılan posta kutusu bağlayabilirsiniz — bu yol gelen etki alanı gerektirmez.",
-    "addressViaMailbox": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Microsoft 365 posta kutusu üzerinden gelmeye devam ediyor — bu yol için gelen etki alanı gerekmez.",
+    "addressViaMailbox": {
+      "any": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı posta kutusu üzerinden gelmeye devam ediyor. Bu yol için gelen etki alanı gerekmez.",
+      "m365": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Microsoft 365 posta kutusu üzerinden gelmeye devam ediyor. Bu yol için gelen etki alanı gerekmez.",
+      "gmail": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Google Workspace posta kutusu üzerinden gelmeye devam ediyor. Bu yol için gelen etki alanı gerekmez.",
+      "both": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Microsoft 365 ve Google Workspace posta kutuları üzerinden gelmeye devam ediyor. Bu yol için gelen etki alanı gerekmez."
+    },
     "triageOrganization": "Varsayılan triyaj organizasyonu",
     "unknownSenders": "Bilinmeyen gönderenler",
     "unknownDescription": "Göndereni portal kullanıcısı olmayan, eşlenen müşteri alanı olmayan, tek bir kuruluşun kişisi olmayan veya mevcut bir destek bildirimine yanıt olmayan postalarla ne yapılmalı?",
@@ -2007,7 +2014,16 @@
     },
     "changeAddressTitle": "Gelen e-posta adresi değiştirilsin mi?",
     "changeAddress": "Adresi değiştir",
-    "changeAddressStops": "Adresi değiştirdiğiniz anda {{current}} adresine gönderilen e-postalar size ulaşmaz. Önce bu adresi kullanan müşterilere haber verin. {{permanent}} her zaman çalışmaya devam eder. Yeni yanıtlar {{next}} adresinden gönderilecek."
+    "changeAddressStops": "Adresi değiştirdiğiniz anda {{current}} adresine gönderilen e-postalar size ulaşmaz. Önce bu adresi kullanan müşterilere haber verin. {{permanent}} her zaman çalışmaya devam eder. Yeni yanıtlar {{next}} adresinden gönderilecek.",
+    "off": {
+      "address": "E-postaların bilete dönüştürülmesi kapalı. Bu adrese gelen e-postalar bilete dönüşmez; daha sonra açmak onları geri getirmez.",
+      "mailboxes": "E-postaların bilete dönüştürülmesi kapalı. Bağlı posta kutularınızdaki e-postalar bilete dönüşmez; daha sonra açmak onları geri getirmez.",
+      "m365": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar okundu olarak işaretlenir ancak bilete dönüşmez; daha sonra açmak bunu değiştirmez.",
+      "gmail": "E-postaların bilete dönüştürülmesi kapalı. Bu posta kutusundaki yeni e-postalar bilete dönüşmez; daha sonra açmak bunu değiştirmez.",
+      "turnOn": "E-postaları bilete dönüştürmeyi aç",
+      "turnedOn": "E-postaların bilete dönüştürülmesi açık",
+      "askSomebody": "Bu ayarları değiştirebilen birinden açmasını isteyin."
+    }
   },
   "m365Mailbox": {
     "consentNotCompleted": "Onay tamamlanmadı",
@@ -5978,6 +5994,8 @@
     "ssoVerified": "Kimlik doğrulandı. Bu cihazı 5 dakika içinde kaydedin."
   },
   "cannedResponsesCard": {
+    "newTitle": "Yeni hazır yanıt",
+    "editTitle": "Hazır yanıtı düzenle",
     "cannedResponses": "Hazır yanıtlar",
     "reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO": "Birleştirme değişkenlerine sahip yeniden kullanılabilir yanıt şablonları. Tüm teknisyenleriniz arasında paylaşılır.",
     "new": "Yeni",
@@ -6057,8 +6075,10 @@
     "couldNotLoadThisBundleSComponentsReopenTheItemToRetrySav": "Bu paketin bileşenleri yüklenemedi. Yeniden denemek için öğeyi yeniden açın; paketin silinmesini önlemek için şimdi kaydetme devre dışı bırakıldı.",
     "noComponentsYetAddTheItemsThisBundleIncludes": "Henüz bileşen yok. Bu paketin içerdiği öğeleri ekleyin.",
     "selectItem": "Öğeyi seçin…",
-    "quantity": "Adet",
-    "removeComponent": "Bileşeni kaldır",
+    "componentNumber": "Bileşen {{number}}",
+    "quantityOf": "Adet: {{item}}",
+    "removeComponentNamed": "Bileşeni kaldır: {{item}}",
+    "showThisLineOnTheInvoiceOf": "Faturada bu satırı göster: {{item}}",
     "showThisLineOnTheInvoice": "Faturada bu satırı göster",
     "perOrganizationPricing": "Kuruluş başına fiyatlandırma",
     "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Tek bir kuruluş için temel birim fiyatını değiştirin. Diğer tüm kuruluşlara katalog fiyatı üzerinden fatura kesilir.",
@@ -6102,10 +6122,13 @@
     "priceBook": "Fiyat listesi",
     "addCurrencyPrice": "Başka bir para biriminde fiyat ekle…",
     "removePrice": "{{currency}} fiyatını kaldır",
+    "unitPriceIn": "Birim fiyatı: {{currency}}",
+    "productImageUrl": "Ürün resminin adresi",
     "priceCurrency": "Fiyat para birimi",
     "costCurrency": "Maliyet para birimi",
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "overrideCurrency": "Özel fiyat para birimi",
+    "overrideOrganization": "Özel fiyatın kuruluşu",
     "noPricesYet": "Henüz fiyat yok. En az bir para birimi ekleyin.",
     "loadingPartnerCurrency": "İş ortağı para birimi yükleniyor…",
     "partnerCurrencyUnavailable": "İş ortağınızın para birimi yüklenemedi.",
@@ -6451,6 +6474,7 @@
     "onboarding": "Katılım",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Hoş geldiniz adım adım açıklamalı açıklamayı tekrar görmek için ürün turunu sıfırlayın.",
     "restartTour": "Turu yeniden başlat",
+    "tourReset": "Tur sıfırlandı. Bir sonraki sayfa yüklemesinde görünecek.",
     "failedToLoadProfileData": "Profil verileri yüklenemedi",
     "profileUpdatedSuccessfully": "Profil başarıyla güncellendi",
     "avatarSavedButNameUpdateFailed": "Profil fotoğrafı değişikliği kaydedildi ancak adınız güncellenemedi: {{error}}",
@@ -6770,6 +6794,8 @@
     "yourClientId": "müşteri kimliğiniz",
     "clientSecret": "Müşteri Sırrı",
     "yourClientSecret": "istemci-sirriniz",
+    "showClientSecret": "Müşteri sırrını göster",
+    "hideClientSecret": "Müşteri sırrını gizle",
     "leaveBlankToKeepExisting": "(mevcut tutmak için boş bırakın)",
     "scopes": "Kapsamlar",
     "openidProfileEmail": "openid profil e-postası",
@@ -6939,6 +6965,7 @@
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
+    "marginSummary": "Marj {{margin}} · Kâr oranı {{markup}} · Kâr {{profit}}",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX ayarları yüklenemedi.",
     "tDSYNNEXSettingsSaved": "TD SYNNEX ayarları kaydedildi",
     "tDSYNNEXConnectionTestSucceeded": "TD SYNNEX bağlantı testi başarılı oldu",
@@ -7138,6 +7165,7 @@
     "languageLoadFailed": "Tercih kaydedildi, ancak dil yüklenemedi; İngilizce gösteriliyor. Bağlantınızı kontrol edip tekrar deneyin."
   },
   "ticketCategoriesPage": {
+    "defaultTimeEntryMinutesInvalid": "1 ile 1440 arasında tam sayı olarak dakika girin ya da alanı boş bırakın.",
     "defaultTimeEntryMinutes": "Varsayılan süre kaydı (dakika)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA dakika ve saatlik ücret rakam olmalıdır.",
     "categoryUpdated": "Kategori güncellendi",
@@ -7254,6 +7282,7 @@
     "routing": "Yönlendirme"
   },
   "ticketFormsCard": {
+    "editTitle": "Başvuru formunu düzenle",
     "heading": "Başvuru formları",
     "subheading": "Bilet oluşturulduğunda toplanan özel alanlar. Bir formu tüm kuruluşlar arasında paylaşın veya tek bir kuruluş kapsamına alın.",
     "newForm": "Yeni form",
@@ -7642,6 +7671,7 @@
       "decreaseBlocked": "Bu taahhüt miktar azalmasına izin vermez.",
       "cancelBlocked": "Bu taahhüt erken iptale izin vermez.",
       "confirmCancel": "{{product}} için sahne iptal mi?",
+      "confirmDetail": "Abonelik {{subscription}}, miktar: {{quantity}}",
       "feeWarning": "Pax8 erken iptal ücretinin geçerli olduğunu bildirdi.",
       "confirm": "Aşama iptali",
       "keep": "Aboneliği sürdürün"
@@ -8420,6 +8450,7 @@
       "add": "Özel Alan Ekle",
       "addFirst": "İlk özel alanınızı ekleyin",
       "addChoice": "Seçim Ekle",
+      "removeChoice": "Seçim {{number}} öğesini kaldır",
       "createField": "Alan Oluştur",
       "saveChanges": "Değişiklikleri Kaydet",
       "deleteField": "Alanı Sil",
@@ -8491,6 +8522,8 @@
       "dropdownChoices": "Açılır Seçenekler",
       "choiceLabel": "Etiket",
       "choiceValue": "Değer",
+      "choiceLabelNumbered": "Seçim {{number}} etiketi",
+      "choiceValueNumbered": "Seçim {{number}} değeri",
       "minValue": "Minimum Değer (isteğe bağlı)",
       "maxValue": "Maksimum Değer (isteğe bağlı)",
       "maxLength": "Maksimum Uzunluk (isteğe bağlı)",
@@ -8537,6 +8570,7 @@
     "object": "bilinen konuk",
     "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
+    "removeGuest": "Kaldır: {{label}}",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",
       "message": "{{label}} ({{mac}}) kaldırılsın mı? Bu MAC adresine sahip cihazlar yönetilen kuruluşlarınızda artık otomatik olarak onaylanmayacak."
@@ -9996,7 +10030,6 @@
       "addin_user": "AI for Office eklentisi"
     },
     "selectAll": "Tüm talepleri seç",
-    "selectOne": "{{email}} kişisinin talebini seç",
     "selectedElsewhere": "Diğer sayfalarda seçili: {{count}}",
     "failedElsewhere": "Karar verilemeyenler, diğer sayfalarda: {{people}}",
     "accountExists": "Zaten bir hesabı var — Kapatmak için reddedin",
@@ -10004,9 +10037,7 @@
     "domainUnverifiedReason": "Onaylanamaz: Bu kişinin erişimi olması gerekiyorsa onu doğrudan davet edin.",
     "actions": {
       "approve": "Onayla",
-      "deny": "Reddet",
-      "approveSelected": "Seçilenleri onayla ({{count}})",
-      "denySelected": "Seçilenleri reddet ({{count}})"
+      "deny": "Reddet"
     },
     "results": {
       "accountExists": "Zaten bir hesabı var",
@@ -10250,5 +10281,9 @@
     "savedToolGone": "Kaydettiğiniz araç artık kullanılamıyor; bu nedenle oturumlar kuruluş varsayılanını kullanıyor.",
     "saved": "Tercih edilen uzak araç kaydedildi.",
     "saveFailed": "Tercih ettiğiniz uzak araç kaydedilemedi"
+  },
+  "orgRecordControls": {
+    "named": "{{action}}: {{name}}",
+    "deleteKeyDateTitle": "Önemli tarih silinsin mi?"
   }
 }

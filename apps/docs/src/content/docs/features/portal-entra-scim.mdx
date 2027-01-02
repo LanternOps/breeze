@@ -12,7 +12,7 @@ SCIM provisions **users only**. Groups are not supported: scope who is provision
 ## Before you start
 
 - The organization's Microsoft tenant must be **proven**. See [Microsoft sign-in for the Customer Portal](/features/portal-microsoft-sign-in/).
-- People sign in to the portal with Microsoft, so turn on **Microsoft** on the organization's **Sign-in & registration** card. Provisioning works without it, but provisioned people cannot sign in to the browser portal until it is on.
+- People sign in to the portal with Microsoft, so turn on **Microsoft sign-in** on the organization's **Sign-in & registration** card. Provisioning works without it, but provisioned people cannot sign in to the browser portal until it is on.
 - Your deployment's public API address (`PUBLIC_API_URL`) must be set, so Breeze can show the Tenant URL.
 
 ## Create a provisioning token
@@ -20,8 +20,8 @@ SCIM provisions **users only**. Groups are not supported: scope who is provision
 <Steps>
 
 1. Open **Organizations › [organization] › Settings › Customer Portal › Sign-in & registration** and find **Microsoft Entra provisioning (SCIM)**.
-2. Select **Create provisioning token**, give it a name, and select **Create**.
-3. Copy the token. **It is shown once.** Breeze stores only a hash of it and cannot show it again.
+2. Select **Create provisioning token**, enter a **Token name**, and select **Create**. The button is there once the tenant is proven.
+3. Copy the **Secret token**, then select **I've copied it**. **It is shown once.** Breeze stores only a hash of it and cannot show it again.
 
 </Steps>
 
@@ -30,7 +30,7 @@ The token works only for this organization, and only while the organization's pr
 - If the tenant proof is removed, the token stops working. It works again if the same tenant is proven again.
 - If a different tenant is proven, the token never works again for this organization. Revoke it and create a new one.
 
-Creating and revoking tokens needs permission to change the organization and multi-factor authentication. Each action is recorded in the audit log.
+Creating and revoking tokens needs the `organizations:write` permission and multi-factor authentication. Each action is recorded in the audit log.
 
 ## Set up the Entra enterprise app
 
@@ -81,7 +81,7 @@ Breeze never deletes a portal account because of SCIM.
 SCIM never links a person to an existing account by email address. What happens depends on the account:
 
 - **The person already signs in with Microsoft** (for example from the Office add-in). SCIM takes over that account. If it had no browser access, it gets browser access. Its login address does not change.
-- **The person has a password account at the same address.** Entra reports a provisioning error for that person. To move them to SCIM, send them a **Microsoft sign-in invite** from the portal users list. Once they accept it, the next provisioning cycle takes over the account.
+- **The person has a password account at the same address.** Entra reports a provisioning error for that person. To move them to SCIM, have them sign in to the portal and choose **Connect Microsoft** on their profile. If password sign-in is off for the organization, use **Send Microsoft sign-in invite** in the **Can't sign in yet** list on the Sign-in & registration card instead (see [Microsoft-only sign-in](/features/portal-microsoft-sign-in/#microsoft-only-sign-in)). Once Microsoft is connected, the next provisioning cycle takes over the account.
 
 ## Rotate a token
 
@@ -99,7 +99,7 @@ SCIM never links a person to an existing account by email address. What happens 
 |---|---|
 | Test Connection fails with 401 | The token is wrong or revoked, the organization's tenant proof was removed or changed, or the organization is not active. |
 | `externalId must be the Microsoft Entra objectId` | The attribute mapping still uses `mailNickname`. Map **objectId → externalId**. |
-| 409 for one person | They already have a portal account at that address (send a Microsoft sign-in invite), or their Entra object is already provisioned into another organization. |
+| 409 for one person | They already have a portal account at that address (see [People who already have a portal account](#people-who-already-have-a-portal-account)), or their Entra object is already provisioned into another organization. |
 | 429 | Too many requests. Entra backs off and retries on its own. |
 
 Every SCIM change is recorded in the organization's audit log with the token that made it.

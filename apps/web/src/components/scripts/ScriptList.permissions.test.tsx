@@ -16,11 +16,10 @@ const row = (id: string, name: string): Script => ({
 });
 const ROWS = [row('s1', 'Disk cleanup'), row('s2', 'Log rotation')];
 const grant = (action: string) => ({ resource: 'scripts', action });
-const onEdit = vi.fn();
 
 const draw = async (permissions: readonly object[] | undefined) => {
   useAuthStore.setState({ user: { permissions } as never });
-  render(<ScriptList scripts={ROWS} onEdit={onEdit} onDuplicate={vi.fn()} onDelete={vi.fn()} />);
+  render(<ScriptList scripts={ROWS} onDuplicate={vi.fn()} onDelete={vi.fn()} />);
   const table = within(await screen.findByTestId('script-table'));
   expect(table.getByText('Disk cleanup')).toBeInTheDocument();
   expect(table.getByText('Log rotation')).toBeInTheDocument();
@@ -28,7 +27,6 @@ const draw = async (permissions: readonly object[] | undefined) => {
 };
 
 beforeEach(() => {
-  onEdit.mockReset();
   window.localStorage.clear();
   window.history.replaceState(null, '', '/scripts');
 });

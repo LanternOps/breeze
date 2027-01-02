@@ -70,6 +70,7 @@ export default function DnsRecordsTable({ records, showPendingNote }: DnsRecords
                   <button
                     type="button"
                     onClick={() => void copy(record.value)}
+                    aria-label={t('partnerSendingDomains.recordsCopyOne', { type: record.type, name: record.fqdn })}
                     className="rounded-md border px-2 py-1 text-xs"
                     data-testid={`sending-domain-record-${index}-copy`}
                   >

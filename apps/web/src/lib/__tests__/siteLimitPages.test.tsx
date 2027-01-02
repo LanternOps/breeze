@@ -230,7 +230,7 @@ const PAGES: PageCase[] = [
   {
     page: 'alert delivery', draw: <DeliveryPage />, hash: '', ready: 'Night shift', notice: 'Channels and escalation policies hold',
     refused: [
-      control('delivery-new-channel'), button('Test'), button('Edit channel'), button('Delete channel'), control('routing-default-edit'), control('routing-default-use-partner'),
+      control('delivery-new-channel'), button('Test: Ops mail'), button('Edit: Ops mail'), button('Delete: Ops mail'), control('routing-default-edit'), control('routing-default-use-partner'),
       control('escalation-new'), control('escalation-row-edit'), control('escalation-row-delete'),
       ['a link to the form of the channel', () => screen.queryAllByRole('link', { name: 'Ops mail' }).length > 0],
       ['a test without a site', () => within(screen.getByTestId('delivery-preview-site')).queryByRole('option', { name: 'No site' }) !== null],
@@ -488,8 +488,8 @@ describe('the limit becomes known after something was opened', () => {
     ['the question before a domain is removed', /^DNS security: policies/, click('Remove bad.example')],
     ['a rule for a domain', /^DNS security: events/, press('dns-event-rule-evt-1')],
     ['a new channel', /^alert delivery$/, press('delivery-new-channel')],
-    ['the form of a channel', /^alert delivery$/, click('Edit channel')],
-    ['the question before a channel is deleted', /^alert delivery$/, click('Delete channel')],
+    ['the form of a channel', /^alert delivery$/, click('Edit: Ops mail')],
+    ['the question before a channel is deleted', /^alert delivery$/, click('Delete: Ops mail')],
     ['the form of the rule for everything else', /^alert delivery$/, press('routing-default-edit')],
     ['the question before the partner default is used', /^alert delivery$/, press('routing-default-use-partner')],
     ['a new escalation policy', /^alert delivery$/, press('escalation-new')],

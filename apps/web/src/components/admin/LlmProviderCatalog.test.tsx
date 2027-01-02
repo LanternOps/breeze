@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -374,6 +375,76 @@ describe('LlmProviderCatalog', () => {
     expect(screen.getByText('HTTP 405 Method Not Allowed')).toBeTruthy();
     expect(screen.getByText('DNS resolution')).toBeTruthy();
     expect(screen.getByText('HTTP request')).toBeTruthy();
+  });
+
+  describe('a verification with the keyboard and a screen reader', () => {
+    const VERIFY = 'POST /admin/llm-provider-catalog/revisions/rev-1/verify';
+    const openForm = async (written: () => Response | Promise<Response>) => {
+      mockApi([draftEntry], { [VERIFY]: written as () => Response });
+      render(<LlmProviderCatalog />);
+      await screen.findByText('OpenRouter');
+      fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
+      const user = userEvent.setup();
+      act(() => screen.getByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verify').focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('llm-catalog-verify-apikey')).toHaveFocus());
+      await user.keyboard('test-key');
+      const run = screen.getByTestId('llm-catalog-verify-submit');
+      for (let i = 0; i < 3 && document.activeElement !== run; i += 1) await user.tab();
+      expect(run).toHaveFocus();
+      return { user, run, form: within(screen.getByTestId('llm-catalog-verify-modal')) };
+    };
+    const verifyCalls = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/verify'));
+
+    it('reads a passed result once, in a region that was there before', async () => {
+      const { user, form } = await openForm(() => jsonRes({ passed: true, steps: [{ name: 'DNS resolution', ok: true }] }));
+      const region = form.getByRole('status');
+      expect(region).toBeEmptyDOMElement();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(region).toHaveTextContent('Passed'));
+      expect(within(region).getByRole('listitem')).toHaveTextContent('DNS resolution: Passed');
+      expect(form.getByRole('alert')).toBeEmptyDOMElement();
+    });
+
+    it('reads a failed result once as an alert, and says in words which step failed', async () => {
+      const { user, form } = await openForm(() => jsonRes({
+        passed: false,
+        steps: [{ name: 'DNS resolution', ok: true }, { name: 'HTTP request', ok: false, detail: 'HTTP 405' }],
+      }));
+      const region = form.getByRole('alert');
+      expect(region).toBeEmptyDOMElement();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(region).toHaveTextContent('Failed'));
+      const [dns, http] = within(region).getAllByRole('listitem');
+      expect(dns).toHaveTextContent('DNS resolution: Passed');
+      expect(http).toHaveTextContent('HTTP request: Failed');
+      expect(form.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('keeps the focus on the button while the check runs and after it, and a second press sends nothing', async () => {
+      let answer!: (response: Response) => void;
+      const { user, run } = await openForm(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      await user.keyboard('{Enter}');
+      expect(run).toHaveFocus();
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      await user.keyboard('{Enter}');
+      expect(verifyCalls()).toHaveLength(1);
+      await act(async () => answer(jsonRes({ passed: true, steps: [] })));
+      expect(run).toHaveFocus();
+      // The key is gone by now: there is nothing to send.
+      await user.keyboard('{Enter}');
+      expect(verifyCalls()).toHaveLength(1);
+    });
+
+    it('a refused request is one alert, and the focus stays on the button for the next try', async () => {
+      const { user, run, form } = await openForm(() => jsonRes({ error: 'Refused' }, 422));
+      await user.keyboard('{Enter}');
+      await form.findByText('Refused');
+      expect(form.getAllByRole('alert').filter((one) => one.textContent?.includes('Refused'))).toHaveLength(1);
+      expect(run).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(verifyCalls()).toHaveLength(2));
+    });
   });
 
   describe('the List button mirrors the activation gate', () => {

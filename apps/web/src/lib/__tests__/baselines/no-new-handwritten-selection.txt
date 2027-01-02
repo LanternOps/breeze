@@ -7,7 +7,6 @@ components/devices/DeviceGroupsPage.tsx
 components/remote/TrashView.tsx
 components/security/ThreatList.tsx
 components/settings/ContactsCard.tsx
-components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentWizard.tsx
 components/vulnerabilities/CveDrawer.tsx
 components/vulnerabilities/SoftwareGroupDrawer.tsx

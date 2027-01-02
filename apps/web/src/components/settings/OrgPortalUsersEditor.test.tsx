@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchWithAuth = vi.fn();
 // The embedded access-request list fetches on mount; answer it separately so the
@@ -34,6 +35,7 @@ vi.mock('../shared/Toast', () => ({
 
 import OrgPortalUsersEditor from './OrgPortalUsersEditor';
 import { openMenu, shownIds } from './settingsListTestKit';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => (data) });
@@ -182,14 +184,14 @@ describe('OrgPortalUsersEditor', () => {
       return ok({ data: removed ? others : [person('a'), ...others] });
     });
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click((await screen.findAllByLabelText('Select the request from r1@acme.example'))[0]!);
+    fireEvent.click((await screen.findAllByLabelText('Select r1@acme.example'))[0]!);
     await press('delete', 'a');
     fireEvent.click(screen.getByTestId('portal-user-delete-confirm'));
 
     const notice = await screen.findByTestId('portal-users-refresh-error');
     expect(notice).toHaveAttribute('role', 'alert');
     expect(screen.getByTestId('portal-users-table-row-a')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     for (const id of ['portal-users-bulk-invite', 'portal-user-disable-a', 'portal-user-delete-a', 'portal-user-delete-b',
       'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {
       expect(screen.queryByTestId(id), id).toBeNull();
@@ -205,7 +207,7 @@ describe('OrgPortalUsersEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('portal-users-table-row-a')).toBeNull());
     expect(screen.queryByTestId('portal-users-refresh-error')).toBeNull();
     expect(rowAction('delete', 'b')!).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     warn.mockRestore();
   });
 
@@ -243,14 +245,19 @@ describe('OrgPortalUsersEditor', () => {
     fireEvent.click(send);
     fireEvent.click(send);
     expect(sent()).toHaveLength(1);
-    for (const id of ['portal-users-invite-email', 'portal-users-invite-name', 'portal-users-invite-message', 'portal-users-invite-submit']) {
-      expect(screen.getByTestId(id), id).toBeDisabled();
+    for (const id of ['portal-users-invite-email', 'portal-users-invite-name', 'portal-users-invite-message']) {
+      expect(screen.getByTestId(id), id).toHaveAttribute('readonly');
     }
-    expect(within(screen.getByTestId('portal-users-invite-modal')).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    for (const id of ['portal-users-invite-submit', 'portal-users-invite-cancel', 'portal-users-invite-modal-close']) {
+      expect(screen.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId(id));
+    }
+    expect(sent()).toHaveLength(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
 
     // A refusal gives the form back with what was typed.
     answer({ ok: false, status: 400, json: async () => ({ error: 'refused' }) });
-    await waitFor(() => expect(send).toBeEnabled());
+    await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByTestId('portal-users-invite-email')).toHaveValue('new@acme.example');
     fireEvent.click(send);
     expect(sent()).toHaveLength(2);
@@ -281,14 +288,14 @@ describe('OrgPortalUsersEditor', () => {
       ? ok({ data: {} })
       : ok({ data: Array.from({ length: 60 }, (_, i) => person(`p${String(i).padStart(2, '0')}`, i === 55 ? { status: 'disabled', effectiveStatus: 'disabled' } : {})) })));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
-    fireEvent.click((await screen.findAllByLabelText('Select the request from r1@acme.example'))[0]!);
+    fireEvent.click((await screen.findAllByLabelText('Select r1@acme.example'))[0]!);
     fireEvent.click(screen.getByTestId('portal-users-pager-next'));
     expect(shownUsers()).toHaveLength(10);
     await press('enable', 'p55');
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'User reactivated' })));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
     expect(screen.getByTestId('portal-users-table-row-p55')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Select the request from r1@acme.example')[0]!).toBeChecked();
+    expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
   });
 
   it('offers no change without organizations:write, and still lists the people', async () => {
@@ -519,24 +526,23 @@ describe('OrgPortalUsersEditor', () => {
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
-  it('guards the invite email client-side: invalid disables Send, valid enables it', async () => {
+  it('guards the invite email client-side: an invalid address is refused, a valid one clears the reason', async () => {
     fetchWithAuth.mockResolvedValueOnce(ok({ data: [] }));
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('portal-users-invite-open'));
 
-    // Empty → disabled, no error yet.
-    expect(screen.getByTestId('portal-users-invite-submit')).toBeDisabled();
+    // No error before Send was pressed.
     expect(screen.queryByTestId('portal-users-invite-email-error')).not.toBeInTheDocument();
 
-    // Malformed → disabled + inline error.
+    // Malformed: refused with the reason.
     fireEvent.change(screen.getByTestId('portal-users-invite-email'), { target: { value: 'bad-portal-email' } });
-    expect(screen.getByTestId('portal-users-invite-submit')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('portal-users-invite-submit'));
     expect(screen.getByTestId('portal-users-invite-email-error')).toBeInTheDocument();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
 
-    // Valid → enabled, error gone.
+    // Valid: the reason is gone.
     fireEvent.change(screen.getByTestId('portal-users-invite-email'), { target: { value: 'new@acme.example' } });
-    expect(screen.getByTestId('portal-users-invite-submit')).not.toBeDisabled();
     expect(screen.queryByTestId('portal-users-invite-email-error')).not.toBeInTheDocument();
   });
 
@@ -837,5 +843,121 @@ describe('OrgPortalUsersEditor: the shared list', () => {
     const card = await screen.findByTestId('portal-users-cards-card-a');
     for (const text of ['a@acme.example', 'Ann Lee', 'Active', new Date('2026-11-03T12:00:00Z').toLocaleDateString()]) expect(card).toHaveTextContent(text);
     expect(within(card).getByRole('button', { name: 'Actions for a@acme.example' })).toBeInTheDocument();
+  });
+});
+
+describe('OrgPortalUsersEditor: the invitation with the keyboard', () => {
+  const inviteButton = () => screen.findByTestId('portal-users-invite-open');
+  const email = () => screen.getByTestId('portal-users-invite-email');
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    (await inviteButton()).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(email()).toHaveFocus());
+  };
+  beforeEach(() => { fetchWithAuth.mockReset(); fetchWithAuth.mockResolvedValue(ok({ data: [] })); });
+
+  it('opens with the focus in the first field, and Escape gives it back to the button', async () => {
+    const user = userEvent.setup();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await open(user);
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Invite user');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await inviteButton()).toHaveFocus();
+  });
+
+  it('asks before typed text is lost, for Escape and for Cancel, and starts empty after that', async () => {
+    const user = userEvent.setup();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await open(user);
+    await user.tab();
+    await user.keyboard('Visitor');
+    expect(asksBeforeLeaving()).toBe(true);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(question()!.closest('[role="dialog"]')).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.getByTestId('portal-users-invite-name')).toHaveValue('Visitor');
+
+    screen.getByTestId('portal-users-invite-cancel').focus();
+    await user.keyboard('{Enter}');
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('portal-users-invite-modal')).toBeNull());
+    await waitFor(async () => expect(await inviteButton()).toHaveFocus());
+    expect(asksBeforeLeaving()).toBe(false);
+    await open(user);
+    expect(screen.getByTestId('portal-users-invite-name')).toHaveValue('');
+  });
+
+  it('Send without a full address puts the focus in the field, with the reason tied to it', async () => {
+    const user = userEvent.setup();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await open(user);
+    await user.keyboard('bad');
+    expect(email()).not.toHaveAttribute('aria-invalid');
+    screen.getByTestId('portal-users-invite-submit').focus();
+    await user.keyboard('{Enter}');
+    expect(email()).toHaveFocus();
+    expect(email()).toHaveAttribute('aria-invalid', 'true');
+    expect(email()).toHaveAccessibleDescription('Enter a valid email address');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Enter a valid email address');
+    expect(fetchWithAuth.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('tells the page about typed text, and that there is none any more', async () => {
+    const user = userEvent.setup();
+    const onDirty = vi.fn();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} onDirty={onDirty} />);
+    await open(user);
+    expect(onDirty).not.toHaveBeenCalled();
+    await user.keyboard('a');
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Backspace}');
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each([
+    ['nobody is left to invite', async () => ok({ data: [] })],
+    ['the list could not be read again', async () => ({ ok: false, status: 500, json: async () => ({}) })],
+  ])('"Invite pending" keeps the focus, and gives it to "Invite user" when %s', async (_case, reread) => {
+    const user = userEvent.setup();
+    fetchWithAuth.mockResolvedValue(ok({ data: [
+      { id: 'p', email: 'p@acme.example', name: null, status: 'active', effectiveStatus: 'pending_setup', lastLoginAt: null, invitedAt: null },
+    ] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    const bulk = await screen.findByTestId('portal-users-bulk-invite');
+    let answer!: (value: unknown) => void;
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      (init?.method === 'POST' ? new Promise((resolve) => { answer = resolve; }) : reread()));
+    bulk.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    expect(bulk).toHaveFocus();
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    answer(ok({ data: [{ emailSent: true }] }));
+    await waitFor(() => expect(screen.queryByTestId('portal-users-bulk-invite')).toBeNull());
+    expect(await inviteButton()).toHaveFocus();
+  });
+
+  it('a failed invitation keeps the window, the text and the focus; a sent one gives the focus back', async () => {
+    const user = userEvent.setup();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    await open(user);
+    await user.keyboard('new@acme.example');
+    const send = screen.getByTestId('portal-users-invite-submit');
+    send.focus();
+    fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'down' }) });
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'));
+    expect(send).toHaveFocus();
+    expect(email()).toHaveValue('new@acme.example');
+
+    fetchWithAuth.mockResolvedValueOnce(ok({ data: {}, emailSent: true }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('portal-users-invite-modal')).toBeNull());
+    expect(question()).toBeNull();
+    expect(await inviteButton()).toHaveFocus();
   });
 });

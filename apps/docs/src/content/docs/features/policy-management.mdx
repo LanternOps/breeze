@@ -25,10 +25,10 @@ The API routes are mounted at `/api/v1/policies` and require authentication via 
 ## Creating policies
 
 <Aside type="caution">
-Write operations (POST, PUT, PATCH, DELETE) on `/api/v1/policies` have been removed. New compliance policies should be created through the [Configuration Policies](/features/configuration-policies) system by adding a **compliance** feature link. The GET routes are preserved as read-only for backward compatibility.
+Write operations (POST, PUT, PATCH, DELETE) on `/api/v1/policies` have been removed. Create new compliance rules in a [configuration policy](/features/configuration-policies/#compliance): **Fleet → Config Policies**, open or create a policy, then **Compliance**. The GET routes are preserved as read-only for backward compatibility.
 </Aside>
 
-Compliance rules are now managed as part of a Configuration Policy. To create a new compliance policy:
+Compliance rules are managed as part of a Configuration Policy. To create them over the API:
 
 <Steps>
 
@@ -124,7 +124,7 @@ Remediation is triggered only when enforcement is `enforce` **and** the device e
 
 1. Checking rules for an explicit `remediationAutomationId`.
 2. Checking rules for a nested `remediation.automationId`.
-3. Looking up enabled automations whose actions reference the policy's `remediationScriptId`.
+3. Looking up enabled jobs (**Automations → Jobs**) whose actions reference the policy's `remediationScriptId`. The job must belong to the device's organisation or to all organisations. Flows and the automations of a configuration policy do not count.
 
 ## Policy targets
 
@@ -186,7 +186,7 @@ Toggle a legacy policy's `enabled` flag to `false` without modifying any other f
 POST /api/v1/policies/:id/deactivate
 ```
 
-Requires `organization`, `partner`, or `system` scope.
+Requires `organization`, `partner`, or `system` scope, the `devices:write` permission, MFA, and access to all sites of the organisation.
 
 <Aside type="caution">
 `POST /api/v1/policies/:id/activate`, `POST /api/v1/policies/:id/evaluate`, and `POST /api/v1/policies/:id/remediate` have been **removed**. They bypassed the MFA, `automations:write` permission, and site-scoped-target checks enforced by the modern manual automation trigger. Policy evaluation still runs automatically on the policy's configured interval and from the background compliance scanner — only the on-demand HTTP triggers were retired. To manually trigger a remediation automation, use `POST /api/v1/automations/:id/trigger` instead.
@@ -325,7 +325,7 @@ Returns detailed compliance rows for a single policy. Works for both legacy auto
 | Query parameter | Type | Description |
 |---|---|---|
 | `page` | string | Page number (default: 1) |
-| `limit` | string | Results per page (default: 50) |
+| `limit` | string | Results per page (default: 50, maximum: 100) |
 | `status` | `"compliant"` \| `"non_compliant"` \| `"pending"` \| `"error"` | Filter by compliance status |
 | `orgId` | UUID | Only the devices of this organization. Read for a partner-wide Configuration Policy |
 
@@ -351,7 +351,7 @@ The policy evaluation service publishes events to the internal event bus for dow
 
 | Event | When published |
 |---|---|
-| `policy.evaluated` | After every device evaluation (compliant or non-compliant) |
+| `policy.evaluated` | After every device evaluation, whatever the result |
 | `policy.violation` | When a device evaluates as `non_compliant` |
 | `policy.compliant` | When a device evaluates as `compliant` |
 | `policy.not_assessed` | When at least one rule was not assessed because the organization's probe limit is full (`reason: "probe_cap"`, `notAssessedRules`). Published alongside the status events, never instead of a violation |
@@ -361,7 +361,7 @@ All events include the policy ID, device ID, hostname, compliance status, enforc
 
 ## API reference
 
-All endpoints require authentication and one of the `organization`, `partner`, or `system` scopes.
+All endpoints require authentication and one of the `organization`, `partner`, or `system` scopes. The GET routes need the `devices:read` permission.
 
 ### List policies
 
@@ -372,7 +372,7 @@ GET /api/v1/policies
 | Query parameter | Type | Description |
 |---|---|---|
 | `page` | string | Page number |
-| `limit` | string | Results per page |
+| `limit` | string | Results per page (default: 50, maximum: 100) |
 | `orgId` | UUID | Filter by organisation (partner/system scope) |
 | `enforcement` | `"monitor"` \| `"warn"` \| `"enforce"` | Filter by enforcement level |
 | `enabled` | `"true"` \| `"false"` | Filter by enabled state |
@@ -392,6 +392,7 @@ Returns a single policy with compliance breakdown (compliant, non-compliant, pen
 ```
 GET /api/v1/policies/compliance/stats
 GET /api/v1/policies/compliance/summary
+GET /api/v1/policies/compliance/device/:deviceId
 GET /api/v1/policies/:id/compliance
 ```
 
@@ -436,7 +437,7 @@ Configuration Policy compliance rules are evaluated on a scheduled basis by the 
 
 - Confirm the enforcement level is `enforce` (not `monitor` or `warn`).
 - Verify a remediation script or automation is linked. Check the policy's `remediationScriptId` or the rule's `remediationAutomationId`.
-- Ensure the linked automation is **enabled** and belongs to the same organisation as the policy.
+- Ensure the linked job is switched on and belongs to the device's organisation or to all organisations.
 - Check the automation's `actions` array to confirm it references the correct `scriptId`.
 - On releases before v0.105.0, a policy remediation run could be created but never dispatched to the agent (or reported as completed without executing), leaving runs stuck in `running`. If you see stale historical runs from before the upgrade, re-trigger them.
 

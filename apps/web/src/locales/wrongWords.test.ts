@@ -13,6 +13,7 @@ import {
 /**
  * Words that a translation took in the wrong sense: the job history became a
  * career, an outstanding amount an excellent one, a balance an equilibrium,
+ * the due date of a ticket the date of a birth,
  * resolving something determination or a screen resolution.
  */
 type Messages = { [key: string]: string | Messages };
@@ -31,7 +32,7 @@ const WRONG: Record<string, RegExp> = {
   'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
   'es-419': /Historial de Trabajo\b/,
   'fr-CA': /Historique professionnel|\}\} exceptionnel/,
-  'fr-FR': /Historique professionnel|\}\} exceptionnel/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
   'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
 };
 

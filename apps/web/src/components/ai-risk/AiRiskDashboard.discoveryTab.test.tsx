@@ -5,8 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // dashboard (CLAUDE.md: transient tab state lives in window.location.hash).
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: '*', action: '*' }] } }));
 const discoveryPanel = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: { user: null }) => unknown) => select({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer) }));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: () => null }));
 vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
 vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));

@@ -4,6 +4,7 @@ import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
+import { resolveEventCategory } from '../../services/deviceEventCategories';
 import { queryDeviceEventFeed } from '../../services/deviceEventFeed';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 
@@ -25,26 +26,13 @@ export const eventsRoutes = new Hono();
 
 eventsRoutes.use('*', authMiddleware);
 
-// Bounded enum for event categories — kept intentionally small; new actions
-// fall back to the prefix-derived category but cannot be filtered through the
-// query API unless added here.
-const eventCategoryEnum = z.enum([
-  'device',
-  'agent',
-  'script',
-  'patch',
-  'alert',
-  'policy',
-  'deployment',
-  'backup',
-  'discovery',
-  'automation',
-  'maintenance',
-  'monitoring',
-  'ai',
-  'software',
-  'system',
-]);
+// The categories of the feed's own table, also under their older names.
+const eventCategorySchema = z.string().max(50).transform((name, ctx) => {
+  const category = resolveEventCategory(name);
+  if (category) return category;
+  ctx.addIssue({ code: 'custom', message: 'Unknown category' });
+  return z.NEVER;
+});
 
 const eventsParamSchema = z.object({
   id: z.string().guid(),
@@ -52,7 +40,7 @@ const eventsParamSchema = z.object({
 
 const eventsQuerySchema = z.object({
   search: z.string().max(200).optional(),
-  category: eventCategoryEnum.optional(),
+  category: eventCategorySchema.optional(),
   result: z.enum(AUDIT_RESULTS).optional(),
   initiatedBy: z
     .enum(['manual', 'ai', 'automation', 'policy', 'schedule', 'agent', 'integration'])

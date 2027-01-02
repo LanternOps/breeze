@@ -624,7 +624,7 @@ export default function AddPackageModal({
       if (!(err instanceof ActionError)) {
         showToast({
           type: "error",
-          message: err instanceof Error ? err.message : "Failed to add package",
+          message: err instanceof Error ? err.message : i18n.t("policies:software.addPackageModal.addPackageError"),
         });
       }
       // Non-401 ActionError already toasted by runAction. Modal stays open; if the

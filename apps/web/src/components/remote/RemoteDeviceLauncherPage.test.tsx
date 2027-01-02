@@ -1,7 +1,7 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteDeviceLauncherPage from './RemoteDeviceLauncherPage';
 import { fetchWithAuth } from '@/stores/auth';
@@ -72,5 +72,22 @@ describe('RemoteDeviceLauncherPage device options', () => {
     expect(screen.queryByRole('button', { name: /open files/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     await waitFor(() => expect(screen.getAllByText('recovered-device').length).toBeGreaterThan(0));
+  });
+});
+
+describe('RemoteDeviceLauncherPage with more devices than one page, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('offers the next ones in that language', async () => {
+    const page = await optionPage().json() as { data: unknown[]; page: object };
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ ...page, page: { ...page.page, total: 2, hasMore: true, nextCursor: 'next' } }),
+    } as unknown as Response);
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+    expect(await screen.findByRole('button', { name: 'Mehr laden' })).toBeInTheDocument();
   });
 });

@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Desbloquear",
-        "blockOrgWide": "Bloquear en toda la organización"
+        "blockOrgWide": "Bloquear en toda la organización",
+        "unblockApp": "Desbloquear: {{name}}",
+        "blockAppOrgWide": "Bloquear en toda la organización: {{name}}"
       },
       "blockDialog": {
         "title": "¿Bloquear {{name}}?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "No se pudo aprobar el dispositivo",
-        "deny": "No se pudo denegar el dispositivo"
+        "deny": "No se pudo denegar el dispositivo",
+        "noLongerQuarantined": "Este dispositivo ya no está en cuarentena, así que no se cambió nada. Es posible que alguien ya haya decidido."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificado mTLS caducado"
       },
       "empty": {
         "title": "No hay dispositivos en cuarentena",
@@ -315,6 +321,7 @@
       "unknownDevice": "Dispositivo desconocido",
       "thisUser": "este usuario",
       "blockThisDevice": "Bloquear este dispositivo",
+      "blockNamedDevice": "Bloquear este dispositivo: {{name}}",
       "empty": "Este usuario no tiene dispositivos emparejados.",
       "auditLink": "Ver los eventos de auditoría de esta persona",
       "auditSuffix": "de las organizaciones seleccionadas en el encabezado. Un bloqueo hecho por un administrador aparece en los eventos de ese administrador.",
@@ -1058,6 +1065,26 @@
       }
     },
     "secondFactorNeeded": "Esto requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+    "signInAgain": "Iniciar sesión de nuevo",
+    "trustAct": {
+      "loading": "Cargando la acción de confianza…",
+      "loadFailed": "No se pudo cargar esta acción de confianza",
+      "description": "Revise la evidencia del partner antes de confirmar esta acción.",
+      "summary": "Resumen del partner",
+      "identity": "Identidad y facturación",
+      "asn": "ASN de registro",
+      "ipSource": "IP de registro clasificada por",
+      "code": "Código de seis dígitos de su aplicación de autenticación",
+      "openQueue": "Abrir la cola de confianza de partners",
+      "refused": "No se aceptó. Es posible que el código sea incorrecto o ya se haya usado, que haya habido demasiados intentos o que este enlace ya no sea válido. Espere unos minutos antes de ingresar un código nuevo o decida en la cola de confianza de partners.",
+      "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte la cola de confianza de partners antes de intentarlo de nuevo.",
+      "invalid": {
+        "expired": "Este enlace venció",
+        "used": "Este enlace ya se usó",
+        "operator_mismatch": "Este enlace se emitió para otro administrador",
+        "bad_signature": "Este enlace no es válido"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Dominios de envío de los partners",
       "object": "dominios de envío",
@@ -1106,7 +1133,9 @@
       "errors": {
         "suspend": "No se pudo suspender {{domain}}",
         "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
-        "forceRelease": "No se pudo liberar {{domain}} de forma forzada"
+        "forceRelease": "No se pudo liberar {{domain}} de forma forzada",
+        "notFound": "Este dominio ya no está aquí. Es posible que ya se haya liberado.",
+        "unclear": "No hubo una respuesta clara, así que es posible que la acción se haya realizado de todos modos. Consulte el estado de {{domain}} en la lista antes de intentarlo de nuevo."
       },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",
@@ -1630,6 +1659,7 @@
       "searchUsers": "Buscar usuarios",
       "loadingUsers": "Cargando usuarios...",
       "noUsersFound": "No se encontraron usuarios",
+      "keepText": "Conservar el texto «{{text}}»",
       "allUsers": "Todos los usuarios",
       "usersFailed": "No se pudieron cargar los usuarios.",
       "usersDenied": "No tiene acceso a la lista de usuarios.",

@@ -444,7 +444,7 @@ describe('actions', () => {
     fireEvent.click(table().getByRole('checkbox', { name: new RegExp(S1.title) }));
     fireEvent.click(screen.getByTestId('findings-bulk-action-quarantine'));
     await waitFor(() => expect(action.run).toHaveBeenCalledTimes(1));
-    expect(action.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: [BREEZE.key, S1.key] }));
+    expect(action.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: [BREEZE.key, S1.key] }), [BREEZE, S1]);
     // The page of the first one is gone; what was read of it is not.
     expect(parts.rowOf(BREEZE.key)).toEqual(BREEZE);
   });

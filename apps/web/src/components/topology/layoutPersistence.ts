@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { layoutPatchSchema, layoutWriteResultSchema, isLayoutPatchBodySizeAllowed } from '@breeze/shared/validators/topology';
 import type { LayoutWriteResult, Position, TopologyView } from '@breeze/shared';
 import { topologyWrite } from './topologyApi';
@@ -6,10 +7,10 @@ import type { LayoutPosition } from './layoutTypes';
 
 export async function saveTopologyLayout(scope: { siteId: string }, view: TopologyView, expectedRevision: string, positions: LayoutPosition[]): Promise<LayoutWriteResult> {
   const body = JSON.stringify(layoutPatchSchema.parse({ expectedRevision, positions }));
-  if (!isLayoutPatchBodySizeAllowed(new TextEncoder().encode(body).byteLength)) throw new Error('Layout exceeds the supported batch size');
+  if (!isLayoutPatchBodySizeAllowed(new TextEncoder().encode(body).byteLength)) throw new Error(i18n.t('topology:layoutTooLarge'));
   return runAction({
     request: () => topologyWrite(`/topology/sites/${encodeURIComponent(scope.siteId)}/layouts/${view}`, { method: 'PATCH', body }),
-    errorFallback: 'Unable to save topology layout', successMessage: 'Topology layout saved',
+    errorFallback: i18n.t('topology:layoutSaveFailed'), successMessage: i18n.t('topology:layoutSaved'),
     parseSuccess: (data) => layoutWriteResultSchema.parse(data),
   });
 }

@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
@@ -1095,5 +1096,28 @@ describe("Pax8Integration", () => {
         expect(toastWith("error", "Failed to map")).toBe(false);
       });
     });
+  });
+});
+
+describe("Pax8Integration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = "#pax8";
+    scope = "partner";
+  });
+
+  it.each([
+    ["a client ID that is stored", existingIntegration, "•••••••••• (gespeichert)"],
+    ["the field of a new connection", null, "Pax8-Client-ID"],
+  ])("words %s", async (_what, integration, placeholder) => {
+    mockLoad({ integration });
+    render(<Pax8Integration />);
+    expect(await screen.findByTestId("pax8-client-id")).toHaveAttribute("placeholder", placeholder);
   });
 });

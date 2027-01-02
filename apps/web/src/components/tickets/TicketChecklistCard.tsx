@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -8,6 +8,7 @@ import { useTicketMessageText } from './ticketActionContext';
 import { runClientAction } from '../../lib/runClientAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useListFocus } from '../shared/list/useListFocus';
 import {
   addChecklistItem,
   applyChecklistTemplate,
@@ -52,6 +53,9 @@ const FRIENDLY: Record<string, string> = {
   CHECKLIST_OPERATOR_STEP_WAITING: 'errors.operatorStepWaiting',
 };
 
+/** A control that waits keeps its place and the focus: `aria-disabled`, and its handler does nothing. */
+const WAITS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
 export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsChange, canSavePartnerWide = false, readOnly = false }: Props) {
   const { t } = useTranslation('checklists');
   const messageText = useTicketMessageText();
@@ -80,6 +84,24 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [savePartnerWide, setSavePartnerWide] = useState(false);
+
+  // A step that was deleted hands the focus to the one that takes its place.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('card.title'));
+  // A form that closes gives it back to the button that opened it, unless the
+  // person has gone on meanwhile. The button is drawn by the same render.
+  const opener = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const name = opener.current;
+    opener.current = null;
+    if (!name || (document.activeElement && document.activeElement !== document.body)) return;
+    [...(root.current?.querySelectorAll<HTMLElement>('[data-opener]') ?? [])].find((el) => el.dataset.opener === name)?.focus();
+  });
+  const addInput = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // What is on screen when an answer comes late.
+  const latestEdit = useRef({ id: editingId, label: editLabel, detail: editDetail });
+  useLayoutEffect(() => { latestEdit.current = { id: editingId, label: editLabel, detail: editDetail }; });
 
   const friendly = useCallback(
     (code: string) => (FRIENDLY[code] ? t(/* i18n-dynamic */ FRIENDLY[code]) : undefined),
@@ -197,9 +219,12 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
         () => addChecklistItem(fetchWithAuth, ticketId, { label, ...(detail ? { detail } : {}) }),
         { toastText: messageText(), errorFallback: t('errors.saveFailed') },
       );
+      if (ticketId !== latestTicketId.current) return;
       setItems((prev) => [...prev, created]);
-      setNewLabel('');
+      // What was typed while this one was saved is the next step.
+      setNewLabel((typed) => (typed.trim() === label ? '' : typed));
       setNewDetail('');
+      if (document.activeElement === addButton.current) addInput.current?.focus();
     } catch (err) {
       handleActionError(err, t('errors.saveFailed'));
     } finally {
@@ -230,6 +255,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   };
 
   const cancelEdit = () => {
+    opener.current = editingId && `edit-${editingId}`;
     setEditingId(null);
     setEditLabel('');
     setEditDetail('');
@@ -247,7 +273,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
         { toastText: messageText(), errorFallback: t('errors.saveFailed'), friendly },
       );
       setItems((prev) => prev.map((i) => (i.id === next.id ? next : i)));
-      cancelEdit();
+      // Not when another step is being edited by now, or this one was changed again.
+      const now = latestEdit.current;
+      if (now.id === editingId && now.label === editLabel && now.detail === editDetail) cancelEdit();
     } catch (err) {
       handleActionError(err, t('errors.saveFailed'));
     } finally {
@@ -266,8 +294,11 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
         friendly,
         suppressErrorToast: outcome.suppressErrorToast,
       });
+      if (ticketId !== latestTicketId.current) return;
+      // The card stays after its last step: the focus is in it.
+      setStarted(true);
       setItems((prev) => prev.filter((i) => i.id !== id));
-      if (editingId === id) cancelEdit();
+      if (latestEdit.current.id === id) cancelEdit();
     } catch (err) {
       if (outcome.saidNotKnown(t('deleteConfirm.notKnown'))) void refresh();
       else handleActionError(err, t('errors.saveFailed'));
@@ -291,9 +322,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
         () => reorderChecklist(fetchWithAuth, ticketId, reordered.map((i) => i.id)),
         { toastText: messageText(), errorFallback: t('errors.reorderFailed') },
       );
-      setItems(summary.items);
+      if (ticketId === latestTicketId.current) setItems(summary.items);
     } catch (err) {
-      setItems(previous);
+      if (ticketId === latestTicketId.current) setItems(previous);
       handleActionError(err, t('errors.reorderFailed'));
     } finally {
       setBusy(false);
@@ -317,9 +348,11 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
           }),
         { toastText: messageText(), errorFallback: t('templates.errors.applyFailed'), friendly: applyFriendly },
       );
+      if (ticketId !== latestTicketId.current) return;
       // Refresh from the returned summary rather than re-fetching.
       setItems(summary.items);
       setLoadFailed(false);
+      opener.current = 'picker';
       setPickerOpen(false);
       setPickedTemplateId('');
     } catch (err) {
@@ -359,6 +392,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       );
       // The new template becomes pickable without a reload (active by default).
       setTemplates((prev) => (prev === null ? prev : [...prev, result.template]));
+      if (ticketId !== latestTicketId.current) return;
+      opener.current = 'save';
       setSaveOpen(false);
       setSaveName('');
       setSavePartnerWide(false);
@@ -396,9 +431,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
 
   if (loadFailed) {
     return (
-      <div className="mt-3 border-t pt-3" data-testid="ticket-checklist-card">
+      <div ref={root} className="mt-3 border-t pt-3" data-testid="ticket-checklist-card">
         <div className="flex items-center justify-between">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('card.title')}</p>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('card.title')}</h3>
         </div>
         <p className="mt-1 text-xs text-destructive" data-testid="ticket-checklist-error">
           {t('errors.loadFailed')}
@@ -416,9 +451,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   }
 
   return (
-    <div className="mt-3 border-t pt-3" data-testid="ticket-checklist-card">
+    <div ref={root} className="mt-3 border-t pt-3" data-testid="ticket-checklist-card">
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('card.title')}</p>
+        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('card.title')}</h3>
         <span className="text-xs text-muted-foreground" data-testid="ticket-checklist-progress">
           {t('card.progress', { done, total })}
         </span>
@@ -445,7 +480,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
           {items.map((item, index) => {
             const editing = editingId === item.id;
             return (
-              <li key={item.id} className="text-xs" data-testid={`ticket-checklist-item-${item.id}`}>
+              <li key={item.id} data-focus-row={item.id} className="text-xs" data-testid={`ticket-checklist-item-${item.id}`}>
                 {editing ? (
                   <div className="space-y-1 rounded-md border bg-muted/30 p-1.5">
                     {item.done && editLabel.trim() !== item.label && (
@@ -457,7 +492,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       type="text"
                       value={editLabel}
                       onChange={(e) => setEditLabel(e.target.value)}
-                      aria-label={t('card.addPlaceholder')}
+                      aria-label={t('templates.stepLabelPlaceholder')}
+                      autoFocus
                       className="w-full rounded-md border bg-background px-2 py-1 text-xs"
                       data-testid={`ticket-checklist-edit-label-${item.id}`}
                     />
@@ -482,8 +518,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       <button
                         type="button"
                         onClick={() => void saveEdit()}
-                        disabled={!editLabel.trim() || busy}
-                        className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-white disabled:opacity-50"
+                        aria-disabled={!editLabel.trim() || busy}
+                        className={`rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-white ${WAITS}`}
                         data-testid={`ticket-checklist-edit-save-${item.id}`}
                       >
                         {t('actions.save')}
@@ -496,8 +532,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       type="checkbox"
                       checked={item.done}
                       onChange={() => void toggle(item)}
-                      disabled={busy || readOnly}
-                      className="mt-0.5 shrink-0"
+                      disabled={readOnly}
+                      aria-disabled={busy}
+                      data-focus-first
+                      className={`mt-0.5 shrink-0 ${WAITS}`}
                       aria-label={item.label}
                       data-testid={`ticket-checklist-toggle-${item.id}`}
                     />
@@ -533,9 +571,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                           <button
                             type="button"
                             onClick={() => void move(index, -1)}
-                            disabled={busy || index === 0}
-                            aria-label={t('actions.moveUp')}
-                            className="rounded px-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-30"
+                            aria-disabled={busy || index === 0}
+                            aria-label={t('actions.moveUpStep', { step: item.label })}
+                            className="rounded px-1 text-xs text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                             data-testid={`ticket-checklist-up-${item.id}`}
                           >
                             &#9650;
@@ -543,9 +581,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                           <button
                             type="button"
                             onClick={() => void move(index, 1)}
-                            disabled={busy || index === items.length - 1}
-                            aria-label={t('actions.moveDown')}
-                            className="rounded px-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-30"
+                            aria-disabled={busy || index === items.length - 1}
+                            aria-label={t('actions.moveDownStep', { step: item.label })}
+                            className="rounded px-1 text-xs text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-30"
                             data-testid={`ticket-checklist-down-${item.id}`}
                           >
                             &#9660;
@@ -556,6 +594,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                         <button
                           type="button"
                           onClick={() => openEdit(item)}
+                          aria-label={t('actions.editStep', { step: item.label })}
+                          data-opener={`edit-${item.id}`}
                           className="rounded px-1 py-0.5 text-xs hover:bg-muted"
                           data-testid={`ticket-checklist-edit-${item.id}`}
                         >
@@ -565,9 +605,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       {!compact && (
                         <button
                           type="button"
-                          onClick={() => setPendingDelete(item)}
-                          disabled={busy}
-                          className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
+                          onClick={() => { if (!busy) setPendingDelete(item); }}
+                          aria-disabled={busy}
+                          aria-label={t('actions.deleteStep', { step: item.label })}
+                          className={`rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted ${WAITS}`}
                           data-testid={`ticket-checklist-delete-${item.id}`}
                         >
                           {t('actions.delete')}
@@ -585,6 +626,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       {!compact && (
         <div className="mt-2 flex gap-1.5" data-testid="ticket-checklist-add-form">
           <input
+            ref={addInput}
             type="text"
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
@@ -596,10 +638,11 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             data-testid="ticket-checklist-add-input"
           />
           <button
+            ref={addButton}
             type="button"
             onClick={() => void submitAdd()}
-            disabled={!newLabel.trim() || busy}
-            className="shrink-0 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+            aria-disabled={!newLabel.trim() || busy}
+            className={`shrink-0 rounded-md border px-2 py-1 text-xs hover:bg-muted ${WAITS}`}
             data-testid="ticket-checklist-add"
           >
             {t('card.add')}
@@ -640,6 +683,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
           {pickerOpen ? (
             <div className="space-y-1.5 rounded-md border bg-muted/30 p-1.5" data-testid="ticket-checklist-template-picker">
               <select
+                autoFocus
                 className="w-full rounded-md border bg-background px-2 py-1 text-xs"
                 aria-label={t('templates.apply')}
                 data-testid="ticket-checklist-template-select"
@@ -682,7 +726,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
               <div className="flex justify-end gap-1">
                 <button
                   type="button"
-                  onClick={() => setPickerOpen(false)}
+                  onClick={() => { opener.current = 'picker'; setPickerOpen(false); }}
                   className="rounded px-1.5 py-0.5 text-xs hover:bg-muted"
                   data-testid="ticket-checklist-apply-cancel"
                 >
@@ -691,8 +735,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                 <button
                   type="button"
                   onClick={() => void submitApply()}
-                  disabled={!pickedTemplateId || busy}
-                  className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
+                  aria-disabled={!pickedTemplateId || busy}
+                  className={`rounded-md border px-2 py-0.5 text-xs hover:bg-muted ${WAITS}`}
                   data-testid="ticket-checklist-apply-submit"
                 >
                   {t('templates.applyCta')}
@@ -703,6 +747,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             <button
               type="button"
               onClick={openPicker}
+              data-opener="picker"
               className="text-xs underline text-muted-foreground hover:text-foreground"
               data-testid="ticket-checklist-apply-template"
             >
@@ -723,6 +768,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                 onChange={(e) => setSaveName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void submitSaveAsTemplate(); }}
                 maxLength={200}
+                autoFocus
                 placeholder={t('templates.saveAs.name')}
                 aria-label={t('templates.saveAs.name')}
                 className="w-full rounded-md border bg-background px-2 py-1 text-xs"
@@ -742,7 +788,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
               <div className="flex justify-end gap-1">
                 <button
                   type="button"
-                  onClick={() => setSaveOpen(false)}
+                  onClick={() => { opener.current = 'save'; setSaveOpen(false); }}
                   className="rounded px-1.5 py-0.5 text-xs hover:bg-muted"
                   data-testid="ticket-checklist-save-template-cancel"
                 >
@@ -751,8 +797,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                 <button
                   type="button"
                   onClick={() => void submitSaveAsTemplate()}
-                  disabled={!saveName.trim() || busy}
-                  className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-50"
+                  aria-disabled={!saveName.trim() || busy}
+                  className={`rounded-md border px-2 py-0.5 text-xs hover:bg-muted ${WAITS}`}
                   data-testid="ticket-checklist-save-template-submit"
                 >
                   {t('templates.saveAs.submit')}
@@ -763,6 +809,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             <button
               type="button"
               onClick={() => setSaveOpen(true)}
+              data-opener="save"
               className="text-xs underline text-muted-foreground hover:text-foreground"
               data-testid="ticket-checklist-save-template"
             >

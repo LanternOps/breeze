@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Tâche de sauvegarde",
     "search": "Rechercher par appareil ou configuration",
-    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée ainsi"
+    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée ainsi",
+    "unknownDevice": "Appareil inconnu"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Appareils en retard",
     "attentionShown": "{{shown}} alertes affichées sur {{total}}.",
     "attentionShownAtLeast": "{{shown}} alertes affichées sur au moins {{total}}.",
-    "attentionSeeStatuses": "Voir toutes les sauvegardes ayant le statut « {{unsuccessful}} » ou « {{withErrors}} »",
+    "attentionSeeAll": "Afficher toutes les alertes",
+    "attentionUnread": "Breeze n'a pas pu lire la liste de toutes les alertes.",
     "runOverdueUnread": "Breeze n’a pas pu lire quels appareils sont en retard. Aucune sauvegarde n’a été lancée.",
     "overdueUnknown": "Breeze n'a pas pu vérifier quels appareils sont en retard. Cela ne signifie pas qu'il n'y en a aucun.",
     "attentionUnknown": "Breeze n'a pas pu rechercher les problèmes de sauvegarde. Cela ne signifie pas qu'il n'y en a aucun.",
@@ -474,7 +476,7 @@
     "jobHistory": "Historique des tâches",
     "jobsLoadFailed": "Impossible de lire l’historique des tâches.",
     "jobsLimit": "Voici les {{count}} tâches les plus récentes ; les plus anciennes ne sont pas affichées.",
-    "searchAllJobs": "Rechercher {{device}} dans toutes les tâches de sauvegarde",
+    "allDeviceJobs": "Toutes les tâches de sauvegarde de {{device}}",
     "type": "Type",
     "status": "Statut",
     "started": "Démarré",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Base de données",
     "typeApplication": "Application",
     "rootFolder": "Racine",
+    "subfoldersOf": "Sous-dossiers de {{name}}",
     "selectFile": "Sélectionner {{name}}",
     "pickFolder": "Sélectionnez un dossier dans l'arborescence pour voir ses fichiers.",
     "noFiles": "Aucun fichier dans cet instantané. La sauvegarde est peut-être encore en cours de traitement."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Descendez le groupe",
     "removeGroup": "Supprimer le groupe",
     "groupName": "Nom du groupe",
+    "unnamedGroup": "Groupe de récupération {{number}}",
     "coreServices": "Services principaux",
     "estimatedDuration": "Durée estimée",
     "dependency": "Dépendance",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}} : {{part}} ({{value}}). Afficher dans la liste",
     "atLeast": "au moins {{value}}",
     "countsAreLowerLimits": "Toutes les sauvegardes n’ont pas pu être comptées. Chaque nombre affiché ici est un minimum.",
+    "filtersLabel": "Filtres de la liste de l'état des sauvegardes",
     "filterChip": "{{field}} : {{values}}",
     "coverage": "{{covered}} des {{total}} postes ont une sauvegarde récente",
     "definition": "« Récente » signifie une sauvegarde réussie au cours des 48 dernières heures. L’état d’un appareil reflète sa dernière exécution : il peut avoir une sauvegarde récente et afficher tout de même Critique si cette exécution a échoué.",

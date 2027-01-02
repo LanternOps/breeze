@@ -293,8 +293,7 @@ describe('Who sees what', () => {
   it.each([['Open the Backup tab', '/devices/srv01#backup'], ['Open the device', '/devices/srv01']])('"%s" opens %s', async (label, address) => {
     await show();
     fireEvent.click(table().getByTestId('backup-health-menu-breeze:srv01'));
-    fireEvent.click(await screen.findByText(label));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(address));
+    expect(await screen.findByRole('menuitem', { name: label })).toHaveAttribute('href', address);
   });
 });
 

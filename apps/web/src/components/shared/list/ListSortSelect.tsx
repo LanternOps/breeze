@@ -11,9 +11,11 @@ function parseSort(value: string): ListSort | null {
 }
 
 /** Shows and changes the order of a list where no column header does: on cards, or while columns are folded away. */
-export function ListSortSelect({ options, sort, onSortChange, testId, className }: {
+export function ListSortSelect({ options, sort, busy = false, onSortChange, testId, className }: {
   options: readonly { key: string; label: string }[];
   sort: ListSort | null;
+  /** Another order is being read: `sort` is still that of the rows on screen. */
+  busy?: boolean;
   onSortChange(sort: ListSort | null): void;
   /** Also the id of the select. */
   testId: string;
@@ -31,7 +33,8 @@ export function ListSortSelect({ options, sort, onSortChange, testId, className 
         data-testid={testId}
         value={sort && known ? `${sort.key}:${sort.dir}` : ''}
         onChange={(e) => onSortChange(parseSort(e.target.value))}
-        className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+        aria-busy={busy || undefined}
+        className={cn('h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm', busy && 'opacity-60')}
       >
         <option value="">{t('list.sort.none')}</option>
         {options.flatMap(({ key, label }) =>

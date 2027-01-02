@@ -4,7 +4,8 @@
  * mode while a policy has them, so the form does not offer one.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
@@ -118,5 +119,20 @@ describe("PolicyForm: approved and denied titles that it does not edit", () => {
       renderOpen({ denied: titles(1) }, true);
       expect(autoUninstall()).toBeEnabled();
     });
+  });
+});
+
+describe("PolicyForm: what is missing, in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("asks for a name and a rule", async () => {
+    render(<PolicyForm submitLabel="OK" defaultValues={{ name: "", mode: "blocklist", software: [] }} onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(await screen.findByText("Der Name der Richtlinie ist erforderlich")).toBeInTheDocument();
+    expect(screen.getByText("Mindestens eine Softwareregel ist erforderlich")).toBeInTheDocument();
   });
 });

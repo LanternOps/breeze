@@ -215,6 +215,8 @@ type TicketRow = NonNullable<Awaited<ReturnType<typeof getTicket>>>;
 type PartnerSettings = {
   ticketing?: {
     inbound?: {
+      /** Absent = on, as loadPartnerInboundPolicy reads it. Off drops every reply. */
+      enabled?: boolean;
       address?: string;
       autoresponseSubject?: string | null;
       autoresponseBody?: string | null;
@@ -282,7 +284,11 @@ function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
 async function composeLaidOutRequesterMail(
   ticket: TicketRow,
   id: 'ticket_comment_notification' | 'ticket_resolved',
-  opts: { bodyBeforeCta?: string } = {},
+  opts: {
+    bodyBeforeCta?: string;
+    /** 'ticket_resolved' only: the mail leaves from a connected mailbox, which takes the reply. */
+    fromMailbox?: boolean;
+  } = {},
 ): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }> {
   let href = '';
   let hasPortalUser = false;
@@ -299,6 +305,16 @@ async function composeLaidOutRequesterMail(
   }
   const partner = await loadPartnerMailBits(ticket.partnerId);
   const orgName = ticket.orgId ? await getOrgName(ticket.orgId) : '';
+  let replyTo = partner.replyTo;
+  let askForReply = !hasPortalUser;
+  if (id === 'ticket_resolved') {
+    // While email-to-ticket is off the inbound address drops what it gets, so
+    // the reply is not led there, and the mail does not ask for one.
+    if (partner.inbound?.enabled === false) {
+      replyTo = undefined;
+      askForReply = false;
+    } else if (!replyTo && !opts.fromMailbox) askForReply = false;
+  }
   const rendered = renderPartnerEmail({
     id,
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
@@ -310,7 +326,7 @@ async function composeLaidOutRequesterMail(
       org_name: orgName,
       partner_name: partner.name,
       portal_url: href,
-      email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
+      email_only_hint: askForReply ? EMAIL_ONLY_HINT : '',
       ...(id === 'ticket_resolved' ? { resolution_note: ticket.resolutionNote ?? '' } : {}),
     },
     ctaUrl: href || undefined,
@@ -323,7 +339,7 @@ async function composeLaidOutRequesterMail(
   return {
     html: rendered.html,
     subject: rendered.subject,
-    replyTo: partner.replyTo,
+    replyTo,
     fullMessageReply: partner.inbound?.fullMessageReply === true,
     partnerName: partner.name.trim() || null,
   };
@@ -512,9 +528,10 @@ async function collectAssignmentPushover(
  *
  * Threading is OPT-IN per call (Phase 4 §5): pass a `commentId` to thread the
  * email (technician public-comment reply). When `commentId` is absent (the
- * `ticket.status_changed` 'Resolved' email) there is no Reply-To, no headers,
- * no anchor stamp — that keeps Resolved from emitting a bare-anchor Message-ID
- * that would collide with the autoresponse.
+ * `ticket.status_changed` 'Resolved' email) there are no headers and no anchor
+ * stamp — that keeps Resolved from emitting a bare-anchor Message-ID that would
+ * collide with the autoresponse. Its Reply-To is the ticket address all the
+ * same: the number in the default subject files the reply.
  *
  * `beforeSend` is only for side effects (resolved freshness guard).
  * Customer html/subject come from renderPartnerEmail. `subjectOverride` replaces
@@ -545,11 +562,12 @@ async function collectRequesterEmail(
   const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
 
   if (!commentId) {
-    const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved');
+    const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved', { fromMailbox: graphMailbox !== undefined });
     return [{
       to,
       subject: subjectOverride ?? composed.subject,
       html: composed.html,
+      replyTo: composed.replyTo,
       graphMailbox,
       purpose: 'ticket.customer_notification',
       trigger: 'internal',

@@ -1,6 +1,6 @@
 ---
 title: Playbooks
-description: Predefined and custom playbooks for automated incident response, remediation workflows, and standard operating procedures.
+description: Built-in playbooks for remediation workflows, and how to follow their runs on a device.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -10,35 +10,35 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 Playbooks are structured, multi-step remediation workflows that run against a single device. Each playbook defines an ordered sequence of steps -- diagnose, act, wait, verify, rollback -- that execute tools on the target device and evaluate the results. Playbooks codify your standard operating procedures so that incident response is consistent, auditable, and repeatable regardless of who triggers it.
 
-Breeze ships with built-in playbooks for common scenarios (disk cleanup, service restart, memory pressure relief). Organizations can also create custom playbooks scoped to their own environment. Playbooks can be triggered manually by administrators, automatically by the AI assistant in response to alerts, or programmatically through the API.
+Breeze ships with built-in playbooks for common scenarios (disk cleanup, service restart, memory pressure relief). There is no page or API to create your own. A playbook is started by Breeze AI after you approve it, by an [AI agent](/features/ai-agents/) in Act mode, or through the API. An alert does not start a playbook by itself.
 
-Every execution is recorded with per-step timing, tool input/output, and pass/fail status. If a step fails, the playbook's failure policy determines whether execution stops, continues, or triggers a rollback sequence.
+Every run is recorded. When an AI agent runs a built-in playbook, or an API client reports its progress, the record also holds per-step timing, tool input/output, and pass/fail status.
 
 <Aside type="tip">
-  Built-in playbooks (Disk Cleanup, Service Restart with Health Check, Memory Pressure Relief) are automatically created when the Breeze API starts for the first time. They are available to all organizations out of the box -- no setup required.
+  Built-in playbooks (Disk Cleanup, Service Restart with Health Check, Memory Pressure Relief) are created, and updated, each time the Breeze API starts. They are available to all organizations out of the box -- no setup required.
 </Aside>
 
 ---
 
 ## Running a Playbook
 
-Playbooks can be triggered in several ways from the Breeze dashboard.
+You start a playbook from Breeze AI or through the API. The device page shows the runs; it has no button to start one.
 
 ### From Breeze AI
 
-The most common way to run a playbook is through Breeze AI during an investigation. When the AI identifies a remediation opportunity -- for example, a device with high disk usage -- it can suggest and execute the appropriate playbook. The AI handles variable substitution and monitors each step as it executes.
+The most common way to run a playbook is through Breeze AI during an investigation. When the AI identifies a remediation opportunity -- for example, a device with high disk usage -- it can suggest the appropriate playbook. You approve it first. The AI then fills in the variables and calls the tool of each step, one after the other. Read the results of the steps in the chat: the run itself stays **Pending** in the device's history.
 
 ### From the Device Detail Page
 
 <Steps>
 
-1. **Navigate to the device.** Open the device detail page for the target device.
+1. **Open the device.** Open the device detail page for the target device.
 
-2. **Open Playbook History.** Scroll to the **Playbook History** section on the device page. This shows all past playbook executions for the device.
-
-3. **Trigger a playbook.** The AI assistant or an alert-triggered automation initiates playbook execution on the device. You can also use the API to execute a specific playbook against the device (see [API Reference](#api-reference)).
+2. **Choose the Playbooks tab.** It shows **Playbook History**: the playbook runs of this device, newest first. Up to 50 runs are shown.
 
 </Steps>
+
+To start a playbook without the AI, use the API (see [API Reference](#api-reference)).
 
 ### Variables
 
@@ -48,16 +48,16 @@ When executing a playbook, you supply runtime variables that are substituted int
 
 ## Viewing Results
 
-Every playbook execution is recorded and visible from the device's **Playbook History** section.
+Every playbook execution is recorded and visible on the device's **Playbooks** tab, under **Playbook History**. Finished runs are deleted 90 days after they were created. A run that has had no update for 2 hours is set to **Cancelled** by a daily job.
 
 Each execution row shows:
 - **Playbook name and category** -- with a color-coded category badge (disk, service, memory, patch, security).
 - **Status** -- Pending, Running, Waiting, Completed, Failed, Rolled Back, or Cancelled, each with a distinct icon and color.
-- **Trigger source** -- who or what initiated the run (AI, manual, alert).
+- **Triggered by** -- always `ai` for now, also for a run started through the API.
 - **Duration** -- total execution time from start to completion.
 
 Click an execution to expand it and view:
-- **Step-by-step results** -- each step is listed with its index number, name, tool used, duration, and status (Done, Failed, Skipped, Pending, Running). Failed steps highlight in red for quick identification.
+- **Step-by-step results** -- each step is listed with its index number, name, tool used, duration, and status (Completed, Failed, Skipped, Pending, Running). Failed steps highlight in red for quick identification.
 - **Error details** -- if the execution failed, the error message is displayed in a prominent banner.
 - **Rollback indicator** -- if a rollback was triggered, a notice appears confirming it was executed.
 
@@ -89,7 +89,7 @@ Each step in a playbook has a `type` that determines its role in the workflow:
 | `completed` | All steps finished successfully and verification passed |
 | `failed` | A step failed and the failure policy stopped execution |
 | `rolled_back` | A step failed and the rollback sequence was executed |
-| `cancelled` | Execution was cancelled by a user or system before completion |
+| `cancelled` | Execution was cancelled through the API, or by Breeze after 2 hours without an update |
 
 ### Step Result Statuses
 
@@ -109,7 +109,7 @@ Each step can define an `onFailure` behavior that controls what happens when it 
 |--------|----------|
 | `stop` | Abort the playbook immediately. Remaining steps are marked `skipped`. This is the default. |
 | `continue` | Log the failure and proceed to the next step. |
-| `rollback` | Execute any `rollback`-type steps in reverse order, then mark the execution as `rolled_back`. |
+| `rollback` | Undo the changes. Breeze does not do this by itself: whoever runs the playbook does it and sets the status `rolled_back`. An AI agent in Act mode treats it as `stop`. |
 
 ---
 
@@ -122,7 +122,7 @@ Breeze includes three built-in playbooks that are available to all organizations
 **Category:** `disk`
 **Required permissions:** `devices:read`, `devices:execute`
 
-A four-phase workflow that frees disk space safely:
+A five-step workflow that frees disk space safely:
 
 <Steps>
 
@@ -136,7 +136,6 @@ A four-phase workflow that frees disk space safely:
 
 5. **Verify disk usage improved** -- Runs `analyze_disk_usage` again and checks that `disk_usage_percent` is below 90%. If verification fails, execution stops.
 
-6. **Report available OS-native cleaners** -- Runs `system_cleanup` in list mode. This step is **reporting only**: it shows what Windows Disk Cleanup, DISM, Homebrew, the package caches or the journal could still reclaim, and never runs any of them. Running a native cleaner is always a separate, explicitly approved action.
 
 </Steps>
 
@@ -144,7 +143,6 @@ A four-phase workflow that frees disk space safely:
 
 **Category:** `service`
 **Required permissions:** `devices:read`, `devices:execute`
-**Trigger conditions:** Can be linked to `service_down` alerts (auto-execute is disabled by default)
 
 <Steps>
 
@@ -183,36 +181,7 @@ A four-phase workflow that frees disk space safely:
 
 ## Custom Playbooks
 
-Organizations can create custom playbooks scoped to their own environment. Custom playbooks have an `orgId` set to the creating organization and are only visible to users with access to that organization.
-
-### Creating a custom playbook
-
-Custom playbooks are created through the API. Each playbook definition includes:
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | string | Yes | Human-readable playbook name (max 255 characters) |
-| `description` | text | Yes | Detailed description of what the playbook does |
-| `steps` | PlaybookStep[] | Yes | Ordered array of step definitions |
-| `triggerConditions` | object | No | Conditions under which the playbook can be auto-triggered |
-| `category` | string | No | Grouping category: `disk`, `service`, `memory`, `patch`, or `security` |
-| `requiredPermissions` | string[] | No | Permissions the executing user must have (defaults to `[]`) |
-| `isActive` | boolean | No | Whether the playbook is available for execution (defaults to `true`) |
-
-### Trigger Conditions
-
-Trigger conditions control when a playbook can be automatically activated:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `alertTypes` | string[] | Alert types that can trigger this playbook (e.g., `["service_down", "high_cpu"]`) |
-| `deviceTags` | string[] | Only trigger for devices with these tags |
-| `autoExecute` | boolean | If `true`, execute automatically when conditions match. If `false`, require manual confirmation. |
-| `minSeverity` | string | Minimum alert severity to trigger: `low`, `medium`, `high`, or `critical` |
-
-<Aside type="caution">
-  Setting `autoExecute: true` means the playbook runs without human confirmation when triggered by a matching alert. Use this only for well-tested, low-risk remediation workflows. All built-in playbooks ship with `autoExecute: false` as a safety measure.
-</Aside>
+You cannot create, change or delete playbooks, in the web app or through the API. For your own multi-step work, use a [flow](/features/flows/).
 
 ---
 
@@ -261,13 +230,9 @@ Verify steps evaluate a condition against the tool output to determine success:
 
 ---
 
-## Triggers
+## Starting a Playbook Through the API
 
-Playbooks can be activated through several mechanisms:
-
-### Manual execution
-
-Any user with the required permissions can execute a playbook on a specific device through the API:
+A user with `devices:execute`, MFA and the permissions of the playbook can create a run for one device. This does not run the steps: your client calls them and reports the progress.
 
 ```bash
 POST /playbooks/:playbookId/execute
@@ -284,18 +249,9 @@ Authorization: Bearer <token>
 
 The `variables` object provides runtime values for `{{variable}}` placeholders in step `toolInput` fields. The `context` field can pass additional metadata such as an `alertId` or `conversationId` for traceability.
 
-### AI-triggered execution
+### Runs started by Breeze AI
 
-The Breeze AI assistant can execute playbooks as part of an automated incident response conversation. When the AI identifies a matching playbook for a detected issue, it calls the execute endpoint with `triggeredBy: "ai"` and includes the `conversationId` in the execution context. The AI then monitors execution progress and updates step results as each step completes.
-
-### Alert-triggered execution
-
-Playbooks with `triggerConditions.alertTypes` configured can respond to matching alerts. When an alert fires and its type matches a playbook's trigger conditions:
-
-- If `autoExecute` is `true`, the playbook runs immediately on the affected device.
-- If `autoExecute` is `false`, the playbook is suggested to the operator but requires manual confirmation.
-
-Additional filtering applies: `deviceTags` restricts matching to devices with specific tags, and `minSeverity` sets the minimum alert severity that qualifies.
+Breeze AI starts a playbook with its `execute_playbook` tool, after you approve. An AI agent in Act mode runs the steps of a built-in playbook itself and writes the result of each step to the run.
 
 ---
 
@@ -312,10 +268,10 @@ Every playbook run creates an execution record. Execution records include:
 | `status` | Current execution status |
 | `currentStepIndex` | Index of the step currently executing (0-based) |
 | `steps` | Array of per-step results with timing, tool output, and status |
-| `context` | Execution context including alertId, conversationId, and variables |
+| `context` | Execution context: the variables and whatever the caller sent in `context` |
 | `errorMessage` | Error description if the execution failed |
 | `rollbackExecuted` | Whether a rollback sequence was triggered |
-| `triggeredBy` | How the execution was initiated (e.g., `ai`, `manual`, `alert`) |
+| `triggeredBy` | How the execution was initiated (always `ai` for now) |
 | `triggeredByUserId` | UUID of the user who triggered the execution (if applicable) |
 | `startedAt` | Timestamp when the first step began |
 | `completedAt` | Timestamp when the execution finished |
@@ -341,7 +297,7 @@ The response includes the complete `steps` array with per-step results:
   "execution": {
     "id": "exec-uuid",
     "status": "completed",
-    "currentStepIndex": 4,
+    "currentStepIndex": 5,
     "steps": [
       {
         "stepIndex": 0,
@@ -386,7 +342,7 @@ Authorization: Bearer <token>
 ```
 
 <Aside>
-  The PATCH endpoint uses optimistic locking. If the execution was modified concurrently (e.g., by another API call or the AI assistant), the request returns `409 Conflict` and must be retried with the current state.
+  The PATCH endpoint uses optimistic locking. If the status of the execution changed in the meantime (e.g., by another API call), the request returns `409 Conflict` and must be retried with the current state.
 </Aside>
 
 ### Status transitions
@@ -407,7 +363,7 @@ Execution status transitions are strictly validated. The allowed transitions are
 
 ## API Reference
 
-All playbook endpoints require authentication and scope-based authorization. Organization-scope users see their own organization's playbooks plus all built-in playbooks. Partner-scope users see playbooks across their managed organizations. System-scope users see everything.
+All playbook endpoints require authentication and scope-based authorization. Reading needs `devices:read`. Executing a playbook and updating an execution need `devices:execute` and MFA. Organization-scope users see their own organization's playbooks plus all built-in playbooks. Partner-scope users see playbooks across their managed organizations. System-scope users see everything.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -436,7 +392,7 @@ All playbook endpoints require authentication and scope-based authorization. Org
 |--------|--------|
 | 404 | Playbook not found, not active, or access denied |
 | 403 | User lacks required permissions defined by the playbook |
-| 404 | Device not found or access denied |
+| 404 | Device not found or access denied (`403` when the device is at a site you cannot access) |
 | 403 | Playbook and device belong to different organizations |
 | 409 | Referenced resource was deleted concurrently |
 
@@ -459,32 +415,20 @@ All playbook endpoints require authentication and scope-based authorization. Org
 
 ## Incident Response Integration
 
-Playbooks integrate with the [Incident Response](/features/incident-response/) system. When a playbook is executed in the context of an active incident, the execution record includes the `incidentId` in its context, creating a direct link between the remediation workflow and the incident timeline.
-
-The AI assistant can trigger playbooks during incident response conversations. For example, when investigating a compromised device, the AI might execute the **Service Restart** playbook to restart a suspicious service, then record the result as evidence on the incident.
-
-### Security Playbooks
-
-Create custom playbooks with `category: "security"` for incident-specific workflows:
-
-- **Endpoint isolation** — disable network interfaces, block USB, kill suspicious processes
-- **Evidence collection** — gather logs, running processes, network connections, and screenshots
-- **Service recovery** — restart affected services after containment, verify health
-
-Security playbooks can be linked to alert trigger conditions with `alertTypes: ["security_threat"]` so they execute automatically (or with confirmation) when a security alert fires.
+The [Incident Response](/features/incident-response/) pages do not start playbooks and do not list playbook runs. During an incident you can ask Breeze AI to run a built-in playbook on an affected device; to keep a reference, add a note to the incident.
 
 ---
 
 ## Troubleshooting
 
 **Playbook not appearing in the list.**
-Verify the playbook's `isActive` field is `true`. The `GET /playbooks` endpoint only returns active playbooks. Also confirm the authenticated user has access to the playbook's organization, or that the playbook is a built-in (built-in playbooks are visible to all organizations).
+The `GET /playbooks` endpoint only returns active playbooks. The built-in playbooks are made active each time the Breeze API starts and are visible to all organizations: if they are missing, check the API log at start.
 
 **Execution fails with "Missing required permissions".**
 The playbook definition specifies `requiredPermissions` that the executing user must have. Check the `missingPermissions` array in the 403 response to identify which permissions are needed. Built-in playbooks require `devices:read` and `devices:execute`.
 
 **Execution stuck in `pending` status.**
-The execute endpoint creates the execution record but does not run steps automatically. The AI assistant or the calling system is responsible for driving execution by invoking each step's tool and updating the execution via PATCH. If no external caller advances the execution, it remains in `pending`.
+The execute endpoint creates the execution record but does not run steps automatically. The calling system calls each step's tool and updates the execution via PATCH. A run that Breeze AI started in a chat is not updated, so it stays in `pending` even when the steps were done. After 2 hours without an update, a daily job sets it to `cancelled`.
 
 **PATCH returns 409 Conflict.**
 The execution was modified by another process between your read and write. Re-fetch the execution via `GET /playbooks/executions/:id`, merge your changes with the current state, and retry the PATCH.
@@ -493,7 +437,7 @@ The execution was modified by another process between your read and write. Re-fe
 Execution status changes are validated against an allowed-transitions table. Terminal statuses (`completed`, `failed`, `rolled_back`, `cancelled`) cannot transition to any other status. Check the current execution status before attempting a PATCH.
 
 **Verify step fails but remediation worked.**
-The verification condition may be too strict, or the wait step before verification may not allow enough time for metrics to settle. Increase `waitSeconds` on the preceding wait step, or adjust the `verifyCondition` threshold. For disk cleanup, 30 seconds is usually sufficient; for memory relief, 300 seconds (5 minutes) is recommended.
+The verification condition may be too strict, or the wait step before verification may not allow enough time for metrics to settle. Check the value again later. The steps of a built-in playbook cannot be changed: disk cleanup waits 30 seconds, memory relief 300 seconds (5 minutes).
 
 **Template variables not substituted.**
 Ensure the variable names in `toolInput` match the keys passed in the `variables` field of the execute request. Template placeholders use the format `{{variableName}}` and are case-sensitive.

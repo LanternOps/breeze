@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,12 +10,16 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
 import { EmptyState } from '../shared/EmptyState';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { STATUS_CHIP } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useReportDirty } from './useReportDirty';
 import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsList';
 import {
   AccountDisabledBy,
@@ -76,11 +80,17 @@ function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
 /** Nothing of one organization, not even an open question, stays for the next. */
-export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
-  return <PortalUsersOfOrg key={orgId} orgId={orgId} />;
+export default function OrgPortalUsersEditor(props: PortalUsersProps) {
+  return <PortalUsersOfOrg key={props.orgId} {...props} />;
 }
 
-function PortalUsersOfOrg({ orgId }: { orgId: string }) {
+type PortalUsersProps = {
+  orgId: string;
+  /** Hears when an invitation holds typed text, so that the page asks before its tab is left. */
+  onDirty?: (dirty?: boolean) => void;
+};
+
+function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const { t } = useTranslation('settings');
   // What every change here asks for; the list itself asks for read only.
   const canWrite = usePermissions().can('organizations', 'write');
@@ -104,9 +114,24 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const [restoreTarget, setRestoreTarget] = useState<IdentityTarget | null>(null);
   const [removeIdentityTarget, setRemoveIdentityTarget] = useState<IdentityTarget | null>(null);
 
-  // Client-side email-format guard for the invite form (server still validates).
-  const emailValid = isValidEmail(email);
-  const showEmailError = email.trim() !== '' && !emailValid;
+  const emailRef = useRef<HTMLInputElement>(null);
+  const [emailRefused, setEmailRefused] = useState(false);
+  const closeInvite = () => { setInviteOpen(false); setEmail(''); setName(''); setMessage(''); setEmailRefused(false); };
+  const inviteTyped = inviteOpen && [email, name, message].some((text) => text.trim() !== '');
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: inviteTyped, busy: inviting, onClose: closeInvite });
+  useUnsavedGuard(inviteTyped, t('partnerSettingsPage.unsavedConfirm'));
+  useReportDirty(inviteTyped, onDirty);
+
+  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
+  const offersPending = canAct && pendingCount > 0;
+  const inviteRef = useRef<HTMLButtonElement>(null);
+  const invitePressed = useRef(false);
+  // "Invite pending" can go once it was pressed; the button beside it takes its focus.
+  useLayoutEffect(() => {
+    if (!offersPending && invitePressed.current && document.activeElement === document.body) inviteRef.current?.focus();
+  }, [offersPending]);
+  // After the one above: both can come with the same answer.
+  useEffect(() => { if (!invitingPending) invitePressed.current = false; }, [invitingPending]);
 
   // `silent` reloads (after a change) keep the section mounted, so that the
   // request list with its ticks and the page on screen stay. A failed silent reload
@@ -145,7 +170,13 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   }, [load]);
 
   const invite = async () => {
-    if (!emailValid || inviting) return;
+    if (inviting) return;
+    // The server checks it again.
+    if (!isValidEmail(email)) {
+      setEmailRefused(true);
+      emailRef.current?.focus();
+      return;
+    }
     setInviting(true);
     try {
       const result = await runAction<{ data: { contactLink?: string }; emailSent: boolean }>({
@@ -175,7 +206,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.inviteSent'), type: 'success' });
       }
-      setInviteOpen(false); setEmail(''); setName(''); setMessage('');
+      closeInvite();
       void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
@@ -286,6 +317,8 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   };
 
   const invitePending = async () => {
+    if (invitingPending) return;
+    invitePressed.current = true;
     setInvitingPending(true);
     try {
       const result = await runAction<{ data?: Array<{ emailSent: boolean; skipped?: string }> }>({
@@ -416,8 +449,6 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     action('delete', t('common:actions.remove'), (u) => ask(setPendingRemove, u), { confirm: 'destructive' }),
   ];
 
-  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
-
   const restoreIdentity = ({ user, identity }: IdentityTarget, choice: RestoreChoice) =>
     answerQuestion(user.id, `/${user.id}/identities/${identity.id}/restore`, {
       method: 'POST',
@@ -449,18 +480,19 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <p className="mt-1 text-sm text-muted-foreground">{t('orgPortalUsersEditor.description')}</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
-          {canAct && pendingCount > 0 && (
+          {offersPending && (
             <button
               type="button"
               data-testid="portal-users-bulk-invite"
-              disabled={invitingPending}
+              aria-disabled={invitingPending || undefined}
               onClick={() => void invitePending()}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('orgPortalUsersEditor.invitePending', { count: pendingCount })}
             </button>
           )}
           <button
+            ref={inviteRef}
             type="button"
             data-testid="portal-users-invite-open"
             onClick={() => setInviteOpen(true)}
@@ -509,22 +541,35 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         testId="portal-users"
       />
 
-      {inviteOpen && (
-        <fieldset disabled={inviting} data-testid="portal-users-invite-modal" className="min-w-0 space-y-3 rounded-md border bg-muted/30 p-4">
+      <Drawer
+        open={inviteOpen}
+        onClose={requestClose}
+        closeDisabled={inviting}
+        title={t('orgPortalUsersEditor.inviteUser')}
+        dataTestId="portal-users-invite-modal"
+      >
+        <form
+          noValidate
+          onSubmit={(e) => { e.preventDefault(); void invite(); }}
+          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        >
           <div>
             <label className="text-sm font-medium" htmlFor="portal-users-invite-email">{t('orgPortalUsersEditor.columns.email')}</label>
             <input
+              ref={emailRef}
               id="portal-users-invite-email"
               data-testid="portal-users-invite-email"
               type="email"
               placeholder={t('orgPortalUsersEditor.placeholders.email')}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={showEmailError}
-              className={`mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm ${showEmailError ? 'border-destructive' : ''}`}
+              readOnly={inviting}
+              onChange={(e) => { setEmail(e.target.value); setEmailRefused(false); }}
+              aria-invalid={emailRefused || undefined}
+              aria-describedby={emailRefused ? 'portal-users-invite-email-error' : undefined}
+              className={`mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm ${emailRefused ? 'border-destructive' : ''}`}
             />
-            {showEmailError && (
-              <p className="mt-1 text-xs text-destructive" data-testid="portal-users-invite-email-error">
+            {emailRefused && (
+              <p id="portal-users-invite-email-error" role="alert" className="mt-1 text-xs text-destructive" data-testid="portal-users-invite-email-error">
                 {t('orgPortalUsersEditor.errors.invalidEmail')}
               </p>
             )}
@@ -536,6 +581,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               data-testid="portal-users-invite-name"
               placeholder={t('common:labels.name')}
               value={name}
+              readOnly={inviting}
               onChange={(e) => setName(e.target.value)}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
@@ -548,6 +594,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               rows={3}
               placeholder={t('orgPortalUsersEditor.placeholders.message')}
               value={message}
+              readOnly={inviting}
               onChange={(e) => setMessage(e.target.value)}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
@@ -555,23 +602,25 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setInviteOpen(false)}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+              data-testid="portal-users-invite-cancel"
+              aria-disabled={inviting || undefined}
+              onClick={requestClose}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
             <button
-              type="button"
+              type="submit"
               data-testid="portal-users-invite-submit"
-              disabled={!emailValid}
-              onClick={() => void invite()}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              aria-disabled={inviting || undefined}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('orgPortalUsersEditor.actions.sendInvite')}
             </button>
           </div>
-        </fieldset>
-      )}
+        </form>
+      </Drawer>
+      {discardDialog}
 
       <ConfirmDialog
         open={pendingDisable !== null}

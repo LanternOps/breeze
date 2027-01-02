@@ -68,8 +68,8 @@ Only **one level** of inheritance is supported — a baseline policy cannot itse
 Open any feature on a child policy. If the feature comes from the parent, the feature list shows **From parent**, the feature says **From &lt;parent&gt;** with a link to it, and the settings are locked, showing the parent's configuration:
 
 - Click **Change for this policy** to unlock the form. Nothing is written until you click **Save**, which saves the policy's own settings for that feature; future parent changes then no longer affect this policy for that feature.
-- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again. When the parent's **Automation** or **Compliance Rules** run a script, a command or a software deployment, this needs the permissions saving them needs (see [Automation](#security-monitoring-automation)).
-- Click **Remove from this policy** on a feature set only here (the parent does not have it) to return it to **Not set**.
+- Click **Reset to parent** on a feature the policy changed to delete its own settings and fall back to the parent's again. When the parent's **Automations** or **Compliance** run a script, a command or a software deployment, this needs the permissions saving them needs (see [Automations](#security-and-automations)).
+- Click **Remove** on a feature set only here (the parent does not have it) to return it to **Not set**.
 
 Remove and Reset to parent ask first, and say how many devices the change reaches.
 
@@ -81,11 +81,11 @@ Remove and Reset to parent ask first, and say how many devices the change reache
 
 Delete a policy from its row in the list, or with **More actions → Delete Policy** on its own page. The question names the policy and says how many devices it targets directly.
 
-A policy that other policies inherit from cannot be deleted while those children still reference it — the delete is refused with a list of the policies that need to be moved off it first (deleted, or given a different or no parent) before the baseline itself can be removed. This prevents deleting a widely-used baseline from silently un-configuring every policy built on it.
+A policy that other policies inherit from cannot be deleted while those children still reference it — the delete is refused with a list of the policies to delete first. A policy's parent is fixed, so to keep one of them, [copy it](#copying-a-policy) without the parent before you delete it. This prevents deleting a widely-used baseline from silently un-configuring every policy built on it.
 
-### MFA and inherited patch / maintenance settings
+### Permission and MFA
 
-If a baseline carries a Patch Management or Maintenance Windows feature — both of which require a session with satisfied multi-factor authentication to add or change directly — creating a **new** policy linked to that baseline requires the same MFA session, since the new policy immediately gains that gated configuration through inheritance.
+Reading configuration policies needs the `devices:read` permission. Creating, changing, copying, deleting or assigning one needs `devices:write` and a session that has satisfied multi-factor authentication. Some features need more, as their sections below say; creating a policy under a parent that carries such a feature needs the same.
 
 ## Feature types
 
@@ -93,22 +93,26 @@ A policy can bundle multiple feature types:
 
 | Feature | What it controls |
 |---|---|
-| **Patch Management** | Schedule, reboot policy, exclusive Windows Update control; patch approval rules live on the linked [update ring](/features/update-rings/) |
-| **Maintenance Windows** | Recurrence, duration, alert/patch/automation suppression |
-| **Compliance Rules** | Desired-state rules, enforcement level, remediation script |
+| **Patches** | Schedule, reboot policy, exclusive Windows Update control; patch approval rules live on the linked [update ring](/features/update-rings/) |
+| **Vendor updates** | Monthly overnight runs of the hardware vendor's own update tool -- see [Vendor Updates](/features/vendor-updates/) |
+| **Maintenance** | Recurrence, duration, and suppression of alerts, patching, automations and scripts |
+| **Compliance** | Desired-state rules, enforcement level, remediation script |
 | **Backup** | Schedule and retention |
-| **Security** | Security policy settings |
+| **Security** | Scheduled scans, exclusions, auto-quarantine and detection rule sets |
+| **Containment** | Extra destinations an isolated device may still reach, and the dead-man release -- see [Network Isolation](/features/network-isolation/) |
 | **Monitors** | Attaches [monitors](/features/monitors/) -- objects that bundle a condition, severity, delivery, and response actions -- to this policy's scope |
-| **Automation** | Event triggers, cron schedules, bulk actions |
+| **Automations** | Actions started by a schedule or an event |
+| **Hardware Monitoring** | RAID and disk health collection intervals -- see [Hardware Monitoring](/features/hardware-monitoring/) |
+| **Time sync** | NTP and time zone settings for Windows -- see [Time Sync](/features/time-sync/) |
 | **Privileged Access** | Windows UAC elevation prompt capture for [privileged access management](/features/pam/). Adding, changing or removing it, and assigning, unassigning, activating, deactivating, archiving, deleting or copying a policy that carries it (its own or its parent's), needs `pam:manage_policy` with MFA |
 | **Vulnerability Scanning** | Turns on daily CVE correlation for the scope (off by default) -- see [vulnerability management](/features/vulnerability-management/) |
-| **Event Log Forwarding** | Destination and filters for shipping device event logs to an external store -- see [Event Log Forwarding](/features/event-log-forwarding/) |
+| **Event Logs** | Which event logs are collected, how often, the minimum severity and the retention (7 to 365 days) |
 | **Software Policy** | Allowlist/blocklist/audit enforcement evaluated during software inventory scans -- see [Software Policies](/features/software-policies/) |
-| **Sensitive Data Discovery** | Detection rules for PII, credentials, and other sensitive data on endpoints. These settings start no scan: scheduled scans run only from the policies on the **Sensitive Data** page -- see [Sensitive Data Discovery](/features/sensitive-data/) |
+| **Data Discovery** | Detection rules for PII, credentials, and other sensitive data on endpoints. These settings start no scan: scheduled scans run only from the policies on the **Sensitive Data** page -- see [Sensitive Data Discovery](/features/sensitive-data/) |
 | **Peripheral Control** | USB, Bluetooth, and Thunderbolt device allow/block rules -- see [Peripheral Control](/features/peripheral-control/) |
-| **Warranty** | Warning and critical expiry thresholds that raise alerts before a device's warranty lapses -- see [Warranty Tracking](/features/warranty-tracking/) |
+| **Warranty** | Warning and urgent expiry thresholds that raise alerts before a device's warranty lapses -- see [Warranty Tracking](/features/warranty-tracking/) |
 | **Breeze Assist** | Deployment, tray menu options (portal link, **This computer**, **Requests in Assist**, custom links), the **Assistant** switch, the tab that opens first, the first-run notice and branding for the [Breeze Assist](/agents/helper/#assist-policy-settings) app (installed as Breeze Helper) |
-| **Remote Access** | MFA and consent requirements for Remote Desktop and Remote Terminal sessions -- see [Remote Access](/features/remote-access/) |
+| **Remote Access** | Remote desktop, remote system tools, clipboard, network proxy, session limits, and what the end user sees or must approve -- see [Remote Access](/features/remote-access/) |
 | **Wake on LAN** | When the Wake button shows (always, or only on devices verified ready), plus a read-only readiness panel (v0.130.0+) -- see [Wake-on-LAN policy and readiness](/features/remote-access/#wake-on-lan-policy-and-readiness-v01300) |
 | **OneDrive Helper** | Silent sign-in, Files On-Demand, Known Folder Move, and SharePoint library auto-mount -- see [OneDrive Helper](/features/onedrive-helper/) |
 | **Device Lifecycle** | Days to retain a removed device before it is permanently purged |
@@ -119,13 +123,14 @@ A policy can bundle multiple feature types:
 Each feature can be configured in one of two modes:
 
 - **Linked** — points to an existing policy object by ID (e.g., an existing update ring). Changes to the linked object propagate automatically.
-- **Inline** — settings are stored directly in the policy. Useful for simple configurations that don't need to be shared. Required for `backup` and `security` feature types.
+- **Inline** — settings are stored directly in the policy. Useful for simple configurations that don't need to be shared.
 
 ## Monitors and alerting
 
 A single policy carries every alert condition — service and process watches,
 thresholds, offline detection, event-log patterns — as monitors attached on its
-**Monitors** tab, plus one agent-collection setting, *Check interval*.
+**Monitors** feature, plus one agent-collection setting, **Check interval (seconds)**
+(10 to 3600).
 See [Monitors](/features/monitors/).
 
 Select **Add to inherited monitors** for cumulative deployment, or review
@@ -138,9 +143,9 @@ Compliance rules support three enforcement levels:
 
 | Mode | Behaviour |
 |---|---|
-| `monitor` | Report non-compliance only. No alert, no action. |
-| `warn` | Raise a **medium** alert for each non-compliant device. It is delivered like any other alert and resolves itself once the device is compliant again. |
-| `enforce` | Raise a **high** alert and auto-remediate with the remediation script of each failed rule, if a job runs that script (see [when the script runs](#when-a-remediation-script-runs)). Otherwise it behaves like `warn` at high severity. |
+| **Monitor Only** (`monitor`) | Report non-compliance only. No alert, no action. |
+| **Warn** (`warn`) | Raise a **medium** alert for each non-compliant device. It is delivered like any other alert and resolves itself once the device is compliant again. |
+| **Enforce** (`enforce`) | Raise a **high** alert and auto-remediate with the remediation script of each failed rule, if a job runs that script (see [when the script runs](#when-a-remediation-script-runs)). Otherwise it behaves like `warn` at high severity. |
 
 Compliance alerts always belong to the device's organization, including for partner-wide policies. Changing a rule to `monitor` resolves the alerts it already raised at its next evaluation.
 
@@ -191,7 +196,9 @@ What a copy carries:
   - **Only a policy managed by one organization can set this feature**: OneDrive Helper, when copying to your MSP.
   - **It uses an item the new owner cannot use**: for example one organization's own software policy, monitor, script or backup destination, or the Microsoft 365 tenant and libraries OneDrive Helper names, when copying to another organization or to your MSP.
   - **Its saved settings no longer pass today's checks.**
-- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`, and one with a software deployment action, or with a linked software policy that uninstalls or installs software by itself, needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
+  - **The MSP keeps its commands, script parameters and delivery settings private**: when an organization copies an MSP-managed policy.
+- **Collect HP warranty from the device** is listed under **Copied with a change**: it is copied switched off, and HP's licence must be accepted again in the copy.
+- A copy that would turn on a feature which installs software or moves files on devices (IOC auto-quarantine, security agents, vendor updates) needs the `devices:execute` permission and MFA, as setting that feature directly does. So does choosing a parent that collects HP warranty data, as creating a policy under that parent does. A copy that carries an automation or compliance feature that runs a script or a command needs `scripts:execute`. One with an automation that runs a script or a command or deploys software, or with a linked software policy that uninstalls or installs software by itself, needs `devices:execute` and MFA, as saving it directly does. The auto-quarantine approval is recorded for you, not carried from the original.
 - A copy that carries **Privileged Access** settings, or chooses a parent that carries them, needs the `pam:manage_policy` permission and MFA, as setting them directly does (see [Privileged access management](/features/pam/#who-can-approve-and-manage-pam)).
 
 ## Activating a policy
@@ -202,56 +209,62 @@ A policy is **Active** or **Inactive**. Only an active policy's settings reach t
 - **Activate** on a new policy, or on one that applies nowhere yet, asks where it applies first. The **Applies to** editor opens with nothing pre-selected; the organization selected in the switcher is offered first. Add at least one target and click **Activate · reaches N devices**: the targets are saved, then the policy is activated. If the targets cannot be saved, nothing is activated and the policy stays inactive. Or click **Don't apply yet**: the policy is saved inactive and applies nowhere.
 - **Deactivate** asks first and says how many devices stop receiving the policy's settings. Policies based on it keep its settings either way.
 - An inactive policy can be **Archived**; **Restore** brings it back as Inactive.
-- Activating a policy whose automation or compliance rules run a script, a command or a software deployment needs the permissions saving those settings needs (see [Automation](#security-monitoring-automation)).
+- Activating a policy whose automation or compliance rules run a script, a command or a software deployment needs the permissions saving those settings needs (see [Automations](#security-and-automations)).
 - Activating, deactivating, archiving or deleting a policy that carries **Privileged Access** settings, its own or its parent's, needs the `pam:manage_policy` permission and MFA. So do removing one of its assignments and changing an assignment's priority or filters: a device follows the Privileged Access settings of its winning policy, so taking that policy away hands the device to the next policy's settings or the organization's own setting, which can switch capture on or off.
 
 ## Adding features to a policy
 
-Open the policy and pick the feature you want to configure in the feature list on the left. Features are grouped: **Updates & software**, **Monitoring**, **Security**, **Backup**, **Access & end user** and **Lifecycle**, with **Compliance Status** at the foot. Each feature shows its state: **Set here**, **From parent** or **Not set**. Each feature has its own **Save**; if you leave a feature with unsaved changes, the page asks whether to discard them. On an active policy, Save states how many devices it reaches, for example **Save · reaches 212 devices**.
+Open the policy and pick the feature you want to configure in the feature list on the left. Features are grouped: **Updates & software**, **Monitoring**, **Security**, **Backup**, **Access & end user** and **Lifecycle**, with **Compliance Status** under **Results** at the foot. Each feature shows its state: **Set here**, **Changed here** (it replaces the parent's settings), **From parent**, **Not set** or **Unavailable on this policy**. Each feature has its own **Save**; if you leave a feature with unsaved changes, the page asks whether to discard them. On an active policy, Save states how many devices it reaches, for example **Save · reaches 212 devices**.
 
-### Patch Management
+### Patches
 
 | Field | Description |
 |---|---|
-| **Schedule** | Frequency (daily/weekly/monthly) and time of day for patch runs |
-| **Reboot policy** | How to handle required reboots after patching |
+| **Approval Ring** | The [update ring](/features/update-rings/) that governs approvals. Without a ring, patches install only after manual approval |
+| **Patch Sources** | OS updates are always included. **Include third-party software updates** adds applications |
+| **Installation Schedule** | Frequency (daily/weekly/monthly) and time of day for patch runs, in the time zone of each device's site |
+| **Offline devices** | **Queue for offline devices** runs at the next check-in, before the next scheduled run; **Skip offline devices** records them as skipped |
+| **Reboot Policy** | **Never reboot**, **If required**, **Always reboot** or **During maintenance window** |
 | **Manage Windows Update exclusively through Breeze** | Windows-only. Off by default. When on, the agent suppresses the device's native Windows Update automatic-install channel (it sets the `NoAutoUpdate` registry value under `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`) so that device only receives updates through Breeze's schedule and approval rings — no surprise reboots or out-of-band patches. Turning it back off returns update control to native Windows Update. |
 
-There is no auto-approve setting on this tab. Patch approval — automatic approval, severities, deferral days and per-application rules — is configured only on the [update ring](/features/update-rings/) the policy links to.
+There is no auto-approve setting here. Patch approval — automatic approval, severities, deferral days and per-application rules — is configured only on the [update ring](/features/update-rings/) the policy links to.
 
-From v0.133.0 the patch settings can also suspend BitLocker on Windows devices before each restart Breeze sends (`rebootSuspendBitLocker`, off by default). It is the **Suspend BitLocker before restart** switch in the restart section of this tab. Turning it on, and assigning or activating a policy that has it on, or basing a new policy on one, needs `devices:execute` and MFA. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+From v0.133.0 the patch settings can also suspend BitLocker on Windows devices before each restart Breeze sends (`rebootSuspendBitLocker`, off by default). It is the **Suspend BitLocker before restart** switch under **Reboot Policy**. Turning it on, and assigning or activating a policy that has it on, or basing a new policy on one, needs `devices:execute` and MFA. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
 
-Patch Management is available on partner-wide (all organizations) policies — an [update ring](/features/update-rings/) can be linked directly, and the policy patches devices across every organization you manage. Behind the scenes, deployments are still tracked per organization: creating a deployment job from a partner-wide policy produces one job per organization with matching devices, so each customer's patch history and compliance reporting stay separate even though the schedule and approval rules are defined once.
+Patches can be set on partner-wide (all organizations) policies — an [update ring](/features/update-rings/) can be linked directly, and the policy patches devices across every organization you manage. Behind the scenes, deployments are still tracked per organization: creating a deployment job from a partner-wide policy produces one job per organization with matching devices, so each customer's patch history and compliance reporting stay separate even though the schedule and approval rules are defined once.
 
 ### Monitors
 
 Open **Monitors**, attach an existing definition or create one, then save the
 policy. Configure the condition, responses and Notify settings on that monitor.
 Use [Delivery](/features/notifications/) for shared notification routing.
-During conversion, review **Needs conversion** before confirming; resolve every
-blocked or unconvertible row deliberately.
+To convert rules from before monitors, open **Needs conversion** on **Alerts → Monitors**
+and resolve every blocked or unconvertible row before you confirm.
 
-### Maintenance Windows
-
-| Field | Description |
-|---|---|
-| **Recurrence** | Day of week or month when the window applies |
-| **Start time** | Local time the window begins |
-| **Duration** | Length of the window in **hours** |
-| **Suppress Alerts** | Silence alert notifications during the window |
-| **Suppress Patching** | Skip scheduled patch jobs during the window |
-| **Suppress Automations** | Skip automation triggers during the window |
-| **Suppress Scripts** | Skip scheduled script execution during the window |
-
-### Compliance Rules
+### Maintenance
 
 | Field | Description |
 |---|---|
-| **Name** | A label for this rule |
-| **Rule definition** | The desired-state condition to evaluate |
-| **Enforcement level** | `monitor`, `warn`, or `enforce` |
-| **Check interval** | How often to re-evaluate (minutes) |
-| **Remediation script** | Script to run when `enforce` mode detects non-compliance (see [when the script runs](#when-a-remediation-script-runs)). Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
+| **Recurrence** | **Once**, **Daily**, **Weekly** or **Monthly**, with the day of the week or month |
+| **Start Date/Time** or **Start time** | When the window opens, in the selected **Timezone** |
+| **Duration (hours)** | Length of the window |
+| **Suppress alerts** | No new alerts are created during the window |
+| **Suppress patching** | Installs scheduled during the window are skipped and run at the next scheduled occurrence |
+| **Suppress automations** | Automations do not run during the window |
+| **Suppress scripts** | Scripts do not run during the window |
+| **Reboot if a reboot is pending** | Reboots online Windows and Linux devices that have a pending reboot. macOS is not supported |
+
+### Compliance
+
+Click **Add Compliance Rule** to add a rule set.
+
+| Field | Description |
+|---|---|
+| **Rule Set Name** | A name that no other rule set of the policy has |
+| **Compliance Rules** | The desired-state conditions to evaluate: **Required Software**, **Prohibited Software**, **Disk Space Minimum**, **OS Version**, **Registry Check** or **Config File Check** |
+| **Enforcement Level** | **Monitor Only**, **Warn**, or **Enforce** |
+| **Check Interval (minutes)** | How often to re-evaluate |
+| **Remediation Action** | Script to run when **Enforce** detects non-compliance (see [when the script runs](#when-a-remediation-script-runs)). Choosing one needs the `scripts:execute` permission and access to that script (see [Automations](#security-and-automations)) |
 
 A rule's remediation is **None** (it only reports) or **Run Script**. Every new rule starts with **None**. With **Run Script**, the rules can be saved only once a script is chosen. A rule saved earlier with **Deploy Software** keeps that value until you change it, and the form shows it as *Not available yet, only reports*: nothing is installed. A script chosen for another rule of the same set can still run when the set fails. To install missing software, use a [software policy](/features/software-policies/).
 
@@ -259,11 +272,11 @@ A rule's remediation is **None** (it only reports) or **Run Script**. Every new 
 
 A compliance rule does not start its script by itself. It starts a job (**Automations → Jobs**) that already runs the script. All of this must be true:
 
-- The rule set is on `enforce`, and the rule that names the script failed on the device.
+- The rule set is on **Enforce**, and the rule that names the script failed on the device.
 - A job runs the same script, and that job is switched on.
 - The job belongs to the device's organization or to all organizations.
 
-The **whole job** then runs on the device, with every action it has, not only the script. [Flows](/features/flows/) and the **Automation** items of a configuration policy do not count. If no job fits, nothing runs and only the alert is raised.
+The **whole job** then runs on the device, with every action it has, not only the script. [Flows](/features/flows/) and the **Automations** of a configuration policy do not count. If no job fits, nothing runs and only the alert is raised.
 
 ### Backup
 
@@ -277,7 +290,7 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 |---|---|---|
 | **Backup Mode** | enum | What to back up: `file` (default), `hyperv`, `mssql`, or `system_image` |
 | **Schedule** | JSONB | Frequency (`daily`, `weekly`, `monthly`), time (`HH:MM`), timezone, day of week/month |
-| **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
+| **Retention** | JSONB | `retentionDays`, `maxVersions`, and for GFS retention `keepDaily`, `keepWeekly`, `keepMonthly`, `keepYearly` |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
 | **Method** (`targets.method`) | enum | Hyper-V only. `export` (default) or `checkpoint`. Preview, not available yet: with the rollout switch off a policy set to `checkpoint` runs the export method. See [Checkpoint method](/backup/hyperv/#checkpoint-method-preview). A backup profile's Hyper-V selection (`selections.hyperv.method`) carries the same field |
@@ -299,15 +312,15 @@ When a backup feature is linked to a configuration policy, the schedule, retenti
   Use the effective configuration endpoint to verify which backup schedule a specific device will receive: `GET /configuration-policies/effective/:deviceId`
 </Aside>
 
-### Security, Monitoring, Automation
+### Security and automations
 
-Configure security policy settings for **Security**; check intervals and targets for **Monitoring**; and event triggers, cron schedules, and action chains for **Automation**.
+**Security** holds the scheduled scans, exclusions, auto-quarantine and detection rule sets. **Automations** holds actions that a schedule or an event starts.
 
-An **Automation** item can have up to 5 triggers (up to 3 schedules and one event trigger per event type) and a quiet period: a device runs the item at most once per quiet period, whichever trigger started it. The period counts from the scheduled time or the event, so an hourly schedule with 60 minutes runs every hour, except on devices whose last run is still executing. New items start with 60 minutes. When a schedule runs more often than the quiet period allows, the form says so at the field and offers to set the period to 0; automations made before this release that had the default have 0, which means every trigger runs. An item with a quiet period starts at most 60 event-started device runs a minute in each organization; further events of that organization in that minute are dropped, and only a schedule on the same item covers those devices later. See [Several triggers, quiet period and event rate limit](/features/automations/#several-triggers-quiet-period-and-event-rate-limit).
+An automation can have up to 5 triggers (up to 3 schedules and one event trigger per event type) and a quiet period: a device runs the item at most once per quiet period, whichever trigger started it. The period counts from the scheduled time or the event, so an hourly schedule with 60 minutes runs every hour, except on devices whose last run is still executing. New items start with 60 minutes. When a schedule runs more often than the quiet period allows, the form says so at the field and offers to set the period to 0; automations made before this release that had the default have 0, which means every trigger runs. An item with a quiet period starts at most 60 event-started device runs a minute in each organization; further events of that organization in that minute are dropped, and only a schedule on the same item covers those devices later. See [Several triggers, quiet period and event rate limit](/features/automations/#several-triggers-quiet-period-and-event-rate-limit).
 
-Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Run as** other than **Script default** also needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
+Saving **Automations** that run a script or a command (a **Run Script** or **Execute Command** action), or **Compliance** rules that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Run as** other than **Script default** also needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). Adding or changing an automation that runs a script or a command or has a **Deploy Software** action, and switching one on, also needs the `devices:execute` permission and MFA. Renaming, switching off or removing one does not. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
 
-The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
+The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automations** or **Compliance** so the parent's apply (**Reset to parent**). When a policy's automations run a script, a command or a deployment, any change to a target's priority or filters needs `devices:execute` and MFA. Removing a target, deactivating, and anything on a policy that runs no script, command or deployment need nothing extra.
 
 A linked **Software Policy** that uninstalls or installs software by itself needs `devices:execute` and MFA when it is linked, when a policy that carries the link, its own or its parent's, is activated, gets a target, a higher priority, or a wider role or OS filter, and when such a policy is copied or gets a child policy. The same holds when you remove, narrow or deactivate a policy, or remove its link, and such a policy is the next one that applies to the devices. [Remediation Options](/features/software-policies/#remediation-options) says when a software policy does either by itself.
 
@@ -317,9 +330,9 @@ Saving **Security** settings with IOC auto-quarantine turned on needs `devices:e
 
 ### Vulnerability Scanning
 
-The **Vulnerability** feature is a single on/off toggle that controls whether the devices in the policy's scope are scanned for CVEs. It is configured **inline** (the on/off state lives in the policy) and is **off by default** -- a device with no vulnerability policy is never scanned, and its Vulnerabilities tab stays empty.
+The **Vulnerability Scanning** feature is a single on/off toggle that controls whether the devices in the policy's scope are scanned for CVEs. It is configured **inline** (the on/off state lives in the policy) and is **off by default** -- a device with no vulnerability policy is never scanned, and its Vulnerabilities tab stays empty.
 
-Open the policy's **Vulnerability** tab, switch **Enable vulnerability scanning** on, save, and assign the policy. Because resolution is closest-wins, a device- or group-level setting of *off* overrides an organization-wide *on*. Once a scope is enabled, Breeze correlates its software and OS inventory against the CVE feeds once a day. If a policy exists but no device resolves to *on*, the daily job is simply a no-op -- it never falls back to scanning everything. The findings themselves are reviewed and acted on in [Vulnerability Management](/features/vulnerability-management/), not on this tab.
+Open **Vulnerability Scanning** in the policy, switch **Enable vulnerability scanning** on, save, and assign the policy. Because resolution is closest-wins, a device- or group-level setting of *off* overrides an organization-wide *on*. Once a scope is enabled, Breeze correlates its software and OS inventory against the CVE feeds once a day. If a policy exists but no device resolves to *on*, the daily job is simply a no-op -- it never falls back to scanning everything. The findings themselves are reviewed and acted on in [Vulnerability Management](/features/vulnerability-management/), not on this tab.
 
 ### Security Agents
 
@@ -420,7 +433,7 @@ The badge column is a design mapping, not an observation on that build. Agent 0.
 
 ## Where a policy applies
 
-Every policy page shows an **Applies to** line above the feature tabs. It stays visible on every tab, so you always know where the settings you are editing will land:
+Every policy page shows an **Applies to** line above the features. It stays visible on every feature, so you always know where the settings you are editing will land:
 
 - **Targets:** the first few targets by name (for example **All organizations**, an organization, a site), each with its role or OS filter, then **+N** for the rest. Targets you are not allowed to see still count toward **+N**, so a policy you can only partly see never reads as unapplied.
 - **Not applied to any device:** an active policy with no targets shows a warning and an **Assign** button. An inactive policy with no targets reads **Not applied yet**; an archived one shows nothing.
@@ -542,17 +555,18 @@ GET /policies/compliance/device/:deviceId
 
 Every Breeze deployment ships with a built-in set of **Breeze Defaults** that sit at the bottom of the resolution hierarchy. These defaults are read-only — you cannot edit or delete them — but every policy you create at any level overrides them.
 
-To inspect the current defaults, navigate to **Fleet → Config Policies → Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every setting that Breeze ships with, shows its current value, and indicates whether it is **Active** (in effect for devices with no overriding policy), **Off by default** (a default that switches the feature off), or **Not enforced** (the feature is present in defaults but not turned on by default). Search finds a feature by name or description.
+To inspect the current defaults, navigate to **Fleet → Config Policies** and click **Breeze Defaults** (or go directly to **/configuration-policies/defaults**). The page lists every feature, shows its default values, and indicates whether it is **Active default** (in effect for devices with no overriding policy), **Off by default** (a default that switches the feature off), or **Not enforced** (the feature is present in defaults but not turned on by default). Search finds a feature by name or description.
 
 Examples of shipped defaults:
 
 | Setting | Default state |
 |---------|---------------|
-| Remote Access | Active (on) |
-| PAM / UAC capture | Off by default |
-| Vulnerability Scanning | Not enforced (off by default) |
+| Remote Access | Active default |
+| Hardware Monitoring | Active default |
+| Privileged Access | Off by default |
+| Vulnerability Scanning | Not enforced |
 
-Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.
+Each feature on the page has a **Create override policy** link that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.
 
 ### Defaults in the Applied policies tab
 
@@ -566,9 +580,9 @@ To see the merged settings a specific device will receive:
 2. Open the **Applied policies** tab.
 3. The page shows the resolved settings for each feature type. Each card reads **From &lt;policy&gt; · via &lt;level&gt;**: the policy that won the feature and the level it arrived through (Device, Device group, Site, Organization or All organizations). Behind the level, the organization, site or device group is named, with a link to it: an organization and a site open their own page, a device group opens the **Devices** list with its devices. A feature that uses an item from elsewhere (an update ring, a software policy, a backup profile) names it. The policy name links to its page when you can open it; a technician in one organization sees an MSP-managed policy by name, marked **Managed by your MSP**, without a link. Features no assigned policy covers come from **Breeze Defaults**. When the assigned policy has no link for a feature and the value came from its [parent policy](#parent-policies) instead, the card also shows **"Based on &lt;parent name&gt;"**, and the name opens the parent when you can open it. Two kinds of inheritance can stack: precedence (which *policy* is assigned and wins) and the parent relationship (which *policy's own settings* apply).
 4. The **Precedence** table lists every assigned policy, led by the rule: *Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.* A feature a policy links but lost is struck through, and the row says in plain text which policy replaced it and why:
-   - **set at a more specific level**: the winner is assigned closer to the device;
-   - **lower priority number**: same level, and the winner's priority number is lower;
-   - **assigned earlier**: same level and priority, and the winner's assignment is older.
+   - **it is set at a more specific level**: the winner is assigned closer to the device;
+   - **same level, lower priority number**: same level, and the winner's priority number is lower;
+   - **same level and priority, assigned earlier**: same level and priority, and the winner's assignment is older.
 
 ```
 GET /configuration-policies/effective/:deviceId
@@ -587,7 +601,7 @@ The response returns both `current` and `proposed` effective configurations for 
 
 ## Patch jobs
 
-Policies with a Patch Management feature can trigger deployment jobs:
+Policies with the **Patches** feature can trigger deployment jobs. This needs the `devices:execute` permission and MFA:
 
 ```
 POST /configuration-policies/:id/patch-job
@@ -640,6 +654,8 @@ All paths are relative to `/api/v1`.
 | POST | `/configuration-policies/effective/:deviceId/diff` | Preview change diff |
 | GET | `/configuration-policies/assignments/target` | List assignments for a target |
 | POST | `/configuration-policies/:id/patch-job` | Create patch deployment job |
+| GET | `/configuration-policies/baseline` | The Breeze Defaults |
+| GET | `/configuration-policies/:id/automation-runs` | Run history of the policy's automations |
 | GET | `/configuration-policies/:id/patch-settings` | Get patch settings for a policy |
 | GET | `/configuration-policies/:id/resolve-patch-config/:deviceId` | Resolve patch config for a specific device |
 
@@ -647,13 +663,13 @@ When creating a policy, set `ownerScope` to `organization` (the default) or `par
 
 To create a policy that inherits from a baseline, pass `parentPolicyId` in the create request body — see [Parent policies](#parent-policies) above for which parents a given ownership scope may reference. An invalid, cross-tenant, or already-nested parent is rejected with `400 { "error": "INVALID_PARENT_POLICY" }` — a single error for every rejection reason, so the response can't be used to probe which policy IDs exist.
 
-When calling the features endpoints, the `featureType` value must be one of: `patch`, `backup`, `security`, `maintenance`, `compliance`, `automation`, `event_log`, `software_policy`, `sensitive_data`, `peripheral_control`, `warranty`, `helper`, `remote_access`, `pam`, `onedrive_helper`, `vulnerability`, `device_lifecycle`, `monitors`, `hardware_monitoring`, `security_agents`. `monitors` is the authoring/deployment feature. The retired values `alert_rule` and `monitoring` are rejected with `410 Gone`.
+When calling the features endpoints, the `featureType` value must be one of: `patch`, `backup`, `security`, `maintenance`, `compliance`, `automation`, `event_log`, `software_policy`, `sensitive_data`, `peripheral_control`, `warranty`, `helper`, `remote_access`, `pam`, `onedrive_helper`, `vulnerability`, `device_lifecycle`, `monitors`, `hardware_monitoring`, `time_sync`, `workload_inventory`, `system_protection`, `security_agents`, `containment`, `oem_updates`, `wake_on_lan`. `monitors` is the authoring/deployment feature. The retired values `alert_rule` and `monitoring` are rejected with `410 Gone`.
 
 ## Troubleshooting
 
 **Policy not applying to a device**
 
-Check that the policy is assigned at some level in the hierarchy. Open the device's Applied policies tab — if the policy is not listed in the inheritance chain, it has not been assigned to any scope the device belongs to.
+Check that the policy is assigned at some level in the hierarchy. Open the device's Applied policies tab — if the policy is not listed in the **Precedence** table, it has not been assigned to any scope the device belongs to.
 
 **Compliance check not running**
 
@@ -661,11 +677,11 @@ Ensure the policy status is **Active** and `checkIntervalMinutes` is set. The ev
 
 **Patch job skipping devices**
 
-Check all three skipped lists in the response: `missingDeviceIds`, `inaccessibleDeviceIds`, and `maintenanceSuppressedDeviceIds`. A device in an active maintenance window with **Suppress Patching** enabled will be skipped automatically.
+Check all three skipped lists in the response: `missingDeviceIds`, `inaccessibleDeviceIds`, and `maintenanceSuppressedDeviceIds`. A device in an active maintenance window with **Suppress patching** enabled will be skipped automatically.
 
 **Enforcement not remediating**
 
-The rule set must be on `enforce`, the failed rule must name a remediation script, and a job that is switched on must run that script. See [When a remediation script runs](#when-a-remediation-script-runs). Otherwise `enforce` falls back to `warn` behaviour.
+The rule set must be on **Enforce**, the failed rule must name a remediation script, and a job that is switched on must run that script. See [When a remediation script runs](#when-a-remediation-script-runs). Otherwise `enforce` falls back to `warn` behaviour.
 
 **Feature type conflict between policies at the same level**
 

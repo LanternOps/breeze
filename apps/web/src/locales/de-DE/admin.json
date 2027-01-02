@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Entsperren",
-        "blockOrgWide": "Organisationsweit sperren"
+        "blockOrgWide": "Organisationsweit sperren",
+        "unblockApp": "Entsperren: {{name}}",
+        "blockAppOrgWide": "Organisationsweit sperren: {{name}}"
       },
       "blockDialog": {
         "title": "{{name}} sperren?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Gerät konnte nicht genehmigt werden",
-        "deny": "Gerät konnte nicht abgelehnt werden"
+        "deny": "Gerät konnte nicht abgelehnt werden",
+        "noLongerQuarantined": "Dieses Gerät ist nicht mehr in Quarantäne, es wurde nichts geändert. Möglicherweise wurde bereits darüber entschieden."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS-Zertifikat abgelaufen"
       },
       "empty": {
         "title": "Keine Geräte in Quarantäne",
@@ -315,6 +321,7 @@
       "unknownDevice": "Unbekanntes Gerät",
       "thisUser": "Dieser Benutzer",
       "blockThisDevice": "Dieses Gerät sperren",
+      "blockNamedDevice": "Dieses Gerät sperren: {{name}}",
       "empty": "Dieser Benutzer hat keine gekoppelten Geräte.",
       "auditLink": "Auditereignisse dieser Person anzeigen",
       "auditSuffix": "für die in der Kopfzeile ausgewählten Organisationen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",
@@ -1058,6 +1065,26 @@
       }
     },
     "secondFactorNeeded": "Dafür ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+    "signInAgain": "Erneut anmelden",
+    "trustAct": {
+      "loading": "Vertrauensaktion wird geladen…",
+      "loadFailed": "Diese Vertrauensaktion konnte nicht geladen werden",
+      "description": "Prüfen Sie die Nachweise zum Partner, bevor Sie diese Aktion bestätigen.",
+      "summary": "Partnerübersicht",
+      "identity": "Identität und Abrechnung",
+      "asn": "ASN der Registrierung",
+      "ipSource": "Registrierungs-IP eingestuft durch",
+      "code": "Sechsstelliger Code aus Ihrer Authenticator-App",
+      "openQueue": "Warteschlange für Partnervertrauen öffnen",
+      "refused": "Nicht akzeptiert. Der Code ist möglicherweise falsch oder wurde bereits verwendet, es gab zu viele Versuche, oder dieser Link ist nicht mehr gültig. Warten Sie einige Minuten, bevor Sie einen neuen Code eingeben, oder entscheiden Sie in der Warteschlange für Partnervertrauen.",
+      "unclear": "Es kam keine eindeutige Antwort, die Aktion wurde also möglicherweise trotzdem ausgeführt. Sehen Sie in der Warteschlange für Partnervertrauen nach, bevor Sie es erneut versuchen.",
+      "invalid": {
+        "expired": "Dieser Link ist abgelaufen",
+        "used": "Dieser Link wurde bereits verwendet",
+        "operator_mismatch": "Dieser Link wurde für einen anderen Administrator ausgestellt",
+        "bad_signature": "Dieser Link ist ungültig"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Versanddomains der Partner",
       "object": "Versanddomains",
@@ -1106,7 +1133,9 @@
       "errors": {
         "suspend": "{{domain}} konnte nicht gesperrt werden",
         "unsuspend": "Die Sperre von {{domain}} konnte nicht aufgehoben werden",
-        "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden"
+        "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden",
+        "notFound": "Diese Domain ist nicht mehr vorhanden. Möglicherweise wurde sie bereits freigegeben.",
+        "unclear": "Es kam keine eindeutige Antwort, die Aktion wurde also möglicherweise trotzdem ausgeführt. Prüfen Sie den Status von {{domain}} in der Liste, bevor Sie es erneut versuchen."
       },
       "suspendConfirm": {
         "title": "{{domain}} sperren?",
@@ -1630,6 +1659,7 @@
       "searchUsers": "Benutzer suchen",
       "loadingUsers": "Benutzer werden geladen...",
       "noUsersFound": "Keine Benutzer gefunden",
+      "keepText": "Text „{{text}}“ beibehalten",
       "allUsers": "Alle Benutzer",
       "usersFailed": "Die Benutzer konnten nicht geladen werden.",
       "usersDenied": "Sie haben keinen Zugriff auf die Liste der Benutzer.",

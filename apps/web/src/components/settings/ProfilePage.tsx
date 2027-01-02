@@ -2244,7 +2244,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
           onClick={() => {
             try {
               localStorage.removeItem('breeze-onboarding-complete');
-              setTourResetMsg('Tour reset. It will appear on your next page load.');
+              setTourResetMsg(t('profilePage.tourReset'));
               setTimeout(() => setTourResetMsg(undefined), 4000);
             } catch { /* ignore */ }
           }}

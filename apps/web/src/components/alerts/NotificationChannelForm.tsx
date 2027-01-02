@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode, useId } from 'react';
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '../../lib/i18n';
@@ -187,8 +187,21 @@ const channelTypeOptions: { value: NotificationChannelType; icon: typeof Mail }[
 
 type Fault = { message?: string } | undefined;
 const invalid = (id: string, error: Fault) => (error ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {});
+/** The region is there before its message, so the message is read out; empty, it takes back the gap its parent gives it. */
 function FieldFault({ id, error }: { id: string; error: Fault }) {
-  return error?.message ? <p id={`${id}-error`} className="text-sm text-destructive">{error.message}</p> : null;
+  return (
+    <div role="alert" className="empty:-mt-2">
+      {error?.message && <p id={`${id}-error`} className="text-sm text-destructive">{error.message}</p>}
+    </div>
+  );
+}
+
+/** The rows that an error of the whole list is about: every wrong one, or the first when all are empty. */
+function wrongRows(values: string[], error: Fault, valid: (value: string) => boolean): boolean[] {
+  const filled = values.map((value) => value.trim());
+  if (!error?.message) return filled.map(() => false);
+  if (filled.every((value) => value === '')) return filled.map((_, index) => index === 0);
+  return filled.map((value) => value !== '' && !valid(value));
 }
 
 export default function NotificationChannelForm({
@@ -201,7 +214,6 @@ export default function NotificationChannelForm({
   lead,
   onDirtyChange
 }: NotificationChannelFormProps) {
-  const fieldId = useId();
   const { t } = useTranslation('alerts');
   const notificationChannelSchema = useMemo(() => createNotificationChannelSchema(t), [t]);
   const {
@@ -209,9 +221,12 @@ export default function NotificationChannelForm({
     handleSubmit,
     control,
     watch,
-    formState: { errors, isSubmitting, isDirty }
+    clearErrors,
+    formState: { errors, isSubmitting, isDirty, submitCount }
   } = useForm<NotificationChannelFormValues>({
     resolver: zodResolver(notificationChannelSchema),
+    // It knows no field for an error of a whole list; the effect below does.
+    shouldFocusError: false,
     defaultValues: {
       name: '',
       type: 'email',
@@ -278,11 +293,55 @@ export default function NotificationChannelForm({
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
 
+  // Once the errors are drawn, the focus goes to the first wrong field.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (submitCount > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [submitCount]);
+  // A ref: the second of two quick presses runs before a render.
+  const sending = useRef(false);
+
+  const emails = (watch('emailRecipients') ?? []).map((entry) => entry.value);
+  const phones = (watch('smsPhoneNumbers') ?? []).map((entry) => entry.value);
+  const headerKeys = (watch('webhookHeaders') ?? []).map((entry) => entry.key);
+  // react-hook-form files an error on the array itself under `.root`, not `.message`.
+  const emailFault = errors.emailRecipients?.root;
+  const phoneFault = errors.smsPhoneNumbers?.root;
+  const wrongEmails = wrongRows(emails, emailFault, isValidEmail);
+  const wrongPhones = wrongRows(phones, phoneFault, (value) => E164_PHONE_REGEX.test(value));
+  // It would keep that error until the next Save, also once every row is right.
+  const emailsRight = emailFault !== undefined && !wrongEmails.includes(true);
+  const phonesRight = phoneFault !== undefined && !wrongPhones.includes(true);
+  useEffect(() => {
+    if (emailsRight) clearErrors('emailRecipients');
+    if (phonesRight) clearErrors('smsPhoneNumbers');
+  }, [emailsRight, phonesRight, clearErrors]);
+
+  // Only the rows of one type are drawn at a time.
+  const addRowRef = useRef<HTMLButtonElement>(null);
+  /**
+   * Removes a row after the focus went to the row that takes its place, or to the one before.
+   * After a press by mouse or touch it goes to the Add button: a field would open the on-screen keyboard.
+   */
+  const removeRow = (event: MouseEvent<HTMLButtonElement>, remove: () => void) => {
+    const pressed = event.detail > 0;
+    const row = event.currentTarget.parentElement;
+    const field = pressed ? null : (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector('input');
+    (field ?? addRowRef.current)?.focus({ preventScroll: pressed });
+    remove();
+  };
+
   return (
     <form
-      onSubmit={handleSubmit(async values => {
-        await onSubmit?.(values);
-      })}
+      ref={formRef}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (loading || sending.current) return;
+        sending.current = true;
+        void handleSubmit(async values => {
+          await onSubmit?.(values);
+        })(event).finally(() => { sending.current = false; });
+      }}
       className="flex min-h-0 flex-1 flex-col"
     >
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
@@ -298,8 +357,9 @@ export default function NotificationChannelForm({
             placeholder={t('notificationChannelForm.productionAlerts')}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('name')}
+            {...invalid('channel-name', errors.name)}
           />
-          {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
+          <FieldFault id="channel-name" error={errors.name} />
         </div>
 
         <div className="space-y-2">
@@ -374,6 +434,7 @@ export default function NotificationChannelForm({
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold">{t('notificationChannelForm.emailConfiguration')}</h3>
             <button
+              ref={addRowRef}
               type="button"
               onClick={() => appendEmail({ value: '' })}
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -386,28 +447,26 @@ export default function NotificationChannelForm({
             {emailFields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
-                  aria-label={t('notificationChannelForm.recipientNumber', { number: index + 1 })}
                   placeholder={t('notificationChannelForm.emailExampleCom')}
                   className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  aria-label={t('notificationChannelForm.recipientNumber', { number: index + 1 })}
                   {...register(`emailRecipients.${index}.value`)}
+                  {...(wrongEmails[index] ? invalid('email-recipients', emailFault) : {})}
                 />
                 {emailFields.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.recipientNumber', { number: index + 1 })}`}
-                    onClick={() => removeEmail(index)}
+                    onClick={(event) => removeRow(event, () => removeEmail(index))}
+                    aria-label={t('notificationChannelForm.removeNamed', { name: emails[index]?.trim() || t('notificationChannelForm.recipientNumber', { number: index + 1 }) })}
                     className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
             ))}
           </div>
-          {/* react-hook-form files an error on the array itself under `.root`, not `.message` */}
-          {errors.emailRecipients?.root?.message && (
-            <p className="mt-2 text-sm text-destructive">{errors.emailRecipients.root.message}</p>
-          )}
+          <div className="mt-2"><FieldFault id="email-recipients" error={emailFault} /></div>
         </div>
       )}
 
@@ -531,10 +590,10 @@ export default function NotificationChannelForm({
                   maxLength={30}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register('pushoverToken')}
+                  {...invalid('pushover-token', errors.pushoverToken)}
                 />
-                {errors.pushoverToken?.message ? (
-                  <p className="text-xs text-destructive">{errors.pushoverToken.message}</p>
-                ) : (
+                <FieldFault id="pushover-token" error={errors.pushoverToken} />
+                {!errors.pushoverToken && (
                   <p className="text-xs text-muted-foreground">
                     {t('notificationChannelForm.value30CharAppKeyFromYourPushover')}
                   </p>
@@ -551,10 +610,10 @@ export default function NotificationChannelForm({
                   maxLength={30}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register('pushoverUser')}
+                  {...invalid('pushover-user', errors.pushoverUser)}
                 />
-                {errors.pushoverUser?.message ? (
-                  <p className="text-xs text-destructive">{errors.pushoverUser.message}</p>
-                ) : (
+                <FieldFault id="pushover-user" error={errors.pushoverUser} />
+                {!errors.pushoverUser && (
                   <p className="text-xs text-muted-foreground">
                     {t('notificationChannelForm.value30CharUserGroupKeyBlankUses')}
                   </p>
@@ -573,10 +632,9 @@ export default function NotificationChannelForm({
                   maxLength={25}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register('pushoverDevice')}
+                  {...invalid('pushover-device', errors.pushoverDevice)}
                 />
-                {errors.pushoverDevice?.message && (
-                  <p className="text-xs text-destructive">{errors.pushoverDevice.message}</p>
-                )}
+                <FieldFault id="pushover-device" error={errors.pushoverDevice} />
               </div>
               <div className="space-y-2">
                 <label htmlFor="pushover-priority" className="text-sm font-medium">
@@ -657,6 +715,7 @@ export default function NotificationChannelForm({
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium">{t('notificationChannelForm.headers')}</label>
                 <button
+                  ref={addRowRef}
                   type="button"
                   onClick={() => appendHeader({ key: '', value: '' })}
                   className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
@@ -670,24 +729,24 @@ export default function NotificationChannelForm({
                   {headerFields.map((field, index) => (
                     <div key={field.id} className="flex items-center gap-2">
                       <input
-                        aria-label={`${t('notificationChannelForm.headerKey')} ${index + 1}`}
                         placeholder={t('notificationChannelForm.headerKey')}
                         className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                        aria-label={t('notificationChannelForm.headerKeyNumber', { number: index + 1 })}
                         {...register(`webhookHeaders.${index}.key`)}
                       />
                       <input
-                        aria-label={`${t('notificationChannelForm.headerValue')} ${index + 1}`}
                         placeholder={t('notificationChannelForm.headerValue')}
                         className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                        aria-label={t('notificationChannelForm.headerValueNumber', { number: index + 1 })}
                         {...register(`webhookHeaders.${index}.value`)}
                       />
                       <button
                         type="button"
-                        aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.headerKey')} ${index + 1}`}
-                        onClick={() => removeHeader(index)}
+                        onClick={(event) => removeRow(event, () => removeHeader(index))}
+                        aria-label={t('notificationChannelForm.removeNamed', { name: headerKeys[index]?.trim() || t('notificationChannelForm.headerNumber', { number: index + 1 }) })}
                         className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -699,9 +758,9 @@ export default function NotificationChannelForm({
 
             {/* Authentication */}
             <div className="space-y-2">
-              <label htmlFor={`${fieldId}-authentication`} className="text-sm font-medium">{t('notificationChannelForm.authentication')}</label>
+              <label htmlFor="webhook-auth-type" className="text-sm font-medium">{t('notificationChannelForm.authentication')}</label>
               <select
-                id={`${fieldId}-authentication`}
+                id="webhook-auth-type"
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('webhookAuthType')}
               >
@@ -768,6 +827,7 @@ export default function NotificationChannelForm({
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold">{t('notificationChannelForm.smsConfiguration')}</h3>
             <button
+              ref={addRowRef}
               type="button"
               onClick={() => appendSms({ value: '' })}
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -780,19 +840,20 @@ export default function NotificationChannelForm({
             {smsFields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
-                  aria-label={t('notificationChannelForm.phoneNumber', { number: index + 1 })}
                   placeholder="+1234567890"
                   className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  aria-label={t('notificationChannelForm.phoneNumber', { number: index + 1 })}
                   {...register(`smsPhoneNumbers.${index}.value`)}
+                  {...(wrongPhones[index] ? invalid('sms-phone-numbers', phoneFault) : {})}
                 />
                 {smsFields.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`${t('common:actions.remove')}: ${t('notificationChannelForm.phoneNumber', { number: index + 1 })}`}
-                    onClick={() => removeSms(index)}
+                    onClick={(event) => removeRow(event, () => removeSms(index))}
+                    aria-label={t('notificationChannelForm.removeNamed', { name: phones[index]?.trim() || t('notificationChannelForm.phoneNumber', { number: index + 1 }) })}
                     className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-muted text-destructive"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -811,11 +872,12 @@ export default function NotificationChannelForm({
                 placeholder="+1234567890"
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('smsFrom')}
+                {...invalid('sms-from', errors.smsFrom)}
               />
               <p className="text-xs text-muted-foreground">
                 {t('notificationChannelForm.optionalOverrideForSenderNumberWhenNot')}
               </p>
-              {errors.smsFrom && <p className="text-sm text-destructive">{errors.smsFrom.message}</p>}
+              <FieldFault id="sms-from" error={errors.smsFrom} />
             </div>
             <div className="space-y-2">
               <label htmlFor="sms-messaging-service" className="text-sm font-medium">
@@ -832,9 +894,7 @@ export default function NotificationChannelForm({
               </p>
             </div>
           </div>
-          {errors.smsPhoneNumbers?.root?.message && (
-            <p className="mt-2 text-sm text-destructive">{errors.smsPhoneNumbers.root.message}</p>
-          )}
+          <div className="mt-2"><FieldFault id="sms-phone-numbers" error={phoneFault} /></div>
         </div>
       )}
 
@@ -885,8 +945,9 @@ export default function NotificationChannelForm({
         </button>
         <button
           type="submit"
-          disabled={isLoading}
-          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+          // Not `disabled`, which would drop the focus; the handler takes no second press.
+          aria-disabled={isLoading || undefined}
+          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {isLoading ? t('common:states.saving') : (submitLabel ?? t('notificationChannelForm.saveChannel'))}
         </button>

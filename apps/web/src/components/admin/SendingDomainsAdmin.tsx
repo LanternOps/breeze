@@ -5,7 +5,7 @@ import { MailWarning } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchWithAuth } from '../../stores/auth';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
@@ -13,7 +13,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { EmptyState, loadErrorFromStatus, readBody } from '../shared/states';
 import { readOffsetPage } from './offsetPage';
-import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
+import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText, signInAgain } from './secondFactorNeeded';
 import { domainStateLabel } from './serverCodeLabels';
 import { DialogError } from './useDialogAction';
 // Initializes the shared i18next singleton before the island renders translated text.
@@ -196,13 +196,13 @@ export default function SendingDomainsAdmin() {
   /** The action that waits for its confirmation; Unsuspend asks nothing. */
   const [confirming, setConfirming] = useState<{ row: AdminSendingDomain; action: 'suspend' | 'force-release' } | null>(null);
 
-  /** What the action of the open dialog still needs. Only while it stands on the page; else a toast says it. */
-  const [refusal, setRefusal] = useState<string | null>(null);
+  /** Why the action of the open dialog was refused. Only while it stands on the page; else a toast says it. */
+  const [refusal, setRefusal] = useState<{ message: string; code?: string } | null>(null);
   const dialogStands = useRef(false);
   const refusalStands = useRef<string | null>(null);
   useEffect(() => {
     dialogStands.current = confirming !== null && !unauthorized;
-    refusalStands.current = dialogStands.current ? refusal : null;
+    refusalStands.current = dialogStands.current ? refusal?.message ?? null : null;
     return () => { dialogStands.current = false; };
   }, [confirming, unauthorized, refusal]);
   const endPage = useCallback(() => {
@@ -256,7 +256,10 @@ export default function SendingDomainsAdmin() {
     }[action];
     const errorFallback = errorTextOf(t, action, row.domain);
 
-    const inDialog = (status: number, code: unknown) => action !== 'unsuspend' && dialogStands.current && needsSecondFactor(status, code);
+    /** The dialog stays, with the reason, so that the action can be sent again from it. */
+    const inDialog = (status: number, code: unknown) => action !== 'unsuspend' && dialogStands.current && !endsAdminPage(status, code);
+    /** Unsuspend has no dialog: its toast gets the button to sign in again. */
+    const inOwnToast = (status: number, code: unknown) => action === 'unsuspend' && root.current !== null && needsSecondFactor(status, code);
     let asksOn = false;
     if (action !== 'unsuspend') setRefusal(null);
     setActingOn((ids) => new Set(ids).add(row.id));
@@ -268,8 +271,8 @@ export default function SendingDomainsAdmin() {
         }),
         errorFallback,
         successMessage,
-        friendly: (code) => secondFactorText(t, code),
-        suppressErrorToast: inDialog,
+        friendly: (code) => (code === 'not_found' ? t('admin.sendingDomainsAdmin.errors.notFound') : secondFactorText(t, code)),
+        suppressErrorToast: (status, code) => inDialog(status, code) || inOwnToast(status, code),
       });
 
       // Not Unsuspend, which asks nothing: one more Enter would lift the suspension.
@@ -283,15 +286,20 @@ export default function SendingDomainsAdmin() {
       // Until this answers the row shows what the action did. Its place in the order, and who is on this page, are the server's to say.
       setRefreshToken((n) => n + 1);
     } catch (error) {
-      if (error instanceof ActionError && inDialog(error.status, error.code)) {
-        asksOn = true;
-        setRefusal(error.message);
-      } else if (error instanceof ActionError && endsAdminPage(error.status, error.code)) {
-        endPage();
-      } else {
-        handleActionError(error, errorFallback);
-        // Refused or without an answer: the row may not be as it is shown.
-        setRefreshToken((n) => n + 1);
+      const { status, code, message } = error instanceof ActionError ? error : { status: 0, code: undefined, message: errorFallback };
+      if (endsAdminPage(status, code)) endPage();
+      else {
+        if (inDialog(status, code)) {
+          asksOn = true;
+          // The server may have done it before it broke off, or before its answer was lost.
+          setRefusal({ message: mayHaveHappened(error) ? t('admin.sendingDomainsAdmin.errors.unclear', { domain: row.domain }) : message, code });
+        } else if (inOwnToast(status, code)) {
+          // A warning, on which the button can be read. An error toast is red, as is the text of its button on it.
+          const go = signInAgain();
+          showToast(go ? { type: 'warning', message, duration: 10_000, action: { label: t('admin.signInAgain'), onClick: go } } : { type: 'error', message });
+        } else handleActionError(error, errorFallback);
+        // Refused or without an answer: the row may not be as it is shown. A missing factor says nothing about it.
+        if (!needsSecondFactor(status, code)) setRefreshToken((n) => n + 1);
       }
     } finally {
       setActingOn((ids) => new Set([...ids].filter((id) => id !== row.id)));
@@ -396,7 +404,7 @@ export default function SendingDomainsAdmin() {
           scrollBody
           startOnCancel
         >
-          {refusal && <DialogError message={refusal} />}
+          {refusal && <DialogError message={refusal.message} code={refusal.code} />}
         </ConfirmDialog>
       )}
     </div>

@@ -265,7 +265,8 @@ export async function emitUserRiskFeedback(options: {
   await emitMlFeedbackEvent({
     orgId: options.orgId,
     sourceType: 'user_risk',
-    sourceId: options.userId,
+    // Text in this table: one spelling for one person, however the address had it.
+    sourceId: options.userId.toLowerCase(),
     eventType: options.eventType,
     dedupeKey: options.dedupeKey ?? undefined,
     outcome: options.outcome,

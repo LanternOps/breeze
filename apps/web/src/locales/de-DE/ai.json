@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Ältere laden"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hypothese: {{text}}",
+    "missingData": "Fehlende Daten: {{text}}",
+    "suggestedCheck": "Vorgeschlagene Prüfung ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Verlauf",
     "title": "Breeze AI",
+    "backToConversation": "Zurück zur Unterhaltung",
     "conversationHistory": "Unterhaltungsverlauf",
     "newConversation": "Neue Unterhaltung",
     "unflagConversation": "Markierung der Unterhaltung aufheben",
@@ -564,6 +570,7 @@
       "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen.",
       "rename": "Der Chat konnte nicht umbenannt werden.",
       "start": "Die Unterhaltung konnte nicht gestartet werden.",
+      "sessionLoad": "Die Unterhaltung konnte nicht geladen werden",
       "send": "Die Nachricht konnte nicht gesendet werden.",
       "abortPlan": "Der Plan konnte nicht abgebrochen werden.",
       "pause": "Die KI konnte nicht angehalten werden.",
@@ -710,6 +717,7 @@
     "files": "Dateien:"
   },
   "aiModelPicker": {
+    "modelInUse": "Modell: {{model}}",
     "chooseModel": "Modell auswählen",
     "default": "(Standard)",
     "suggested": "Empfohlen",
@@ -798,7 +806,9 @@
       "actingExplain": "Damit darf Wisp einen angehaltenen Dienst ohne Rückfrage neu starten, aber nur dort, wo Ihre KI-Agent-Richtlinie es erlaubt und zwei Personen diese Art von Neustart freigegeben haben. Sie können dies jederzeit herabsetzen.",
       "actingNeedsFactor": "Zum Aktivieren benötigen Sie einen Passkey oder eine Authenticator-App. Richten Sie zuerst einen in Ihrem Profil ein.",
       "levelNotAvailable": "Das Handeln im Rahmen der Richtlinie ist für diese Organisation nicht aktiviert.",
-      "grantChanged": "Diese Wisp-Berechtigung hat sich während der Bestätigung geändert. Schließen Sie dies und versuchen Sie es erneut."
+      "grantChanged": "Diese Wisp-Berechtigung hat sich während der Bestätigung geändert. Schließen Sie dies und versuchen Sie es erneut.",
+      "prepareError": "Die Wisp-Berechtigung konnte nicht vorbereitet werden.",
+      "threadOpenError": "Der Wisp-Verlauf konnte nicht geöffnet werden."
     },
     "header": {
       "scopeAll": "Alle Organisationen",

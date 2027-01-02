@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { useAuthStore } from '@/stores/auth';
-import BackupDestinationSection, { destinationPrefixError, emptyConfigForm } from './BackupDestinationSection';
+import BackupDestinationSection, { destinationPrefixError, emptyConfigForm, providerLabel } from './BackupDestinationSection';
 import { FeatureReadOnlyContext } from './featureEditing';
 
 // DBT-5: Chrome ignores `autoComplete="off"` on password-type inputs and
@@ -230,5 +230,18 @@ describe('BackupDestinationSection for a read-only viewer (#12469)', () => {
     expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Test/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New destination/ })).toBeInTheDocument();
+  });
+});
+
+describe('the kind of a backup destination in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('names the local disk in that language and keeps a product name', () => {
+    expect(providerLabel('local')).toBe('Lokaler Datenträger');
+    expect(providerLabel('s3')).toBe('Amazon S3');
   });
 });

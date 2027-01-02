@@ -1,6 +1,6 @@
 /** Whose a row is, with several organizations in view and with one. */
 import '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,4 +77,32 @@ it('a rule for all organizations says so', async () => {
   render(<PamRulesTab />);
   expect(within(await screen.findByTestId('pam-rule-row-all')).getByText('All organizations')).toBeInTheDocument();
   expect(within(screen.getByTestId('pam-rule-row-a')).queryByText('All organizations')).toBeNull();
+});
+
+it.each([
+  ['several organizations', { currentOrgId: null, allOrgs: true }],
+  ['one organization', { currentOrgId: 'org-b', allOrgs: false }],
+])('the exported audit names the organization of each entry, with %s in view', async (_what, view) => {
+  useOrgStore.setState(view as never);
+  const made: Blob[] = [];
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  URL.createObjectURL = (blob) => { made.push(blob as Blob); return 'blob:x'; };
+  URL.revokeObjectURL = () => {};
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    render(<PamAuditTab liveTick={0} />);
+    await screen.findByTestId('pam-audit-row-b');
+    fireEvent.click(screen.getByTestId('pam-audit-export-btn'));
+    await waitFor(() => expect(made).toHaveLength(1));
+    const csv = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(made[0]!);
+    });
+    expect(csv.split('\n').map((line) => line.split(',').at(-1))).toEqual(['"Organization"', '"Acme"', '"Globex"']);
+  } finally {
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+    click.mockRestore();
+  }
 });

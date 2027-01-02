@@ -296,6 +296,7 @@ export default function ConnectedAppsList() {
   const actions: ObjectAction<ConnectedApp, never>[] = !canRevoke ? [] : [{
     id: 'revoke',
     label: t('connectedAppsList.revoke'),
+    accessibleName: (app) => `${t('connectedAppsList.revoke')}: ${app.client_name}`,
     surfaces: ['row'],
     primary: true,
     confirm: 'destructive',

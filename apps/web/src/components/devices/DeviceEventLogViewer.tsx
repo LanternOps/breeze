@@ -1,7 +1,8 @@
 import { LoadErrorState } from "../shared/states/LoadErrorState";
-import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
-import { readBody } from "../shared/states/useRead";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadingState } from "../shared/states/LoadingState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { readBody, useRead } from "../shared/states/useRead";
+import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -63,6 +64,44 @@ type ActivityEntry = AuditCorrectionFields & {
   errorMessage: string | null;
   ipAddress: string | null;
 };
+
+type ActivityPage = {
+  activities: ActivityEntry[];
+  pagination: {
+    limit: number;
+    total: number;
+    // Stop-gap for #4834: past FEED_TOTAL_CAP (10,000) matching rows the API
+    // stops counting and reports a lower bound instead of an exact total.
+    // This view always sends withTotal=true, so the field is always present
+    // on a real response.
+    totalIsLowerBound: boolean;
+  };
+  /** The time zone of the device's site. */
+  timezone: string | undefined;
+};
+
+const NOTHING_READ: ActivityPage = {
+  activities: [],
+  pagination: { limit: 50, total: 0, totalIsLowerBound: false },
+  timezone: undefined,
+};
+
+/** `fetchWithAuth` has a limit of its own only for a caller without a signal. */
+const READ_LIMIT_MS = 30_000;
+
+async function readActivities(url: string, signal: AbortSignal): Promise<ActivityPage> {
+  const json = await readBody<{
+    data?: ActivityEntry[];
+    pagination?: ActivityPage["pagination"];
+    timezone?: string;
+    siteTimezone?: string;
+  } | null>(await fetchWithAuth(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }));
+  return {
+    activities: json?.data ?? [],
+    pagination: json?.pagination ?? NOTHING_READ.pagination,
+    timezone: json?.timezone ?? json?.siteTimezone,
+  };
+}
 
 type DeviceEventLogViewerProps = {
   deviceId: string;
@@ -251,12 +290,6 @@ export default function DeviceEventLogViewer({
   const { t } = useTranslation("devices");
   const activityTitle = useActivityTitle();
   const correctionText = useAuditCorrectionText();
-  const [activities, setActivities] = useState<ActivityEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<LoadError | null>(null);
-  const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
-    timezone,
-  );
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [filters, setFilters] = useTabFilters("activities", {
     actSearch: "", actCategory: "", actSource: "", actResult: "", actPage: "",
@@ -269,72 +302,24 @@ export default function DeviceEventLogViewer({
   const initiatedByFilter = INITIATED_BY_OPTIONS.includes(filters.actSource) ? filters.actSource : "";
   const resultFilter = RESULT_OPTIONS.includes(filters.actResult) ? filters.actResult : "";
   const page = tabPageWanted(filters.actPage);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 50,
-    total: 0,
-    // Stop-gap for #4834: past FEED_TOTAL_CAP (10,000) matching rows the API
-    // stops counting and reports a lower bound instead of an exact total.
-    // This view always sends withTotal=true, so the field is always present
-    // on a real response.
-    totalIsLowerBound: false,
-  });
+
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", "50");
+  // This view renders a total count and page-number pagination, so it needs
+  // the count(*). The lightweight overview feed omits it (issue #1726).
+  params.set("withTotal", "true");
+  if (search) params.set("search", search);
+  if (categoryFilter) params.set("category", categoryFilter);
+  if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
+  if (resultFilter) params.set("result", resultFilter);
+  const read = useRead(`/devices/${deviceId}/events?${params}`, readActivities);
+  const { activities, pagination, timezone: siteTimezone } = read.data ?? NOTHING_READ;
 
   const effectiveTimezone =
     timezone ??
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-  // Only the newest read may draw: the first one leaves before the address is read.
-  const newestRead = useRef(0);
-  const fetchActivities = useCallback(async () => {
-    const read = ++newestRead.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("limit", "50");
-      // This view renders a total count and page-number pagination, so it needs
-      // the count(*). The lightweight overview feed omits it (issue #1726).
-      params.set("withTotal", "true");
-      if (search) params.set("search", search);
-      if (categoryFilter) params.set("category", categoryFilter);
-      if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
-      if (resultFilter) params.set("result", resultFilter);
-
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/events?${params}`,
-      );
-      const json = await readBody<{
-        data?: ActivityEntry[];
-        pagination?: typeof pagination;
-        timezone?: string;
-        siteTimezone?: string;
-      }>(response);
-      if (read !== newestRead.current) return;
-      setActivities(json?.data ?? []);
-      if (json?.pagination) setPagination(json.pagination);
-      if (json?.timezone || json?.siteTimezone) {
-        setSiteTimezone(json.timezone ?? json.siteTimezone);
-      }
-    } catch (err) {
-      if (read === newestRead.current) setError(loadErrorFromThrown(err));
-    } finally {
-      if (read === newestRead.current) setLoading(false);
-    }
-  }, [
-    deviceId,
-    search,
-    categoryFilter,
-    initiatedByFilter,
-    resultFilter,
-    page,
-  ]);
-
-  useEffect(() => {
-    fetchActivities();
-  }, [fetchActivities]);
 
   const totalPages = Math.max(
     1,
@@ -374,7 +359,7 @@ export default function DeviceEventLogViewer({
             <h3 className="text-lg font-semibold">
               {t("deviceEventLogViewer.activities")}
             </h3>
-            {!loading && !error && (
+            {read.data && (
               <span
                 className="ml-1 text-sm text-muted-foreground"
                 data-testid="event-log-total"
@@ -455,24 +440,23 @@ export default function DeviceEventLogViewer({
       </div>
 
       {/* The filters stay above it, so that one the server refuses can be taken back. */}
-      {error ? (
-        <LoadErrorState
-          error={error}
-          onRetry={() => void fetchActivities()}
-          title={t("deviceEventLogViewer.failedToFetchActivities")}
-          testId="device-activities-error"
-        />
-      ) : (
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-              <p className="mt-3 text-sm text-muted-foreground">
-                {t("deviceEventLogViewer.loadingActivities")}
-              </p>
-            </div>
+      <div className="rounded-lg border bg-card shadow-xs" data-testid="device-activities-list">
+        <StateRegion label={t("deviceEventLogViewer.activities")}>
+        {read.error ? (
+          <div className="p-4">
+            <LoadErrorState
+              error={read.error}
+              onRetry={read.reload}
+              title={t("deviceEventLogViewer.failedToFetchActivities")}
+              testId="device-activities-error"
+            />
           </div>
+        ) : !read.data ? (
+          <LoadingState
+            layout="rows"
+            label={t("deviceEventLogViewer.loadingActivities")}
+            testId="device-activities-loading"
+          />
         ) : activities.length === 0 ? (
           <div className="py-12 text-center">
             <FileText className="mx-auto h-8 w-8 text-muted-foreground/40" />
@@ -749,9 +733,10 @@ export default function DeviceEventLogViewer({
             })}
           </div>
         )}
+        </StateRegion>
 
         {/* Pagination */}
-        {!loading && (pagination.total > pagination.limit || page > 1) && (
+        {read.data && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -802,7 +787,6 @@ export default function DeviceEventLogViewer({
           </div>
         )}
       </div>
-      )}
     </div>
   );
 }

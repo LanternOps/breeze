@@ -35,13 +35,13 @@ function useAddressArrived(): RefObject<boolean> {
  * True in the render that brings such a change: the address still names the old
  * page then, so the query asks for page 1 already and one request is sent.
  * `scope` is the organization in the header; null until it is known, as becoming
- * known is no change of it.
+ * known is no change of it. `inAddress` false: no address names a page of this list.
  */
-export function usePageOfSet(setKey: string, scope: string | null, update: (patch: Partial<Pick<ListHashState, 'page'>>) => void): boolean {
+export function usePageOfSet(setKey: string, scope: string | null, update: (patch: Partial<Pick<ListHashState, 'page'>>) => void, inAddress = true): boolean {
   const arrived = useAddressArrived();
   const shown = useRef({ setKey, scope });
   const otherOrg = scope !== null && shown.current.scope !== null && shown.current.scope !== scope;
-  const restarts = shown.current.setKey !== setKey && (otherOrg || !arrived.current);
+  const restarts = shown.current.setKey !== setKey && (otherOrg || !inAddress || !arrived.current);
   // A layout effect, so the request for the new set (a passive effect) never carries the old page.
   useIsomorphicLayoutEffect(() => {
     shown.current = { setKey, scope: scope ?? shown.current.scope };

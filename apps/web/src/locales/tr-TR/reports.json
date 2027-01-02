@@ -1530,7 +1530,9 @@
       "otherOrgs": "diğer kuruluşlar"
     },
     "reportExport": {
-      "deviceGroups": "Cihaz grupları: {{names}}"
+      "deviceGroups": "Cihaz grupları: {{names}}",
+      "noData": "Dışa aktarılacak veri yok",
+      "slaSummaryUnreadable": "Bu SLA raporu çalıştırmasının okunabilir bir özeti yok, bu nedenle ihlalleri dışa aktarılamıyor."
     }
   }
 }

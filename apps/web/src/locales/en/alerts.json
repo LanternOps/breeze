@@ -664,6 +664,11 @@
       "stepsInvalid": "Correct the steps with a message in red: {{steps}}.",
       "deletedChannelSteps_one": "Deleted channel in step {{steps}}",
       "deletedChannelSteps_other": "Deleted channel in steps {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Edit: {{name}}",
+      "deleteNamed": "Delete: {{name}}",
+      "viewNamed": "View: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -973,7 +978,11 @@
       "phoneFormat": "Phone number must be in E.164 format (e.g. +1234567890)",
       "allPhoneFormat": "All SMS phone numbers must use E.164 format (e.g. +1234567890)",
       "fromPhoneFormat": "From number must be in E.164 format (e.g. +1234567890)"
-    }
+    },
+    "headerNumber": "Header {{number}}",
+    "headerKeyNumber": "Header {{number}}: key",
+    "headerValueNumber": "Header {{number}}: value",
+    "removeNamed": "Remove: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Notification Channels",
@@ -1026,7 +1035,11 @@
       "webhook": "Webhook",
       "sms": "SMS",
       "pushover": "Pushover"
-    }
+    },
+    "testNamed": "Test: {{name}}",
+    "testingNamed": "Testing: {{name}}",
+    "editNamed": "Edit: {{name}}",
+    "deleteNamed": "Delete: {{name}}"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Loading notification channels...",

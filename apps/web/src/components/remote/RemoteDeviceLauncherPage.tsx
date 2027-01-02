@@ -341,7 +341,7 @@ function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
           onClick={() => void deviceOptions.loadMore()}
           className="text-sm font-medium text-primary hover:underline"
         >
-          Load more
+          {t('remoteDeviceLauncherPage.loadMore')}
         </button>
       )}
     </>

@@ -87,7 +87,6 @@
     "refreshFailed": "Die Liste konnte nicht aktualisiert werden.",
     "incomplete": "Während die Liste gelesen wurde, haben sich Tickets geändert. Sie ist möglicherweise unvollständig.",
     "showMore": "Mehr anzeigen",
-    "searchLabel": "Tickets dieses Geräts suchen",
     "statusFilter": {
       "any": "Jeder Status",
       "allOpen": "Alle offenen",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Antwort an {{name}} · über Breeze Assist",
-      "email": "Antwort an {{name}} · per E-Mail"
+      "assist": "Antwort an {{name}} · über Breeze Assist"
     },
     "pendingSend": "Wird gesendet…",
     "failedSend": "Nicht gesendet: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Sichtbarkeit des Kommentars",
     "recipient": {
       "none": "Keine E-Mail-Adresse des Anforderers hinterlegt. Die Antwort wird im Ticket gespeichert, niemand erhält eine E-Mail."
+    },
+    "replyMail": {
+      "notice": "{{name}} bekommt eine Benachrichtigung per E-Mail. Ihr Text steht nicht darin.",
+      "inPortal": "{{name}} kann Ihren Text im Portal lesen.",
+      "nothingSent": "Es wird nichts gesendet: Es ist kein E-Mail-Anbieter eingerichtet.",
+      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin.",
+      "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
+      "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Diese eingehende E-Mail ist nicht mehr verfügbar.",
       "rowAlreadyResolved": "Diese eingehende E-Mail wurde bereits bearbeitet. Aktualisierung der Liste.",
       "noSender": "Diese E-Mail hat keine verwendbare Absenderadresse und kann daher nicht zu einem Ticket werden. Verwerfen Sie es oder verfolgen Sie es außerhalb des Bandes."
+    },
+    "reason": {
+      "unknownSender": "Der Absender passt zu keinem Kunden, keinem Portalbenutzer und keinem Kontakt genau einer Organisation.",
+      "notVerified": "Der Absender konnte nicht überprüft werden (SPF, DKIM, DMARC).",
+      "checkFailed": "Die Prüfung des Absenders ist fehlgeschlagen (DMARC). Die Adresse ist möglicherweise gefälscht.",
+      "otherDomain": "Die Prüfung des Absenders galt einer anderen Domäne als der in der Absenderadresse.",
+      "beforeCheck": "Die E-Mail kam an, bevor die Absenderadresse geprüft wurde. Der Absender ist daher nicht überprüft.",
+      "tooOld": "Die E-Mail wurde nicht innerhalb von {{hours}} Stunden verarbeitet.",
+      "tooManyAttempts": "Die Verarbeitung wurde auch nach mehreren Versuchen nicht abgeschlossen.",
+      "mailboxChanged": "Das Postfach wurde getrennt oder neu verbunden, bevor diese E-Mail verarbeitet wurde.",
+      "attachmentsLeft": "Die Anhänge liegen noch im Postfach.",
+      "notProcessed": "Die E-Mail konnte nicht verarbeitet werden."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "Keine offenen Tickets",
-      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen vom Kundenportal, von Alarmregeln und von Technikern.",
-      "viewClosed": "Geschlossene Tickets anzeigen"
+      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen per E-Mail, vom Kundenportal, von Alarmregeln und von Technikern.",
+      "viewClosed": "Geschlossene Tickets anzeigen",
+      "setUpEmail": "E-Mail-zu-Ticket einrichten"
     },
     "bulk": {
       "fieldAria": "Zu änderndes Feld",
@@ -637,6 +656,7 @@
     "unassignPerson": "Zuweisung an {{assignee}} aufheben",
     "source": "Quelle",
     "dueDate": "Fälligkeitsdatum",
+    "dueDateRefused": "Geben Sie ein vollständiges Datum mit einem Jahr von 2000 bis 9999 ein.",
     "waitingOn": "Warten weiter",
     "resolution": "Auflösung",
     "linkedAlerts": "Verknüpfte Warnungen",

@@ -7,10 +7,8 @@ const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
-import { navigateTo } from '@/lib/navigation';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const granted = vi.hoisted(() => new Set<string>());
 vi.mock('../../lib/permissions', () => ({
@@ -72,7 +70,6 @@ describe('SitesPage (#9794)', () => {
     fetchMock.mockReset();
     window.location.hash = '';
     window.localStorage.clear();
-    vi.mocked(navigateTo).mockClear();
     granted.clear();
     granted.add('sites:read');
     useOrgStore.setState({ currentOrgId: null, organizations: ORGS });
@@ -177,17 +174,14 @@ describe('SitesPage (#9794)', () => {
     expect(String(listCalls()[0]![0])).toBe('/orgs/sites?page=1&limit=100');
   });
 
-  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
+  it('Edit is a link to the site record on its Details tab and opens no edit modal', async () => {
     granted.add('sites:write');
     serveSites([SITE_A, SITE_B]);
     render(<SitesPage />);
     await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`);
-    vi.mocked(navigateTo).mockClear();
 
     fireEvent.click(screen.getAllByTestId(`sites-list-menu-${SITE_B.id}`)[0]!);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/sites/${SITE_B.id}#details`));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('href', `/sites/${SITE_B.id}#details`);
     expect(screen.queryByLabelText('Site name')).toBeNull();
     expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
@@ -281,8 +275,8 @@ describe('SitesPage (#9794)', () => {
     serveSites([SITE_A]);
     render(<SitesPage />);
 
-    fireEvent.click(within(await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`)).getByRole('button', { name: 'Open' }));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/sites/${SITE_A.id}`));
+    const row = await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+    expect(within(row).getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/sites/${SITE_A.id}`);
   });
 
   it('has one title, and a copied address opens the same search', async () => {

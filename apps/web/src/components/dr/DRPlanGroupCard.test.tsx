@@ -1,6 +1,6 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DRPlanGroupCard, { DR_STEP_TYPES, type DRGroupForm } from './DRPlanGroupCard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -288,6 +288,31 @@ describe('DRPlanGroupCard field changes', () => {
     expect(field.value).not.toBe(value);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]![0](group)).toEqual({ ...group, ...expected });
+  });
+});
+
+describe('DRPlanGroupCard: a group without a name, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('is numbered in that language, in its own heading and as a dependency of another one', () => {
+    render(
+      <DRPlanGroupCard
+        group={makeGroup({ name: ' ' })}
+        index={1}
+        total={2}
+        dependencyOptions={[makeGroup({ localId: 'g-0', name: '' })]}
+        onChange={vi.fn()}
+        onMove={vi.fn()}
+        onRemove={vi.fn()}
+        onCanSubmitChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Wiederherstellungsgruppe 2')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '1. Wiederherstellungsgruppe 1' })).toBeInTheDocument();
   });
 });
 

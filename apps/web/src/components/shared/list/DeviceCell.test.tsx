@@ -2,10 +2,12 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useOrgStore } from '../../../stores/orgStore';
+import { useOpensRecords } from '../../../hooks/useOpensRecords';
 import { DeviceCell } from './DeviceCell';
 import type { ObjectAction } from './types';
 
 vi.mock('../Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../../../hooks/useOpensRecords', () => ({ useOpensRecords: vi.fn() }));
 
 interface Ref {
   id: string;
@@ -26,7 +28,10 @@ function setScope(scope: 'all' | 'org') {
   );
 }
 
-beforeEach(() => setScope('all'));
+beforeEach(() => {
+  setScope('all');
+  vi.mocked(useOpensRecords).mockReturnValue({ org: true, site: true });
+});
 
 describe('DeviceCell', () => {
   it('names the device with a link to its record', () => {
@@ -50,6 +55,13 @@ describe('DeviceCell', () => {
   it('links the organization in the all-organizations view', () => {
     render(<DeviceCell device={device} />);
     expect(screen.getByRole('link', { name: 'Org one' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('names the organization as text to a person who may open the device only', () => {
+    vi.mocked(useOpensRecords).mockReturnValue({ org: false, site: true });
+    render(<DeviceCell device={device} />);
+    expect(screen.getByText('Org one')).toBeInTheDocument();
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['HOST-1']);
   });
 
   it('leaves the organization out when one organization is selected', () => {
@@ -107,7 +119,7 @@ describe('DeviceCell', () => {
     await user.click(trigger);
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['reboot']);
     await user.click(screen.getByRole('menuitem', { name: 'reboot' }));
-    expect(run).toHaveBeenCalledWith({ mode: 'ids', ids: ['dev-1'], facts: [] });
+    expect(run).toHaveBeenCalledWith({ mode: 'ids', ids: ['dev-1'], facts: [] }, [ref]);
   });
 
   it('renders no menu when no action is left for the viewer', () => {

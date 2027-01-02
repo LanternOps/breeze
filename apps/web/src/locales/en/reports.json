@@ -1530,7 +1530,9 @@
       "otherOrgs": "other organizations"
     },
     "reportExport": {
-      "deviceGroups": "Device groups: {{names}}"
+      "deviceGroups": "Device groups: {{names}}",
+      "noData": "No data to export",
+      "slaSummaryUnreadable": "This SLA performance run has no readable summary, so its breaches cannot be exported."
     }
   }
 }

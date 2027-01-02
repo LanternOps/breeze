@@ -13,12 +13,12 @@ Open a script's execution history or the **Scripts** tab of a device, open the m
 
 ## What happens when you click Stop
 
-1. Breeze sends the device a request to end the process, with a short **grace period** (5 seconds by default).
-2. The row's status changes to **Stopping…** immediately. This is a request in flight, not a confirmed outcome.
+1. Breeze asks **Stop this execution?** Click **Stop** to confirm. Breeze then sends the device a request to end the process, with a short **grace period** (5 seconds by default).
+2. The row's status changes to **Stopping…** immediately. This is a request in flight, not a confirmed outcome. A run that the device has not received yet becomes **Cancelled** at once and will not run. An offline device is asked if it comes back online within 2 hours.
 3. On most platforms the agent asks the process to exit gracefully (`SIGTERM` on macOS/Linux) and waits out the grace period before forcing it closed (`SIGKILL`).
 4. Once the device reports back, the row settles into its final state — see below.
 
-**Force stop** skips step 3 entirely and kills the process immediately, with no grace period. Use it when you don't need the script to clean up after itself, or when a normal Stop has already timed out.
+**Force stop** is in the same question. It skips the grace period of step 3 and kills the process immediately. Use it when you don't need the script to clean up after itself, or when a normal Stop has already timed out.
 
 <Aside type="note">
 On Windows, there is no graceful phase at all — Force stop and a normal Stop behave the same way. Windows scripts run without a console window, so the agent cannot ask them to exit cleanly; it terminates the whole process tree directly.
@@ -36,9 +36,6 @@ A stop request is not a guarantee. Breeze only ever marks an execution **Cancell
 
 An execution that never reports back — because the device went offline, or an older agent didn't understand the request — settles the same way: Breeze does not claim a stop it cannot prove.
 
-<Aside type="caution">
-The distinctions above ("too late", "stop failed") depend on the execution list carrying its stop outcome end to end — a piece of plumbing still being finished. Until it lands, an execution the device could not confirm may briefly read as a plain status instead of the more specific copy described here; it never reads as a false **Cancelled**.
-</Aside>
 
 <Aside type="caution">
 Older agents (deployed before this feature shipped) don't recognize the stop command at all. Devices on an outdated agent version will answer "unknown command," which Breeze records as an unconfirmed stop rather than a failure — the script itself is unaffected either way.
@@ -55,4 +52,4 @@ If a script needs guaranteed cleanup on cancellation, write that cleanup into th
 
 ## Automation runs
 
-An automation run that includes script actions can be cancelled as a whole from the run history panel — see [Automations](/features/automations/). Cancelling a run stops every script execution it is still waiting on, the same way Stop does for a single execution. Actions that don't produce a script execution (a raw device command, or a software deployment already in progress) are reported separately as **could not be stopped**, since the run has no honest way to prove they ended.
+An automation run that includes script actions can be cancelled as a whole with **Cancel run** in the run history of a Job, or on the run page of a flow — see [Automations](/features/automations/). Cancelling a run stops every script execution it is still waiting on, the same way Stop does for a single execution. Actions that don't produce a script execution (a raw device command, or a software deployment already in progress) are reported separately as actions that could not be stopped and may still be running on their own, since the run has no honest way to prove they ended.

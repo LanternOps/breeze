@@ -148,7 +148,7 @@ export function extractDeployFailure(
     | null
     | undefined,
 ): string | null {
-  if (result?.status === "failed") return result.message ?? "Deployment failed";
+  if (result?.status === "failed") return result.message ?? i18n.t("policies:software.deploymentWizard.deploymentFailed");
   return null;
 }
 /** A chosen start time that is not ahead any more; the server refuses it. */
@@ -1273,7 +1273,7 @@ function DeploymentWizardSteps({
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      const msg = err instanceof Error ? err.message : "Deployment failed";
+      const msg = err instanceof Error ? err.message : i18n.t("policies:software.deploymentWizard.deploymentFailed");
       if (!formMoved()) setError(msg);
       // A refusal can be about the window, so read them again: one that is gone is
       // no longer offered, and the effect above goes back to the schedule. A lost

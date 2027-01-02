@@ -664,6 +664,11 @@
       "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}.",
       "deletedChannelSteps_one": "Gelöschter Kanal in Schritt {{steps}}",
       "deletedChannelSteps_other": "Gelöschter Kanal in den Schritten {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Bearbeiten: {{name}}",
+      "deleteNamed": "Löschen: {{name}}",
+      "viewNamed": "Anzeigen: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -973,7 +978,11 @@
       "phoneFormat": "Die Telefonnummer muss im E.164-Format vorliegen (z. B. +1234567890).",
       "allPhoneFormat": "Alle SMS-Telefonnummern müssen das E.164-Format verwenden (z. B. +1234567890).",
       "fromPhoneFormat": "Die Absendernummer muss im E.164-Format vorliegen (z. B. +1234567890)."
-    }
+    },
+    "headerNumber": "Kopfzeile {{number}}",
+    "headerKeyNumber": "Kopfzeile {{number}}: Schlüssel",
+    "headerValueNumber": "Kopfzeile {{number}}: Wert",
+    "removeNamed": "Entfernen: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Benachrichtigungskanäle",
@@ -1026,7 +1035,11 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Typ"
+    "typeLabel": "Typ",
+    "testNamed": "Testen: {{name}}",
+    "testingNamed": "Test läuft: {{name}}",
+    "editNamed": "Bearbeiten: {{name}}",
+    "deleteNamed": "Löschen: {{name}}"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Benachrichtigungskanäle werden geladen...",

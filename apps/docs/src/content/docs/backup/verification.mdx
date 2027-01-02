@@ -46,7 +46,7 @@ A file that does not fit is not checked. It does not count as failed. The verifi
 
 <Steps>
 1. Open the device and go to its **Backup** tab.
-2. Under **Verification Actions**, click **Integrity Check** or **Test Restore**. The check starts at once.
+2. Under **Verification Actions**, click **Integrity Check** or **Test Restore**. The check starts at once. This needs the permission to run actions on devices and two-factor authentication.
 3. The verification appears in **Verification History** with a status of **Running**.
 4. When complete, the status updates to **Passed**, **Failed**, or **Partial**.
 </Steps>
@@ -91,13 +91,13 @@ Test restores are scheduled per organization, so every organization with backups
 - **A device that could not be reached is tried again.** It stays due, moves behind the organization's other due devices, and is tried at a different time on a later day.
 - Manual test restores count. A device you test-restored yourself is not tested again until it is due.
 
-The **Verification** tab lists each device's test restores. The backup dashboard device table and the backup status report show each device's last test restore and its result.
+The **Verification History** on a device's **Backup** tab lists its test restores. The **Backup health** table (**Backup > Device Backup > Overview**) and the backup status report show each device's last test restore and its result.
 
 ---
 
 ## Recovery Readiness Score
 
-Each device gets a readiness score from 0 to 100, visible on the Verification tab:
+Each device gets a readiness score from 0 to 100. The device's **Backup** tab shows it. **Backup > Device Backup > Verification** lists the devices that score below 70:
 
 | Score | Rating | Meaning |
 |-------|--------|---------|
@@ -105,23 +105,24 @@ Each device gets a readiness score from 0 to 100, visible on the Verification ta
 | **70–84** | Acceptable | Minor gaps — review risk factors |
 | **Below 70** | Low | Significant recovery risk — take action |
 
-The score is calculated from:
-- **Recency** — how fresh the latest snapshot is (within 30 days)
-- **Verification success rate** — recent integrity and restore test results
-- **RTO/RPO compliance** — whether estimated recovery times meet SLA targets
-- **Risk factor assessment** — missing backups, failed verifications, or expired snapshots
+The score is calculated from the newest 12 verifications of the device:
+- **Success rate** (up to 55 points) — an integrity check counts half as much as a test restore, and a partial result counts half
+- **Restore time** (up to 30 points) — full points up to 3 minutes on average, then fewer. Without a test restore this part gives full points
+- **Recency** (up to 15 points) — full points when the last verification is at most 7 days old, then fewer
+
+Breeze then takes off 6 points for each failed verification, 20 points when no test restore ran in the last 30 days, and 10 points when the latest bare-metal rebuild failed. A device without a finished verification scores 0. SLA targets do not change the score.
 
 ### Risk Factors
 
-The Verification tab lists specific risk factors for each device, color-coded by severity:
+The device's **Backup** tab lists its risk factors, colored by severity (high is red, medium and low are yellow):
 
 | Risk factor | Severity | What to do |
 |-------------|----------|------------|
-| No recent backups | High (red) | Check policy assignment and agent connectivity |
-| Verification failures | High (red) | Investigate the failed verification — storage may be unreachable |
-| SLA breaches | Medium (orange) | Review SLA targets or increase backup frequency |
-| Data change accumulation | Medium (orange) | Large volume of unprotected changes — run a backup |
-| Immutable backup gaps | Low (yellow) | Consider enabling immutability on your storage configuration |
+| No verification history is available for this device | High | Run an integrity check or a test restore |
+| Recent verification runs failed | High | Open the failed check in **Verification History** and read its reason |
+| The last verification is more than 14 days old | Medium; high after 30 days | Check that the device is online, then run a verification |
+| Restores take more than 20 minutes on average | Medium; high above 45 minutes | Check the download speed from the storage |
+| No restore test has run in the last 30 days | Medium | Run **Test Restore** |
 
 ### Bare-metal rebuild evidence
 
@@ -133,9 +134,9 @@ When a device has been through a real [bare-metal rebuild](/backup/bare-metal-re
 | Risk factor | Severity | When it appears |
 |-------------|----------|-----------------|
 | Latest bare-metal rebuild failed | High (red) | The most recent settled rebuild failed. The score also drops by 10 points. |
-| Earlier bare-metal rebuilds failed | Medium (orange) | A rebuild failed, but a later one succeeded. |
-| Last successful rebuild is old | Medium (orange) | The last successful rebuild is more than 90 days old. |
-| Rebuild slower than 60 minutes | Medium (orange) | The slowest recent successful rebuild exceeded 60 minutes. |
+| Earlier bare-metal rebuilds failed | Medium (yellow) | A rebuild failed, but a later one succeeded. |
+| Last successful rebuild is old | Medium (yellow) | The last successful rebuild is more than 90 days old. |
+| Rebuild slower than 60 minutes | Medium (yellow) | The slowest recent successful rebuild exceeded 60 minutes. |
 
 A rebuild that finishes (or checks in) or fails refreshes the device's readiness straight away; you do not have to wait for the daily recalculation. A device with no rebuild history is not penalized: rebuild evidence only adds information, it never replaces the verification-based score. If the rebuild history cannot be read when readiness is calculated, the score reflects verification only and shows a low-severity "evidence unavailable" risk factor until the next recalculation.
 
@@ -145,16 +146,17 @@ A rebuild that finishes (or checks in) or fails refreshes the device's readiness
 
 ---
 
-## Organization Backup Health
+## Organization Overview
 
-The Verification tab also shows an organization-wide health summary:
+**Backup > Device Backup > Verification** shows four figures for the organization:
 
-| Status | Meaning |
+| Figure | Meaning |
 |--------|---------|
-| **Healthy** | All devices have recent, verified backups |
-| **Degraded** | Some devices have low readiness scores or recent failures |
-| **Critical** | Multiple devices are unprotected or have failed verifications |
+| **Avg Readiness** | The average score of the devices that have one |
+| **High Readiness** | Devices that score 85 or more |
+| **Low Readiness** | Devices that score below 70 |
+| **Recent Failures** | Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced |
 
-Use this as a quick indicator of overall backup posture.
+The numbers under **Low Readiness** and **Recent Failures** lead to the lists below them.
 
-If the overview shows **No verification history**, that means Breeze has no completed live verification for the device yet. Run a real verification once the device is online to populate readiness and recent-failure history.
+If a device's **Backup** tab shows **No verification history**, Breeze has no live verification for the device yet. Run a real verification once the device is online to populate readiness and recent-failure history.

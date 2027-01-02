@@ -129,9 +129,9 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
 
 /**
  * Everything that is about to be said or decided sits with the composer,
- * pinned under the thread: AI suggestions and drafts, the checklist nudge,
- * and the resolve / pending forms, which take the composer's place while open
- * (the composer stays mounted, so a half-written reply survives).
+ * pinned under the thread: AI suggestions and drafts, and the resolve / pending
+ * forms, which take the composer's place while open (the composer stays
+ * mounted, so a half-written reply survives).
  */
 export default function TicketComposerZone({
   ticket, merged, canWrite, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
@@ -332,39 +332,25 @@ export default function TicketComposerZone({
         </div>
         );
       })}
-      {checklistConfirm && checklistCounts && (
-        <div className="rounded-md border border-warning/40 bg-warning/10 p-2" data-testid="ticket-checklist-resolve-confirm">
-          <p className="text-xs font-medium">{t('checklists:resolveConfirm.title')}</p>
-          <p className="mt-0.5 text-xs text-foreground/80">
-            {checklistCounts.known
-              ? t('checklists:resolveConfirm.body', {
-                  count: checklistCounts.total - checklistCounts.done,
-                  total: checklistCounts.total,
-                })
-              : /* The counts are unknown because the checklist failed to load —
-                   say that rather than claiming "0 of 0 steps are unticked". */
-                t('checklists:errors.loadFailed')}
-          </p>
-          <div className="mt-1.5 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onChecklistConfirmCancel}
-              className="rounded-md border bg-background px-2 py-1 text-xs hover:bg-muted"
-              data-testid="ticket-checklist-resolve-confirm-cancel"
-            >
-              {t('checklists:resolveConfirm.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={onChecklistConfirmAccept}
-              className="rounded-md bg-warning px-2 py-1 text-xs font-medium text-warning-foreground"
-              data-testid="ticket-checklist-resolve-confirm-accept"
-            >
-              {t('checklists:resolveConfirm.confirm')}
-            </button>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={checklistConfirm !== null && checklistCounts !== null}
+        variant="warning"
+        title={t('checklists:resolveConfirm.title')}
+        message={checklistCounts?.known
+          ? t('checklists:resolveConfirm.body', {
+              count: checklistCounts.total - checklistCounts.done,
+              total: checklistCounts.total,
+            })
+          : /* The counts are unknown because the checklist failed to load —
+               say that rather than claiming "0 of 0 steps are unticked". */
+            t('checklists:errors.loadFailed')}
+        confirmLabel={t('checklists:resolveConfirm.confirm')}
+        cancelLabel={t('checklists:resolveConfirm.cancel')}
+        dialogTestId="ticket-checklist-resolve-confirm"
+        confirmTestId="ticket-checklist-resolve-confirm-accept"
+        onClose={onChecklistConfirmCancel}
+        onConfirm={onChecklistConfirmAccept}
+      />
       {logTimeOpen && canLogTime && (
         <section className="rounded-md border p-3" data-testid="ticket-log-time-panel" aria-labelledby="ticket-log-time-heading">
           <div className="mb-2 flex items-center justify-between">
@@ -497,6 +483,7 @@ export default function TicketComposerZone({
             // On a Breeze Assist ticket the reply goes to the OS account: name it as the live line does.
             requesterName={ticket.assist ? liveRequester : ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
+            requesterHasPortalLogin={!!ticket.submittedBy}
             replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}
             onUploadAttachment={onUploadAttachment}

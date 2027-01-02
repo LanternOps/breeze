@@ -69,7 +69,7 @@ describe('ConnectedAppsList', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
     render(<ConnectedAppsList />);
     await screen.findByText('Claude Desktop');
-    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Revoke/ })).toBeNull();
     session.canManage = true;
   });
 
@@ -79,7 +79,7 @@ describe('ConnectedAppsList', () => {
     await screen.findByText('Claude Desktop');
     fetchMock.mockResolvedValueOnce(noContent());
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Try later' }, 500));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Revoke:/ })[0]!);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('Try later')).toBeTruthy();
     expect(screen.getByText('ChatGPT')).toBeTruthy();

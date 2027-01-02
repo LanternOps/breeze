@@ -103,7 +103,7 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
     return registrationDisabledResponse(c);
   }
 
-  const { companyName, email, password, name, acceptTerms, signupIntent, purchaseSelection } = c.req.valid('json');
+  const { companyName, email, password, name, acceptTerms, signupIntent, purchaseSelection, timezone } = c.req.valid('json');
   const rateLimitClient = getClientRateLimitKey(c);
 
   // Rate limit registration — stricter for partner registration. Keyed on the
@@ -236,6 +236,7 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
       signupIntent: normalizeSignupIntent(signupIntent ?? purchaseSelection),
       signupIp: getTrustedClientIpOrUndefined(c),
       signupUserAgent: c.req.header('user-agent'),
+      ...(timezone ? { timezone } : {}),
     });
     // The link does not exist yet: the worker makes its token when it sends the
     // mail, so there is nothing here to return, log or audit by mistake.

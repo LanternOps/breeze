@@ -12,6 +12,7 @@ import { assertOrg, type QuoteActor } from './quoteTypes';
 
 export interface QuoteListFilter {
   orgId?: string;
+  /** One of QUOTE_LIST_STATUSES. */
   status?: string;
   /** Text in the quote number, the title or the customer's name. */
   search?: string;
@@ -33,10 +34,18 @@ export function quoteAccessConditions(query: { orgId?: string }, actor: QuoteAct
   return conds;
 }
 
+/**
+ * The quotes that a list value stands for. The ONE condition of a figure above
+ * the list and of the list that the figure opens, so the two cannot disagree.
+ */
+export function quoteStatusCondition(status: string): SQL {
+  return status === 'awaiting' ? sql`${quotes.status} IN ('sent', 'viewed')` : eq(quotes.status, status as never);
+}
+
 /** Access plus the filters of the page. */
 export function quoteListConditions(filter: QuoteListFilter, actor: QuoteActor): SQL[] {
   const conds = quoteAccessConditions(filter, actor);
-  if (filter.status) conds.push(eq(quotes.status, filter.status as never));
+  if (filter.status) conds.push(quoteStatusCondition(filter.status));
   const pattern = containsPattern(filter.search);
   if (pattern) {
     conds.push(or(ilike(quotes.quoteNumber, pattern), ilike(quotes.title, pattern), orgNameMatches(quotes.orgId, pattern))!);
@@ -72,12 +81,12 @@ export interface QuoteTotals {
 
 /** Totals over every quote the caller may see in the organization in view; the list's filters do not apply. */
 export async function getQuoteTotals(query: { orgId?: string }, actor: QuoteActor): Promise<QuoteTotals> {
-  const awaiting = sql`${quotes.status} IN ('sent', 'viewed')`;
+  const awaiting = quoteStatusCondition('awaiting');
   const groups = await db.select({
     currencyCode: quotes.currencyCode,
     totalCount: sql<number>`count(*)::int`,
     awaitingCount: sql<number>`(count(*) FILTER (WHERE ${awaiting}))::int`,
-    draftCount: sql<number>`(count(*) FILTER (WHERE ${quotes.status} = 'draft'))::int`,
+    draftCount: sql<number>`(count(*) FILTER (WHERE ${quoteStatusCondition('draft')}))::int`,
     outForSignature: sql<string>`COALESCE(sum(${quotes.total}) FILTER (WHERE ${awaiting}), 0)::numeric(20, 2)::text`,
     newest: sql<string>`max(${quotes.createdAt})::text`,
     newestAwaiting: sql<string | null>`(max(${quotes.createdAt}) FILTER (WHERE ${awaiting}))::text`,

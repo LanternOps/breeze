@@ -159,7 +159,7 @@ describe('NotificationChannelForm: accessible names (#12858)', () => {
   it('names each email recipient and its remove button', async () => {
     render(<NotificationChannelForm onSubmit={vi.fn()} defaultValues={{ type: 'email', emailRecipients: [{ value: 'a@x.test' }, { value: 'b@x.test' }] }} />);
     expect(screen.getByRole('textbox', { name: 'Recipient 2' })).toHaveValue('b@x.test');
-    expect(screen.getByRole('button', { name: 'Remove: Recipient 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove: b@x.test' })).toBeTruthy();
   });
 
   it('names the phone number, and the authentication select and headers of a webhook', async () => {
@@ -168,7 +168,7 @@ describe('NotificationChannelForm: accessible names (#12858)', () => {
     unmount();
     render(<NotificationChannelForm onSubmit={vi.fn()} defaultValues={{ type: 'webhook', webhookHeaders: [{ key: 'X-A', value: '1' }] }} />);
     expect(screen.getByRole('combobox', { name: 'Authentication' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Header key 1' })).toHaveValue('X-A');
-    expect(screen.getByRole('textbox', { name: 'Header value 1' })).toHaveValue('1');
+    expect(screen.getByRole('textbox', { name: 'Header 1: key' })).toHaveValue('X-A');
+    expect(screen.getByRole('textbox', { name: 'Header 1: value' })).toHaveValue('1');
   });
 });

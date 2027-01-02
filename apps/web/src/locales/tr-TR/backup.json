@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Yedekleme işi",
     "search": "Cihaza veya yapılandırmaya göre ara",
-    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez"
+    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez",
+    "unknownDevice": "Bilinmeyen cihaz"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Geciken cihazlar",
     "attentionShown": "{{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
     "attentionShownAtLeast": "En az {{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
-    "attentionSeeStatuses": "Durumu {{unsuccessful}} veya {{withErrors}} olan tüm yedeklemeleri göster",
+    "attentionSeeAll": "Tüm uyarıları göster",
+    "attentionUnread": "Breeze tüm uyarıların listesini okuyamadı.",
     "runOverdueUnread": "Breeze hangi cihazların geciktiğini okuyamadı. Hiçbir yedekleme başlatılmadı.",
     "overdueUnknown": "Breeze hangi cihazların geciktiğini denetleyemedi. Bu, geciken cihaz olmadığı anlamına gelmez.",
     "attentionUnknown": "Breeze yedekleme sorunlarını denetleyemedi. Bu, sorun olmadığı anlamına gelmez.",
@@ -474,7 +476,7 @@
     "jobHistory": "İş Geçmişi",
     "jobsLoadFailed": "İş geçmişi okunamadı.",
     "jobsLimit": "Bunlar en yeni {{count}} iş; daha eskileri gösterilmiyor.",
-    "searchAllJobs": "Tüm yedekleme işlerinde {{device}} ara",
+    "allDeviceJobs": "{{device}} için tüm yedekleme işleri",
     "type": "Tür",
     "status": "Durum",
     "started": "Başlatıldı",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Veritabanı",
     "typeApplication": "Uygulama",
     "rootFolder": "Kök",
+    "subfoldersOf": "{{name}} klasörünün alt klasörleri",
     "selectFile": "{{name}} öğesini seç",
     "pickFolder": "Dosyalarını görmek için ağaçtan bir klasör seçin.",
     "noFiles": "Bu anlık görüntüde dosya yok. Yedekleme hâlâ işleniyor olabilir."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Grubu aşağı taşı",
     "removeGroup": "Grubu kaldır",
     "groupName": "Grup adı",
+    "unnamedGroup": "Kurtarma grubu {{number}}",
     "coreServices": "Temel hizmetler",
     "estimatedDuration": "Tahmini süre",
     "dependency": "Bağımlılık",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). Listede göster",
     "atLeast": "en az {{value}}",
     "countsAreLowerLimits": "Tüm yedekler sayılamadı. Buradaki her sayı bir alt sınırdır.",
+    "filtersLabel": "Yedekleme durumu listesinin filtreleri",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{total}} uç noktadan {{covered}} tanesinin güncel yedeği var",
     "definition": "“Yakın zamanlı”, son 48 saatte başarılı bir yedekleme anlamına gelir. Bir cihazın durumu son çalıştırmasını yansıtır; bu nedenle yakın zamanlı bir yedeği olsa bile o çalıştırma başarısız olduysa Kritik görünebilir.",

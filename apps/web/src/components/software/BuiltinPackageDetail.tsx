@@ -36,7 +36,7 @@ export default function BuiltinPackageDetail({
   const disabled = readiness.status === "incomplete";
   const deployTitle =
     disabled && gap
-      ? `Resolve: ${gap.label}`
+      ? i18n.t("policies:software.builtinPackageDetail.resolveFirst", { step: gap.label })
       : i18n.t("policies:software.softwareCatalog.deploysToMappedOrganizationsOnly");
   return (
     <div className="space-y-5">

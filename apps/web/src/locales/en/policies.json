@@ -1024,6 +1024,9 @@
         "saturday": "Saturday",
         "sunday": "Sunday",
         "failedToLoadUpdateRings": "Failed to load update rings",
+        "ringUpdateError": "Failed to update ring",
+        "ringCreateError": "Failed to create update ring",
+        "ringSaveError": "Failed to save ring",
         "patchSettingsSaved": "Patch settings saved",
         "patchSettingsRemoved": "Patch settings removed",
         "revertedToInheritedPatchSettings": "Reverted to inherited patch settings",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Failed to create package",
+      "addPackageError": "Failed to add package",
       "missingPackageId": "Missing package id",
       "packageCreatedButAddingTheFirstVersion": "Package created, but adding the first version failed",
       "addSoftwarePackage": "Add software package",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "website",
+      "resolveFirst": "Resolve: {{step}}",
+      "blurb": {
+        "huntress": "Managed endpoint detection & response — installs the latest agent automatically.",
+        "sentinelone": "Autonomous EDR agent deployed from your uploaded installer."
+      },
       "checkingSetup": "Checking setup…",
       "couldnTVerifySetupDeployWillConfirm": "Couldn't verify setup — deploy will confirm on the server.",
       "readyToDeploy": "Ready to deploy",
@@ -2677,6 +2686,8 @@
       "reason": "Reason",
       "removeRule": "Remove rule",
       "softwareNameIsRequiredForAllRules": "Software name is required for all rules",
+      "nameMissing": "Policy name is required",
+      "atLeastOneRule": "At least one software rule is required",
       "noSoftwareRulesDefinedClickAddTo": "No software rules defined. Click \"Add\" to create one.",
       "allowUnknownSoftwareNotInTheAllowlist": "Allow unknown software (not in the allowlist)",
       "policySettings": "Policy Settings",

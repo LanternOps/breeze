@@ -250,7 +250,10 @@
         "qty": "Adet",
         "tax": "Vergi",
         "empty": "Henüz hat yok. Aşağıya yinelenen bir satır ekleyin.",
-        "edit": "Düzenle"
+        "edit": "Düzenle",
+        "editNamed": "Düzenle: {{item}}",
+        "removeNamed": "Kaldır: {{item}}",
+        "listName": "Sözleşme satırları"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",
@@ -2550,7 +2553,23 @@
       "title": "Seçilen faturalar düzenlensin mi?",
       "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
       "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
-      "confirm": "Faturaları kes"
+      "confirm": "Faturaları kes",
+      "notIssuedNamed": "Düzenlenmedi: {{names}}",
+      "hours": {
+        "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
+        "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
+        "intro": "Her taslak için hangi saatlerin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "forAll": "Tümü için:",
+        "choiceFor": "{{name}} için saatler",
+        "leaveOut": "Dışarıda bırak, şimdi düzenleme",
+        "tickHint": "İşaretli satırlar zaman çizelgesindeki saatleri alır. Diğerleri faturadaki saatleri korur.",
+        "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
+        "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
+        "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
@@ -2599,7 +2618,8 @@
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
+      "issuedNotSent": "Verildi, gönderilmedi"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2812,8 +2832,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Muhasebe",
-      "description": "Stripe, QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
+      "description": "QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
       "cta": "Muhasebe bağlantılarını yönet →"
+    },
+    "payments": {
+      "title": "Çevrimiçi ödemeler",
+      "description": "Stripe, faturalar için kart ödemelerini ve teklifler için ön ödemeleri alır. Bağlantı Entegrasyonlar altında kurulur.",
+      "cta": "Stripe bağlantısını aç →"
     },
     "catalog": {
       "title": "Katalog ve distribütörler",
@@ -3189,10 +3214,12 @@
     "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
+    "sendUnknown": "Yanıt gelmedi; bu yüzden isteğin şu kuruluşlara gönderilip gönderilmediği bilinmiyor: {{names}}. Yeniden göndermeden önce listedeki durumu kontrol edin.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "linkEnds": "Daha önce gönderilen bağlantılar artık çalışmaz."
     },
     "selectFirst": "En az bir kuruluş seçin."
   },

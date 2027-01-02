@@ -215,7 +215,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
       expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveTextContent('Submitting'),
     );
     const perOrgApprove = screen.getByTestId('approval-group-approve-org-1--manage_patches--install');
-    expect(perOrgApprove).toBeDisabled();
+    expect(perOrgApprove).toHaveAttribute('aria-disabled', 'true');
     expect(perOrgApprove.querySelector('.animate-spin')).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
     // stays — but its reviewed set no longer matches the live one.
     await waitFor(() => expect(screen.queryByTestId('approval-row-a1')).not.toBeInTheDocument());
     expect(await screen.findByTestId(`cross-org-batch-changed-${KEY}`)).toBeInTheDocument();
-    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeDisabled();
+    expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
   });
 
   describe('a cross-org-only refusal (batch_not_homogeneous with offending ids)', () => {
@@ -257,7 +257,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
     const expectPerOrgGroupIntactAndPanelReformed = async () => {
       // The re-formed panel needs a fresh review before it can act again.
       expect(await screen.findByTestId(`cross-org-batch-changed-${KEY}`)).toBeInTheDocument();
-      expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeDisabled();
+      expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId(`cross-org-batch-summary-${KEY}`)).toHaveTextContent(
         '2 manage_patches:install requests across 2 organizations',
       );
@@ -275,7 +275,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
       fireEvent.click(screen.getByTestId(`cross-org-batch-rereview-${KEY}`));
       expect(screen.queryByTestId('cross-org-batch-member-a1')).toBeNull();
       expect(screen.getByTestId('cross-org-batch-member-b1')).toBeInTheDocument();
-      expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toBeEnabled();
+      expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'false');
     };
 
     it('refused at the CHALLENGE (approve): only the cross-org panel drops the offending cards', async () => {

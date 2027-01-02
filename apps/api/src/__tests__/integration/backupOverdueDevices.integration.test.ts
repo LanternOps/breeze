@@ -1,7 +1,7 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -11,6 +11,7 @@ import {
   configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
 } from '../../db/schema/configurationPolicies';
 import { backupRoutes } from '../../routes/backup';
+import { currentDestinationIdentity } from '../../services/backupDestinationHealth';
 import { createAccessToken } from '../../services/jwt';
 import {
   assignUserToOrganization, createOrganization, createPartner, createRole, createSite, createUser, grantRolePermissions,
@@ -296,5 +297,102 @@ describe('the overview and what its parts open', () => {
     expect(await devicesOf(noDevice)).toEqual([]);
     const text = JSON.stringify((await overviewOf(oneSite)).attentionItems);
     for (const foreign of [...first!, 'VENDOR-1', 'VENDOR-3', hostOf(0), ...b.sites[0]!.devices]) expect(text).not.toContain(foreign);
+  });
+});
+
+describe('GET /backup/attention-items', () => {
+  type Entry = { id: string; kind?: string; deviceId?: string };
+  const STORE_403 = 'upload failed: storage session: storage answered status 403';
+  let a: Awaited<ReturnType<typeof seedOrg>>;
+  let b: Awaited<ReturnType<typeof seedOrg>>;
+  let whole: Read;
+  let oneSite: Read;
+
+  async function failLast(org: typeof a, deviceIds: string[]) {
+    const [config] = await getTestDb().select().from(backupConfigs).where(eq(backupConfigs.id, org.configId));
+    const storageIdentity = currentDestinationIdentity(config!.provider, config!.providerConfig);
+    const at = new Date(Date.now() - 3_600_000);
+    await getTestDb().insert(backupJobs).values(deviceIds.map((deviceId) => ({
+      orgId: org.orgId, deviceId, configId: org.configId, featureLinkId: org.linkId, type: 'scheduled' as const, status: 'failed' as const,
+      errorLog: STORE_403, storageIdentity, createdAt: at, startedAt: at, completedAt: at,
+    })));
+  }
+
+  /** Failed workloads at a vendor; without a device here they are nobody's of a single site. */
+  async function failAtVendor(org: typeof a, deviceIds: (string | null)[]) {
+    const db = getTestDb();
+    const key = { partnerId: org.partnerId, provider: 'cove' as const };
+    const [connection] = await db.insert(backupProviderConnections)
+      .values({ ...key, name: randomUUID(), credentialsEncrypted: 'enc:test', vendorRootId: randomUUID(), vendorRootName: 'Root' }).returning();
+    const [customer] = await db.insert(backupProviderCustomers).values({
+      connectionId: connection!.id, partnerId: org.partnerId, orgId: org.orgId, vendorCustomerId: 'c', vendorCustomerName: 'Customer', mappingSource: 'manual',
+    }).returning();
+    await db.insert(backupProviderDevices).values(deviceIds.map((breezeDeviceId, n) => ({
+      ...key, connectionId: connection!.id, orgId: org.orgId, customerId: customer!.id,
+      vendorDeviceId: String(n), vendorDeviceName: `VENDOR-${n}`, breezeDeviceId, status: 'failed' as const,
+    })));
+  }
+
+  async function everyEntry(read: Read, limit: number) {
+    const rows: Entry[] = [];
+    let last: any;
+    for (let offset = 0; offset === 0 || offset < last.pagination.total; offset += limit) {
+      const { status, body } = await read(`/backup/attention-items?limit=${limit}&offset=${offset}`);
+      expect(status).toBe(200);
+      expect(body.attentionError).toBe(false);
+      last = body;
+      rows.push(...body.data);
+    }
+    return { rows, total: last.pagination.total as number, atLeast: last.attentionTotalIsMinimum as boolean };
+  }
+  const overviewOf = async (read: Read) => (await read('/backup/dashboard')).body.data;
+
+  beforeEach(async () => {
+    const { id: partnerId } = await createPartner();
+    a = await seedOrg(partnerId, [24, 4]);
+    b = await seedOrg(partnerId, [3]);
+    whole = await reader(partnerId, a.orgId, null);
+    oneSite = await reader(partnerId, a.orgId, [a.sites[1]!.id]);
+    for (const site of a.sites) await failLast(a, site.devices.slice(1));
+    await failLast(b, b.sites[0]!.devices);
+    await failAtVendor(b, [null]);
+  });
+
+  it('gives as many entries as the overview says, the same first ones, for a whole organization and for one site of it', async () => {
+    await failAtVendor(a, [a.sites[0]!.devices[0]!, a.sites[1]!.devices[0]!, null]);
+    // The destination, the devices whose backup failed, and the vendor's workloads.
+    for (const [read, failed, atVendor] of [[whole, 23 + 3, 3], [oneSite, 3, 1]] as const) {
+      const { rows, total, atLeast } = await everyEntry(read, 10);
+      const overview = await overviewOf(read);
+      expect(overview).toMatchObject({ attentionError: false, attentionTotalIsMinimum: false });
+      expect([total, atLeast]).toEqual([overview.attentionTotal, false]);
+      expect(total).toBe(1 + failed + atVendor);
+      expect(new Set(rows.map((row) => row.id)).size).toBe(total);
+      expect(rows.slice(0, 20)).toEqual(overview.attentionItems);
+      expect(rows[0]!.kind).toBe('destination_failing');
+      // The same entries in the same order for another size of the pages.
+      expect((await everyEntry(read, 100)).rows).toEqual(rows);
+    }
+  });
+
+  it('goes on where the overview stops counting the entries of a provider', async () => {
+    await failAtVendor(a, Array.from({ length: 45 }, () => null));
+    const overview = await overviewOf(whole);
+    expect(overview).toMatchObject({ attentionTotal: 1 + 26 + 20, attentionTotalIsMinimum: true });
+    expect(await everyEntry(whole, 25)).toMatchObject({ total: 1 + 26 + 45, atLeast: false });
+  });
+
+  it('never gives an entry of another site or organization', async () => {
+    await failAtVendor(a, [a.sites[0]!.devices[0]!, null]);
+    const text = JSON.stringify((await everyEntry(oneSite, 100)).rows);
+    for (const id of [...a.sites[0]!.devices, ...b.sites[0]!.devices, b.configId]) expect(text).not.toContain(id);
+    expect(text).not.toContain('VENDOR-');
+    const ofWhole = JSON.stringify((await everyEntry(whole, 100)).rows);
+    for (const id of [...b.sites[0]!.devices, b.configId]) expect(ofWhole).not.toContain(id);
+
+    const asked = await whole(`/backup/attention-items?orgId=${b.orgId}`);
+    expect(asked.status).toBe((await whole(`/backup/dashboard?orgId=${b.orgId}`)).status);
+    expect([400, 403]).toContain(asked.status);
+    expect(asked.body?.data).toBeUndefined();
   });
 });

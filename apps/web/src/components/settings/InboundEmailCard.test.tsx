@@ -286,10 +286,10 @@ describe('InboundEmailCard', () => {
   it.each([undefined, false] as const)(
     'suppresses the unconfigured error when a mailbox is connected (isHosted=%s)',
     async (isHosted) => {
-      routeFetch({ ...CFG, address: '', domainConfigured: false, connectedMailboxCount: 1, isHosted });
+      routeFetch({ ...CFG, enabled: true, address: '', domainConfigured: false, connectedMailboxCount: 1, isHosted });
       render(<InboundEmailCard />);
       const hint = await screen.findByTestId('inbound-address-via-mailbox');
-      expect(hint.textContent).toContain('Microsoft 365');
+      expect(hint.textContent).toContain('your connected mailbox');
       expect(screen.queryByTestId('inbound-address-unconfigured')).toBeNull();
       expect(screen.queryByTestId('inbound-address-unconfigured-docs')).toBeNull();
     },

@@ -133,7 +133,8 @@ function resolveWriteOrgId(
 async function userRiskDetailWithJudgement(orgId: string, userId: string, siteIds?: string[]) {
   const detail = await getUserRiskDetail(orgId, userId, siteIds);
   if (!detail) return null;
-  const person = { orgId, userId, score: detail.latestScore.score };
+  // The id as it is stored, not as it was typed in the address.
+  const person = { orgId, userId: detail.user.id, score: detail.latestScore.score };
   const judgements = await readLatestUserRiskJudgements([person], siteIds);
   return { ...detail, judgement: judgements.get(userRiskPersonKey(person)) ?? null };
 }

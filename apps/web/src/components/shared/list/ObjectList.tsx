@@ -81,6 +81,8 @@ export interface ListToolbarApi {
   selection: ListToolbarSelection;
   /** The order in use; null is the source's own. */
   sort?: ListSort | null;
+  /** The rows drawn on this page, by id: for a text about ticked or marked rows that are on another one. */
+  pageRowIds?: string[];
 }
 
 export type ListToolbarSelection =
@@ -109,6 +111,12 @@ export interface ObjectListProps<Row, Q = unknown> {
   listId: string;
   /** Prefix for the list's hash keys; set when two lists share a page. */
   hashPrefix?: string;
+  /**
+   * False for a list inside a dialog, or one of several parts of a page: its page, size, order, search and
+   * filter stay in the list and never reach the address, nor are they read from it. Fixed for the life of
+   * the list; not with `filterState`, which is in the address. Absent: true.
+   */
+  inAddress?: boolean;
   /** Accessible name of the table. */
   label: string;
   /** What the list holds, in the plural and translated ('scripts'), for "No scripts match". */
@@ -126,6 +134,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowId(row: Row): string;
   /** The row's name in "Select <name>" and "Actions for <name>". Defaults to the row id. */
   getRowLabel?(row: Row): string;
+  /** The row's name must not appear in a tooltip: the row menu then has it as its accessible name only. */
+  noMenuTitle?: boolean;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
   /**
@@ -138,6 +148,16 @@ export interface ObjectListProps<Row, Q = unknown> {
    * does not offer "select all matching". Ticks still stay over pages. Absent: true.
    */
   allMatching?: boolean;
+  /**
+   * Ticks stay when the search or the filter changes, and the bulk bar says how many ticked rows are not on
+   * screen. For a static source: "all matching" is a choice of one search, so on a server source this does nothing.
+   */
+  keepSelectionOverSearch?: boolean;
+  /**
+   * The box in the head, and the one over the phone cards, ticks every row that matches, over all pages, and is
+   * called `label`. For a static source, which has every row; not with `arrangeRows`. Absent: the rows of the page.
+   */
+  selectAllRows?: { label: string };
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
   /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
@@ -294,6 +314,7 @@ const NOTHING_LOADED = {
   error: null,
   query: null,
   shownState: null,
+  answered: true,
   current: false,
   matching: null,
   sorted: null,
@@ -331,6 +352,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const {
     listId,
     hashPrefix,
+    inAddress = true,
     label,
     object,
     columns,
@@ -342,6 +364,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelectable,
     rowSelection = true,
     allMatching = true,
+    keepSelectionOverSearch = false,
+    selectAllRows,
     bulkEmptyHint,
     bulkInlineCount,
     bulkBarInList,
@@ -380,8 +404,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const rowLabel = props.getRowLabel ?? getRowId;
 
   const hashOptions = useMemo<ListHashOptions>(
-    () => ({ hashPrefix, legacyKeys: legacyFilterKeys, legacySortKeys }),
-    [hashPrefix, legacyFilterKeys, legacySortKeys],
+    () => ({ hashPrefix, legacyKeys: legacyFilterKeys, legacySortKeys, inAddress }),
+    [hashPrefix, legacyFilterKeys, legacySortKeys, inAddress],
   );
   const { state: hash, update, setFilter, setSearch, clearFilters, ready: filterReady, held: heldByPage } = useListState(hashOptions, filterState);
   // The hash is adopted in a layout effect after the first render (SSR-safe);
@@ -434,14 +458,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const hashNamesAll = (hash.pageSize !== null || !namesSize) && (hash.sort !== null || ownSort === null);
   // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
-    if (typeof window === 'undefined' || prefs.owner === null) return;
+    if (typeof window === 'undefined' || !inAddress || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null && namesSize) patch.pageSize = pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, inAddress, prefs.owner, pageSize, namesSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
@@ -496,7 +520,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
   // Another source or another narrowing is another set of rows.
-  const restarts = usePageOfSet(JSON.stringify([sourceKey, narrowKey]), orgScope.ready ? scopeKey : null, update);
+  const restarts = usePageOfSet(JSON.stringify([sourceKey, narrowKey]), orgScope.ready ? scopeKey : null, update, inAddress);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   // A filter that cannot be read or sent is not an absent filter: nothing loads
@@ -535,7 +559,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const userFiltered =
     ownConditions(hash.filter, impliedConditions).length > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
-  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey, hash.unreadableFilter ?? null, held]);
+  const keepsTicks = keepSelectionOverSearch && source.kind === 'static';
+  const narrowedBy = keepsTicks ? null : [hash.filter, hash.search, hash.unreadableFilter ?? null, held];
+  const resetKey = JSON.stringify([narrowedBy, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
   // Rows of an earlier filter stay on screen until the new ones arrive; nothing may be chosen among them.
   const rowsCurrent = data.current;
   const staleReason = t('list.bulk.unavailable');
@@ -543,8 +569,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     (row: Row) => (rowsCurrent ? (isSelectable?.(row) ?? true) : { reason: staleReason }),
     [rowsCurrent, isSelectable, staleReason],
   );
-  const staticRows = data.matching;
-  // A static source holds every row, so a tick on a row that left it (or stopped matching) is dropped.
+  const staticRows = keepsTicks ? source.rows : data.matching;
+  // A static source holds every row, so a tick on a row that left it (or stopped matching, unless ticks stay over a search) is dropped.
   const presentIds = useMemo(
     () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
     [staticRows],
@@ -726,6 +752,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
   }, [shownSort, data.loading, data.error, data.shownState]);
 
+  // The head names the order of the rows on screen. One that the source does not know leaves the query, and the rows, as they are.
+  const sortOnItsWay = !sortsPageOnly && data.shownState !== null && !data.answered && !sameSort(shownSort ?? null, sort);
+  const headSort = sortOnItsWay ? (shownSort ?? null) : sort;
+  // The pressed column; where the order was taken away, the one that gives it up.
+  const sortPendingKey = sortOnItsWay ? (sort ?? headSort)?.key : undefined;
+
   // A sort the server refuses (from the URL, the saved preferences or a click)
   // falls back to the default order, once per refused sort: the URL loses it,
   // a saved copy is cleared, and the list loads again. A refusal of the query
@@ -778,6 +810,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         : // Every ticked row, also those ticked without row facts (a list that gives none).
           { mode: 'ids', rowIds: [...selection.tickedRows().keys()] },
     sort,
+    pageRowIds: drawnRows.map(getRowId),
   };
 
   let view: ListViewState | null = null;
@@ -820,9 +853,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (ticksRefused) clearTicks();
   }, [ticksRefused, clearTicks]);
 
-  const tickable = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
-  // Why no row drawn can be ticked: what the rows say when they all say the same.
-  const reasons = new Set(tickable === 0 ? drawnRows.map((row) => selection.selectableReason(row)) : []);
+  const boxRows = (selectAllRows ? data.sorted : null) ?? drawnRows;
+  const tickable = boxRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Why no row of the box can be ticked: what the rows say when they all say the same.
+  const reasons = new Set(tickable === 0 ? boxRows.map((row) => selection.selectableReason(row)) : []);
   const pageReason = reasons.size > 1 ? t('list.selection.noneSelectable') : ([...reasons][0] ?? null);
 
   // Memoized rows take these as props: each stays the same function and reads the latest render.
@@ -841,8 +875,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
     onToggleRow,
-    pageState: selection.pageState(drawnRows),
-    onTogglePage: () => selection.togglePage(drawnRows),
+    pageState: selection.pageState(boxRows),
+    onTogglePage: () => selection.togglePage(boxRows),
+    pageLabel: selectAllRows?.label,
     pageReason,
     rowLabel,
   };
@@ -852,7 +887,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const rowLayout = layoutById ? (row: Row) => layoutById.get(getRowId(row)) : undefined;
 
   // A row with no visible action gets null, so a phone card draws no empty action bar.
-  const ownRowActions = props.renderRowActions;
+  const { renderRowActions: ownRowActions, noMenuTitle } = props;
   const renderRowActions = useMemo(
     () =>
       ownRowActions
@@ -867,11 +902,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                   actions={actions}
                   permits={can}
                   getRowFacts={givesFacts ? readRowFacts : undefined}
+                  noMenuTitle={noMenuTitle}
                   testId={testId}
                 />
               )
           : undefined,
-    [ownRowActions, hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, testId],
+    [ownRowActions, hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, noMenuTitle, testId],
   );
 
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
@@ -897,8 +933,16 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
       ? t('list.selection.announceAllMatching', { formatted: formatNumber(selection.selectedCount) })
       : t('list.selection.announceSelected', { count: selection.selectedCount, formatted: formatNumber(selection.selectedCount) });
 
+  const drawnIds = new Set(view ? [] : drawnRows.map(getRowId));
+  const notShown = keepsTicks ? [...selection.tickedRows().keys()].filter((id) => !drawnIds.has(id)).length : 0;
+  const keptNote = notShown > 0 ? t('list.selection.notShown', { formatted: formatNumber(notShown) }) : undefined;
+
   const runBulk = async (action: ObjectAction<Row, Q>) => {
-    await action.run(selection.targets());
+    const targets = selection.targets();
+    if (targets.mode === 'matching') return action.run(targets);
+    // A row read again since it was ticked is given as it is now.
+    const read = new Map((staticRows ?? pageRows).map((row) => [getRowId(row), row]));
+    await action.run(targets, [...selection.tickedRows()].map(([id, ticked]) => read.get(id) ?? ticked.row));
   };
 
   const focusRoot = useRef<HTMLElement>(null);
@@ -961,7 +1005,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
-          note={selection.selection.mode === 'matching' ? matchingNote : undefined}
+          note={selection.selection.mode === 'matching' ? matchingNote : keptNote}
           inlineCount={bulkInlineCount}
           inList={bulkBarInList}
           testId={`${testId}-bulk`}
@@ -1019,7 +1063,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             columns={shown}
             rows={drawnRows}
             getRowId={getRowId}
-            sort={sort}
+            sort={headSort}
+            sortPendingKey={sortPendingKey}
             onSort={setSort}
             total={data.total}
             offset={(hash.page - 1) * pageSize}
@@ -1037,7 +1082,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 columns={shown}
                 rows={drawnRows}
                 getRowId={getRowId}
-                sort={sort}
+                sort={headSort}
+                sortPending={sortOnItsWay}
                 onSortChange={setCardSort}
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}

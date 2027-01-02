@@ -13,7 +13,7 @@ The system works in three phases: first, baselines define what the audit policy 
 
 ## Using the Console
 
-Open **Compliance Baselines** from the Security section of the left sidebar. The page has three tabs:
+Open **Security → Compliance Baselines** in the left sidebar. The page has three tabs:
 
 | Tab | What it shows |
 |-----|---------------|
@@ -25,8 +25,8 @@ Clicking a baseline opens its detail page with **Overview**, **Compliance**, and
 
 <Steps>
 1. From a baseline's **Apply** tab, select the target devices.
-2. Run the preview (dry run) to see which devices are eligible and what would change.
-3. Submit the request. It appears in the **Approvals** tab, and under **3. Approval** in the baseline's **Apply** tab, as pending, with the baseline settings it covers.
+2. Click **Preview Changes** (a dry run) to see which devices are eligible and which are skipped. This is only available for Windows baselines.
+3. Click **Request Approval**. The request appears in the **Approvals** tab, and under **3. Approval** in the baseline's **Apply** tab, as pending, with the baseline settings it covers.
 4. Someone with the `devices:write` permission approves or rejects it; approving also needs MFA when your MFA policy requires it. That can be the person who made the request.
 5. Once approved, choose **Execute** and confirm the devices. The apply then runs against them; the approval record tracks when it was consumed.
 </Steps>
@@ -93,7 +93,7 @@ Each entry in the `deviations` array contains:
 
 ## Built-in Templates
 
-Breeze includes six CIS-aligned templates that are seeded for each organization. These provide sensible defaults and can be activated as-is or used as a starting point for custom baselines.
+Breeze includes six CIS-aligned templates. The server adds them, inactive, to each organization when it starts. These provide sensible defaults and can be activated as-is or used as a starting point for custom baselines.
 
 <Tabs>
 <TabItem label="Windows">
@@ -109,7 +109,7 @@ Breeze includes six CIS-aligned templates that are seeded for each organization.
 
 **CIS L2 (Windows)**
 
-Includes all L1 settings plus:
+Includes the L1 settings except `auditpol:system integrity`, plus:
 
 | Setting | Expected Value |
 |---|---|
@@ -185,7 +185,7 @@ Baseline settings support rich comparison operators for flexible compliance rule
 
 1. **Agent collects the audit policy state**
 
-   A background job (`audit-policy-collection`) runs daily at 03:00 UTC and sends a `collect_audit_policy` command to all online devices that have an active baseline matching their OS type. The agent executes the command and returns the current audit policy settings as JSON in the command result.
+   A background job (`audit-policy-collection`) runs daily at 03:18 UTC and sends a `collect_audit_policy` command to all online devices that have an active baseline matching their OS type. The agent executes the command and returns the current audit policy settings as JSON in the command result.
 
 2. **API persists the policy state**
 
@@ -193,7 +193,7 @@ Baseline settings support rich comparison operators for flexible compliance rule
 
 3. **Drift evaluator compares against the active baseline**
 
-   The drift evaluator runs every hour (and also immediately when a baseline is created or updated). It:
+   The drift evaluator runs every hour (and also immediately when an active baseline is created or updated). It:
 
    - Retrieves the latest collected policy state for each device.
    - Finds the active baseline for the device's org and OS type.
@@ -223,7 +223,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
 1. **Create an apply request**
 
-   Call `POST /audit-baselines/apply-requests` with the baseline ID and target device IDs. The API validates that the baseline exists, verifies OS compatibility (only Windows is currently supported), and creates a pending approval record. The record's `requestPayload` stores what the request covers: `baselineSnapshot` (the baseline's name, OS type, profile and settings at request time) and `baselineDigest` (a SHA-256 digest of the OS type, profile and settings; key order does not matter).
+   Call `POST /audit-baselines/apply-requests` with the baseline ID and up to 500 target device IDs. The API validates that the baseline exists, verifies OS compatibility (only Windows is currently supported), and creates a pending approval record. The record's `requestPayload` stores what the request covers: `baselineSnapshot` (the baseline's name, OS type, profile and settings at request time) and `baselineDigest` (a SHA-256 digest of the OS type, profile and settings; key order does not matter).
 
    Devices with a different OS than the baseline are skipped and returned in the `skipped` array with the reason.
 
@@ -253,7 +253,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 
 4. **Dry run mode**
 
-   You can preview the apply operation by setting `dryRun: true`. This returns the list of eligible and skipped devices without creating commands or consuming an approval.
+   You can preview the apply operation by setting `dryRun: true`. This returns the skipped devices, without creating commands or consuming an approval. Devices that are not in `skipped` are eligible.
 
 </Steps>
 
@@ -483,10 +483,10 @@ Two recurring background jobs manage the audit baseline lifecycle:
 
 | Job | Schedule | Description |
 |---|---|---|
-| `audit-policy-collection` | Daily at 03:00 UTC | Sends `collect_audit_policy` commands to all online devices with an active baseline for their OS |
-| `audit-drift-evaluator` | Every hour (on the hour) | Evaluates the latest collected policy state against active baselines and records compliance results |
+| `audit-policy-collection` | Daily at 03:18 UTC | Sends `collect_audit_policy` commands to all online devices with an active baseline for their OS |
+| `audit-drift-evaluator` | Every hour, at 17 minutes past | Evaluates the latest collected policy state against active baselines and records compliance results |
 
-Both jobs can also be triggered on demand (e.g., drift evaluation runs immediately when a baseline is created or updated).
+Drift evaluation also runs immediately when an active baseline is created or updated. Collection runs only on its schedule.
 
 ---
 
@@ -494,7 +494,7 @@ Both jobs can also be triggered on demand (e.g., drift evaluation runs immediate
 
 | Action | Required Scope | Required Permission |
 |---|---|---|
-| List baselines | `organization`, `partner`, or `system` | `audit:read` |
+| List baselines and apply requests | `organization`, `partner`, or `system` | `audit:read` |
 | Create/update baseline | `organization`, `partner`, or `system` | `organizations:write` |
 | View compliance summary | `organization`, `partner`, or `system` | `audit:read` |
 | View device compliance | `organization`, `partner`, or `system` | `audit:read` |
@@ -509,7 +509,7 @@ Both jobs can also be triggered on demand (e.g., drift evaluation runs immediate
 ### No compliance results appear for devices
 
 - Verify that at least one baseline is active (`isActive: true`) for the target OS type and organization.
-- Check that the `audit-policy-collection` job has run. The daily collection runs at 03:00 UTC. You can trigger it manually by creating a baseline or updating an existing one (which enqueues an immediate drift evaluation).
+- Check that the `audit-policy-collection` job has run. The daily collection runs at 03:18 UTC. Creating or updating an active baseline starts a drift evaluation at once, but it uses the state that was collected last.
 - Ensure target devices are online. The collection job only targets devices with `status: online`.
 
 ### Compliance score is lower than expected

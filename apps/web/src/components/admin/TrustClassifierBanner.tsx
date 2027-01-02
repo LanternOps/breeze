@@ -31,15 +31,6 @@ export type RecordedPromotionBlockers = {
   evaluatedAt: string;
 };
 
-/** How the stored signup class was produced, for the page of a signed link. The queue has it translated. */
-export function signupSourceLabel(ipClass: string, source: string | null | undefined): string {
-  if (!source) return 'not recorded';
-  if (source === 'offline') return ipClass === 'unknown' ? 'offline: nothing found' : 'offline baseline';
-  if (source === 'offline-partial') return 'offline: Tor list only';
-  if (source === 'none') return 'private address, not checked';
-  return source;
-}
-
 type Source = 'tor' | 'hosting' | 'asn';
 
 function sourceText(t: T, name: Source, { source: origin, entries, updatedAt, lastError }: OfflineSourceStatus): string {

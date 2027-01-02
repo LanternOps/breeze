@@ -22,6 +22,8 @@ export interface SortableThProps<K extends string> {
   activeSort: K | null | undefined;
   /** Direction of the active sort — only consulted when this column is active. */
   direction: 'asc' | 'desc';
+  /** This column's order is being read: marked as the rows of a list are while they are read. */
+  busy?: boolean;
   onSort: (key: K) => void;
   align?: 'left' | 'right';
   testId?: string;
@@ -39,6 +41,7 @@ export function SortableTh<K extends string>({
   sortKey,
   activeSort,
   direction,
+  busy = false,
   onSort,
   align = 'left',
   testId,
@@ -64,7 +67,7 @@ export function SortableTh<K extends string>({
       ? 'inline-flex flex-row-reverse items-center gap-1 hover:text-foreground'
       : 'inline-flex items-center gap-1 hover:text-foreground';
   return (
-    <th className={cn(thClass, className)} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th className={cn(thClass, busy && 'opacity-60', className)} aria-busy={busy || undefined} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => onSort(sortKey)} className={buttonClass} data-testid={testId} aria-label={ariaLabel}>
         {label}
         {active ? (

@@ -1024,6 +1024,9 @@
         "saturday": "Sábado",
         "sunday": "Domingo",
         "failedToLoadUpdateRings": "Falha ao carregar os anéis de atualização",
+        "ringUpdateError": "Falha ao atualizar o anel de atualização",
+        "ringCreateError": "Falha ao criar o anel de atualização",
+        "ringSaveError": "Falha ao salvar o anel de atualização",
         "patchSettingsSaved": "Configurações de patch salvas",
         "patchSettingsRemoved": "Configurações de patch removidas",
         "revertedToInheritedPatchSettings": "Revertido para as configurações de patch herdadas",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Falha ao criar pacote",
+      "addPackageError": "Falha ao adicionar o pacote",
       "missingPackageId": "ID do pacote ausente",
       "packageCreatedButAddingTheFirstVersion": "Pacote criado, mas não foi possível adicionar a primeira versão",
       "addSoftwarePackage": "Adicionar pacote de software",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "site",
+      "resolveFirst": "Resolver: {{step}}",
+      "blurb": {
+        "huntress": "Detecção e resposta gerenciadas para endpoints: instala automaticamente o agente mais recente.",
+        "sentinelone": "Agente EDR autônomo implantado a partir do instalador que você enviou."
+      },
       "checkingSetup": "Verificando a configuração…",
       "couldnTVerifySetupDeployWillConfirm": "Não foi possível verificar a configuração — a implantação confirmará no servidor.",
       "readyToDeploy": "Pronto para implantar",
@@ -2677,6 +2686,8 @@
       "reason": "Motivo",
       "removeRule": "Remover regra",
       "softwareNameIsRequiredForAllRules": "O nome do software é obrigatório em todas as regras",
+      "nameMissing": "O nome da política é obrigatório",
+      "atLeastOneRule": "É necessária pelo menos uma regra de software",
       "noSoftwareRulesDefinedClickAddTo": "Nenhuma regra de software definida. Clique em \"Adicionar\" para criar uma.",
       "allowUnknownSoftwareNotInTheAllowlist": "Permitir software desconhecido (fora da lista de permissão)",
       "policySettings": "Configurações da política",

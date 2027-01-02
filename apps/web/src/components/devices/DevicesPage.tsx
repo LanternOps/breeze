@@ -339,7 +339,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const summarizeFailedDevices = (names: string[]) => shortenDeviceNames(names, t);
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const connect = useDeviceConnect();
   // #14309: the asset adds and both custom-field import routes require
   // devices:write. UX only; the API enforces it. Also closes their dialogs
@@ -347,6 +347,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const canWriteDevices = can('devices', 'write');
   // The same grant as the Add device menu item: a link may not open what the menu does not offer.
   const canInstallAgent = can('organizations', 'write');
+  // Not while the permissions are still unknown: then nothing is said yet.
+  const installDenied = permissions !== undefined && !canInstallAgent;
   // Org scope is shown by the top-bar switcher and, since #9035, as a muted
   // suffix in this page's heading (ContextScopeLine skips /devices). orgStoreOrgs
   // is still used to name orgs in the run-script confirm dialog.
@@ -2257,6 +2259,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           {t('devicesPage.filterChoices.denied', { names: partNames(deniedParts) })}
         </p>
       )}
+      {showAddDevice && installDenied && !listV2Denied && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="devices-add-device-denied">
+          {t('devicesPage.addDeviceNoAccess')}
+        </p>
+      )}
       <DeviceListView
         context={listV2Context}
         handlers={listV2Handlers}
@@ -2289,7 +2296,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         }
         emptyState={
           <div data-testid="devices-list-v2-empty" className="space-y-3 py-6 text-center">
-            <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>
+            <p className="text-sm text-muted-foreground">{installDenied ? t('devicesPage.emptyNoAccess') : t('devicesPage.emptyDescription')}</p>
             <div className="flex justify-center">
               <AddAssetMenu
                 testIdPrefix="devices-list-v2-empty-add-menu"
@@ -2308,7 +2315,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       />
       </StateRegion>
 
-      {!inHost && <AddDeviceModal isOpen={showAddDevice && canInstallAgent} initialSiteId={addDeviceSiteId} onClose={() => {
+      {!inHost && <AddDeviceModal isOpen={showAddDevice && canInstallAgent} initialSiteId={addDeviceSiteId} liveEvents={listV2LiveEvents} onClose={() => {
         setShowAddDevice(false);
         // Drop the token (and its site) so a later open from the button starts on the first site.
         if (dialogInHash(window.location.hash) === 'add-device') setDevicesDialogHash(null);

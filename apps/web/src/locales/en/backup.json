@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Backup job",
     "search": "Search by device or configuration",
-    "notHere": "The backup job list cannot be filtered by this"
+    "notHere": "The backup job list cannot be filtered by this",
+    "unknownDevice": "Unknown device"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Overdue devices",
     "attentionShown": "Showing {{shown}} of {{total}} alerts.",
     "attentionShownAtLeast": "Showing {{shown}} of at least {{total}} alerts.",
-    "attentionSeeStatuses": "See all backups with the status {{unsuccessful}} or {{withErrors}}",
+    "attentionSeeAll": "See all alerts",
+    "attentionUnread": "Breeze could not read the list of all alerts.",
     "runOverdueUnread": "Breeze could not read which devices are overdue. No backup was started.",
     "overdueUnknown": "Breeze could not check which devices are overdue. This does not mean that nothing is overdue.",
     "attentionUnknown": "Breeze could not check for backup problems. This does not mean that there are none.",
@@ -474,7 +476,7 @@
     "jobHistory": "Job History",
     "jobsLoadFailed": "The job history could not be read.",
     "jobsLimit": "These are the newest {{count}} jobs; older ones are not shown.",
-    "searchAllJobs": "Search all backup jobs for {{device}}",
+    "allDeviceJobs": "All backup jobs of {{device}}",
     "type": "Type",
     "status": "Status",
     "started": "Started",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Database",
     "typeApplication": "Application",
     "rootFolder": "Root",
+    "subfoldersOf": "Subfolders of {{name}}",
     "selectFile": "Select {{name}}",
     "pickFolder": "Select a folder in the tree to view its files.",
     "noFiles": "No files in this snapshot. The backup may still be processing."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Move group down",
     "removeGroup": "Remove group",
     "groupName": "Group name",
+    "unnamedGroup": "Recovery group {{number}}",
     "coreServices": "Core services",
     "estimatedDuration": "Estimated duration",
     "dependency": "Dependency",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). Show in the list",
     "atLeast": "at least {{value}}",
     "countsAreLowerLimits": "Not all backups could be counted. Each number here is a lower limit.",
+    "filtersLabel": "Filters of the backup health list",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} of {{total}} endpoints have a recent backup",
     "definition": "\"Recent\" means a successful backup in the last 48 hours. A device's health reflects its latest run, so it can have a recent backup and still show Critical if that run failed.",

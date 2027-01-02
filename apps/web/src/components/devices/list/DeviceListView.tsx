@@ -972,8 +972,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           maxTargets: limits.maxTargets,
           matching: limits.matching,
           ...(limits.sameOrg ? { sameOrg: true } : {}),
-          run: async (targets) => {
-            if (targets.mode === 'ids') return a.run(targets);
+          run: async (targets, rows) => {
+            if (targets.mode === 'ids') return a.run(targets, rows);
             await resolveMatchingRef.current(action, targets.query, targets.excluded);
           },
         };

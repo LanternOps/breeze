@@ -15,7 +15,7 @@ import {
 import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
+import AuditLogDetail, { AuditActorName, AuditResourceName, type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditOrganization } from './AuditOrganization';
@@ -40,7 +40,7 @@ import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { MissingValue } from '../shared/states/MissingValue';
 import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
@@ -55,10 +55,7 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ACTION_BADGE_CLASS } from './auditPresentation';
-import { auditResourceLink } from './auditResourceLink';
-import { EntityLink } from '../shared/EntityLink';
-import { UserLink } from '../remote/UserLink';
-import { usePermissions } from '@/lib/permissions';
+import { useLinkableUsers } from '../alerts/useLinkableUsers';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -121,7 +118,6 @@ interface AuditLogViewerProps {
 export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogViewerProps) {
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { can } = usePermissions();
   // With one organization in view the header, or the record around this tab, says whose the entries are.
   const showOrganization = useOrgScope().scope === 'all' && !ownOrgId;
   // Everything asked for and shown here belongs to this organization. In a fresh session the header
@@ -139,6 +135,10 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<{ orgId: string | undefined; entry: AuditLogEntry } | null>(null);
   const selectedEntry = selected && selected.orgId === orgId ? selected.entry : null;
+  // The trail also names people who are not on Settings, Users: of another organization, or removed since.
+  const linkableUsers = useLinkableUsers(
+    (selectedEntry ? [...entries, selectedEntry] : entries).map(({ user }) => (user.role === 'user' ? user.id : null)),
+  );
   // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
   const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -364,20 +364,12 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
     <div>
       {user.name && (
         <p className="font-medium text-foreground">
-          {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
-          <UserLink id={user.role === 'user' ? user.id : null} name={user.name} />
+          <AuditActorName user={user} linkableUsers={linkableUsers} />
         </p>
       )}
       {user.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
     </div>
   ) : <MissingValue reason="notReported" />;
-
-  const resourceName = (entry: AuditLogEntry) => {
-    const link = auditResourceLink(entry, can);
-    return link
-      ? <EntityLink {...link} name={entry.resource} className="font-medium" />
-      : <span className="font-medium text-foreground">{entry.resource}</span>;
-  };
 
   const detailButton = (entry: AuditLogEntry, className: string) => (
     <button
@@ -542,6 +534,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
       // Newest first is the order of the whole trail. The page holds the start of it,
       // so an order by another column would sort that part only and is not offered.
       sortDisabledReason: t('audit.auditLogViewer.newestFirst'),
+      fixedOrder: 'desc',
       card: 'subtitle',
       cell: (entry) => (
         <div className="flex items-center gap-2 py-2">
@@ -622,10 +615,10 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
       cell: (entry) => entry.resource ? (
         <div className="flex items-center gap-2">
           <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-          {resourceName(entry)}
+          <AuditResourceName entry={entry} />
         </div>
       ) : missing,
-      cardCell: (entry) => entry.resource ? resourceName(entry) : missing,
+      cardCell: (entry) => entry.resource ? <AuditResourceName entry={entry} /> : missing,
     },
     {
       id: 'details',
@@ -769,6 +762,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
       {selectedEntry && (
         <AuditLogDetail
           entry={selectedEntry}
+          linkableUsers={linkableUsers}
           isOpen={Boolean(selectedEntry)}
           timezone={timezone}
           onClose={() => selectEntry(null)}

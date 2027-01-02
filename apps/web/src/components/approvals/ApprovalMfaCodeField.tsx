@@ -33,10 +33,12 @@ export function ApprovalMfaCodeField({ approvalId, value, spent, disabled, onCha
         spellCheck={false}
         maxLength={16}
         value={value}
-        disabled={disabled}
+        // Not `disabled`: a request can expire while its code is typed, and the focus would be lost.
+        readOnly={disabled}
+        aria-disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         aria-describedby={hintId}
-        className="h-10 w-44 rounded-lg border bg-background px-3 font-mono text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-10 w-44 rounded-lg border bg-background px-3 font-mono text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         data-testid={`approval-mfa-code-${approvalId}`}
       />
       <p id={hintId} className="text-xs text-muted-foreground">

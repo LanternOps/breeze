@@ -88,6 +88,26 @@ describe('UsersPage — invite', () => {
   });
 });
 
+describe('UsersPage — the invitation says what a role is for', () => {
+  it('hands the description that the server sends to the form', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      url === '/users/roles'
+        ? json({ data: [
+            { id: 'role-a', name: 'Admin', scope: 'partner', description: 'Full access to partner and all organizations' },
+            { id: 'role-b', name: 'Viewer', scope: 'partner', description: null },
+          ] })
+        : answer(url, init));
+    await openPage();
+    fireEvent.click(screen.getByTestId('user-list-invite'));
+    await screen.findByRole('option', { name: 'Viewer' });
+    fireEvent.change(screen.getByTestId('invite-role-select'), { target: { value: 'role-a' } });
+    expect(screen.getByTestId('invite-role-description')).toHaveTextContent('Full access to partner and all organizations');
+    fireEvent.change(screen.getByTestId('invite-role-select'), { target: { value: 'role-b' } });
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
+  });
+});
+
 describe('UsersPage — windows are dialogs', () => {
   const escape = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape' });
 

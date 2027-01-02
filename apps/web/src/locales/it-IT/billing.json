@@ -250,7 +250,10 @@
         "qty": "Qtà",
         "tax": "Imposta",
         "empty": "Nessuna riga. Aggiungi una riga ricorrente qui sotto.",
-        "edit": "Modifica"
+        "edit": "Modifica",
+        "editNamed": "Modifica: {{item}}",
+        "removeNamed": "Rimuovi: {{item}}",
+        "listName": "Righe del contratto"
       },
       "addLine": {
         "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",
@@ -2550,7 +2553,23 @@
       "title": "Emettere le fatture selezionate?",
       "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
       "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
-      "confirm": "Emetti fatture"
+      "confirm": "Emetti fatture",
+      "notIssuedNamed": "Non emesse: {{names}}",
+      "hours": {
+        "title_one": "Le ore di {{count}} bozza sono state corrette dopo la creazione",
+        "title_other": "Le ore di {{count}} bozze sono state corrette dopo la creazione",
+        "intro": "Scegli per ogni bozza quali ore fatturare. Una bozza senza scelta viene esclusa e resta una bozza.",
+        "forAll": "Per tutte:",
+        "choiceFor": "Ore per {{name}}",
+        "leaveOut": "Escludi, non emettere ora",
+        "tickHint": "Le righe selezionate prendono le ore del foglio ore. Le altre mantengono le ore della fattura.",
+        "checking": "Verifica delle registrazioni di tempo cambiate dopo la creazione di queste bozze…",
+        "leftOut_one": "{{count}} bozza viene esclusa e non emessa.",
+        "leftOut_other": "{{count}} bozze vengono escluse e non emesse.",
+        "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di queste bozze. Nulla può essere emesso prima di questa verifica.",
+        "takenNotIssued": "Queste bozze ora fatturano le ore del foglio ore, ma non è stato possibile emetterle: {{names}}",
+        "leftOutNamed": "Escluse e non emesse, perché le ore sono state corrette: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
@@ -2599,7 +2618,8 @@
       "loadSites": "Impossibile caricare i siti."
     },
     "filters": {
-      "searchPlaceholder": "Cerca numero o org"
+      "searchPlaceholder": "Cerca numero o org",
+      "issuedNotSent": "Emessa, non inviata"
     },
     "newInvoice": "Nuova fattura",
     "stats": {
@@ -2812,8 +2832,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilità",
-      "description": "Stripe, QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
+      "description": "QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
       "cta": "Gestisci connessioni contabili →"
+    },
+    "payments": {
+      "title": "Pagamenti online",
+      "description": "Stripe incassa i pagamenti con carta delle fatture e gli acconti dei preventivi. Si collega da Integrazioni.",
+      "cta": "Apri la connessione Stripe →"
     },
     "catalog": {
       "title": "Catalogo e distributori",
@@ -3189,10 +3214,12 @@
     "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
     "listUnread": "Non è stato possibile leggere l'elenco.",
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
+    "sendUnknown": "Non è arrivata alcuna risposta, quindi non si sa se la richiesta è stata inviata a {{names}}. Controlla lo stato nell'elenco prima di inviarla di nuovo.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
       "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
+      "linkEnds": "Qualsiasi link inviato in precedenza smette di funzionare."
     },
     "selectFirst": "Seleziona almeno un'organizzazione."
   },

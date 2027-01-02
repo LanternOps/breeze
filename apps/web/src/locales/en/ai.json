@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Load earlier"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hypothesis: {{text}}",
+    "missingData": "Missing data: {{text}}",
+    "suggestedCheck": "Suggested check ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "History",
     "title": "Breeze AI",
+    "backToConversation": "Back to the conversation",
     "conversationHistory": "Conversation history",
     "newConversation": "New conversation",
     "unflagConversation": "Unflag conversation",
@@ -564,6 +570,7 @@
       "restoreHint": "Its messages are still saved. Try again to read them.",
       "rename": "Failed to rename chat",
       "start": "Failed to create session",
+      "sessionLoad": "Failed to load session",
       "send": "Failed to send message",
       "abortPlan": "Failed to abort plan",
       "pause": "Failed to pause AI",
@@ -710,6 +717,7 @@
     "files": "Files:"
   },
   "aiModelPicker": {
+    "modelInUse": "Model: {{model}}",
     "chooseModel": "Choose a model",
     "default": "(default)",
     "suggested": "Suggested",
@@ -798,7 +806,9 @@
       "actingExplain": "This lets Wisp restart a stopped service without asking, but only where your AI agent policy allows it and two people have promoted that kind of restart. You can lower this at any time.",
       "actingNeedsFactor": "Turning this on needs a passkey or an authenticator app. Set one up in your profile first.",
       "levelNotAvailable": "Acting within policy is not switched on for this organization.",
-      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again."
+      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again.",
+      "prepareError": "Could not prepare the Wisp grant.",
+      "threadOpenError": "Could not open the Wisp thread."
     },
     "header": {
       "scopeAll": "All organizations",

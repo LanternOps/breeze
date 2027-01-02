@@ -1,4 +1,4 @@
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Boxes,

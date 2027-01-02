@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext, AiApprovalDeviceList, AiApprovalAskReason } from '@breeze/shared';
 // Subpath, not the barrel: this module loads on the topology island, whose CSP
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
@@ -59,10 +60,10 @@ function markTurnReplyStopped(messages: AiMessage[]): AiMessage[] {
 export function renderTopologyExplanation(explanation: TopologyAiExplanation): string {
   const lines: string[] = [];
   for (const finding of explanation.findings) {
-    lines.push(finding.kind === 'hypothesis' ? `Hypothesis: ${finding.text}` : finding.text);
+    lines.push(finding.kind === 'hypothesis' ? i18n.t('ai:topologyAnswer.hypothesis', { text: finding.text }) : finding.text);
   }
-  for (const item of explanation.missingData) lines.push(`Missing data: ${item}`);
-  for (const check of explanation.nextChecks) lines.push(`Suggested check (${check.recipeId}): ${check.rationale}`);
+  for (const item of explanation.missingData) lines.push(i18n.t('ai:topologyAnswer.missingData', { text: item }));
+  for (const check of explanation.nextChecks) lines.push(i18n.t('ai:topologyAnswer.suggestedCheck', { check: check.recipeId, text: check.rationale }));
   return lines.join('\n');
 }
 

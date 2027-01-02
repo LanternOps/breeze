@@ -15,7 +15,7 @@ import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
 import DnsSecurityPoliciesTab from './DnsSecurityPoliciesTab';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});

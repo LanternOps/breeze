@@ -30,6 +30,7 @@ import { replaceUrl } from "../../lib/replaceUrl";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
 import { useHashState } from "../../lib/useHashState";
 import { chartDate } from "./chartDate";
+import { scoreBand } from "./scoreBand";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { useScopedSubtitle } from "./useScopedSubtitle";
@@ -219,13 +220,7 @@ export default function TrendsPage() {
           testId="security-trends-current-score"
           label={t("securityTrendsPage.currentScore")}
           value={data.summary.current}
-          variant={
-            data.summary.current >= 80
-              ? "success"
-              : data.summary.current >= 60
-                ? "warning"
-                : "danger"
-          }
+          variant={scoreBand(data.summary.current).variant}
         />
         <SecurityStatCard
           icon={trendIcon[data.summary.trend] ?? Minus}

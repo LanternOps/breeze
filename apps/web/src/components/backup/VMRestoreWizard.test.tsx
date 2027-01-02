@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import VMRestoreWizard from './VMRestoreWizard';
@@ -1375,5 +1376,74 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
     expect(screen.getByRole('button', { name: /Start Instant Boot/i })).toBeTruthy();
+  });
+});
+
+describe('VMRestoreWizard: what is chosen is said, not only coloured (#14905)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearUnansweredActions();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') {
+        return makeJsonResponse({ data: [
+          { id: 'a', label: 'Backup A' },
+          { id: 'b', label: 'Backup B' },
+          { id: 'c', label: 'Backup C', coverageKind: 'seed_checkpoint' },
+        ] });
+      }
+      if (url.startsWith('/devices/options?')) {
+        return makeJsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+      }
+      return makeJsonResponse({});
+    });
+  });
+  const pressed = (group: HTMLElement) => within(group).getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-pressed') === 'true');
+
+  it('says which step is open', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    await screen.findByText('Select backup snapshot');
+    const current = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-current') === 'step');
+    expect(current()).toEqual([screen.getByRole('button', { name: /^1\. / })]);
+    await user.tab();
+    await user.tab();
+    const mode = screen.getByRole('button', { name: /^2\. / });
+    expect(document.activeElement).toBe(mode);
+    await user.keyboard('{Enter}');
+    expect(current()).toEqual([mode]);
+    expect(document.activeElement).toBe(mode);
+  });
+
+  it('says which backup is chosen, in a group with a name', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    const group = await screen.findByRole('group', { name: 'Select backup snapshot' });
+    const backup = (name: string) => within(group).getByRole('button', { name: new RegExp(name) });
+    for (const button of within(group).getAllByRole('button')) expect(button).toHaveAttribute('aria-pressed', 'false');
+    act(() => backup('Backup A').focus());
+    await user.keyboard('{Enter}');
+    expect(pressed(group)).toEqual([backup('Backup A')]);
+    expect(document.activeElement).toBe(backup('Backup A'));
+    await user.tab();
+    await user.keyboard(' ');
+    expect(pressed(group)).toEqual([backup('Backup B')]);
+    expect(backup('Backup C')).toBeDisabled();
+  });
+
+  it('says which mode is chosen, also the one the page chose itself', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    await user.click(await screen.findByRole('button', { name: /Backup A/ }));
+    await user.click(screen.getByRole('button', { name: /^2\. / }));
+    const group = screen.getByRole('group', { name: 'Restore mode' });
+    const [full, instant] = within(group).getAllByRole('button');
+    expect(pressed(group)).toEqual([full]);
+    act(() => full!.focus());
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(pressed(group)).toEqual([instant]);
+    expect(document.activeElement).toBe(instant);
   });
 });

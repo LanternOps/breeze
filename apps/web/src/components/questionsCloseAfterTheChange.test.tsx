@@ -210,7 +210,7 @@ const CASES: Case[] = [
     reads: { [`${PORTAL}/contacts`]: { data: [contact(ID, 'Ada Byron'), contact(KEPT, 'Alan Turing')], pagination: { page: 1, limit: 25, total: 2 } } },
     reread: `${PORTAL}/contacts`,
     change: ['DELETE', `/orgs/contacts/${ID}`],
-    ask: () => rowAction('Ada Byron', 'Delete'),
+    ask: () => rowAction('Ada Byron', 'Delete: Ada Byron'),
     confirm: /delete/i,
     gone: noText('Ada Byron'),
     cannotRead: () => screen.findByTestId('org-contacts-load-error'),
@@ -379,11 +379,11 @@ const CASES: Case[] = [
     reads: { [`${PORTAL}/portal-access-requests`]: { data: [request('ada'), request('bo')], hasMore: false } },
     reread: `${PORTAL}/portal-access-requests`,
     change: ['POST', `${PORTAL}/portal-access-requests/ada/deny`],
-    ask: async () => click(within(await screen.findByTestId('portal-access-request-row-ada')).getByRole('button', { name: /deny/i })),
+    ask: async () => click(within(await screen.findByTestId('portal-access-requests-list-table-row-ada')).getByRole('button', { name: /deny/i })),
     confirm: /deny/i,
     gone: () => {
-      noId('portal-access-request-row-ada')();
-      expect(within(screen.getByTestId('portal-access-request-row-bo')).getByRole('button', { name: /deny/i })).toBeEnabled();
+      noId('portal-access-requests-list-table-row-ada')();
+      expect(within(screen.getByTestId('portal-access-requests-list-table-row-bo')).getByRole('button', { name: /deny/i })).toBeEnabled();
     },
     cannotRead: () => screen.findByTestId('portal-access-requests-refresh-error'),
     closesOnPress: true,
@@ -509,7 +509,7 @@ it.each([
   ['policies of a site', [() => rowAction('Baseline', 'Remove'), () => rowAction('Servers', 'Remove')]],
   ['Gmail mailboxes', [firstButton(/^disconnect$/i), firstButton(/^disconnect$/i)]],
   ['device groups', [firstButton(/^delete$/i), firstButton(/^delete$/i)]],
-  ['work types', [firstButton(/^archive$/i), firstButton(/^archive$/i)]],
+  ['work types', [firstButton(/^archive: /i), firstButton(/^archive: /i)]],
 ] as const)(
   '%s: a list read before a second change does not bring back what that change took out', async (page, asks) => {
     const c = CASES.find((one) => one.page === page)!;

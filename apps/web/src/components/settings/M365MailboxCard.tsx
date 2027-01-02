@@ -14,6 +14,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useUnsavedForm } from './unsavedForms';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import InboundOffNote from './InboundOffNote';
 
 interface MailboxConnectionDTO {
   id: string;
@@ -484,6 +485,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                     : t(/* i18n-dynamic */ `m365Mailbox.status.${c.status}`)}
                 </span>
               </div>
+              {c.status === 'connected' ? <InboundOffNote where="m365" /> : null}
               {c.consentExpired ? (
                 <p className="text-xs text-destructive" data-testid="m365-consent-expired">
                   {t('m365Mailbox.consentNotCompletedHint')}

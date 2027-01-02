@@ -45,6 +45,7 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
 import { formatNumber } from '../../lib/utils';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -62,8 +63,12 @@ const FLOW_OPTIONS: Array<ElevationFlowType | ''> = ['', 'uac_intercept', 'tech_
 /** Hard cap on rows fetched for CSV export (10 pages of 100). */
 const EXPORT_MAX_ROWS = 1000;
 
-/** Neutralize spreadsheet-formula injection then RFC-4180-quote an audit cell. */
-export function buildAuditCsv(rows: ElevationRequest[]): string {
+/**
+ * Neutralize spreadsheet-formula injection then RFC-4180-quote an audit cell.
+ * `organizations` gives the names of those the person can see; an entry carries only the id.
+ */
+export function buildAuditCsv(rows: ElevationRequest[], organizations: readonly { id: string; name: string }[] = []): string {
+  const organizationNames = new Map(organizations.map((org) => [org.id, org.name]));
   const header = [
     'id',
     'requestedAt',
@@ -94,6 +99,8 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
     'withdrawnReason',
     // #14760: the name the console shows ('device' stays the hostname).
     'deviceName',
+    // Whose the entry is: the file travels without the page. New columns go after it.
+    'Organization',
   ];
   const lines = [csvRow(header)];
   for (const r of rows) {
@@ -127,6 +134,7 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
         r.withdrawnAt ?? '',
         r.withdrawnReason ?? '',
         deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId),
+        organizationNames.get(r.orgId) ?? '',
       ]),
     );
   }
@@ -203,7 +211,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
       }
       const exported = all.slice(0, EXPORT_MAX_ROWS);
       const isPartial = exported.length < total;
-      const csv = buildAuditCsv(exported);
+      const csv = buildAuditCsv(exported, useOrgStore.getState().organizations);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');

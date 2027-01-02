@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,6 +41,15 @@ describe('TrendsPage', () => {
     serve(trend);
     render(<TrendsPage />);
     expect((await screen.findByTestId('security-trends-current-score')).querySelector('svg')!.getAttribute('class')).toContain(icon);
+  });
+
+  it.each([[80, 'text-success-ink'], [79.6, 'text-success-ink'], [79, 'text-warning-ink'], [59.5, 'text-warning-ink'], [59, 'text-destructive-ink']])('colours a score of %s as every other page does', async (current, colour) => {
+    fetchWithAuth.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ data: { period: '30d', dataPoints: [{ timestamp: '2026-12-01', overall: 80 }], summary: { current, previous: 80, change: 0, trend: 'stable' } } }),
+    });
+    render(<TrendsPage />);
+    expect(within(await screen.findByTestId('security-trends-current-score')).getByText(String(current))).toHaveClass(colour);
   });
 
   it('writes the days of the chart in the user\'s date format', async () => {

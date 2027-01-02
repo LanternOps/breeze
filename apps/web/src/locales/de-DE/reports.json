@@ -1530,7 +1530,9 @@
       "otherOrgs": "weitere Organisationen"
     },
     "reportExport": {
-      "deviceGroups": "Gerätegruppen: {{names}}"
+      "deviceGroups": "Gerätegruppen: {{names}}",
+      "noData": "Keine Daten zum Exportieren",
+      "slaSummaryUnreadable": "Dieser Bericht hat keine lesbare Zusammenfassung, daher können seine SLA-Verstöße nicht exportiert werden."
     }
   }
 }

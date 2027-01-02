@@ -250,7 +250,10 @@
         "qty": "Qty",
         "tax": "Tax",
         "empty": "No lines yet. Add a recurring line below.",
-        "edit": "Edit"
+        "edit": "Edit",
+        "editNamed": "Edit: {{item}}",
+        "removeNamed": "Remove: {{item}}",
+        "listName": "Contract lines"
       },
       "addLine": {
         "integrationHint": "Add from an integration — it pre-fills a line.",
@@ -2550,7 +2553,23 @@
       "title": "Issue the selected invoices?",
       "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. After this it can only be voided. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. An invoice that is not a draft, or a draft that cannot be issued, is skipped.",
       "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. After this they can only be voided. This does not email the invoices, but customers on automatic payment get the notice of the coming charge. Invoices that are not drafts, and drafts that cannot be issued, are skipped.",
-      "confirm": "Issue invoices"
+      "confirm": "Issue invoices",
+      "notIssuedNamed": "Not issued: {{names}}",
+      "hours": {
+        "title_one": "The hours of {{count}} draft were corrected since it was created",
+        "title_other": "The hours of {{count}} drafts were corrected since they were created",
+        "intro": "Choose for each draft which hours it bills. A draft without a choice is left out and stays a draft.",
+        "forAll": "For all of them:",
+        "choiceFor": "Hours for {{name}}",
+        "leaveOut": "Leave out, do not issue now",
+        "tickHint": "Ticked lines take the hours of the timesheet. The others keep the hours of the invoice.",
+        "checking": "Checking whether time entries changed since these drafts were created…",
+        "leftOut_one": "{{count}} draft is left out and not issued.",
+        "leftOut_other": "{{count}} drafts are left out and not issued.",
+        "notChecked": "Could not check whether time entries changed since these drafts were created. Nothing can be issued before that check.",
+        "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
+        "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "The billing period of a contract stays billed. To bill it again, open the invoice and void it there with \"{{reissue}}\".",
@@ -2599,7 +2618,8 @@
       "loadSites": "Failed to load sites."
     },
     "filters": {
-      "searchPlaceholder": "Search number or org"
+      "searchPlaceholder": "Search number or org",
+      "issuedNotSent": "Issued, not sent"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -2812,8 +2832,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Accounting",
-      "description": "Stripe, QuickBooks and Xero connect under Integrations — manage them there.",
+      "description": "QuickBooks and Xero connect under Integrations — manage them there.",
       "cta": "Manage accounting connections →"
+    },
+    "payments": {
+      "title": "Online payments",
+      "description": "Stripe takes card payments on invoices and deposits on quotes. It is connected under Integrations.",
+      "cta": "Open the Stripe connection →"
     },
     "catalog": {
       "title": "Catalog & distributors",
@@ -3189,10 +3214,12 @@
     "invalidAttestation": "Tick both statements, or neither.",
     "listUnread": "The list could not be read.",
     "listStale": "The list could not be read again. The statuses below may be old.",
+    "sendUnknown": "No answer came back, so it is not known whether the request went out to {{names}}. Check the status in the list before you send again.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
       "message_one": "{{count}} organization gets an email that asks for automatic payment:",
-      "message_other": "{{count}} organizations get an email that asks for automatic payment:"
+      "message_other": "{{count}} organizations get an email that asks for automatic payment:",
+      "linkEnds": "Any link sent earlier stops working."
     },
     "selectFirst": "Select at least one organization."
   },

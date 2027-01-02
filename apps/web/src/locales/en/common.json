@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "No devices enrolled yet",
       "description": "Enroll your first device to start monitoring your fleet.",
-      "add": "Add Device"
+      "add": "Add Device",
+      "noneVisible": "No devices that you can see yet. Ask an administrator to add one."
+    },
+    "noCards": {
+      "title": "Nothing on the dashboard for your role",
+      "description": "Its cards need permissions that your role does not have. You can open these pages:"
     },
     "fleetStatus": {
       "title": "Fleet Status",
@@ -799,6 +804,10 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "appStore": "Install Breeze RMM from the App Store",
+      "opensInNewTab": "(opens in a new tab)",
+      "android": "Android: not published to Google Play yet.",
+      "ownServer": "If Breeze runs on your own server, choose “Custom server” in the app and enter this address:",
       "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
       "unknownDevice": "Unknown device",
@@ -2159,6 +2168,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Stop timer",
+        "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
+        "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
         "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
         "openEntry": "Open the entry",
         "descriptionPlaceholder": "What did you work on?",
@@ -2195,6 +2206,7 @@
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
+          "timeLoggedIn": "Time logged. It is under {{day}}, in the week of {{week}}.",
           "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
           "approvalRemoved": "Its approval was removed, so it has to be approved again.",
           "entryDeleted": "Entry deleted"
@@ -3345,6 +3357,38 @@
     "cta": "Require MFA",
     "dismiss": "Dismiss the MFA policy reminder for today"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verification pending",
+      "restricted": "Account restricted"
+    },
+    "unavailable": {
+      "remote_control": "Remote control is temporarily unavailable.",
+      "device_execute": "Script execution is temporarily unavailable.",
+      "installer_distribute": "Installer distribution is temporarily unavailable.",
+      "agent_enroll": "Agent enrollment is temporarily unavailable.",
+      "custom_sending_domain": "Custom sending domain is temporarily unavailable.",
+      "trust_page_publish": "Trust Center publishing is temporarily unavailable."
+    },
+    "body": {
+      "pending": "Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we've reviewed your account.",
+      "restricted": "Your account is under review. Some features are unavailable until the review is complete. Request a review or book a call and we will follow up."
+    },
+    "checklist": {
+      "label": "Verification checklist",
+      "ageOk": "24 hours since signup",
+      "emailVerified": "Email verified",
+      "cardSettled": "Card payment settled",
+      "complete": "complete",
+      "pending": "pending"
+    },
+    "requestReview": "Request review",
+    "requestingReview": "Requesting…",
+    "reviewRequested": "Review requested",
+    "requestFailed": "Unable to request a review",
+    "bookCall": "Book a call",
+    "dismiss": "Dismiss verification notice"
+  },
   "inheritedField": {
     "inheritsFrom": "Inherits from {{source}}",
     "noneConfigured": "No {{source}} configured",
@@ -3441,6 +3485,27 @@
     "description": "A rendering error stopped this page from displaying. Try again, and if it keeps happening, include the message below when you report it.",
     "retry": "Try again"
   },
+  "listReadErrors": {
+    "partners": "Failed to fetch partners",
+    "organizations": "Failed to fetch organizations",
+    "sites": "Failed to fetch sites",
+    "devices": "Device options request failed",
+    "devicesStatus": "Device options request failed ({{status}})",
+    "devicesMalformed": "Device options response was malformed"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} on {{count}} device in {{org}}?",
+    "oneOrg_other": "{{action}} on {{count}} devices in {{org}}?",
+    "severalOrgs_one": "{{action}} on {{count}} device across {{orgs}} organizations ({{names}})?",
+    "severalOrgs_other": "{{action}} on {{count}} devices across {{orgs}} organizations ({{names}})?",
+    "selectedOrg": "the selected organization"
+  },
+  "extensionHost": {
+    "unavailable": "This extension is unavailable right now.",
+    "pageNotFound": "Page not found",
+    "pageNotFoundHint": "This extension page doesn’t exist, or the extension isn’t enabled.",
+    "chooseOrganization": "This extension page is scoped to one organization."
+  },
   "featureLock": {
     "lockedLabel": "Locked",
     "upgrade": "See plans"
@@ -3458,6 +3523,7 @@
       "pageSelected_one": "The {{formatted}} row on this page is selected.",
       "pageSelected_other": "All {{formatted}} on this page are selected.",
       "clear": "Clear selection",
+      "notShown": "Selected, not shown here: {{formatted}}",
       "announceSelected": "{{formatted}} selected",
       "announceSelected_one": "{{formatted}} selected",
       "announceSelected_other": "{{formatted}} selected",

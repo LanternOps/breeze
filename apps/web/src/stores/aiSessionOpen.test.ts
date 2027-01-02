@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 vi.mock('./auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -87,5 +88,18 @@ describe('isChatSessionType', () => {
     expect(isChatSessionType('topology')).toBe(true);
     expect(isChatSessionType('script_builder')).toBe(false);
     expect(isChatSessionType(undefined)).toBe(false);
+  });
+});
+
+describe('a conversation that cannot be loaded, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language', async () => {
+    fetchMock.mockResolvedValue(res({}, 500));
+    expect(await openAiSession('s1')).toEqual({ kind: 'error', message: 'Die Unterhaltung konnte nicht geladen werden' });
   });
 });

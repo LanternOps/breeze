@@ -298,8 +298,8 @@ describe('TicketCategoriesPage', () => {
       fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_PARENT.id}`));
       fireEvent.change(screen.getByTestId('category-default-time-entry-minutes'), { target: { value } });
       const save = screen.getByTestId(`ticket-category-save-${CAT_PARENT.id}`);
-      expect(save).toBeDisabled();
       fireEvent.click(save);
+      expect(screen.getByTestId('category-default-time-entry-minutes-error')).toBeInTheDocument();
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
     });
   });
@@ -381,7 +381,7 @@ describe('TicketCategoriesPage', () => {
       );
     });
 
-    it('save button disabled when name is empty', async () => {
+    it('save button sends nothing when name is empty', async () => {
       mockGetCategories([CAT_PARENT]);
       render(<TicketCategoriesPage />);
       await screen.findByTestId(`ticket-category-edit-${CAT_PARENT.id}`);
@@ -391,7 +391,10 @@ describe('TicketCategoriesPage', () => {
       const nameInput = screen.getByTestId('ticket-category-edit-name');
       fireEvent.change(nameInput, { target: { value: '' } });
 
-      expect(screen.getByTestId(`ticket-category-save-${CAT_PARENT.id}`)).toBeDisabled();
+      const save = screen.getByTestId(`ticket-category-save-${CAT_PARENT.id}`);
+      expect(save).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(save);
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
     });
   });
 
@@ -637,9 +640,9 @@ describe('reorder buttons', () => {
     mockGetCategories([CAT_PARENT, CAT_ROOT2]);
     render(<TicketCategoriesPage />);
     await waitFor(() => expect(screen.getByTestId('ticket-category-move-up-p1')).toBeInTheDocument());
-    expect(screen.getByTestId('ticket-category-move-up-p1')).toBeDisabled();
-    expect(screen.getByTestId('ticket-category-move-down-p1')).not.toBeDisabled();
-    expect(screen.getByTestId('ticket-category-move-down-r2')).toBeDisabled();
+    expect(screen.getByTestId('ticket-category-move-up-p1')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('ticket-category-move-down-p1')).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByTestId('ticket-category-move-down-r2')).toHaveAttribute('aria-disabled', 'true');
   });
 });
 

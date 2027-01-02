@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import '../../lib/i18n';
+import '../../../lib/i18n';
 import { HistoryTable, type HistoryColumn } from './HistoryTable';
 
 interface Line { id: string; what: string; when: string }
@@ -29,6 +29,15 @@ describe('HistoryTable', () => {
     expect(row('a')).toHaveTextContent('10:00');
     expect(card('a')).toHaveTextContent('at 10:00');
     expect(card('a')).toHaveTextContent('Signed in');
+  });
+
+  it('says which column its one order follows, and offers no other', () => {
+    show({ columns: [{ ...columns[0]!, fixedOrder: 'desc' }, { id: 'what', label: 'Action', cell: (row) => row.what }] });
+    const [when, what] = screen.getAllByRole('columnheader');
+    expect(when).toHaveAttribute('aria-sort', 'descending');
+    expect(what).not.toHaveAttribute('aria-sort');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('breaks long words on a card and cuts nothing off', () => {

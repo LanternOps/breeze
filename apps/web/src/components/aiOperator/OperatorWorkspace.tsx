@@ -73,7 +73,7 @@ export default function OperatorWorkspace() {
         <RecipeLibrary
           orgId={orgId}
           renderStart={orgId
-            ? (w, close) => <StartRecipeForm workflow={w} orgId={orgId} launch={{ kind: 'library' }} onClose={close} />
+            ? (w, close, onUnsaved) => <StartRecipeForm workflow={w} orgId={orgId} launch={{ kind: 'library' }} onClose={close} onUnsaved={onUnsaved} />
             : undefined}
         />
       ))}

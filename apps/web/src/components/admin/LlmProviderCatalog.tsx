@@ -136,6 +136,57 @@ function emptyModelMapDraft(modelIds: readonly string[]): Record<string, ModelMa
   );
 }
 
+interface VerifyOutcome {
+  passed: boolean;
+  steps: Array<{ name: string; ok: boolean; detail?: string }>;
+}
+
+/** Both regions stay mounted while the window is open, so a screen reader reads the result that appears in one of them. */
+function VerificationResult({ result }: { result: VerifyOutcome | null }) {
+  const { t } = useTranslation('admin');
+  const word = (ok: boolean) => (ok ? t('admin.llmProviderCatalog.verifyForm.passed') : t('admin.llmProviderCatalog.verifyForm.failed'));
+  const content = result && (
+    <div className="space-y-3">
+      <div
+        data-testid="llm-catalog-verify-result"
+        className={`text-sm px-3 py-2 rounded ${result.passed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}
+      >
+        {word(result.passed)}
+      </div>
+      {result.steps.length > 0 && (
+        <ul data-testid="llm-catalog-verify-steps" className="border rounded divide-y">
+          {result.steps.map((step, index) => (
+            <li
+              key={`${index}-${step.name}`}
+              data-testid={`llm-catalog-verify-step-${index}`}
+              className="px-3 py-2 flex items-start gap-2 text-sm"
+            >
+              <span
+                aria-hidden="true"
+                className={`shrink-0 font-mono ${step.ok ? 'text-green-600' : 'text-red-600'}`}
+              >
+                {step.ok ? '✓' : '✗'}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block"><span className="font-medium">{step.name}</span>: {word(step.ok)}</span>
+                {step.detail && (
+                  <span className="block text-xs font-mono text-muted-foreground break-words">{step.detail}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  return (
+    <div>
+      <div role="status">{result?.passed && content}</div>
+      <div role="alert">{result && !result.passed && content}</div>
+    </div>
+  );
+}
+
 export default function LlmProviderCatalog() {
   const { t } = useTranslation('admin');
   const [entries, setEntries] = useState<CatalogEntry[]>([]);
@@ -172,10 +223,7 @@ export default function LlmProviderCatalog() {
   } | null>(null);
   const [verifyApiKey, setVerifyApiKey] = useState('');
   const { busy: verifyRunning, error: verifyError, run: runVerify, clearError: clearVerifyError } = useDialogAction();
-  const [verifyResult, setVerifyResult] = useState<{
-    passed: boolean;
-    steps: Array<{ name: string; ok: boolean; detail?: string }>;
-  } | null>(null);
+  const [verifyResult, setVerifyResult] = useState<VerifyOutcome | null>(null);
 
   const [activatingRevisionId, setActivatingRevisionId] = useState<string | null>(null);
   const [statusChangingEntryId, setStatusChangingEntryId] = useState<string | null>(null);
@@ -445,10 +493,7 @@ export default function LlmProviderCatalog() {
   const handleRunVerification = async () => {
     if (!verifyTarget || !verifyApiKey.trim() || verifyRunning) return;
     setVerifyResult(null);
-    const result = await runVerify(t('admin.llmProviderCatalog.errors.verify'), (options) => runAction<{
-      passed: boolean;
-      steps: Array<{ name: string; ok: boolean; detail?: string }>;
-    }>({
+    const result = await runVerify(t('admin.llmProviderCatalog.errors.verify'), (options) => runAction<VerifyOutcome>({
       ...options,
       request: () => fetchWithAuth(`/admin/llm-provider-catalog/revisions/${verifyTarget.revision.revisionId}/verify`, {
         method: 'POST',
@@ -987,41 +1032,8 @@ export default function LlmProviderCatalog() {
                   autoComplete="off"
                 />
               </div>
-              <DialogError message={verifyError} />
-              {verifyResult && (
-                <div
-                  data-testid="llm-catalog-verify-result"
-                  className={`text-sm px-3 py-2 rounded ${verifyResult.passed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}
-                >
-                  {verifyResult.passed
-                    ? t('admin.llmProviderCatalog.verifyForm.passed')
-                    : t('admin.llmProviderCatalog.verifyForm.failed')}
-                </div>
-              )}
-              {verifyResult && verifyResult.steps.length > 0 && (
-                <ul data-testid="llm-catalog-verify-steps" className="border rounded divide-y">
-                  {verifyResult.steps.map((step, index) => (
-                    <li
-                      key={`${index}-${step.name}`}
-                      data-testid={`llm-catalog-verify-step-${index}`}
-                      className="px-3 py-2 flex items-start gap-2 text-sm"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`shrink-0 font-mono ${step.ok ? 'text-green-600' : 'text-red-600'}`}
-                      >
-                        {step.ok ? '✓' : '✗'}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium">{step.name}</span>
-                        {step.detail && (
-                          <span className="block text-xs font-mono text-muted-foreground break-words">{step.detail}</span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* A refused request has no result: one alert at a time. */}
+              {verifyError ? <DialogError message={verifyError} /> : <VerificationResult result={verifyResult} />}
             </div>
             <div className="flex items-center justify-end gap-2 border-t px-6 py-3">
               <button
@@ -1035,8 +1047,10 @@ export default function LlmProviderCatalog() {
               <button
                 data-testid="llm-catalog-verify-submit"
                 onClick={handleRunVerification}
-                disabled={!verifyApiKey.trim() || verifyRunning}
-                className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                // Not `disabled`: the focus stays here while the check runs and when the key is cleared after it.
+                aria-disabled={!verifyApiKey.trim() || verifyRunning}
+                aria-busy={verifyRunning}
+                className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {verifyRunning && <Loader2 className="w-4 h-4 animate-spin" />}
                 {verifyRunning ? t('admin.llmProviderCatalog.verifyForm.running') : t('admin.llmProviderCatalog.verifyForm.submit')}

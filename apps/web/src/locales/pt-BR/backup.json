@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Job de backup",
     "search": "Pesquisar por dispositivo ou configuração",
-    "notHere": "A lista de jobs de backup não pode ser filtrada por isto"
+    "notHere": "A lista de jobs de backup não pode ser filtrada por isto",
+    "unknownDevice": "Dispositivo desconhecido"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nenhuma linha do tempo de provedor disponível ainda.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Dispositivos atrasados",
     "attentionShown": "Mostrando {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Mostrando {{shown}} de pelo menos {{total}} alertas.",
-    "attentionSeeStatuses": "Ver todos os backups com o status {{unsuccessful}} ou {{withErrors}}",
+    "attentionSeeAll": "Ver todos os alertas",
+    "attentionUnread": "O Breeze não conseguiu ler a lista de todos os alertas.",
     "runOverdueUnread": "O Breeze não conseguiu ler quais dispositivos estão atrasados. Nenhum backup foi iniciado.",
     "overdueUnknown": "O Breeze não conseguiu verificar quais dispositivos estão atrasados. Isso não significa que não haja nenhum.",
     "attentionUnknown": "O Breeze não conseguiu verificar se há problemas de backup. Isso não significa que não existam.",
@@ -474,7 +476,7 @@
     "jobHistory": "Histórico de jobs",
     "jobsLoadFailed": "Não foi possível ler o histórico de jobs.",
     "jobsLimit": "Estes são os {{count}} trabalhos mais recentes; os anteriores não são mostrados.",
-    "searchAllJobs": "Pesquisar {{device}} em todos os trabalhos de backup",
+    "allDeviceJobs": "Todos os trabalhos de backup de {{device}}",
     "type": "Tipo",
     "status": "Status",
     "started": "Iniciado",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Banco de dados",
     "typeApplication": "Aplicativo",
     "rootFolder": "Raiz",
+    "subfoldersOf": "Subpastas de {{name}}",
     "selectFile": "Selecionar {{name}}",
     "pickFolder": "Selecione uma pasta na árvore para ver os arquivos.",
     "noFiles": "Nenhum arquivo neste snapshot. O backup ainda pode estar em processamento."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Mover grupo para baixo",
     "removeGroup": "Remover grupo",
     "groupName": "Nome do grupo",
+    "unnamedGroup": "Grupo de recuperação {{number}}",
     "coreServices": "Serviços principais",
     "estimatedDuration": "Duração estimada",
     "dependency": "Dependência",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). Mostrar na lista",
     "atLeast": "pelo menos {{value}}",
     "countsAreLowerLimits": "Não foi possível contar todos os backups. Cada número aqui é um limite mínimo.",
+    "filtersLabel": "Filtros da lista de integridade dos backups",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints têm um backup recente",
     "definition": "“Recente” significa um backup bem-sucedido nas últimas 48 horas. A integridade de um dispositivo reflete sua última execução, então ele pode ter um backup recente e ainda mostrar Crítico se essa execução falhou.",

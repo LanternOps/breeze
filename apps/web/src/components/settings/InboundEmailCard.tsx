@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { fetchInboundConfig, saveInboundConfig, type InboundConfig } from './inboundEmailConfig';
+import { fetchInboundConfig, forgetInboundSwitch, saveInboundConfig, useInboundSwitch, type InboundConfig } from './inboundEmailConfig';
+import InboundOffNote from './InboundOffNote';
+import { useConnectedMailboxKind } from './useConnectedMailboxKind';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -34,18 +36,31 @@ export default function InboundEmailCard() {
       : code === 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE'
         ? t('inboundEmail.defaultAssigneeNotAssignable')
         : undefined;
-  const [cfg, setCfg] = useState<InboundConfig | null>(null);
+  const [loadedCfg, setCfg] = useState<InboundConfig | null>(null);
+  // The switch can be turned on beside a connected mailbox too, and a save here
+  // sends the whole object: it must not turn it off again.
+  const { enabled, saving: savingSwitch } = useInboundSwitch();
+  const cfg = useMemo(
+    () => loadedCfg && { ...loadedCfg, enabled: enabled ?? loadedCfg.enabled },
+    [loadedCfg, enabled],
+  );
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingHere, setSaving] = useState(false);
+  const saving = savingHere || savingSwitch;
   const [localPartDraft, setLocalPartDraft] = useState('');
   const [askAddress, setAskAddress] = useState(false);
 
   const savedLocalPart = cfg?.inboundLocalPart ?? cfg?.address?.split('@')[0] ?? '';
   useUnsavedForm(cfg !== null && localPartDraft.trim().toLowerCase() !== savedLocalPart);
 
+  const mailboxKind = useConnectedMailboxKind(
+    cfg !== null && cfg.enabled && !cfg.domainConfigured && (cfg.connectedMailboxCount ?? 0) > 0,
+  );
+
   const loadConfig = useCallback(async () => {
+    forgetInboundSwitch();
     let nextCfg: InboundConfig;
     try {
       nextCfg = await fetchInboundConfig();
@@ -141,7 +156,7 @@ export default function InboundEmailCard() {
         onUnauthorized: UNAUTHORIZED,
       });
       const domainPart = cfg.address.split('@')[1] ?? '';
-      setCfg({ ...cfg, inboundLocalPart: value, address: cfg.addressOverride ?? `${value}@${domainPart}` });
+      setCfg((now) => now && { ...now, inboundLocalPart: value, address: now.addressOverride ?? `${value}@${domainPart}` });
     } catch (err) {
       handleActionError(err, saveError);
     } finally {
@@ -365,7 +380,7 @@ export default function InboundEmailCard() {
       <section className="rounded-lg border p-4" data-testid="inbound-address-section">
         <h2 className="mb-1 text-sm font-semibold">{t('inboundEmail.address')}</h2>
         {cfg.domainConfigured ? (
-          <div className="mt-0.5 flex items-center gap-2">
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <input
               value={localPartDraft}
               onChange={(e) => setLocalPartDraft(e.target.value)}
@@ -395,12 +410,15 @@ export default function InboundEmailCard() {
           </div>
         ) : (cfg.connectedMailboxCount ?? 0) > 0 ? (
           // Only the NATIVE address is missing — mail is still arriving via the
-          // connected M365 mailbox(es) listed in the card below, which need no
+          // connected mailbox(es) listed in the cards below, which need no
           // inbound domain. Rendering the amber "not configured" error here told
-          // M365-only operators their working setup was broken (#3598).
-          <p className="mt-0.5 text-xs text-muted-foreground" data-testid="inbound-address-via-mailbox">
-            {t('inboundEmail.addressViaMailbox')}
-          </p>
+          // mailbox-only operators their working setup was broken (#3598).
+          // While the switch is off nothing arrives; the note below says so.
+          cfg.enabled ? (
+            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="inbound-address-via-mailbox">
+              {t(/* i18n-dynamic */ `inboundEmail.addressViaMailbox.${mailboxKind}`)}
+            </p>
+          ) : null
         ) : (
           <p className="mt-0.5 text-xs text-amber-600" data-testid="inbound-address-unconfigured">
             {cfg.isHosted === false ? (
@@ -425,6 +443,11 @@ export default function InboundEmailCard() {
             )}
           </p>
         )}
+        {cfg.domainConfigured ? (
+          <InboundOffNote where="address" className="mt-2" />
+        ) : (cfg.connectedMailboxCount ?? 0) > 0 ? (
+          <InboundOffNote where="mailboxes" className="mt-0.5" />
+        ) : null}
       </section>
 
       <ConfirmDialog

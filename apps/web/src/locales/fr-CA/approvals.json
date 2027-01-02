@@ -30,7 +30,9 @@
   },
   "batch": {
     "approveAll": "Tout approuver ({{count}})",
+    "approveAllNamed": "Tout approuver ({{count}}) : {{title}}",
     "declineAll": "Tout refuser ({{count}})",
+    "declineAllNamed": "Tout refuser ({{count}}) : {{title}}",
     "groupTitle": "{{count}} demandes semblables · {{tool}}",
     "moreHostnames": "+{{count}} de plus",
     "denyConfirmSummary": "Ceci refuse {{count}} demandes pour {{org}}.",
@@ -81,9 +83,12 @@
   "denyReasonPlaceholder": "Facultatif — transmis au demandeur",
   "denyReasonShownToUserHint": "L’utilisateur final voit ceci dans sa notification (500 premiers caractères).",
   "confirmDeny": "Confirmer le refus",
+  "confirmDenyNamed": "Confirmer le refus : {{title}}",
   "cancel": "Annuler",
   "deny": "Refuser",
+  "denyNamed": "Refuser : {{title}}",
   "approve": "Approuver",
+  "approveNamed": "Approuver : {{title}}",
   "deciding": "Envoi en cours…",
   "expiresIn": "Expire dans {{minutes}} min",
   "expiresSoon": "Expire dans moins d’une minute",
@@ -150,6 +155,7 @@
   "registerDevice": "Enregistrer l’appareil",
   "alwaysAllow": {
     "button": "Approuver et toujours autoriser",
+    "buttonNamed": "Approuver et toujours autoriser : {{title}}",
     "confirm": {
       "title": "Approuver et demander une préautorisation",
       "message": "Ceci approuve la demande que vous consultez en ce moment. Cela demande aussi à un deuxième approbateur de préautoriser {{opKey}} pour l’agent de cette organisation — cela s’applique uniquement aux exécutions futures et n’autorise jamais cette demande ni aucune autre déjà en attente d’une décision.",

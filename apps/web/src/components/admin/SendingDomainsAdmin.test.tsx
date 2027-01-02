@@ -14,6 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../../lib/runAction', () => ({
   runAction,
   handleActionError: vi.fn(),
+  mayHaveHappened: (err: { status: number }) => err.status === 0 || err.status >= 500,
   ActionError: class ActionError extends Error {
     constructor(message: string, public status: number) { super(message); }
   },
@@ -204,6 +205,9 @@ describe('SendingDomainsAdmin', () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     answers[0]!({ ok: false, status: 500, json: async () => { throw new Error('refused'); } } as unknown as Response);
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('alert');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(button).toHaveFocus());
   });

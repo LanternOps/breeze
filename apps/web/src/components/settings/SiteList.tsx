@@ -8,6 +8,7 @@ import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { EntityLink } from '../shared/EntityLink';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import { opensPage } from '../shared/list/opensPage';
 import type { ListQueryState, ObjectAction } from '../shared/list/types';
 
 export type Site = {
@@ -69,9 +70,9 @@ type SiteListProps = {
   onAddSite?: () => void;
   /** The heading of the list with its Add button. The Sites page has both in its own header. */
   heading?: boolean;
-  onEdit?: (site: Site) => void;
+  /** Where the site is edited; absent for a person who may not. */
+  editHref?: (site: Site) => string;
   onDelete?: (site: Site) => void;
-  onSiteClick: (site: Site) => void;
   /** Adds an Organization column (and makes search match the org name too). */
   showOrgColumn?: boolean;
   /** Links a row's device count; a null href leaves the count as plain text. */
@@ -96,9 +97,8 @@ export default function SiteList({
   sites,
   onAddSite,
   heading = true,
-  onEdit,
+  editHref,
   onDelete,
-  onSiteClick,
   showOrgColumn = false,
   deviceCountHref,
   removedDevicesHref,
@@ -237,9 +237,9 @@ export default function SiteList({
       if (site) act(site);
     };
     const all: ObjectAction<Site, never>[] = [
-      { id: 'open', label: t('siteList.actions.open'), appliesTo: () => true, run: on(onSiteClick), surfaces: ['row'], primary: true },
+      { id: 'open', label: t('siteList.actions.open'), appliesTo: () => true, ...opensPage<Site, never>((site) => `/sites/${site.id}`), surfaces: ['row'], primary: true },
     ];
-    if (onEdit) all.push({ id: 'edit', label: t('common:actions.edit'), appliesTo: () => true, run: on(onEdit), surfaces: ['row'] });
+    if (editHref) all.push({ id: 'edit', label: t('common:actions.edit'), appliesTo: () => true, ...opensPage<Site, never>(editHref), surfaces: ['row'] });
     if (onDelete) {
       all.push({
         id: 'delete',
@@ -251,7 +251,7 @@ export default function SiteList({
       });
     }
     return all;
-  }, [t, sites, onSiteClick, onEdit, onDelete]);
+  }, [t, sites, editHref, onDelete]);
 
   const list = (
     <ObjectList<Site, never>

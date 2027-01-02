@@ -68,6 +68,16 @@ describe('MSP autopay routes',()=>{
     await app.request(`/orgs/${orgId}/autopay`,{headers});
     expect(h.list).toHaveBeenLastCalledWith(expect.anything(),orgId,{canReadInvoices});
   });
+  it('reads the organization chosen at the top, and refuses one the caller may not see as the invoice list does',async()=>{
+    expect((await app.request(`/billing/autopay?orgId=${orgId}`,{headers})).status).toBe(200);
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),orgId,expect.anything());
+    h.list.mockClear();
+    const denied=await app.request('/billing/autopay?orgId=44444444-4444-4444-8444-444444444444',{headers});
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({error:'Organization access denied',code:'ORG_DENIED'});
+    expect((await app.request('/billing/autopay?orgId=nope',{headers})).status).toBe(400);
+    expect(h.list).not.toHaveBeenCalled();
+  });
   it.each(['pause','resume','turn_off'])('dispatches %s',async(action)=>{
     const res=await app.request(`/orgs/${orgId}/autopay`,{method:'PATCH',headers,body:JSON.stringify({action})});
     expect(res.status).toBe(200);

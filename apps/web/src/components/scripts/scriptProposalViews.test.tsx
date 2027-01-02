@@ -1,7 +1,7 @@
 /** The page of a script proposal and its approval card: a person reads the same facts in the same words on both. */
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -144,4 +144,28 @@ describe.each(VIEWS)('the %s of a script proposal', (view, element) => {
       for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('target', '_blank');
     });
   }
+});
+
+describe.each(VIEWS)('the %s of a script proposal in another language', (_view, element) => {
+  beforeEach(() => fetchWithAuth.mockReset());
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+  const show = async (over: Partial<Dto['proposal']>) => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify(proposal(over))));
+    render(element);
+    await screen.findByText('Restart the print spooler');
+  };
+
+  it('names the dangerous patterns in that language, and one it does not know as the server sent it', async () => {
+    await show({ strictHits: ['scheduled task creation', 'a pattern of tomorrow'] });
+    expect(screen.getByText('Erstellen einer geplanten Aufgabe')).toBeInTheDocument();
+    expect(screen.getByText('a pattern of tomorrow')).toBeInTheDocument();
+    expect(screen.queryByText('scheduled task creation')).not.toBeInTheDocument();
+  });
+
+  it('says in that language why the security scan rejected the script', async () => {
+    await show({ status: 'scan_rejected', basicHits: ['fork bomb pattern'] });
+    expect(screen.getByTestId('script-proposal-scan-hits')).toHaveTextContent('Muster einer Fork-Bombe');
+  });
 });

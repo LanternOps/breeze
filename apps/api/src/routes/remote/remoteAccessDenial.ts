@@ -14,5 +14,5 @@ export const REMOTE_ACCESS_PERMISSION_REQUIRED_CODE = 'REMOTE_ACCESS_PERMISSION_
 export const REMOTE_ACCESS_DENIAL: PermissionDenial = {
   code: REMOTE_ACCESS_PERMISSION_REQUIRED_CODE,
   message:
-    'Remote access requires the remote:access permission, which your role does not include. Ask an administrator to add it to your role.',
+    'Remote access requires the remote:access permission, which your role does not include. Ask an administrator for a role that has it. A built-in role cannot be changed: the administrator can clone it, add Remote Access and assign the copy to you.',
 };

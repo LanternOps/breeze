@@ -25,6 +25,14 @@ import { safeActivityHref } from '../wisp/wispActivity';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import WispTalkButton from '../wisp/WispTalkButton';
 import WispConcernAcknowledge from './WispConcernAcknowledge';
+import {
+  dropConcernDraft,
+  dropConcernDrafts,
+  dropSettledConcernDrafts,
+  toggleConcernDraft,
+  typeConcernDraft,
+  useWispConcernDrafts,
+} from './wispConcernDrafts';
 
 const LIVE: ConcernStatus[] = ['open', 'snoozed'];
 const ALL: ConcernStatus[] = ['open', 'snoozed', 'resolved', 'dismissed'];
@@ -132,11 +140,11 @@ export function WispConcernsPanel({
   const [showAll, setShowAll] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snoozeMenuId, setSnoozeMenuId] = useState<string | null>(null);
-  const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState('');
-  const [feedbackNoteId, setFeedbackNoteId] = useState<string | null>(null);
-  const [feedbackNote, setFeedbackNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  // Outlive this panel: the rail is taken down while the dock is open.
+  const drafts = useWispConcernDrafts();
+  const { sending } = drafts;
+  const [rereading, setRereading] = useState(false);
+  const busy = sending !== null || rereading;
   // Discuss needs a live conversation to bring the concern into: the chat in
   // Wisp mode on this grant. Each row's button is told so (`grantLive`), so it
   // asks the server nothing per row and never falls back to plain AI.
@@ -156,6 +164,7 @@ export function WispConcernsPanel({
         : await loadWispConcerns(grantId, statuses);
       if (token !== loadToken.current) return;
       setConcerns(next);
+      dropSettledConcernDrafts(next);
       setLoadFailed(false);
       onLoadedRef.current?.(next, needsYouCount);
     } catch (err) {
@@ -200,28 +209,44 @@ export function WispConcernsPanel({
     setSelectedId((current) => (current === id ? null : id));
   };
 
-  const run = async (action: () => Promise<void>, onDone?: () => void) => {
+  // An action that the panel before this one sent has been answered: that one can no longer show what became of it.
+  const ownAction = useRef(false);
+  const wasSending = useRef(sending);
+  useEffect(() => {
+    if (wasSending.current && !sending) {
+      if (!ownAction.current) void load();
+      ownAction.current = false;
+    }
+    wasSending.current = sending;
+  }, [sending, load]);
+
+  const run = async (id: string, action: () => Promise<void>, onDone?: () => void) => {
     if (busy) return;
-    setBusy(true);
+    ownAction.current = true;
+    useWispConcernDrafts.setState({ sending: id });
     try {
       await action();
       onDone?.();
+      // Answered: a panel that replaces this one need not wait for this read.
+      setRereading(true);
+      useWispConcernDrafts.setState({ sending: null });
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('wispConcerns.actionFailed') }); // ActionError already toasted
     } finally {
-      setBusy(false);
+      useWispConcernDrafts.setState((now) => (now.sending === id ? { sending: null } : now));
+      setRereading(false);
     }
   };
 
   const snooze = (id: string, until: Date) =>
-    run(() => snoozeWispConcern(id, grantId, until), () => setSnoozeMenuId(null));
+    run(id, () => snoozeWispConcern(id, grantId, until), () => setSnoozeMenuId(null));
 
   // W06 Task 16 (w00 A34): the server's recipient lands on the row at once;
   // the refetch that follows confirms it.
   const giveFeedback = (id: string, useful: boolean, note?: string) =>
-    run(async () => {
+    run(id, async () => {
       try {
         const recipient = note === undefined
           ? await feedbackWispConcern(id, grantId, useful)
@@ -234,7 +259,7 @@ export function WispConcernsPanel({
         if (err instanceof ActionError && err.status === 409) return;
         throw err;
       }
-    }, () => { setFeedbackNoteId(null); setFeedbackNote(''); });
+    }, () => dropConcernDraft('note', id));
 
   /**
    * W02 (#12956): the card's one sentence about its proposal. A done proposal
@@ -279,7 +304,8 @@ export function WispConcernsPanel({
       );
     }
     if (r.nudgeCount <= 0) return null;
-    const noting = feedbackNoteId === c.id;
+    const noting = drafts.open.note === c.id;
+    const note = drafts.text.note[c.id] ?? '';
     return (
       <div className="mt-1.5 space-y-1 pl-3.5">
         <div className="flex items-center gap-1">
@@ -298,7 +324,7 @@ export function WispConcernsPanel({
             data-testid={`wisp-concern-not-useful-${c.id}`}
             aria-expanded={noting}
             disabled={busy}
-            onClick={() => { setFeedbackNote(''); setFeedbackNoteId(noting ? null : c.id); }}
+            onClick={() => toggleConcernDraft('note', c.id)}
             className="flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
           >
             <ThumbsDown className="h-3 w-3" aria-hidden="true" />
@@ -310,18 +336,19 @@ export function WispConcernsPanel({
             <input
               type="text"
               data-testid={`wisp-concern-feedback-note-${c.id}`}
-              value={feedbackNote}
+              value={note}
+              readOnly={sending === c.id}
               maxLength={CONCERN_FEEDBACK_NOTE_MAX}
               placeholder={t('wispConcerns.feedbackNotePlaceholder')}
               aria-label={t('wispConcerns.feedbackNotePlaceholder')}
-              onChange={(e) => setFeedbackNote(e.target.value)}
+              onChange={(e) => typeConcernDraft('note', c.id, e.target.value)}
               className="min-w-0 flex-1 rounded border bg-background px-2 py-0.5 text-xs"
             />
             <button
               type="button"
               data-testid={`wisp-concern-feedback-send-${c.id}`}
               disabled={busy}
-              onClick={() => void giveFeedback(c.id, false, feedbackNote)}
+              onClick={() => void giveFeedback(c.id, false, note)}
               className="rounded bg-primary px-2 py-0.5 text-[11px] text-primary-foreground disabled:opacity-50"
             >
               {t('wispConcerns.feedbackSend')}
@@ -370,6 +397,8 @@ export function WispConcernsPanel({
   const renderRow = (c: Concern) => {
     const expanded = selectedId === c.id;
     const live = c.status === 'open' || c.status === 'snoozed';
+    const resolving = drafts.open.outcome === c.id;
+    const outcome = drafts.text.outcome[c.id] ?? '';
     const snoozedUntil = c.recipient?.snoozedUntil ? new Date(c.recipient.snoozedUntil) : null;
     const quiet = live && snoozedUntil && snoozedUntil.getTime() > Date.now() ? snoozedUntil : null;
     const created = new Date(c.createdAt);
@@ -533,7 +562,7 @@ export function WispConcernsPanel({
               type="button"
               data-testid={`wisp-concern-dismiss-${c.id}`}
               disabled={busy}
-              onClick={() => void run(() => dismissWispConcern(c.id, grantId))}
+              onClick={() => void run(c.id, () => dismissWispConcern(c.id, grantId), () => dropConcernDrafts(c.id))}
               className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
             >
               {t('wispConcerns.dismiss')}
@@ -541,9 +570,9 @@ export function WispConcernsPanel({
             <button
               type="button"
               data-testid={`wisp-concern-resolve-${c.id}`}
-              aria-expanded={resolvingId === c.id}
+              aria-expanded={resolving}
               disabled={busy}
-              onClick={() => { setOutcome(''); setResolvingId(resolvingId === c.id ? null : c.id); }}
+              onClick={() => toggleConcernDraft('outcome', c.id)}
               className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
             >
               {t('wispConcerns.resolve')}
@@ -564,22 +593,23 @@ export function WispConcernsPanel({
             )}
           </div>
         )}
-        {live && resolvingId === c.id && (
+        {live && resolving && (
           <div className="mt-1.5 space-y-1 pl-3.5">
             <textarea
               data-testid={`wisp-concern-outcome-${c.id}`}
               value={outcome}
+              readOnly={sending === c.id}
               maxLength={OUTCOME_MAX}
               rows={2}
               placeholder={t('wispConcerns.resolveOutcomePlaceholder')}
-              onChange={(e) => setOutcome(e.target.value)}
+              onChange={(e) => typeConcernDraft('outcome', c.id, e.target.value)}
               className="w-full rounded border bg-background px-2 py-1 text-xs"
             />
             <button
               type="button"
               data-testid={`wisp-concern-resolve-submit-${c.id}`}
               disabled={busy || !outcome.trim()}
-              onClick={() => void run(() => resolveWispConcern(c.id, grantId, outcome.trim()), () => { setResolvingId(null); setOutcome(''); })}
+              onClick={() => void run(c.id, () => resolveWispConcern(c.id, grantId, outcome.trim()), () => dropConcernDrafts(c.id))}
               className="rounded bg-primary px-2 py-0.5 text-[11px] text-primary-foreground disabled:opacity-50"
             >
               {t('wispConcerns.resolveSubmit')}

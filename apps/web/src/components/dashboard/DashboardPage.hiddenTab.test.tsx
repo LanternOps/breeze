@@ -4,7 +4,7 @@ import DashboardPage from './DashboardPage';
 
 const state = vi.hoisted(() => ({ ticks: {} as Record<string, number[]> }));
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: () => ({ user: { name: 'Test', permissions: [] } }) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test', permissions: [] } }), { getState: () => ({}), subscribe: () => () => {} }) }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
 vi.mock('../../hooks/useDashboardQuery', () => ({

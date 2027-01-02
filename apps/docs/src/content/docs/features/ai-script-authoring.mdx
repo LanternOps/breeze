@@ -28,6 +28,8 @@ Every AI-written script goes through three checks, in order, before it can run:
 
 </Steps>
 
+If the AI review itself fails, the card says **AI review failed**. Nothing has checked the script then. A person with the permission to approve and run scripts can read it and choose **Run without AI review**, then **Approve and run**, or **Save to library without AI review**. The audit log records this under their name.
+
 ## The approval card
 
 When the assistant or an agent proposes a script, you're shown:
@@ -38,23 +40,23 @@ When the assistant or an agent proposes a script, you're shown:
 - **The script itself**, exactly as it will run
 - **Rollback notes**, if the AI provided any
 
-Approving runs the exact script you read — there is no "edit and approve" option. If you want changes, choose **Request changes** with a note; the AI gets your feedback and the reviewer's findings, and proposes a revised script that goes through all three review layers again.
+Approving runs the exact script you read — there is no "edit and approve" option. If you want changes, choose **Request changes**, write a note, and click **Send back to the author**; the AI gets your feedback and the reviewer's findings, and proposes a revised script that goes through all three review layers again.
 
-Some scripts also require an extra acknowledgement before you can approve: any script that matched a "strict" pattern (for example, a registry change under `HKLM`) needs the approver to hold the Scripts permission and complete a fresh multi-factor authentication check — the same requirement as approving a strict pattern on a script from your library.
+Some scripts also require an extra acknowledgement before you can approve: any script that matched a "strict" pattern (for example, a registry change under `HKLM`) needs the approver to hold the Scripts permission and complete a fresh multi-factor authentication check — the same requirement as approving a strict pattern on a script from your library. Tick every pattern under **Acknowledge dangerous patterns**; you cannot approve before that.
 
 ## Provenance
 
 Every script version and every execution that comes from this feature carries its origin:
 
-- The **script library** shows an **Origin** column (Human, AI proposal, Imported, or System) and a "Reviewed" / "Edited since review" badge — editing an AI-authored script by hand clears the review badge, because what was reviewed is no longer exactly what would run.
-- **Script detail** has a **Provenance panel**: who authored it, the reviewer's summary and risk tier, who approved it and how, and links to every execution.
+- The **script library** shows an **Origin** column (**Human**, **AI proposal**, **Imported**, or **Built-in**) and a **Reviewed**, **Edited since review** or **Not reviewed** badge — editing an AI-authored script by hand clears the review badge, because what was reviewed is no longer exactly what would run.
+- **Script detail** has a **Provenance panel**: where it came from, the **Review summary**, **Approved by**, and **Open the proposal**. The proposal's page shows the **Risk tier** and the **Runs**.
 - **Device Activity** on a device's page lists AI-authored script runs with an AI badge and a link to the originating proposal — opening that link shows the goal, status, risk tier, the reviewer's summary, and how the result will be verified.
 
-If the organization that produced a proposal is later merged into another organization, or its data retention period ends, the proposal's own record may be erased. The script version and execution it produced remain visible; the provenance panel and the device-activity link both show "evidence erased" instead of a broken page.
+If the organization that produced a proposal is later merged into another organization, or its data retention period ends, the proposal's own record may be erased. The script version and execution it produced remain visible; the provenance panel then shows **Review evidence erased**, and the device-activity link opens a page that says the evidence has been erased.
 
 ## Promotion to the library
 
-An AI-authored script is not added to your library automatically. After it has run and its author-specified verification claim has been independently confirmed (not just "the command exited 0" — an actual check, like confirming a service is running), **Save to library** becomes available on the proposal. Saving requires the Scripts permission and a fresh MFA check, exactly like creating a script by hand. From then on it's an ordinary library script, usable anywhere a library script is — including in an AI agent's autonomous "Act mode" toolkit.
+An AI-authored script is not added to your library automatically. After it has run and its author-specified verification claim has been independently confirmed (not just "the command exited 0" — an actual check, like confirming a service is running), **Save to library** becomes available on the proposal. The only exception is a proposal whose AI review failed: see [The three review layers](#the-three-review-layers). Saving requires the Scripts permission and a fresh MFA check, exactly like creating a script by hand. From then on it's an ordinary library script, usable anywhere a library script is — including in an AI agent's autonomous "Act mode" toolkit.
 
 ## The unattended lane
 
@@ -65,7 +67,7 @@ For narrow, low-risk, high-confidence cases, Breeze can run an AI-authored scrip
 - The independent reviewer rated the script **Low or Medium risk** (never higher), found it matched the stated goal, is reversible, and has an adequate verification plan.
 - The script touches only a small, configurable allow-list of resource classes (for example: services, temporary files, DNS cache, printing) — never credentials, security tooling, disk, boot configuration, user/group accounts, firewall rules, shell evaluation, or anything the scanner can't confidently classify.
 - It targets exactly **one device**, has a timeout of 5 minutes or less, and — on Windows, for the resource classes that warrant it — a System Restore point is captured immediately before the run.
-- Your organization hasn't had two unattended runs in a row fail their independent verification — if it has, the lane pauses itself for that organization until an administrator resets it.
+- Your organization hasn't had two unattended runs in a row fail their independent verification — if it has, the lane pauses itself for that organization until somebody with the Approvals permission clicks **Reset the lane** under **Settings → Script authoring** and passes a fresh MFA check. A run whose result could not be verified counts as failed.
 - An hourly cap on unattended runs, set by your organization within your partner's ceiling, hasn't been reached.
 
 Any script that doesn't clear every one of these goes to a human instead — there is no partial credit. On Linux and macOS, the resource classes that would need a restore point (registry, services, filesystem changes) are not eligible for the unattended lane at all in this release, because only Windows can take one.
@@ -80,25 +82,27 @@ Helper coverage for the checks behind this lane is partial today — treat the u
 The unattended lane is off for every organization by default. Turning it on requires two separate actions.
 </Aside>
 
-1. Your **partner** administrator raises the partner-wide ceiling (maximum risk tier, allowed resource classes, hourly cap) under partner-level AI settings.
-2. An **organization** administrator with the Approvals permission and a fresh MFA check turns the lane on for that organization, optionally tightening any of the partner's limits further (but never loosening them).
-3. The **AI governance** page's Script Proposals panel shows unattended-run counts and the lane's current state (open/closed) so you can monitor it.
+1. Your **partner** administrator, with full organization access, opens **Settings → Script authoring**. On the card **Partner ceiling** they tick **Allow organizations to use the unattended lane**, set **Highest risk tier allowed unattended**, **What an unattended script may touch** and **Maximum unattended runs per hour**, and click **Save**.
+2. An administrator with the Approvals permission selects the **organization** and opens the same page. On the card **This organization** they tick **Run approved low-risk scripts without an approval card**, confirm under **Confirm it is you**, and click **Save**. They can tighten the partner's limits further (but never loosen them), and list services, paths, registry keys and device tags under **Never touch these**.
+3. The **AI governance** page's Script Proposals panel shows **Unattended runs** and the state of the **Unattended lane**, so you can monitor it. **Closed** means that the lane works normally. **Open** means that it is paused after repeated failed verifications.
 
 Once the lane is on, any save that loosens it (at the partner ceiling or the organization grant) is treated like turning it on: it needs the Approvals permission and a fresh MFA check. That covers raising the risk tier, adding a resource class, raising the hourly cap, turning proposing back on, and removing **any** entry from the protected resources (services, paths, registry keys, device tags), not only emptying the list. Adding protected entries, or otherwise tightening the lane, needs neither.
+
+Scripts proposed through MCP have a partner setting of their own on the same page: **MCP unattended script runs**, with **Run without approval up to**. It applies only to the MCP principals that the server operator lists in `MCP_UNATTENDED_TIER3_PRINCIPALS`. It starts at **Never (always require approval)**. Such a run must also pass the rules of the lane above.
 
 ## FAQ
 
 **Can the AI run any script it writes?**
-No. Every AI-authored script is reviewed by an independent model and then either approved by a human or, only if your partner and your organization have both opted in, cleared through the unattended lane's fixed safety checks.
+No. Every AI-authored script goes to an independent model for review and is then either approved by a human or, only if your partner and your organization have both opted in, cleared through the unattended lane's fixed safety checks.
 
 **What if I disagree with the reviewer?**
-You decide. The reviewer's risk tier and recommendation are advisory to you (though they set the deterministic floor for the unattended lane) — you can approve a script the reviewer flagged as Medium risk, or reject one it recommended approving, and the AI Risk Dashboard tracks how often that happens.
+You decide. The reviewer's risk tier and recommendation are advisory to you (though they set the deterministic floor for the unattended lane) — you can approve a script the reviewer flagged as Medium risk, or reject one it recommended approving, and **AI governance**, tab **Script Proposals**, counts this under **Reviewer disagreements**.
 
 **Does this replace the Script Builder AI in the editor?**
 No — [Script Builder AI](/features/script-ai/) is a separate, in-editor assistant that helps you write scripts by hand and only runs a script with your explicit click. This feature is about the chat assistant and background agents authoring and running a script mid-conversation or mid-task, with independent review in between.
 
 **Can I turn this off entirely?**
-Yes — script proposing can be disabled per organization independently of the unattended lane.
+Yes — clear **Allow the AI to propose scripts** under **Settings → Script authoring**, for one organization or for the whole partner. This is independent of the unattended lane.
 
 ## Related
 

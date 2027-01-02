@@ -8,7 +8,7 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 <BetaNote feature="user_risk" />
 
-User Risk Scoring provides a composite risk score for every user in your organization, calculated from behavioral signals, security events, and access patterns. Scores range from 0 (lowest risk) to 100 (highest risk) and update continuously as new events occur. When a user's score crosses a configurable threshold, Breeze can automatically assign security training, send notifications, and flag the user for access review.
+User Risk Scoring provides a composite risk score for every user in your organization, calculated from behavioral signals, security events, and access patterns. Scores range from 0 (lowest risk) to 100 (highest risk) and are recalculated every six hours. When a user's score crosses a configurable threshold, Breeze can automatically assign security training, send notifications, and flag the user for access review.
 
 This feature combines three related capabilities:
 - **Risk scoring** -- numeric scores with factor breakdowns and trend tracking
@@ -16,7 +16,7 @@ This feature combines three related capabilities:
 - **Access reviews** -- periodic certification of user permissions with automated revocation
 
 <Aside>
-  User Risk scoring is part of the [AI Insights](/features/ml-insights/) suite and is **on by default**. If the User Risk page is empty, no users have yet crossed the risk threshold (the list shows medium-and-above by default). On self-hosted installs, the feature can be disabled per organization or via a global kill switch — see [Availability and enabling](/features/ml-insights/#availability-and-enabling).
+  User Risk scoring is part of the [AI Insights](/features/ml-insights/) suite and is **on by default**. If the User Risk page is empty, no users have yet crossed the risk threshold (the list shows medium-and-above by default). On self-hosted installs, the feature can be disabled per organization or via a global kill switch — see [Availability and enabling](/features/ml-insights/#availability-and-enabling). The page then says whether it is switched off on the server or in the settings of the organization.
 </Aside>
 
 ---
@@ -27,8 +27,8 @@ This feature combines three related capabilities:
 
 | Score Range | Level | Description |
 |-------------|-------|-------------|
-| 0 - 39 | Low | Normal user behavior, no action needed |
-| 40 - 69 | Medium | Some risk indicators present, monitor closely |
+| 0 - 49 | Low | Normal user behavior, no action needed |
+| 50 - 69 | Medium | Some risk indicators present, monitor closely |
 | 70 - 84 | High | Elevated risk, consider intervention |
 | 85 - 100 | Critical | Immediate attention required |
 
@@ -57,7 +57,7 @@ Each risk score includes a trend indicator showing how the score has changed ove
 
 ### Factor Breakdown
 
-Each risk score includes a `factors` object that breaks down the score by contributing category. The total score is a weighted sum of all factor scores. Both the individual factor scores and the weights are visible in the risk detail view.
+Each risk score includes a `factors` object that breaks down the score by contributing category. The total score is a weighted sum of all factor scores. The user's detail shows the five highest factors under **Top drivers**. The weights are only in the API answer.
 
 ---
 
@@ -68,7 +68,7 @@ Breeze evaluates eight distinct risk factors for every user. Each factor produce
 | Factor | What increases it | Default weight |
 |--------|-------------------|----------------|
 | **MFA risk** | User does not have MFA enabled (score jumps to 90 if MFA is off, 10 if on) | 14% |
-| **Auth failure risk** | Failed logins or denied access attempts in the last 30 days. Each failure adds 18 points | 20% |
+| **Auth failure risk** | Failed or denied actions of the user in the audit log in the last 30 days, such as failed logins. Each one adds 18 points | 20% |
 | **Session anomaly risk** | Logins from many distinct IP addresses, or an unusually high number of sessions in 30 days | 10% |
 | **Threat exposure risk** | Active security threats on devices the user is associated with. Critical threats contribute 35 points each, high 22, medium 12, low 5 | 20% |
 | **Software violation risk** | Devices with software compliance violations (e.g., unapproved or outdated software) | 15% |
@@ -106,11 +106,11 @@ These thresholds are part of the risk policy. Policy configuration is API-only t
 
 Navigate to **Security → User Risk** to see the users with a score of 50 or above, ranked by their current risk score, 25 to a page. Three tiles count the users with a score of 85 to 100, 70 to 84 and 50 to 69; each opens the list of those users. Search the list by name or email. The search, the score range, the page and the open user are kept in the address.
 
-The API answer for the list includes summary statistics:
+The API answer for the list includes summary statistics. They cover only the users on the returned page:
 
 | Metric | Description |
 |--------|-------------|
-| `averageScore` | Mean score across the current result set |
+| `averageScore` | Mean score of the users on the page |
 | `highRiskUsers` | Count of users with a score of 70 or above |
 | `criticalRiskUsers` | Count of users with a score of 85 or above |
 
@@ -134,13 +134,11 @@ The API answer for the list includes summary statistics:
 ### User Risk Detail
 
 Click on any user to view their full risk profile, including:
-- Current score with factor breakdown
-- Score history and trend
-- Recent risk events: the newest six, and **Show all** for the rest, up to the latest 100
+- Current score, with the five highest factors under **Top drivers**
+- **Recent evidence**, the risk events: the newest six, and **Show all** for the rest, up to the latest 100
 - The name leads to where the user is managed: the **Users** tab of the organization for partner staff with access to all organizations, the Users page for the organization's own staff
-- Organization membership details
 
-Label buttons need the `users:write` permission. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
+**True positive** and **False positive** tell Breeze whether the score was right. The person's row and detail then show it as **Last judgement**, with the score, who judged and when, and the only button left is the other answer, for example **Change to: False positive**. When the risk level has changed since, it reads **Older judgement** and both buttons are back. Judging and **Assign training** need the `users:write` permission and MFA. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
 
 ---
 
@@ -222,7 +220,7 @@ Interventions are automated actions triggered by risk conditions.
 
 | Setting | Type | Description |
 |---------|------|-------------|
-| `autoAssignTraining` | Boolean | Automatically assign security training when score exceeds threshold |
+| `autoAssignTraining` | Boolean | Automatically assign security training when the score is at or above the threshold (default `false`). A user gets it at most once in 30 days |
 | `trainingModuleId` | String | ID of the training module to assign |
 | `notifyOnHighRisk` | Boolean | Send a notification when a user enters high risk |
 | `notifyOnRiskSpike` | Boolean | Send a notification when a score spike is detected |
@@ -232,13 +230,13 @@ Interventions are automated actions triggered by risk conditions.
 
 ### Updating the Policy
 
-Policy configuration is API-only today — there is no policy editor in the dashboard. Send a `PUT` request to the user risk policy endpoint with the weights, thresholds, and/or intervention settings you want to change; changes take effect immediately for future score calculations.
+Policy configuration is API-only today — there is no policy editor in the dashboard. Send a `PUT` request to the user risk policy endpoint with the weights, thresholds, and/or intervention settings you want to change; changes count from the next score calculation. It needs `users:write`, MFA, and an account that is not limited to some sites.
 
 ---
 
 ## Security Training Assignment
 
-When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. The question names the user's organization. It needs the `users:write` permission, and the user's account must be active. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
+When a user's risk score reaches the configured threshold, Breeze can automatically assign security training. This is off until you turn on `autoAssignTraining` in the risk policy. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. The question names the user's organization. It needs the `users:write` permission and MFA, and the user's account must be active. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
 
 ### Assignment Fields
 
@@ -251,7 +249,7 @@ When a user's risk score exceeds the configured threshold, Breeze can automatica
 
 ### Deduplication
 
-If the same training module is already assigned to a user and has not been completed, the assignment is deduplicated. The API response includes a `deduplicated: true` flag to indicate this.
+If the same training module was assigned to the user in the last 24 hours, the assignment is deduplicated, also when the training was completed. The API response includes a `deduplicated: true` flag to indicate this.
 
 ---
 
@@ -280,36 +278,39 @@ Access reviews provide a structured process for periodically certifying that use
 <Steps>
 1. Navigate to **Settings > Access Reviews**.
 2. Click **New Review** at the top of the page.
-3. Provide a name, optional description, and due date.
-4. Optionally assign a reviewer (defaults to the current user).
-5. Click **Create Review**. Breeze automatically generates review items for every user in the current scope (partner or organization) with their current role assignments.
+3. Under **Basics**, give a **Review Name** and, if you want, a description. Click **Next**.
+4. Under **Reviewer**, choose one reviewer, or keep **You (default)**. Click **Next**.
+5. Under **Deadline**, set a due date if you want one. You can also have Breeze email the reviewer when the review starts.
+6. Click **Create Review**. Breeze automatically generates review items for every user in the current scope (partner or organization) with their current role assignments.
 </Steps>
 
 <Aside>
-  Access reviews can be created at the partner level (covers all partner users) or the organization level (covers organization users). Partner-level reviews require full access to all organizations under the partner.
+  What a review covers follows your account. A partner account reviews the partner's own staff, not the people of customer organizations. An organization account reviews everyone in its organization. Partner-level reviews require full access to all organizations under the partner.
 </Aside>
 
 ### Reviewing Items
 
 <Steps>
-1. Open the access review from the list.
+1. Click **Review** next to the access review in the list.
 2. For each user, review their role, permissions, last login date, and email.
-3. Set the decision to **Approved** or **Revoked**. Optionally add notes.
+3. If you want, type a reason under **Reason** first. Then click **Approve** or **Revoke**. For several users, select them and use **Approve selected** or **Revoke selected**.
 4. Repeat for all users.
 </Steps>
+
+You cannot decide on your own access: the row shows **Needs another reviewer**. Only when no other administrator can review it may you decide yourself, and that is recorded as a self-decision.
 
 Each review item shows:
 - User name and email
 - Assigned role name
 - Detailed permissions list (e.g., `devices:read`, `scripts:execute`)
-- Last active date
+- **Last login**
 - Current decision status
 
 ### Completing a Review
 
 <Steps>
 1. Ensure all items have a decision (no pending items remain).
-2. Click **Complete Review**.
+2. Click **Complete Review**. The question says how many users lose access; confirm with **Complete Review**.
 3. Breeze automatically removes access for all revoked users:
    - **Partner reviews**: Revoked users are removed from `partner_users`
    - **Organization reviews**: Revoked users are removed from `organization_users`
@@ -331,12 +332,14 @@ All endpoints require authentication with `organization`, `partner`, or `system`
 | Method | Path | Permission | Description |
 |--------|------|------------|-------------|
 | `GET` | `/scores` | `users:read` | List risk scores with filters and summary stats |
-| `GET` | `/users/:userId` | `users:read` | Get detailed risk profile for a specific user |
+| `GET` | `/users/:userId` | `users:read` | Get detailed risk profile for a specific user, with the last judgement in `judgement` |
 | `GET` | `/events` | `users:read` | List risk events with filters |
-| `GET` | `/evaluation` | `users:read` | Scoring-quality summary over a window (`days`, default 30): true/false positive counts and precision from reviewer feedback, training assignment/completion rates, and repeat-risk-signal rates |
+| `GET` | `/evaluation` | `users:read` | Scoring-quality summary over a window (`days`, default 30): true/false positive counts and precision from reviewer feedback (the newest judgement for each organization, person and risk level counts), training assignment/completion rates, and repeat-risk-signal rates |
 | `GET` | `/policy` | `users:read` | Get the current risk policy for the organization |
-| `PUT` | `/policy` | `users:write` | Update the risk policy (weights, thresholds, interventions) |
-| `POST` | `/assign-training` | `users:write` | Assign security training to a user |
+| `PUT` | `/policy` | `users:write` and MFA | Update the risk policy (weights, thresholds, interventions) |
+| `POST` | `/assign-training` | `users:write` and MFA | Assign security training to a user |
+| `POST` | `/users/:userId/training-completed` | `users:write` and MFA | Record that the user completed a training |
+| `POST` | `/users/:userId/feedback` | `users:write` and MFA | Label a score as true or false positive |
 
 ### Access Reviews
 
@@ -345,18 +348,19 @@ All endpoints require authentication. Mounted at `/api/v1/access-reviews`.
 | Method | Path | Permission | Description |
 |--------|------|------------|-------------|
 | `GET` | `/` | `users:read` | List all access reviews for the current scope |
-| `POST` | `/` | `users:write` | Create a new access review with auto-generated items |
+| `POST` | `/` | `users:write` and MFA | Create a new access review with auto-generated items |
 | `GET` | `/:id` | `users:read` | Get review details with all items, roles, and permissions |
-| `PATCH` | `/:id/items/:itemId` | `users:write` | Update the decision on a review item |
-| `POST` | `/:id/complete` | `users:write` | Complete the review and apply revocations |
+| `PATCH` | `/:id/items/:itemId` | `users:write` and MFA | Update the decision on a review item |
+| `POST` | `/:id/complete` | `users:write` and MFA | Complete the review and apply revocations |
+| `POST` | `/:id/notify` | `users:write` | Email the reviewer about the review |
 
 ---
 
 ## Troubleshooting
 
-### "Organization context required" errors
+### "orgId is required for this scope" (400)
 
-Risk scoring endpoints require an organization context. If you are using a partner or system scope, include the `orgId` query parameter to specify which organization to query.
+The risk policy, training and feedback endpoints work on one organization. If your account can reach more than one, include `orgId`. The score and event lists work without it and cover all organizations you can access.
 
 ### "User not found in accessible organizations" (404)
 
@@ -364,7 +368,7 @@ When viewing a user's risk detail, the user must exist in at least one organizat
 
 ### Training assignment returns `deduplicated: true`
 
-This means the same training module was already assigned to the user and has not been completed. No duplicate assignment was created. This is expected behavior, not an error.
+This means the same training module was assigned to the user in the last 24 hours. No duplicate assignment was created. This is expected behavior, not an error.
 
 ### "Cannot complete review with pending items" (400)
 
@@ -376,7 +380,7 @@ Once a review is completed, its items cannot be changed. Create a new access rev
 
 ### Risk scores not updating
 
-Risk scores are recalculated when new events occur. If scores appear stale, check that risk events are being generated correctly and that the risk policy has weights configured for the relevant factor types.
+Risk scores are recalculated every six hours, so a new event shows in the score only after the next calculation. If scores are older than that, check on a self-hosted install that the background jobs run. If a score does not react to a factor, check its weight in the risk policy.
 
 ### Access review missing users
 

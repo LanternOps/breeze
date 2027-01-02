@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import ChangeSiteModal, { type ChangeSiteSubject } from './ChangeSiteModal';
 import { fetchWithAuth } from '../../stores/auth';
@@ -273,5 +274,25 @@ describe('ChangeSiteModal — generalised subject + submit (network assets)', ()
     await screen.findByLabelText(/new site/i);
     expect(screen.queryByText(/to a different site within/i)).not.toBeInTheDocument();
     expect(screen.getByText(/to a different site\./i)).toBeInTheDocument();
+  });
+});
+
+describe('ChangeSiteModal: a move that failed, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language when the server gives no reason', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse({ data: [SITE_A, SITE_B] }))
+      .mockResolvedValueOnce(makeJsonResponse({}, false, 500));
+    render(<ChangeSiteModal device={device} isOpen onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'site-b' } });
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('devices:changeSiteModal.moveDevice') }));
+    const text = i18n.t('devices:changeSiteModal.failedToChangeSite');
+    expect(text).not.toBe('Failed to move the device to the site');
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 });

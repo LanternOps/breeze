@@ -4,6 +4,7 @@
 // onCountsChange directly rather than wiring a real checklist fetch — the
 // card's own behaviour is covered by TicketChecklistCard.test.tsx.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -255,9 +256,47 @@ describe('TicketWorkbench checklist resolve/close confirm', () => {
     emitCounts({ done: 1, total: 3, known: true });
 
     fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'closed' } });
-    fireEvent.click(await screen.findByTestId('ticket-checklist-resolve-confirm-cancel'));
+    await screen.findByTestId('ticket-checklist-resolve-confirm');
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
 
     expect(screen.queryByTestId('ticket-checklist-resolve-confirm')).toBeNull();
     expect(mutationCalls()).toHaveLength(0);
+  });
+
+  // #14905: a question in the page that nobody was told of.
+  it('asks in a dialog that takes the focus and gives it back; Escape is a no', async () => {
+    const user = userEvent.setup();
+    mockTicketApi({ 'tk-1': makeTicket() });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    emitCounts({ done: 1, total: 3, known: true });
+
+    const status = screen.getByTestId('ticket-workbench-status');
+    status.focus();
+    fireEvent.change(status, { target: { value: 'closed' } });
+    const dialog = await screen.findByRole('dialog', { name: 'Unfinished checklist' });
+    expect(dialog).toHaveTextContent('2 of 3 steps are unticked. Resolve anyway?');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Go back' })).toHaveFocus());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status).toHaveFocus();
+    expect(mutationCalls()).toHaveLength(0);
+  });
+
+  it('after a yes with the keyboard the resolution note has the focus', async () => {
+    const user = userEvent.setup();
+    mockTicketApi({ 'tk-1': makeTicket() });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    emitCounts({ done: 1, total: 3, known: true });
+
+    const status = screen.getByTestId('ticket-workbench-status');
+    status.focus();
+    fireEvent.change(status, { target: { value: 'resolved' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Go back' })).toHaveFocus());
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('ticket-workbench-resolve-note')).toHaveFocus();
   });
 });

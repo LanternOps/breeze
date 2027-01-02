@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 
 import SnapshotBrowser from './SnapshotBrowser';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -248,6 +249,34 @@ describe('SnapshotBrowser', () => {
       '/backup/snapshots/snap-1/browse',
       '/backup/snapshots/snap-1/browse?dir=%2FDocuments',
     ]);
+  });
+
+  it('names the arrow of a folder, and says whether the folder is unfolded and which one is shown (#14905)', async () => {
+    const user = userEvent.setup();
+    render(<SnapshotBrowser />);
+    const arrow = await screen.findByRole('button', { name: 'Subfolders of Documents' });
+    const root = screen.getByRole('button', { name: 'Subfolders of Root' });
+    expect(root).toHaveAttribute('aria-expanded', 'true');
+    expect(arrow).toHaveAttribute('aria-expanded', 'false');
+
+    act(() => arrow.focus());
+    await user.keyboard('{Enter}');
+    expect(arrow).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(arrow);
+
+    const folder = screen.getByRole('button', { name: 'Documents' });
+    expect(folder).not.toHaveAttribute('aria-current');
+    await user.tab();
+    expect(document.activeElement).toBe(folder);
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('report.txt')).toBeTruthy();
+    expect(folder).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(1);
+
+    act(() => root.focus());
+    await user.keyboard('{Enter}');
+    expect(root).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Subfolders of Documents' })).toBeNull();
   });
 
   it('retries a directory whose first load failed when it is selected again (#8230)', async () => {
@@ -687,7 +716,7 @@ describe('SnapshotBrowser', () => {
       window.location.hash = '#snapshots';
       const { unmount } = render(<SnapshotBrowser />);
       fireEvent.change(await picker(), { target: { value: 'snap-2' } });
-      fireEvent.click((await screen.findAllByRole('button', { name: /Docs/ }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: 'Docs' }));
       expect(await screen.findByText('plan.txt')).toBeInTheDocument();
       expect(window.location.hash).toBe('#snapshots&snapshot=snap-2&folder=%2FDocs');
       unmount();
@@ -707,7 +736,7 @@ describe('SnapshotBrowser', () => {
     it('names the newest snapshot too once a folder of it is open', async () => {
       window.location.hash = '#snapshots';
       render(<SnapshotBrowser />);
-      fireEvent.click((await screen.findAllByRole('button', { name: /Docs/ }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: 'Docs' }));
       expect(await screen.findByText('plan.txt')).toBeInTheDocument();
       expect(window.location.hash).toBe('#snapshots&snapshot=snap-1&folder=%2FDocs');
     });

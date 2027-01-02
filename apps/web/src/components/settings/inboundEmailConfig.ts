@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, type RunActionOptions } from '../../lib/runAction';
 
@@ -45,11 +46,50 @@ export interface AssigneeOption {
   email: string;
 }
 
-/** GET /ticket-config -> the inbound block. Throws when the response is not OK. */
+/**
+ * Whether email-to-ticket is on, as the newest read or save says it, for the
+ * cards that show it beside the one that edits it (the connected mailboxes).
+ * `enabled` is undefined until a read succeeded: nothing is claimed then.
+ * `saving` holds every control of the setting until the answer is there.
+ */
+interface InboundSwitch {
+  enabled: boolean | undefined;
+  saving: boolean;
+}
+const UNKNOWN: InboundSwitch = { enabled: undefined, saving: false };
+let inboundSwitch = UNKNOWN;
+let saves = 0;
+const listeners = new Set<() => void>();
+
+function publish(next: Partial<InboundSwitch>): void {
+  inboundSwitch = { ...inboundSwitch, ...next };
+  listeners.forEach((listener) => listener());
+}
+
+/** A page that opens again, maybe for somebody else, starts without an old answer. */
+export function forgetInboundSwitch(): void {
+  publish({ enabled: undefined });
+}
+
+export function useInboundSwitch(): InboundSwitch {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    () => inboundSwitch,
+    () => UNKNOWN,
+  );
+}
+
+/** GET /ticket-config -> the inbound block. Throws, with the `status`, when the response is not OK. */
 export async function fetchInboundConfig(): Promise<InboundConfig> {
+  const savesBefore = saves;
   const res = await fetchWithAuth('/ticket-config');
-  if (!res.ok) throw new Error(`ticket-config load failed: ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`ticket-config load failed: ${res.status}`), { status: res.status });
   const body = (await res.json()) as { data: { inbound: InboundConfig } };
+  // A read that was sent before a save answers with the setting of before it.
+  if (savesBefore === saves) publish({ enabled: body.data.inbound.enabled });
   return { ...body.data.inbound, inboundLocalPart: body.data.inbound.inboundLocalPart ?? null };
 }
 
@@ -92,17 +132,40 @@ export function buildInboundPayload(next: InboundConfig): Record<string, unknown
   return inbound;
 }
 
+type SaveOptions = Pick<RunActionOptions<unknown>, 'errorFallback' | 'successMessage' | 'friendly' | 'onUnauthorized'>;
+
 /** PATCH the complete inbound object through runAction (callers own the catch). */
-export function saveInboundConfig(
-  next: InboundConfig,
-  opts: Pick<RunActionOptions<unknown>, 'errorFallback' | 'successMessage' | 'friendly' | 'onUnauthorized'>,
-): Promise<unknown> {
-  return runAction({
-    ...opts,
-    request: () =>
-      fetchWithAuth('/orgs/partners/me', {
-        method: 'PATCH',
-        body: JSON.stringify({ settings: { ticketing: { inbound: buildInboundPayload(next) } } }),
-      }),
-  });
+export async function saveInboundConfig(next: InboundConfig, opts: SaveOptions): Promise<unknown> {
+  publish({ saving: true });
+  try {
+    const answer = await runAction({
+      ...opts,
+      request: () =>
+        fetchWithAuth('/orgs/partners/me', {
+          method: 'PATCH',
+          body: JSON.stringify({ settings: { ticketing: { inbound: buildInboundPayload(next) } } }),
+        }),
+    });
+    saves += 1;
+    publish({ enabled: next.enabled });
+    return answer;
+  } finally {
+    publish({ saving: false });
+  }
+}
+
+/**
+ * Turns email-to-ticket on from outside the card that edits the setting: with a
+ * fresh read, because the save replaces the whole object. Callers own the catch.
+ * False when nothing was sent, because another save runs.
+ */
+export async function turnOnInbound(opts: SaveOptions): Promise<boolean> {
+  if (inboundSwitch.saving) return false;
+  publish({ saving: true });
+  try {
+    await saveInboundConfig({ ...(await fetchInboundConfig()), enabled: true }, opts);
+    return true;
+  } finally {
+    publish({ saving: false });
+  }
 }

@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import HuntressIntegration from "./HuntressIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 import { getJwtClaims } from "../../lib/authScope";
@@ -457,6 +458,7 @@ describe("HuntressIntegration", () => {
       screen.getByDisplayValue("Select organization"),
       breezeOrg.id,
     );
+    await user.click(screen.getByRole("button", { name: /^Save: / }));
 
     await waitFor(() => {
       expect(
@@ -1070,5 +1072,23 @@ describe("HuntressIntegration", () => {
         expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
       );
     });
+  });
+});
+
+describe("HuntressIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("names the button that shows and hides a secret", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const show = await screen.findAllByRole("button", { name: / anzeigen$/ });
+    fireEvent.click(show[0]!);
+    expect(screen.getByRole("button", { name: / ausblenden$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Show|Hide) / })).not.toBeInTheDocument();
   });
 });

@@ -1024,6 +1024,9 @@
         "saturday": "Samstag",
         "sunday": "Sonntag",
         "failedToLoadUpdateRings": "Aktualisierungsringe konnten nicht geladen werden",
+        "ringUpdateError": "Der Update-Ring konnte nicht aktualisiert werden",
+        "ringCreateError": "Der Update-Ring konnte nicht erstellt werden",
+        "ringSaveError": "Der Update-Ring konnte nicht gespeichert werden",
         "patchSettingsSaved": "Patch-Einstellungen gespeichert",
         "patchSettingsRemoved": "Patch-Einstellungen entfernt",
         "revertedToInheritedPatchSettings": "Auf die übernommenen Patch-Einstellungen zurückgesetzt",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Paket konnte nicht erstellt werden",
+      "addPackageError": "Das Paket konnte nicht hinzugefügt werden",
       "missingPackageId": "Fehlende Paket-ID",
       "packageCreatedButAddingTheFirstVersion": "Paket erstellt, aber das Hinzufügen der ersten Version ist fehlgeschlagen",
       "addSoftwarePackage": "Softwarepaket hinzufügen",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "Website",
+      "resolveFirst": "Zuerst beheben: {{step}}",
+      "blurb": {
+        "huntress": "Verwaltete Endpunkterkennung und -reaktion: installiert automatisch den neuesten Agenten.",
+        "sentinelone": "Autonomer EDR-Agent, der mit dem von Ihnen hochgeladenen Installationsprogramm bereitgestellt wird."
+      },
       "checkingSetup": "Setup wird überprüft…",
       "couldnTVerifySetupDeployWillConfirm": "Das Setup konnte nicht überprüft werden – die Bereitstellung wird auf dem Server bestätigt.",
       "readyToDeploy": "Bereit zum Einsatz",
@@ -2677,6 +2686,8 @@
       "reason": "Grund",
       "removeRule": "Regel entfernen",
       "softwareNameIsRequiredForAllRules": "Für alle Regeln ist ein Softwarename erforderlich",
+      "nameMissing": "Der Name der Richtlinie ist erforderlich",
+      "atLeastOneRule": "Mindestens eine Softwareregel ist erforderlich",
       "noSoftwareRulesDefinedClickAddTo": "Keine Softwareregeln definiert. Klicken Sie auf „Hinzufügen“, um eines zu erstellen.",
       "allowUnknownSoftwareNotInTheAllowlist": "Unbekannte Software zulassen (nicht in der Zulassungsliste)",
       "policySettings": "Richtlinieneinstellungen",

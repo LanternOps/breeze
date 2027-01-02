@@ -214,6 +214,8 @@ describe('ApprovalsInbox: what the list and its links say was really read', () =
     fireEvent.click(screen.getByTestId('approvals-sort-newest'));
     await screen.findByTestId(`approval-row-${uuid(0)}`);
     await act(async () => fail(new Error('offline')));
-    expect(screen.queryByRole('alert')).toBeNull();
+    // The region for the answers to decisions is always there.
+    expect(screen.getAllByRole('alert')).toEqual([screen.getByTestId('approvals-announcement')]);
+    expect(screen.getByTestId('approvals-announcement')).toBeEmptyDOMElement();
   });
 });

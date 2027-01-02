@@ -4,9 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@/lib/i18n';
 import AutomationRunHistory, { type AutomationRun } from './AutomationRunHistory';
 import type { Permission } from '@/stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
+const { scrollWithinNearestMock } = vi.hoisted(() => ({ scrollWithinNearestMock: vi.fn() }));
 const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
 
 vi.mock('../../stores/auth', async (importOriginal) => {
@@ -14,6 +16,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
   return { ...actual, fetchWithAuth: fetchWithAuthMock };
 });
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: scrollWithinNearestMock }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
 // The cancel-run route (POST /automations/runs/:runId/cancel,
@@ -292,5 +295,76 @@ describe('what Cancel run answers, and how a cancelled run is shown', () => {
     expect(within(first!).getByRole('img', { name: 'Cancelled' })).toBeInTheDocument();
     await user.click(within(second!).getByTestId('script-output-toggle'));
     expect(within(second!).getByTestId('script-awaiting')).toHaveTextContent('Stop requested');
+  });
+});
+
+describe('what could not be stopped', () => {
+  const started = { a: '2026-07-08T00:00:00.000Z', b: '2026-07-09T00:00:00.000Z' };
+  const when = (iso: string) => formatDateTime(new Date(iso), { timeZone: 'UTC' });
+  let cancelled: Set<string>;
+  let left: Record<string, number>;
+  beforeEach(() => {
+    cancelled = new Set();
+    left = { a: 2, b: 1 };
+    showToastMock.mockReset();
+    fetchWithAuthMock.mockReset().mockImplementation(async (url: string) => {
+      const id = /^\/automations\/runs\/(\w+)\/cancel$/.exec(url)?.[1];
+      if (id) {
+        if (left[id]! < 0) return jsonResponse({ error: 'No' }, 500);
+        cancelled.add(id);
+        return jsonResponse({ success: true, uncancellableActions: Array.from({ length: left[id]! }, (_, actionIndex) => ({ actionIndex, actionType: 'execute_command', reason: '' })) });
+      }
+      return jsonResponse({
+        data: (['b', 'a'] as const).map((run) => ({ id: run, status: cancelled.has(run) ? 'cancelled' : 'running', triggeredBy: 'manual', startedAt: started[run], devicesTargeted: 1 })),
+        pagination: { page: 1, limit: 20, total: 2 },
+      });
+    });
+  });
+  const show = async () => {
+    const user = userEvent.setup();
+    render(<AutomationRunHistory source={{ kind: 'automation', id: 'auto-1' }} isOpen onClose={() => {}} permissions={withAutomationsWrite} timezone="UTC" />);
+    await screen.findAllByTestId('cancel-run');
+    /** Cancels the last run of the list that still can be. */
+    const cancel = async () => {
+      const before = showToastMock.mock.calls.length;
+      await user.click(screen.getAllByTestId('cancel-run').at(-1)!);
+      await user.click(screen.getByTestId('confirm-cancel-run'));
+      await waitFor(() => expect(showToastMock.mock.calls.length).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.queryByTestId('confirm-cancel-run')).toBeNull());
+    };
+    return { user, cancel };
+  };
+
+  it('stays above the list, with the run it is about, when the filter takes the run away', async () => {
+    const { user, cancel } = await show();
+    await user.selectOptions(screen.getByDisplayValue('All Status'), 'Running');
+    await cancel();
+    await waitFor(() => expect(screen.getAllByTestId('run-status')).toHaveLength(1));
+    const notice = screen.getByTestId('uncancellable-actions');
+    expect(notice).toHaveTextContent(`Run started ${when(started.a)}: 2 actions could not be stopped and may still be running on their own.`);
+    expect(notice.compareDocumentPosition(screen.getByTestId('run-status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The run can have been far down the list.
+    expect(scrollWithinNearestMock).toHaveBeenCalledWith(notice);
+    await user.click(within(notice).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('uncancellable-actions')).toBeNull();
+  });
+
+  it('gives way to that of the next run that is cancelled', async () => {
+    const { cancel } = await show();
+    await cancel();
+    expect(screen.getByTestId('uncancellable-actions')).toHaveTextContent(when(started.a));
+    await cancel();
+    expect(screen.getByTestId('uncancellable-actions')).toHaveTextContent(`Run started ${when(started.b)}: 1 action could not be stopped and may still be running on its own.`);
+  });
+
+  it('goes when the next run stops whole, and stays when the next one could not be cancelled', async () => {
+    left.b = -1;
+    const { cancel } = await show();
+    await cancel();
+    await cancel();
+    expect(screen.getByTestId('uncancellable-actions')).toHaveTextContent(when(started.a));
+    left.b = 0;
+    await cancel();
+    expect(screen.queryByTestId('uncancellable-actions')).toBeNull();
   });
 });

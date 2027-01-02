@@ -45,7 +45,7 @@ export const ACTION_TABLE: ActionRow[] = [
   { label: 'Run script when online', permissions: ['scripts:execute'], offer: { offline: null, silent: null } },
   {
     label: 'Connect Desktop', permissions: ['remote:access'], offer: STORED_ONLINE,
-    withoutPermission: "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
+    withoutPermission: "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator for a role that has it. A built-in role can't be changed: the administrator can clone it, add Remote Access and assign the copy to you.",
   },
   { label: 'Remote Tools', permissions: ['devices:execute'], offer: LIVE },
   // A wide screen lists Reboot in the Power menu, and in More when that menu does not open.

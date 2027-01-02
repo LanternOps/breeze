@@ -1024,6 +1024,9 @@
         "saturday": "Samedi",
         "sunday": "Dimanche",
         "failedToLoadUpdateRings": "Impossible de charger les anneaux de mise à jour",
+        "ringUpdateError": "Impossible de modifier l’anneau de mise à jour",
+        "ringCreateError": "Impossible de créer l’anneau de mise à jour",
+        "ringSaveError": "Impossible d’enregistrer l’anneau de mise à jour",
         "patchSettingsSaved": "Paramètres du patch enregistrés",
         "patchSettingsRemoved": "Paramètres de patch supprimés",
         "revertedToInheritedPatchSettings": "Retour aux réglages hérités du patch",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "Impossible de créer un package",
+      "addPackageError": "Impossible d’ajouter le package",
       "missingPackageId": "Identifiant de colis manquant",
       "packageCreatedButAddingTheFirstVersion": "Paquet créé, mais l’ajout de la première version a échoué",
       "addSoftwarePackage": "Ajouter un logiciel",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "Site web",
+      "resolveFirst": "À résoudre : {{step}}",
+      "blurb": {
+        "huntress": "Détection et réponse gérées pour les terminaux : installe automatiquement l’agent le plus récent.",
+        "sentinelone": "Agent EDR autonome déployé à partir du programme d’installation que vous avez téléversé."
+      },
       "checkingSetup": "Vérification de l’installation...",
       "couldnTVerifySetupDeployWillConfirm": "Je n’ai pas pu vérifier la configuration — le déploiement confirmera sur le serveur.",
       "readyToDeploy": "Prêt à être déployé",
@@ -2677,6 +2686,8 @@
       "reason": "Raison",
       "removeRule": "Supprimer la règle",
       "softwareNameIsRequiredForAllRules": "Le nom du logiciel est requis pour toutes les règles",
+      "nameMissing": "Le nom de la stratégie est requis",
+      "atLeastOneRule": "Au moins une règle logicielle est requise",
       "noSoftwareRulesDefinedClickAddTo": "Aucune règle logicielle définie. Cliquez sur « Ajouter » pour en créer un.",
       "allowUnknownSoftwareNotInTheAllowlist": "Autoriser les logiciels inconnus (non dans la liste des permis)",
       "policySettings": "Paramètres de la politique",

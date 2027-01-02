@@ -507,7 +507,7 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
     const line = await screen.findByTestId('ticket-composer-recipient');
-    expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+    expect(line).toHaveTextContent('Pat Smith gets a notice by email. It does not contain your text.');
     expect(line).toHaveAttribute('title', 'pat@example.com');
   });
 

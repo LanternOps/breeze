@@ -107,7 +107,7 @@
       "missingEntitlement": "Oturum açma penceresi masaüstü, gerekli Apple yetkisi onaylanana kadar engellenir",
       "missingPermission": "macOS gözetimsiz masaüstü erişimi için gereken izinler hâlâ eksik",
       "noDisplaySession": "Aktif grafik oturumu yok — önce cihazın konsolunda bir masaüstü oturumu açın",
-      "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izne sahip bir rol isteyin. Yerleşik bir rol değiştirilemez: yönetici rolü klonlayabilir, Uzaktan Erişim iznini ekleyebilir ve kopyayı size atayabilir.",
       "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin.",
       "virtualDisplay": "Bu Mac için yakalanabilir ekran mevcut değil. macOS Ekran Paylaşımı yoluyla bağlanmak için VNC Aktarmasını etkinleştirin.",
       "waylandUnsupported": "Uzak masaüstü henüz Wayland oturumlarında desteklenmiyor",
@@ -233,7 +233,8 @@
       "olderFailed": "Daha eski olaylar yüklenemedi",
       "search_one": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme.",
       "search_other": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme."
-    }
+    },
+    "showDetails": "Ayrıntıları göster: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Yeni Değer",
     "noMatchingValues": "Eşleşen Değer Yok",
     "noValues": "Değer Yok",
+    "numberBase": "Sayı tabanı",
     "parentPath": "Ana Yol",
     "root": "Kök",
     "searchPlaceholder": "Değer ara...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
     "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
     "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
-    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
+    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir.",
+    "unsaved": {
+      "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+      "message": "“{{name}}” üzerindeki değişiklikler kaydedilmedi. Bu pencereyi kapatırsanız silinir.",
+      "messageNew": "Yeni değer kaydedilmedi. Bu pencereyi kapatırsanız silinir.",
+      "discard": "Değişiklikleri sil",
+      "keep": "Düzenlemeye devam et"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -543,6 +552,7 @@
       "loadDevices": "Cihazlar yüklenemedi"
     },
     "lastSeen": "Son Görülme",
+    "loadMore": "Daha fazla yükle",
     "modes": {
       "files": {
         "action": "Dosyaları Aç",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "Bağlanılamadı",
       "deviceStatus": "Bu cihaz şu anda oturum başlatamıyor. Çevrimdışı, güncelleniyor veya bakımda olabilir. Durumunu cihaz sayfasından denetleyin.",
-      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izne sahip bir rol isteyin. Yerleşik bir rol değiştirilemez: yönetici rolü klonlayabilir, Uzaktan Erişim iznini ekleyebilir ve kopyayı size atayabilir.",
       "policy": "Bu cihaza uzaktan erişime şu anda izin verilmiyor. Biraz sonra yeniden deneyin. Böyle kalırsa bir yöneticiden uzaktan erişim politikasını denetlemesini isteyin.",
       "noAccess": "Bu cihaz yok veya cihaza erişiminiz bulunmuyor. Bir yöneticiden erişim isteyin.",
       "refused": "Breeze bu oturumu güvenlik nedeniyle reddetti. Bir yöneticiden hesabınızı ve erişiminizi denetlemesini isteyin.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "Değiştirilen dosyalar geri getirilemez.",
     "replace": "Değiştir",
     "skip": "Bunları Atla"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

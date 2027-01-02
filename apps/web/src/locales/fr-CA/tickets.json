@@ -87,7 +87,6 @@
     "refreshFailed": "La liste n’a pas pu être actualisée.",
     "incomplete": "Des billets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
     "showMore": "Afficher plus",
-    "searchLabel": "Rechercher dans les billets de cet appareil",
     "statusFilter": {
       "any": "Tous les statuts",
       "allOpen": "Tous les billets ouverts",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "Répondre à {{name}} · via Breeze Assist",
-      "email": "Répondre à {{name}} · par courriel"
+      "assist": "Répondre à {{name}} · via Breeze Assist"
     },
     "pendingSend": "Envoi en cours…",
     "failedSend": "Échec de l’envoi : {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
       "none": "Aucun courriel du demandeur au dossier. La réponse est enregistrée dans le billet, sans envoi de courriel."
+    },
+    "replyMail": {
+      "notice": "{{name}} reçoit un avis par courriel. Il ne contient pas votre texte.",
+      "inPortal": "{{name}} peut lire votre texte dans le portail.",
+      "nothingSent": "Rien n’est envoyé : aucun fournisseur de courriel n’est configuré.",
+      "mailboxOnly": "Aucun fournisseur de courriel n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte.",
+      "wholeText": "{{name}} reçoit votre texte par courriel.",
+      "someEmail": "{{name}} reçoit un courriel au sujet de votre réponse."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Ce courriel entrant n’est plus disponible.",
       "rowAlreadyResolved": "Ce courriel entrant a déjà été traité. Actualisation de la liste.",
       "noSender": "Ce courriel n’a pas d’adresse d’expéditeur utilisable et ne peut donc pas devenir un billet. Ignorez-le ou faites un suivi par un autre moyen."
+    },
+    "reason": {
+      "unknownSender": "L’expéditeur ne correspond à aucun client, à aucun utilisateur du portail ni à un contact d’une seule organisation.",
+      "notVerified": "L’expéditeur n’a pas pu être vérifié (SPF, DKIM, DMARC).",
+      "checkFailed": "La vérification de l’expéditeur a échoué (DMARC). L’adresse est peut-être falsifiée.",
+      "otherDomain": "La vérification de l’expéditeur portait sur un autre domaine que celui de son adresse.",
+      "beforeCheck": "Le courriel est arrivé avant la vérification de l’adresse de l’expéditeur, qui n’est donc pas vérifié.",
+      "tooOld": "Le courriel n’a pas été traité dans un délai de {{hours}} heures.",
+      "tooManyAttempts": "Le traitement ne s’est pas terminé après plusieurs tentatives.",
+      "mailboxChanged": "La boîte aux lettres a été déconnectée ou reconnectée avant le traitement de ce courriel.",
+      "attachmentsLeft": "Les pièces jointes sont toujours dans la boîte aux lettres.",
+      "notProcessed": "Le courriel n’a pas pu être traité."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "Aucun billet ouvert",
-      "description": "Les billets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
-      "viewClosed": "Afficher les billets fermés"
+      "description": "Les billets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent par courriel, depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les billets fermés",
+      "setUpEmail": "Configurer la conversion des courriels en billets"
     },
     "bulk": {
       "fieldAria": "Champ à modifier",
@@ -637,6 +656,7 @@
     "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
     "dueDate": "Date d’échéance",
+    "dueDateRefused": "Saisissez une date complète avec une année comprise entre 2000 et 9999.",
     "waitingOn": "En attente",
     "resolution": "Résolution",
     "linkedAlerts": "Alertes liées",

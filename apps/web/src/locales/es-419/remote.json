@@ -107,7 +107,7 @@
       "missingEntitlement": "El escritorio de la ventana de inicio de sesión está bloqueado hasta que se apruebe el derecho de Apple requerido",
       "missingPermission": "Todavía faltan los permisos macOS necesarios para el acceso al escritorio desatendido",
       "noDisplaySession": "No hay una sesión gráfica activa — inicie primero una sesión de escritorio en la consola del dispositivo",
-      "remoteAccessPermission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
+      "remoteAccessPermission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador un rol que lo tenga. Un rol integrado no se puede cambiar: el administrador puede clonarlo, agregar el acceso remoto y asignarte la copia.",
       "unsupportedOs": "macOS bloquea la entrada remota de teclado y mouse en la ventana de inicio de sesión, por lo que Escritorio remoto no puede controlar esta Mac allí. Habilite VNC Relay en la política de configuración del dispositivo para conectarse en la pantalla de inicio de sesión.",
       "virtualDisplay": "No hay ninguna pantalla capturable disponible para esta Mac. Habilite el relé VNC para conectarse a través de macOS Screen Sharing.",
       "waylandUnsupported": "El escritorio remoto aún no es compatible con las sesiones de Wayland",
@@ -233,7 +233,8 @@
       "olderFailed": "No se pudieron cargar los eventos más antiguos",
       "search_one": "La búsqueda abarca solo los eventos cargados. {{count}} coincide.",
       "search_other": "La búsqueda abarca solo los eventos cargados. {{count}} coinciden."
-    }
+    },
+    "showDetails": "Mostrar detalles: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nuevo valor",
     "noMatchingValues": "No hay valores coincidentes",
     "noValues": "Sin valores",
+    "numberBase": "Base numérica",
     "parentPath": "Ruta principal",
     "root": "Raíz",
     "searchPlaceholder": "Buscar valores...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "El dispositivo solo enumeró las primeras {{count}} claves. Hay más.",
     "valuesTruncated_one": "El dispositivo solo enumeró {{count}} valor. Esta clave contiene más.",
     "valuesTruncated_other": "El dispositivo solo enumeró {{count}} valores. Esta clave contiene más.",
-    "listNotExactReason": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista, por lo que no se puede editar aquí. Guardarla podría eliminar entradas. Puede ser necesario actualizar el agente."
+    "listNotExactReason": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista, por lo que no se puede editar aquí. Guardarla podría eliminar entradas. Puede ser necesario actualizar el agente.",
+    "unsaved": {
+      "title": "¿Descartar los cambios sin guardar?",
+      "message": "Los cambios en «{{name}}» no están guardados. Si cierras esta ventana, se descartan.",
+      "messageNew": "El valor nuevo no está guardado. Si cierras esta ventana, se descarta.",
+      "discard": "Descartar cambios",
+      "keep": "Seguir editando"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Acción",
@@ -543,6 +552,7 @@
       "loadDevices": "No se pudieron cargar los dispositivos"
     },
     "lastSeen": "Visto por última vez",
+    "loadMore": "Cargar más",
     "modes": {
       "files": {
         "action": "Abrir archivos",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "No se pudo conectar",
       "deviceStatus": "Este dispositivo no puede iniciar una sesión en este momento. Puede estar sin conexión, actualizándose o en mantenimiento. Revisa su estado en la página del dispositivo.",
-      "permission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
+      "permission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador un rol que lo tenga. Un rol integrado no se puede cambiar: el administrador puede clonarlo, agregar el acceso remoto y asignarte la copia.",
       "policy": "El acceso remoto a este dispositivo no está permitido en este momento. Inténtalo de nuevo en un momento. Si sigue así, pide a un administrador que revise la política de acceso remoto.",
       "noAccess": "Este dispositivo no existe o no tienes acceso a él. Pide acceso a un administrador.",
       "refused": "Breeze rechazó esta sesión por motivos de seguridad. Pide a un administrador que revise tu cuenta y tu acceso.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "Los archivos reemplazados no se pueden recuperar.",
     "replace": "Reemplazar",
     "skip": "Omitir estos"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

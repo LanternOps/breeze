@@ -427,6 +427,7 @@ export default function NotificationChannelList({
                     type="button"
                     onClick={() => handleTest(channel)}
                     disabled={isTesting}
+                    aria-label={isTesting ? t('notificationChannelList.testingNamed', { name: channel.name }) : t('notificationChannelList.testNamed', { name: channel.name })}
                     className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
                   >
                     {isTesting ? (
@@ -446,7 +447,7 @@ export default function NotificationChannelList({
                     onClick={() => onEdit(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                     title={t('notificationChannelList.editChannel')}
-                    aria-label={t('notificationChannelList.editChannel')}
+                    aria-label={t('notificationChannelList.editNamed', { name: channel.name })}
                   >
                     <Pencil className="h-4 w-4" />
                   </button>}
@@ -455,7 +456,7 @@ export default function NotificationChannelList({
                     onClick={() => onDelete(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
                     title={t('notificationChannelList.deleteChannel')}
-                    aria-label={t('notificationChannelList.deleteChannel')}
+                    aria-label={t('notificationChannelList.deleteNamed', { name: channel.name })}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>}

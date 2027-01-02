@@ -7,6 +7,7 @@ import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { useHashState } from '../../lib/useHashState';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ListPager } from '../shared/list/ListPager';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { TableSkeleton } from '../billing/shared/TableSkeleton';
@@ -33,7 +34,7 @@ import {
 } from '../../lib/api/pax8Orders';
 import Pax8OrderBuilder from './Pax8OrderBuilder';
 import { Pax8OrgSubscriptionList } from './Pax8OrgSubscriptionList';
-import { PAX8_ORDER_STATUS_I18N_KEYS } from './pax8OrderUi';
+import { displayQuantity, PAX8_ORDER_STATUS_I18N_KEYS } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
@@ -81,6 +82,9 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   const openOrg = useRef(orgId);
   openOrg.current = orgId;
   const isOpen = () => openOrg.current === orgId;
+  // A question about the list is not asked over an order that was opened meanwhile.
+  const openOrder = useRef(selectedOrderId);
+  openOrder.current = selectedOrderId;
 
   const load = useCallback(async () => {
     const read = ++tabRead.current;
@@ -256,7 +260,7 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     setBusy(subscription.id); setActionError(null);
     try {
       const commitment = await singleCommitment(subscription);
-      if (!commitment || !isOpen()) return;
+      if (!commitment || !isOpen() || openOrder.current) return;
       if (!commitment.allowForEarlyCancellation) { setActionError(t('pax8.subscriptions.cancelBlocked')); return; }
       setCancelCandidate({ subscription, commitment });
     } catch (error) { if (isOpen()) setActionError(error instanceof Error ? error.message : t('pax8.errors.stageCancel')); }
@@ -291,7 +295,19 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
     <section className="rounded-lg border bg-card p-5" data-testid="pax8-company-mapping"><div className="flex items-start gap-3"><Building2 className="mt-0.5 h-5 w-5 text-muted-foreground"/><div className="min-w-0 flex-1"><h3 className="font-medium">{t('pax8.mapping.title')}</h3>{mappedCompany ? <><p className="mt-1 text-sm">{mappedCompany.pax8CompanyName}</p><p className={`text-xs ${mappingReady ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-200'}`}>{mappedCompany.status || t('pax8.mapping.unknownStatus')}</p>{!mappingReady && <p className="mt-2 text-sm text-muted-foreground">{t('pax8.mapping.activeRequired')}</p>}</> : <div data-testid="pax8-mapping-empty"><p className="mt-1 text-sm text-muted-foreground">{integrationId ? t('pax8.mapping.empty') : t('pax8.mapping.noIntegration')}</p>{integrationId && <div className="mt-3 flex flex-col gap-2 sm:flex-row"><select aria-label={t('pax8.mapping.company')} value={mappingChoice} onChange={(event) => setMappingChoice(event.target.value)} className="h-10 flex-1 rounded-md border bg-background px-3 text-sm"><option value="">{t('pax8.mapping.choose')}</option>{mappingOptions.map((company) => <option key={company.pax8CompanyId} value={company.pax8CompanyId}>{company.pax8CompanyName}{company.status ? ` · ${company.status}` : ''}</option>)}</select><button type="button" disabled={!mappingChoice || busy !== null} onClick={() => void mapCompany()} className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{t('pax8.mapping.map')}</button></div>}</div>}</div></div></section>
 
     {actionError && <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100"><AlertTriangle className="mr-2 inline h-4 w-4"/>{actionError}</div>}
-    {cancelCandidate && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4"><p className="font-medium text-amber-900 dark:text-amber-100">{t('pax8.subscriptions.confirmCancel', { product: cancelCandidate.subscription.productName || cancelCandidate.subscription.pax8SubscriptionId })}</p>{cancelCandidate.commitment.cancellationFeeApplied && <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">{t('pax8.subscriptions.feeWarning')}</p>}<div className="mt-3 flex gap-2"><button type="button" onClick={() => void confirmCancel()} disabled={busy !== null} className="rounded-md bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50">{t('pax8.subscriptions.confirm')}</button><button type="button" onClick={() => setCancelCandidate(null)} className="rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted">{t('pax8.subscriptions.keep')}</button></div></div>}
+    <ConfirmDialog
+      open={cancelCandidate !== null}
+      onClose={() => setCancelCandidate(null)}
+      onConfirm={() => void confirmCancel()}
+      isLoading={busy !== null}
+      title={cancelCandidate ? t('pax8.subscriptions.confirmCancel', { product: cancelCandidate.subscription.productName || cancelCandidate.subscription.pax8SubscriptionId }) : ''}
+      message={cancelCandidate && <>
+        <p>{t('pax8.subscriptions.confirmDetail', { subscription: cancelCandidate.subscription.pax8SubscriptionId, quantity: displayQuantity(cancelCandidate.subscription.breezeQuantity ?? '') })}</p>
+        {cancelCandidate.commitment.cancellationFeeApplied && <p className="mt-2 font-medium text-foreground">{t('pax8.subscriptions.feeWarning')}</p>}
+      </>}
+      confirmLabel={t('pax8.subscriptions.confirm')}
+      cancelLabel={t('pax8.subscriptions.keep')}
+    />
 
     <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.subscriptions.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.subscriptions.description')}</p></div><Pax8OrgSubscriptionList orgId={orgId} drafts={drafts} onDraft={(id, quantity) => setDrafts((typed) => ({ ...typed, [id]: quantity }))} onChangeQuantity={stageQuantity} onCancel={prepareCancel} busyId={busy}/></section>
 

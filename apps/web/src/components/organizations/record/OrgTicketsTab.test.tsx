@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import OrgTicketsTab from './OrgTicketsTab';
@@ -7,10 +7,14 @@ import type { OrgFetch } from './orgRecordFetch';
 import { encodeListFilter } from '@/components/shared/list/listFilterCodec';
 import { useOrgStore } from '@/stores/orgStore';
 import type { TicketSummary } from '../../tickets/ticketConfig';
+import { parseQueueHash } from '../../tickets/ticketsPageHash';
+import { useAuthStore } from '@/stores/auth';
 import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/shared/Toast', () => ({ showToast: toast }));
 const refused = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !refused.has(`${r}:${a}`) }) }));
 
@@ -446,5 +450,299 @@ describe('OrgTicketsTab', () => {
     fireEvent.keyDown(tabOf('closed'), { key: 'ArrowRight' });
     await waitFor(() => expect(tabOf('open')).toHaveAttribute('aria-selected', 'true'));
     expect(tabOf('open')).toHaveFocus();
+  });
+
+  describe('the actions of a row', () => {
+    type Send = (path: string, init?: RequestInit) => Promise<Response>;
+    const calls = (f: OrgFetch) => (f as unknown as ReturnType<typeof vi.fn>).mock.calls as [string, RequestInit?][];
+    const reads = (f: OrgFetch) => calls(f).filter(([, init]) => !init?.method);
+    const sent = (f: OrgFetch) => calls(f).filter(([, init]) => init?.method);
+    const row = (n: number, over: Partial<TicketSummary> = {}) => ticket({ id: `t-${n}`, internalNumber: `T-${n}`, subject: `Subject ${n}`, ...over });
+    const many = (count: number) => Array.from({ length: count }, (_, i) => row(i + 1));
+    /** GET /tickets over `rows` as the server answers it, a page at a time; `rows` changes as the actions do. */
+    let rows: TicketSummary[];
+    const list: Send = async (path) => {
+      const q = new URLSearchParams(path.split('?')[1]);
+      const page = Number(q.get('page') ?? 1);
+      const closed = (tk: TicketSummary) => tk.status === 'resolved' || tk.status === 'closed';
+      const hits = rows.filter((tk) =>
+        (q.get('statusGroup') !== 'open' || !closed(tk)) && (q.get('statusGroup') !== 'closed' || closed(tk)) && (!q.get('status') || tk.status === q.get('status')));
+      return json({ data: hits.slice((page - 1) * 50, page * 50), pagination: { page, limit: 50, total: hits.length } });
+    };
+    const accept: Send = async (path, init) => {
+      const id = path.split('/')[2]!;
+      if (init?.method === 'DELETE') rows = rows.filter((tk) => tk.id !== id);
+      else rows = rows.map((tk) => (tk.id === id ? { ...tk, assignedTo: 'me', assigneeName: 'Test Tech' } : tk));
+      return json({ data: {} });
+    };
+    const server = (act_: Send = accept, read: Send = list) =>
+      vi.fn((path: string, init?: RequestInit) => (init?.method ? act_(path, init) : read(path))) as unknown as OrgFetch;
+    /** A promise that the test answers. */
+    const held = () => {
+      let answer!: (res: Response) => void;
+      const promise = new Promise<Response>((resolve) => { answer = resolve; });
+      return { promise, answer: (res: Response) => act(async () => answer(res)) };
+    };
+    const menu = (n: number) => screen.getByTestId(`ticket-row-menu-t-${n}`);
+    const openMenu = async (n: number) => userEvent.click(await screen.findByTestId(`ticket-row-menu-t-${n}`));
+    const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+    const assign = async (n: number) => {
+      await openMenu(n);
+      await userEvent.click(screen.getByTestId(`org-ticket-assign-t-${n}`));
+    };
+    const remove = async (n: number) => {
+      await openMenu(n);
+      await userEvent.click(screen.getByTestId(`org-ticket-delete-t-${n}`));
+      await userEvent.click(await screen.findByTestId('org-ticket-delete-confirm'));
+    };
+    const at = (tail: string) => window.history.replaceState(null, '', `/organizations/o1#tickets${tail}`);
+
+    beforeEach(() => {
+      toast.mockReset();
+      rows = many(3);
+      useAuthStore.setState({ user: { id: 'me', name: 'Test Tech' } as never });
+    });
+
+    it('offers what a row of the Tickets page does, without the organization that the record already is', async () => {
+      rows = [row(1, { deviceId: DEVICE, deviceHostname: 'front-desk' })];
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} />);
+      await openMenu(1);
+      expect(items()).toEqual(['Open ticket', 'Reply', 'Assign to me', 'Resolve', 'Open device front-desk', 'Delete ticket']);
+      expect(screen.getByTestId('org-ticket-open-t-1')).toHaveAttribute('href', '/tickets/t-1');
+      expect(parseQueueHash(new URL(screen.getByTestId('org-ticket-reply-t-1').getAttribute('href')!, 'http://x').hash).action).toBe('reply');
+      expect(parseQueueHash(new URL(screen.getByTestId('org-ticket-resolve-t-1').getAttribute('href')!, 'http://x').hash).action).toBe('resolve');
+    });
+
+    it('offers only what the person and the ticket allow', async () => {
+      rows = [row(1, { status: 'closed' }), row(2, { status: 'closed', mergedIntoTicketId: 't-1' } as Partial<TicketSummary>)];
+      at('&tickets.status=closed&tickets.merged=1');
+      const { unmount } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} />);
+      await openMenu(1);
+      expect(items()).toEqual(['Open ticket', 'Reply', 'Assign to me', 'Delete ticket']);
+      await userEvent.keyboard('{Escape}');
+      await openMenu(2);
+      expect(items()).toEqual(['Open ticket']);
+      unmount();
+      refused.add('tickets:write').add('tickets:manage');
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} />);
+      await openMenu(1);
+      expect(items()).toEqual(['Open ticket']);
+    });
+
+    it('has no menu, and says no due date, where the tickets are kept in another system', async () => {
+      at('&tickets.sort=due');
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} mode="external" />);
+      await screen.findByText('Subject 1');
+      expect(screen.queryByTestId('ticket-row-menu-t-1')).toBeNull();
+      expect(screen.queryByTestId('ticket-due-t-1')).toBeNull();
+      expect(screen.queryByRole('heading')).toBeNull();
+    });
+
+    it('assigns through the organization of the record, changes the row in place and reads the list again without a loading state', async () => {
+      const again = held();
+      const changed = vi.fn();
+      let asked = 0;
+      const orgFetch = server(accept, (path) => (++asked === 1 ? list(path) : again.promise));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} onChanged={changed} />);
+      await assign(2);
+      expect(await within(screen.getByTestId('ticket-row-t-2')).findByText('Test Tech')).toBeInTheDocument();
+      expect(sent(orgFetch)).toEqual([['/tickets/t-2/assign', { method: 'POST', body: JSON.stringify({ assigneeId: 'me' }) }]]);
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('T-2') }));
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(reads(orgFetch)).toHaveLength(2);
+      expect(screen.queryByTestId('tickets-queue-loading')).toBeNull();
+      expect(menu(2)).toHaveFocus();
+      await again.answer(json({ data: [row(1), row(2, { assignedTo: 'me', assigneeName: 'Test Tech', subject: 'Read again' })], pagination: { total: 2 } }));
+      expect(screen.getByText('Read again')).toBeInTheDocument();
+      expect(menu(2)).toHaveFocus();
+    });
+
+    it('leaves the row as it was when the server refuses the assignment', async () => {
+      const orgFetch = server(async () => json({ error: 'No' }, 403));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(within(screen.getByTestId('ticket-row-t-1')).queryByText('Test Tech')).toBeNull();
+      expect(reads(orgFetch)).toHaveLength(1);
+    });
+
+    it('gives the focus to the next row when the list read again no longer holds the ticket', async () => {
+      const orgFetch = server(async (path, init) => {
+        const answer = await accept(path, init);
+        rows = rows.filter((tk) => tk.id !== 't-2');
+        return answer;
+      });
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(2);
+      await waitFor(() => expect(screen.queryByText('Subject 2')).toBeNull());
+      expect(screen.getByTestId('ticket-row-t-3')).toHaveFocus();
+    });
+
+    it('asks before it deletes, names the ticket, and the next row takes the focus', async () => {
+      const orgFetch = server();
+      const changed = vi.fn();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} onChanged={changed} />);
+      await openMenu(2);
+      await userEvent.click(screen.getByTestId('org-ticket-delete-t-2'));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveTextContent('T-2');
+      expect(dialog).toHaveTextContent('Subject 2');
+      expect(sent(orgFetch)).toHaveLength(0);
+      await userEvent.click(screen.getByTestId('org-ticket-delete-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('ticket-row-t-2')).toBeNull());
+      expect(sent(orgFetch)).toEqual([['/tickets/t-2', { method: 'DELETE' }]]);
+      expect(screen.getByTestId('ticket-row-t-3')).toHaveFocus();
+      await waitFor(() => expect(reads(orgFetch)).toHaveLength(2));
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the focus to the heading of the list when the only ticket was deleted', async () => {
+      rows = many(1);
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} />);
+      await remove(1);
+      expect(await screen.findByTestId('tickets-queue-empty')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus();
+    });
+
+    it('goes one page back after the last ticket of the last page was deleted, and never says that there are none', async () => {
+      rows = many(51);
+      at('&tickets.page=2');
+      const before = held();
+      const orgFetch = server(accept, (path) => (path.includes('page=1') ? before.promise : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(51);
+      await waitFor(() => expect(lastQuery(orgFetch).get('page')).toBe('1'));
+      expect(screen.queryByTestId('tickets-queue-empty')).toBeNull();
+      await before.answer(await list('/tickets?page=1&statusGroup=open'));
+      expect(screen.getByText('Subject 50')).toBeInTheDocument();
+      expect(window.location.hash).not.toContain('tickets.page');
+      expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus();
+    });
+
+    it('reads the list again when it is not known whether the ticket was deleted', async () => {
+      const orgFetch = server(async () => json({ error: 'No' }, 409));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(1);
+      await waitFor(() => expect(reads(orgFetch)).toHaveLength(2));
+      expect(screen.getByText('Subject 1')).toBeInTheDocument();
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
+    it('a read from before the deletion does not bring the ticket back, also while a search is typed', async () => {
+      const early = held();
+      const gone = held();
+      let asked = 0;
+      const orgFetch = server(() => gone.promise, (path) => (++asked === 2 ? early.promise : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(2);
+      await userEvent.selectOptions(screen.getByTestId('ticket-sort'), 'updated');
+      await waitFor(() => expect(reads(orgFetch)).toHaveLength(2));
+      fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'Sub' } });
+      const old = many(3);
+      rows = [row(1), row(3)];
+      await gone.answer(json({ data: {} }));
+      await waitFor(() => expect(screen.queryByText('Subject 2')).toBeNull());
+      await early.answer(json({ data: old, pagination: { total: 3 } }));
+      expect(screen.queryByText('Subject 2')).toBeNull();
+      await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('Sub'));
+      expect(await screen.findByText('Subject 3')).toBeInTheDocument();
+    });
+
+    it('reads what is chosen now, not what was chosen when the action was sent', async () => {
+      const gone = held();
+      const orgFetch = server(() => gone.promise);
+      rows = [...many(2), row(9, { status: 'closed' })];
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(1);
+      await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
+      await screen.findByText('Subject 9');
+      await gone.answer(json({ data: {} }));
+      await waitFor(() => expect(reads(orgFetch)).toHaveLength(3));
+      expect(lastQuery(orgFetch).get('statusGroup')).toBe('closed');
+      expect(screen.getByText('Subject 9')).toBeInTheDocument();
+    });
+
+    it('keeps the rows when the read after an action fails, says that they are not fresh, and reads again on request', async () => {
+      let asked = 0;
+      const orgFetch = server(accept, async (path) => (++asked === 2 ? json({}, 500) : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      const retry = await screen.findByTestId('org-tickets-stale-retry');
+      expect(screen.getByText('Subject 1')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-tickets-error')).toBeNull();
+      await userEvent.click(retry);
+      await waitFor(() => expect(screen.queryByTestId('org-tickets-stale')).toBeNull());
+      expect(reads(orgFetch)).toHaveLength(3);
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus());
+    });
+
+    it('says nothing about fresh rows while a filter holds the list and no row is shown', async () => {
+      let asked = 0;
+      const orgFetch = server(accept, async (path) => (++asked === 2 ? json({}, 500) : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      await screen.findByTestId('org-tickets-stale');
+      act(() => {
+        at('&tickets.filters=nonsense');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(await screen.findByTestId('org-tickets-filter-held')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-tickets-stale')).toBeNull();
+    });
+
+    it('says that the tickets could not be read, not that they are old, when the rows on screen are of another list', async () => {
+      const gone = held();
+      const slow = held();
+      let asked = 0;
+      const orgFetch = server(() => gone.promise, (path) => (++asked === 1 ? list(path) : asked === 2 ? slow.promise : Promise.resolve(json({}, 500))));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await remove(1);
+      await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
+      await gone.answer(json({ data: {} }));
+      expect(await screen.findByTestId('org-tickets-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('org-tickets-stale')).toBeNull();
+    });
+
+    it('gives the focus to the heading when the list may not be read any more', async () => {
+      let asked = 0;
+      const orgFetch = server(accept, async (path) => (++asked === 2 ? json({}, 403) : list(path)));
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await assign(1);
+      expect(await screen.findByTestId('org-tickets-forbidden')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Tickets' })).toHaveFocus();
+    });
+
+    it('does not offer a deletion again that is on its way', async () => {
+      const gone = held();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server(() => gone.promise)} />);
+      await remove(1);
+      await openMenu(1);
+      expect(screen.queryByTestId('org-ticket-delete-t-1')).toBeNull();
+      expect(screen.getByTestId('org-ticket-open-t-1')).toBeInTheDocument();
+    });
+
+    it('nothing of the organization before stays when another one is shown', async () => {
+      const gone = held();
+      const { rerender } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server(() => gone.promise)} />);
+      await remove(1);
+      const other = held();
+      const otherFetch = server(accept, () => other.promise);
+      rerender(<OrgTicketsTab orgId={OTHER_ORG_ID} orgFetch={otherFetch} />);
+      expect(screen.queryByText('Subject 2')).toBeNull();
+      await other.answer(json({ data: [row(8)], pagination: { total: 1 } }));
+      await gone.answer(json({ data: {} }));
+      expect(screen.getByText('Subject 8')).toBeInTheDocument();
+      expect(reads(otherFetch)).toHaveLength(1);
+    });
+
+    it('says the due date on each row while the list is sorted by it', async () => {
+      rows = [row(1, { dueDate: '2026-03-05T00:00:00.000Z' }), row(2)];
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={server()} />);
+      await screen.findByText('Subject 1');
+      expect(screen.queryByTestId('ticket-due-t-1')).toBeNull();
+      await userEvent.selectOptions(screen.getByTestId('ticket-sort'), 'due');
+      expect(screen.getByTestId('ticket-due-t-1')).toHaveTextContent(/2026/);
+      expect(screen.getByTestId('ticket-due-t-2')).toHaveTextContent('No due date');
+    });
   });
 });

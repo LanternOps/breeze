@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RegistryEditor, { type RegistryValue } from './RegistryEditor';
@@ -100,7 +100,7 @@ describe('RegistryEditor 64-bit numbers', () => {
     fireEvent.click(screen.getByTitle('Edit'));
     fireEvent.change(field(), { target: { value: typed } });
     save();
-    expect(await screen.findByText(/64 bits/, { selector: '[role="alert"]' })).toBeInTheDocument();
+    expect(await screen.findByText(/64 bits/, { selector: '[role="alert"] *' })).toBeInTheDocument();
     expect(onSetValue).not.toHaveBeenCalled();
   });
 
@@ -117,7 +117,7 @@ describe('RegistryEditor 64-bit numbers', () => {
     fireEvent.click(screen.getByTitle('Edit'));
     fireEvent.change(field(), { target: { value: '100000000' } });
     save();
-    expect(await screen.findByText(/32 bits/, { selector: '[role="alert"]' })).toBeInTheDocument();
+    expect(await screen.findByText(/32 bits/, { selector: '[role="alert"] *' })).toBeInTheDocument();
     expect(onSetValue).not.toHaveBeenCalled();
   });
 
@@ -130,7 +130,7 @@ describe('RegistryEditor 64-bit numbers', () => {
     ['a type the editor does not know', { name: 'V', type: 'REG_TYPE_0' as RegistryValue['type'], data: '[]', exact: false }],
   ])('does not offer to edit %s, and says why', async (_label, value) => {
     await setup([value]);
-    const edit = screen.getByRole('button', { name: 'Edit', description: /could not be read exactly/ });
+    const edit = screen.getByRole('button', { name: 'Edit: V', description: /could not be read exactly/ });
     expect(edit).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(edit);
     fireEvent.doubleClick(screen.getByText('V'));
@@ -141,7 +141,8 @@ describe('RegistryEditor 64-bit numbers', () => {
   it('does not let an edit change the name, which would write a second value', async () => {
     await setup([qword('1')]);
     fireEvent.click(screen.getByTitle('Edit'));
-    expect(screen.getByDisplayValue('Counter')).toBeDisabled();
+    expect(screen.getByLabelText('Value Name')).toHaveValue('Counter');
+    expect(screen.getByLabelText('Value Name')).toHaveAttribute('readonly');
   });
 
   it('sends no earlier value for a new one', async () => {
@@ -302,8 +303,9 @@ describe('RegistryEditor changes', () => {
     const save = button('Save');
     fireEvent.click(save);
     fireEvent.click(save);
-    expect(save).toBeDisabled();
-    expect(button('Cancel')).toBeDisabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button('Cancel'));
+    expect(screen.getByText('Edit Value')).toBeInTheDocument();
     expect(onSetValue).toHaveBeenCalledTimes(1);
     write.resolve();
     await waitFor(() => expect(screen.queryByText('Edit Value')).toBeNull());
@@ -329,7 +331,7 @@ describe('RegistryEditor changes', () => {
     fireEvent.click(screen.getByTitle('New Value'));
     fireEvent.change(screen.getByPlaceholderText('Enter value name'), { target: { value: 'OFROOT' } });
     fireEvent.click(button('Save'));
-    expect(screen.getByRole('alert')).toHaveTextContent('already has a value named "OFROOT"');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('already has a value named "OFROOT"');
     expect(onSetValue).not.toHaveBeenCalled();
   });
 
@@ -350,7 +352,7 @@ describe('RegistryEditor changes', () => {
     fireEvent.click(button('Save'));
     expect(await screen.findByTestId('registry-action-error')).toHaveTextContent('The device is offline.');
     expect(onGetValues.mock.calls.length).toBe(before);
-    expect(button('Save')).toBeEnabled();
+    expect(button('Save')).not.toHaveAttribute('aria-disabled');
   });
 
   it.each([
@@ -389,7 +391,7 @@ describe('RegistryEditor changes', () => {
     setup({ onGetValues: vi.fn().mockResolvedValue(listed([list])) });
     fireEvent.doubleClick(await screen.findByText('Pending'));
     expect(screen.queryByText('Edit Value') !== null).toBe(offered);
-    if (!offered) expect(screen.getByRole('button', { name: 'Edit', description: /did not confirm that it can read every entry/ })).toHaveAttribute('aria-disabled', 'true');
+    if (!offered) expect(screen.getByRole('button', { name: 'Edit: Pending', description: /did not confirm that it can read every entry/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it.each([
@@ -407,7 +409,7 @@ describe('RegistryEditor changes', () => {
     fireEvent.click(button('Save'));
     if (entries) await waitFor(() => expect(onSetValue.mock.calls[0]![4]).toEqual(entries));
     else {
-      expect(screen.getByRole('alert')).toHaveTextContent('one entry per line');
+      expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('one entry per line');
       expect(onSetValue).not.toHaveBeenCalled();
     }
   });
@@ -451,7 +453,7 @@ describe('RegistryEditor and the permission to run scripts', () => {
   const WRITE_CONTROLS = ['registry-new-value', 'registry-new-key', 'registry-delete-key', 'registry-edit-value', 'registry-delete-value'];
 
   // The buttons that show only an icon are named by what they do, not by the reason.
-  const NAMES = ['Value', 'Key', 'Delete Key', 'Edit', 'Delete'];
+  const NAMES = ['Value', 'Key', 'Delete Key', 'Edit: Theme', 'Delete: Theme'];
 
   it('shows keys and values and says why nothing can be changed without it', async () => {
     signedInWith(['devices', 'read'], ['devices', 'execute']);

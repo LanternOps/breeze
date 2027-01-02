@@ -1119,7 +1119,8 @@ Selected catalog and billing operations. Resource CRUD follows the standard REST
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/catalog/enrich` | AI-draft a catalog item's fields from a product name or SKU (returns a draft to review; writes nothing) |
-| `POST` | `/invoices/bulk-issue` | Issue multiple draft invoices |
+| `GET` | `/invoices/bulk-time-changes?ids=…` | For up to 50 invoices, the lines of drafts whose time entry now has other hours |
+| `POST` | `/invoices/bulk-issue` | Issue multiple draft invoices. A draft with corrected hours needs an answer in `timeChanges`; without one it is not issued and is named in `leftOutForHours`. `notIssued` names every invoice that was not issued |
 | `POST` | `/invoices/bulk-void` | Void multiple invoices (with a shared reason) |
 | `POST` | `/invoices/bulk-delete` | Delete multiple draft invoices |
 | `POST` | `/quotes/bulk-send` | Send multiple draft quotes |

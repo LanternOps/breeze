@@ -73,6 +73,12 @@ export interface UseSiteCrud {
    * this flag rather than `sites.length === 0`.
    */
   sitesFailed: boolean;
+  /**
+   * `sites` is the answer for the scope this hook is bound to now, so a caller
+   * may keep the rows on screen while `sitesLoading` reads them again. False
+   * before the first answer, after a failed one, and for another organization.
+   */
+  sitesListed: boolean;
   siteSubmitting: boolean;
   siteModalMode: SiteModalMode;
   selectedSite: Site | null;
@@ -135,7 +141,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   const [writeOrgId, setWriteOrgId] = useState<string | null>(null);
   // The org whose listing last loaded successfully: an empty `sites` only means
   // "no sites yet" once that org's list has actually come back.
-  const [listedOrgId, setListedOrgId] = useState<string | null>(null);
+  // null is the fleet's list, undefined no list at all.
+  const [listedOrgId, setListedOrgId] = useState<string | null | undefined>(undefined);
   // Only the most recent refresh may write list state: an org switch starts a
   // new listing while the previous (possibly multi-page) one is in flight, and
   // that older response must not land under the new scope.
@@ -171,7 +178,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         if (isLatest()) {
           setSites([]);
           setSitesFailed(true);
-          setListedOrgId(null);
+          setListedOrgId(undefined);
         }
         return null;
       } finally {
@@ -186,7 +193,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     setSitesLoading(false);
     setSites([]);
     setSitesFailed(false);
-    setListedOrgId(null);
+    setListedOrgId(undefined);
   }, []);
 
   const openAdd = useCallback(
@@ -358,6 +365,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     sites,
     sitesLoading,
     sitesFailed,
+    sitesListed: listedOrgId !== undefined && listedOrgId === orgId,
     siteSubmitting,
     siteModalMode,
     selectedSite,

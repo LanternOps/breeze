@@ -17,7 +17,11 @@
     "edit": "Modifier",
     "save": "Enregistrer",
     "cancel": "Annuler",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "moveUpStep": "Monter : {{step}}",
+    "moveDownStep": "Descendre : {{step}}",
+    "editStep": "Modifier : {{step}}",
+    "deleteStep": "Supprimer : {{step}}"
   },
   "source": {
     "manual": "Manuelle",

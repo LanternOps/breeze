@@ -410,7 +410,7 @@ describe('CustomFieldsPage words and dialogs', () => {
     expect(await screen.findByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
     mockedFetchWithAuth.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as Response);
     fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed here');
+    expect(await within(screen.getByTestId('custom-field-delete-dialog')).findByText('Not allowed here')).toBeInTheDocument();
     expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f1', { method: 'DELETE' });
   });
 });

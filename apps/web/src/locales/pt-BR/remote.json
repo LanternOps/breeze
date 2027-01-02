@@ -107,7 +107,7 @@
       "missingEntitlement": "O acesso à tela de início de sessão ficará bloqueado até que a autorização exigida pela Apple seja aprovada",
       "missingPermission": "Ainda faltam permissões do macOS necessárias para o acesso não assistido à área de trabalho",
       "noDisplaySession": "Nenhuma sessão gráfica ativa — entre primeiro em uma sessão da área de trabalho no console do dispositivo",
-      "remoteAccessPermission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador para adicioná-la à sua função.",
+      "remoteAccessPermission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador uma função que a tenha. Uma função integrada não pode ser alterada: o administrador pode cloná-la, adicionar o acesso remoto e atribuir a cópia a você.",
       "unsupportedOs": "O macOS bloqueia a entrada remota de teclado e mouse na tela de início de sessão, então a Área de Trabalho Remota não consegue controlar este Mac nessa tela. Ative o Retransmissor VNC na política de configuração do dispositivo para conectar na tela de início de sessão.",
       "virtualDisplay": "Não há uma tela capturável disponível neste Mac. Ative o Retransmissor VNC para conectar pelo Compartilhamento de Tela do macOS.",
       "waylandUnsupported": "A área de trabalho remota ainda não é compatível com sessões Wayland",
@@ -233,7 +233,8 @@
       "olderFailed": "Não foi possível carregar os eventos mais antigos",
       "search_one": "A busca abrange somente os eventos carregados. {{count}} corresponde.",
       "search_other": "A busca abrange somente os eventos carregados. {{count}} correspondem."
-    }
+    },
+    "showDetails": "Mostrar detalhes: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Novo valor",
     "noMatchingValues": "Nenhum valor correspondente",
     "noValues": "Nenhum valor nesta chave",
+    "numberBase": "Base numérica",
     "parentPath": "Caminho pai",
     "root": "Raiz",
     "searchPlaceholder": "Pesquisar valores...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "O dispositivo listou apenas as primeiras {{count}} chaves. Há mais.",
     "valuesTruncated_one": "O dispositivo listou apenas {{count}} valor. Esta chave contém mais.",
     "valuesTruncated_other": "O dispositivo listou apenas {{count}} valores. Esta chave contém mais.",
-    "listNotExactReason": "O agente deste dispositivo não confirmou que consegue ler todas as entradas desta lista, por isso ela não pode ser editada aqui. Salvá-la poderia remover entradas. Pode ser necessário atualizar o agente."
+    "listNotExactReason": "O agente deste dispositivo não confirmou que consegue ler todas as entradas desta lista, por isso ela não pode ser editada aqui. Salvá-la poderia remover entradas. Pode ser necessário atualizar o agente.",
+    "unsaved": {
+      "title": "Descartar as alterações não salvas?",
+      "message": "As alterações em “{{name}}” não foram salvas. Fechar esta janela as descarta.",
+      "messageNew": "O novo valor não foi salvo. Fechar esta janela o descarta.",
+      "discard": "Descartar alterações",
+      "keep": "Continuar editando"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Ação",
@@ -543,6 +552,7 @@
       "loadDevices": "Falha ao carregar os dispositivos"
     },
     "lastSeen": "Visto pela última vez",
+    "loadMore": "Carregar mais",
     "modes": {
       "files": {
         "action": "Abrir arquivos",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "Não foi possível conectar",
       "deviceStatus": "Este dispositivo não pode iniciar uma sessão agora. Ele pode estar offline, em atualização ou em manutenção. Verifique o status dele na página do dispositivo.",
-      "permission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador para adicioná-la à sua função.",
+      "permission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador uma função que a tenha. Uma função integrada não pode ser alterada: o administrador pode cloná-la, adicionar o acesso remoto e atribuir a cópia a você.",
       "policy": "O acesso remoto a este dispositivo não está permitido agora. Tente novamente em instantes. Se continuar assim, peça a um administrador para verificar a política de acesso remoto.",
       "noAccess": "Este dispositivo não existe ou você não tem acesso a ele. Peça acesso a um administrador.",
       "refused": "O Breeze recusou esta sessão por motivos de segurança. Peça a um administrador para verificar sua conta e seu acesso.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "Os arquivos substituídos não podem ser recuperados.",
     "replace": "Substituir",
     "skip": "Ignorar estes"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

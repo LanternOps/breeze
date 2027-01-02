@@ -44,7 +44,7 @@ export default function AiErrorBanner({
 
   return (
     <div className={className} data-testid={testId}>
-      <div className="flex min-w-0 flex-col">
+      <div role="alert" className="flex min-w-0 flex-col">
         <span className={textClassName}>{headline}</span>
         {retryTarget?.detail && (
           <span className={`${textClassName} opacity-80`} data-testid="ai-error-detail">

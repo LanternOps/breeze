@@ -92,15 +92,15 @@ describe('the list of deploy keys', () => {
     expect(card.getByText('Key 2')).toBeInTheDocument();
     expect(card.getByText('image-2')).toBeInTheDocument();
     fireEvent.click(card.getByRole('button', { name: 'Actions for Key 2' }));
-    expect((await screen.findAllByRole('menuitem')).map((item) => item.getAttribute('data-testid'))).toEqual(['deploy-key-rotate-k2', 'deploy-key-revoke-k2']);
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.getAttribute('data-testid'))).toEqual(['deploy-keys-action-rotate-k2', 'deploy-keys-action-revoke-k2']);
   });
 
   it('keeps the page, the order and the search when a key is revoked', async () => {
     body = answer(keysOf(60));
     await open('#deploy-keys&keys.sort=uses.desc&keys.page=2');
     expect(names()[0]).toBe('k10');
-    fireEvent.click(screen.getAllByTestId('deploy-key-actions-k5')[0]!);
-    fireEvent.click(await screen.findByTestId('deploy-key-revoke-k5'));
+    fireEvent.click(screen.getAllByTestId('deploy-keys-menu-k5')[0]!);
+    fireEvent.click(await screen.findByTestId('deploy-keys-action-revoke-k5'));
     body = answer(keysOf(60).map((k) => (k.id === 'k5' ? { ...k, status: 'revoked' } : k)));
     fireEvent.click(await screen.findByTestId('deploy-key-revoke-confirm'));
     await waitFor(() => expect(screen.getAllByTestId('deploy-key-state-k5')[0]).toHaveTextContent('Revoked'));

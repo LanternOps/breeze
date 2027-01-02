@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Timer,
   Zap,
@@ -21,13 +21,15 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { HistoryTable, type HistoryColumn } from "@/components/history/HistoryTable";
+import { HistoryTable, type HistoryColumn } from "@/components/shared/history/HistoryTable";
 import { MissingValue } from "@/components/shared/states/MissingValue";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
 import { formatNumber } from "@/lib/i18n/format";
-import { formatBytes, friendlyFetchError } from "../../lib/utils";
+import { formatBytes } from "../../lib/utils";
+import { useListFocus } from "../shared/list/useListFocus";
+import { ReadRegion, readBody, useRead } from "../shared/states";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -60,6 +62,8 @@ type BootSummary = {
   fastestBootSeconds: number | null;
   slowestBootSeconds: number | null;
 };
+
+type BootData = { boots: BootRecord[]; summary: BootSummary | null };
 
 type SortField = "name" | "impactScore" | "cpuTimeMs" | "diskIoBytes";
 type SortDir = "asc" | "desc";
@@ -113,12 +117,23 @@ export default function DeviceBootPerformanceTab({
   // API); the stored boot history needs only read.
   const { can } = usePermissions();
   const canCollect = can("devices", "execute");
-  const [boots, setBoots] = useState<BootRecord[]>([]);
-  const [summary, setSummary] = useState<BootSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [collecting, setCollecting] = useState(false);
-  const [notice, setNotice] = useState<{
+  const read = useRead<BootData>(
+    `/devices/${deviceId}/boot-metrics?limit=30`,
+    async (url, signal) => {
+      const json = await readBody<Partial<BootData>>(
+        await fetchWithAuth(url, { signal }),
+      );
+      return { boots: json.boots ?? [], summary: json.summary ?? null };
+    },
+    { keepOnFailure: (data) => data.boots.length > 0 },
+  );
+  const boots = read.data?.boots ?? [];
+  const summary = read.data?.summary ?? null;
+  // Of which device: the answer for one says nothing on the tab of another.
+  const [collectingOn, setCollectingOn] = useState<string | null>(null);
+  const collecting = collectingOn === deviceId;
+  const [result, setResult] = useState<{
+    deviceId: string;
     type: "success" | "error";
     message: string;
   } | null>(null);
@@ -126,32 +141,18 @@ export default function DeviceBootPerformanceTab({
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [expandedBootId, setExpandedBootId] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/boot-metrics?limit=30`,
-      );
-      if (!response.ok)
-        throw new Error(`${response.status} ${response.statusText}`);
-      const json = await response.json();
-      setBoots(json.boots ?? []);
-      setSummary(json.summary ?? null);
-    } catch (err) {
-      setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
+  const notice = result?.deviceId === deviceId ? result : null;
+  const label = t("deviceBootPerformanceTab.bootPerformance");
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, label);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const shownDevice = useRef(deviceId);
+  shownDevice.current = deviceId;
 
   const collectNow = async () => {
-    setCollecting(true);
-    setNotice(null);
+    if (collecting) return;
+    setCollectingOn(deviceId);
+    setResult(null);
     try {
       const response = await fetchWithAuth(
         `/devices/${deviceId}/collect-boot-metrics`,
@@ -165,15 +166,17 @@ export default function DeviceBootPerformanceTab({
           body.error ?? `${response.status} ${response.statusText}`,
         );
       }
-      setNotice({
+      setResult({
+        deviceId,
         type: "success",
         message: t(
           "deviceBootPerformanceTab.bootMetricsCollectionTriggeredDataWill",
         ),
       });
-      await fetchData();
+      if (shownDevice.current === deviceId) read.reload();
     } catch (err) {
-      setNotice({
+      setResult({
+        deviceId,
         type: "error",
         message:
           err instanceof Error
@@ -181,7 +184,7 @@ export default function DeviceBootPerformanceTab({
             : t("deviceBootPerformanceTab.failedToTriggerCollection"),
       });
     } finally {
-      setCollecting(false);
+      setCollectingOn((on) => (on === deviceId ? null : on));
     }
   };
 
@@ -354,87 +357,51 @@ export default function DeviceBootPerformanceTab({
   // Chart data: reverse so oldest is on the left
   const chartData = [...boots].reverse();
 
-  // Loading state
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceBootPerformanceTab.loadingBootPerformanceData")}
-          </p>
-        </div>
-      </div>
+  const collectButton = (className: string) =>
+    canCollect && (
+      <button
+        type="button"
+        data-testid="boot-performance-collect"
+        onClick={() => void collectNow()}
+        aria-disabled={collecting}
+        className={`inline-flex items-center gap-2 rounded-md text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${className}`}
+      >
+        {collecting ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Zap className="h-4 w-4" />
+        )}
+        {t("deviceBootPerformanceTab.collectNow")}
+      </button>
     );
-  }
 
-  // Error state
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceBootPerformanceTab.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
-
-  // Empty state
-  if (boots.length === 0) {
-    return (
-      <div className="space-y-4">
-        <div data-testid="boot-performance-empty" className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-          <div className="text-center">
-            <Timer className="mx-auto h-10 w-10 text-muted-foreground" />
-            <h3 className="mt-3 text-lg font-semibold">
-              {t("deviceBootPerformanceTab.noBootPerformanceData")}
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("deviceBootPerformanceTab.bootMetricsWillAppearAfterThe")}{" "}
-            </p>
-            {canCollect && (
-              <button
-                type="button"
-                data-testid="boot-performance-collect"
-                onClick={collectNow}
-                disabled={collecting}
-                className="mt-4 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {collecting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Zap className="h-4 w-4" />
-                )}
-                {t("deviceBootPerformanceTab.collectNow")}{" "}
-              </button>
-            )}
-          </div>
-        </div>
-        {notice && (
-          <div
-            className={`rounded-md border p-3 text-sm ${notice.type === "success" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
-          >
-            {notice.message}
-          </div>
+  const empty = (
+    <div
+      data-testid="boot-performance-empty"
+      className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs"
+    >
+      <div className="text-center">
+        <Timer className="mx-auto h-10 w-10 text-muted-foreground" />
+        <h3 className="mt-3 text-lg font-semibold">
+          {t("deviceBootPerformanceTab.noBootPerformanceData")}
+        </h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t("deviceBootPerformanceTab.bootMetricsWillAppearAfterThe")}
+        </p>
+        {collectButton(
+          "mt-4 bg-primary px-4 py-2 text-primary-foreground hover:opacity-90",
         )}
       </div>
-    );
-  }
+    </div>
+  );
 
-  return (
+  const report = () => (
     <div className="space-y-6">
       {/* Header bar */}
       <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-lg font-semibold">
-              {t("deviceBootPerformanceTab.bootPerformance")}
-            </h3>
+            <h3 className="text-lg font-semibold">{label}</h3>
             <p className="text-sm text-muted-foreground">
               {t("deviceBootPerformanceTab.bootTimeTrendsPhaseBreakdownAnd")}
             </p>
@@ -443,45 +410,21 @@ export default function DeviceBootPerformanceTab({
             <button
               type="button"
               data-testid="boot-performance-refresh"
-              onClick={fetchData}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+              onClick={() => {
+                if (!read.loading) read.reload();
+              }}
+              aria-disabled={read.loading}
+              className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              {t("deviceBootPerformanceTab.refresh")}{" "}
+              <RefreshCw
+                className={`h-4 w-4 ${read.loading ? "animate-spin" : ""}`}
+              />
+              {t("deviceBootPerformanceTab.refresh")}
             </button>
-            {canCollect && (
-              <button
-                type="button"
-                data-testid="boot-performance-collect"
-                onClick={collectNow}
-                disabled={collecting}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-              >
-                {collecting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Zap className="h-4 w-4" />
-                )}
-                {t("deviceBootPerformanceTab.collectNow")}{" "}
-              </button>
-            )}
+            {collectButton("border bg-background px-3 py-2 hover:bg-muted")}
           </div>
         </div>
       </div>
-
-      {/* Notice banner */}
-      {notice && (
-        <div
-          className={`rounded-md border p-3 text-sm ${notice.type === "success" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
-        >
-          {notice.message}
-        </div>
-      )}
 
       {/* Summary cards */}
       {summary && (
@@ -692,6 +635,30 @@ export default function DeviceBootPerformanceTab({
           testId="boot-history"
         />
       </div>
+    </div>
+  );
+
+  return (
+    <div ref={rootRef}>
+      {/* In the page before the text comes, so that it is read out. */}
+      <div role="status" data-testid="boot-performance-notice">
+        {notice && (
+          <div
+            className={`mb-6 rounded-md border p-3 text-sm ${notice.type === "success" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
+          >
+            {notice.message}
+          </div>
+        )}
+      </div>
+      <ReadRegion
+        read={read}
+        label={label}
+        errorTitle={t("deviceBootPerformanceTab.loadFailed")}
+        layout="cards"
+        testId="boot-performance"
+      >
+        {() => (boots.length === 0 ? empty : report())}
+      </ReadRegion>
     </div>
   );
 }

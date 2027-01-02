@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Carregar anteriores"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hipótese: {{text}}",
+    "missingData": "Dados ausentes: {{text}}",
+    "suggestedCheck": "Verificação sugerida ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Histórico",
     "title": "Breeze IA",
+    "backToConversation": "Voltar à conversa",
     "conversationHistory": "Histórico de conversas",
     "newConversation": "Nova conversa",
     "unflagConversation": "Remover sinalização da conversa",
@@ -564,6 +570,7 @@
       "restoreHint": "As mensagens continuam salvas. Tente novamente para lê-las.",
       "rename": "Não foi possível renomear o chat.",
       "start": "Não foi possível iniciar a conversa.",
+      "sessionLoad": "Falha ao carregar a conversa",
       "send": "Não foi possível enviar a mensagem.",
       "abortPlan": "Não foi possível cancelar o plano.",
       "pause": "Não foi possível pausar a IA.",
@@ -710,6 +717,7 @@
     "files": "Arquivos:"
   },
   "aiModelPicker": {
+    "modelInUse": "Modelo: {{model}}",
     "chooseModel": "Escolher um modelo",
     "default": "(padrão)",
     "suggested": "Sugerido",
@@ -798,7 +806,9 @@
       "actingExplain": "Isso permite que o Wisp reinicie um serviço parado sem perguntar, mas somente onde sua política de agentes de IA permitir e duas pessoas tiverem promovido esse tipo de reinício. Você pode diminuir esse nível a qualquer momento.",
       "actingNeedsFactor": "Para ativar, é preciso uma passkey ou um app autenticador. Configure um primeiro no seu perfil.",
       "levelNotAvailable": "Agir dentro da política não está ativado para esta organização.",
-      "grantChanged": "Esta permissão do Wisp mudou durante a confirmação. Feche isto e tente novamente."
+      "grantChanged": "Esta permissão do Wisp mudou durante a confirmação. Feche isto e tente novamente.",
+      "prepareError": "Não foi possível preparar a permissão do Wisp.",
+      "threadOpenError": "Não foi possível abrir a conversa do Wisp."
     },
     "header": {
       "scopeAll": "Todas as organizações",

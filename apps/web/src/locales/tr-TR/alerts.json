@@ -664,6 +664,11 @@
       "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}.",
       "deletedChannelSteps_one": "Silinmiş kanal, adım: {{steps}}",
       "deletedChannelSteps_other": "Silinmiş kanal, adımlar: {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Düzenle: {{name}}",
+      "deleteNamed": "Sil: {{name}}",
+      "viewNamed": "Görüntüle: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -973,7 +978,11 @@
       "phoneFormat": "Telefon numarası E.164 biçiminde olmalıdır (ör. +1234567890)",
       "allPhoneFormat": "Tüm SMS telefon numaraları E.164 biçimini kullanmalıdır (ör. +1234567890)",
       "fromPhoneFormat": "Gönderen numara E.164 biçiminde olmalıdır (ör. +1234567890)"
-    }
+    },
+    "headerNumber": "Başlık {{number}}",
+    "headerKeyNumber": "Başlık {{number}}: anahtar",
+    "headerValueNumber": "Başlık {{number}}: değer",
+    "removeNamed": "Kaldır: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Bildirim Kanalları",
@@ -1026,7 +1035,11 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tür"
+    "typeLabel": "Tür",
+    "testNamed": "Testi: {{name}}",
+    "testingNamed": "Test ediliyor: {{name}}",
+    "editNamed": "Düzenle: {{name}}",
+    "deleteNamed": "Sil: {{name}}"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Bildirim kanalları yükleniyor...",

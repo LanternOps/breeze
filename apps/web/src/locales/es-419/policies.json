@@ -1024,6 +1024,9 @@
         "saturday": "Sábado",
         "sunday": "Domingo",
         "failedToLoadUpdateRings": "No se pudieron cargar los anillos de actualización",
+        "ringUpdateError": "No se pudo actualizar el anillo de actualización",
+        "ringCreateError": "No se pudo crear el anillo de actualización",
+        "ringSaveError": "No se pudo guardar el anillo de actualización",
         "patchSettingsSaved": "Configuración del parche guardada",
         "patchSettingsRemoved": "Configuración de parche eliminada",
         "revertedToInheritedPatchSettings": "Revertido a la configuración de parche heredada",
@@ -2052,6 +2055,7 @@
     },
     "addPackageModal": {
       "failedToCreatePackage": "No se pudo crear el paquete",
+      "addPackageError": "No se pudo agregar el paquete",
       "missingPackageId": "Falta la identificación del paquete",
       "packageCreatedButAddingTheFirstVersion": "Paquete creado, pero no se pudo agregar la primera versión",
       "addSoftwarePackage": "Agregar paquete de software",
@@ -2195,6 +2199,11 @@
     },
     "builtinPackageDetail": {
       "website": "sitio web",
+      "resolveFirst": "Por resolver: {{step}}",
+      "blurb": {
+        "huntress": "Detección y respuesta gestionadas para endpoints: instala automáticamente el agente más reciente.",
+        "sentinelone": "Agente EDR autónomo que se implementa desde el instalador que usted cargó."
+      },
       "checkingSetup": "Comprobando la configuración...",
       "couldnTVerifySetupDeployWillConfirm": "No se pudo verificar la configuración: la implementación se confirmará en el servidor.",
       "readyToDeploy": "Listo para implementar",
@@ -2677,6 +2686,8 @@
       "reason": "Razón",
       "removeRule": "Eliminar regla",
       "softwareNameIsRequiredForAllRules": "El nombre del software es obligatorio para todas las reglas.",
+      "nameMissing": "El nombre de la política es obligatorio",
+      "atLeastOneRule": "Se requiere al menos una regla de software",
       "noSoftwareRulesDefinedClickAddTo": "No hay reglas de software definidas. Haga clic en \"Agregar\" para crear uno.",
       "allowUnknownSoftwareNotInTheAllowlist": "Permitir software desconocido (no en la lista de permitidos)",
       "policySettings": "Configuración de políticas",

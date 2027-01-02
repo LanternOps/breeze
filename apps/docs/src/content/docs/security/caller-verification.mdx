@@ -9,9 +9,9 @@ Breeze requires caller verification before Microsoft 365 password resets and acc
 
 ## Verify a caller
 
-Open **Verify caller** on a ticket, contact or device. Confirm the requester, action and target. Choose an available method and explain the action shown on the challenge card. The caller selects the matching number; never ask them to read a code back.
+Open **Verify caller** from the requester block of a ticket, or from a contact: on the organization's **Contacts** tab, select **Caller verification** on the contact's row, then **Verify caller**. When Breeze AI refuses an action, its refusal has the same button. Answer **Who is calling?**, **What do they need?** and **How will you verify them?**, then select **Start verification**. Read the text on the challenge card to the caller. The caller selects the matching number; never ask them to read a code back.
 
-In this release the available methods are SMS link, email link and callback attestation. SMS and email reach tier 2 only through an established destination. Imported or AI-written destinations require technician attestation. Callback attestation is tier 1. Email to any of the target account's mailbox addresses cannot verify a reset of that mailbox.
+In this release the available methods are **Text message link**, **Email link** and **Call back on the number of record**. Text message and email reach tier 2 only through an established destination: one that has been on file for at least 7 days by default. Imported or AI-written destinations also require a technician to select **Confirm detail** in the contact's **Caller verification** panel. A callback is tier 1, so it does not meet the default policy for a reset or a disable. To record one, describe the call in at least 20 characters and select **Record callback**. Email to any of the target account's mailbox addresses cannot verify a reset of that mailbox.
 
 **Workstation verification is not available in this release.** The prompt that appears on a bound workstation (tier 3) ships dark behind `CALLER_VERIFICATION_WORKSTATION_ENABLED`, which defaults to `false`. While it is off, the workstation method is reported as unavailable, and the policy editor and API cap the required tier for **password reset** at 2, because tier 3 is reachable for a reset only through a bound workstation, so a policy that required it could never be satisfied. For **account disable**, tier 3 can be required as long as the policy permits administrative disable, since an administrative disable satisfies that tier (see below). With administrative disable off, a tier 3 disable policy is refused the same way (`tier_unachievable`).
 
@@ -19,7 +19,7 @@ Number matching confirms the request; it does not prove the technician's identit
 
 ## Disable an account without contacting its owner
 
-An org-level contact with an allowed authoriser role can verify a disable of another account. A site's primary contact has no automatic org-wide authority. For offboarding or containment, use **Administrative disable**: `POST /orgs/:orgId/caller-verifications/administrative` with a reason of at least 20 characters, from a session that has just completed interactive MFA step-up. The step-up proof is bound to your session, so it cannot be replayed from another one. This option requires organization write permission and an effective policy that permits it. It cannot authorise password resets, and ordinary action approval still applies.
+An org-level contact with an allowed authoriser role (**Admin** by default) can verify a disable of another account. A site's primary contact has no automatic org-wide authority. For offboarding or containment, use an administrative disable. It is available through the API only: `POST /orgs/:orgId/caller-verifications/administrative` with a reason of at least 20 characters, from a session that has just completed interactive MFA step-up. The step-up proof is bound to your session, so it cannot be replayed from another one. This option requires organization write permission and an effective policy that permits it. It cannot authorise password resets, and ordinary action approval still applies.
 
 ## When an action is refused
 
@@ -28,24 +28,28 @@ A Microsoft 365 password reset or account disable runs only against a verificati
 | Code | Where you see it | Meaning |
 |---|---|---|
 | `caller_verification_required` | Chat, MCP, action release | No usable verification exists for this action and target. Run **Verify caller** and retry. |
-| `subject_unmatched` | Action release | The action is not pinned to the account it was approved for. Recreate the action. |
+| `subject_unmatched` | Verify caller, chat, action release | The account is not linked to a known contact, or the action is not pinned to the account it was approved for. Link the account in the contact's **Caller verification** panel, or recreate the action. |
 | `tier_unachievable` | Policy editor and API | The required tier cannot be reached with the methods available (see the workstation note above). |
-| `attempt_cap` | Verify caller | The contact's hourly attempt limit (default 3) is reached. Wait, or use another method. |
+| `attempt_cap` | Verify caller | The contact's hourly attempt limit (default 3, all methods together) is reached. Wait. |
 
 Actions are pinned to one Entra account by its object id when they are created. Reset or disable actions that were approved before this pinning existed (created on a release before v0.124.0) carry no pinned target, so they fail at release with `subject_unmatched`. Recreate them.
 
 ## Rejection and failures
 
-**This is not me** fences the requester and relevant targets, opens a security incident, and cancels pending or approved actions. An action that already started dispatch appears in the incident for investigation; confirm in Entra whether the change landed. Expired challenges can still report a suspicious request within the rejection window.
+**This is not me** fences the requester and relevant targets, opens a security incident, and cancels pending or approved actions. An action that already started dispatch appears in the incident for investigation; confirm in Entra whether the change landed. New verifications for the contact are blocked for 24 hours by default. To end the block earlier, select **Lift block** in the contact's **Caller verification** panel and give a reason of at least 20 characters. A link can still report a suspicious request for 24 hours after it was sent, also when the challenge has expired.
 
 The rejection notice is delivered once. The in-app notification is retried until it lands; the email is attempted at most 3 times, after which the row is marked notified and left alone, so an install with no email transport does not retry forever (#9065). The in-app notice is still sent on such an install.
 
 A verification remains used when dispatch fails. Re-verify before creating another intent. A retry of the same intent does not consume a second grant, but an already-started dispatch must be reconciled rather than blindly repeated.
 
+## Policy
+
+Set the baseline for every organization in **Settings → Partner → Caller verification**: required tiers, how long a verification stays usable, allowed methods, attempts per contact per hour and the block after a rejection. An organization can only make it stricter, in its own **Settings → Security**.
+
 ## Rollout
 
 Bind contacts to their Entra principals and attest imported destinations before relying on tier 2. Renaming a UPN does not change an intent's pinned account.
 
-`CALLER_VERIFICATION_ENABLED` defaults to `true`. An explicit `false` hides entry points and refuses protected execution; it does not disable the safety gate while leaving mutations available. Only the exact value `true` enables the feature, so any other explicit value (including an empty string) turns it off. Self-hosted deployments must map this variable into the API service environment as well as setting it in `.env`. Deploy the OID-capable Graph actions executor before the API, so pinned actions are accepted when enforcement starts.
+`CALLER_VERIFICATION_ENABLED` defaults to `true`. An explicit `false` hides entry points and refuses protected execution; it does not disable the safety gate while leaving mutations available. Only `true` and `false` are accepted: the API does not start with another value such as `1` or `yes`. The shipped `docker-compose.yml` passes the variable to the API service and reads an empty value as `true`. If you use your own compose file, map the variable into the API service environment as well as setting it in `.env`. Deploy the OID-capable Graph actions executor before the API, so pinned actions are accepted when enforcement starts.
 
-`CALLER_VERIFICATION_WORKSTATION_ENABLED` defaults to `false` and also requires the exact value `true`. Leave it unset until workstation verification is announced.
+`CALLER_VERIFICATION_WORKSTATION_ENABLED` defaults to `false` and accepts only `true` or `false`. Leave it unset until workstation verification is announced.

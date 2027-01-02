@@ -41,7 +41,7 @@ The integration is **read-only**. Breeze reads backup status from the provider; 
 5. Save. Breeze signs in to Cove before saving anything — if the login fails, nothing is created and the error is shown. On success, the first sync starts right away.
 </Steps>
 
-The token is stored encrypted and is never shown again. To change it, use **Re-enter credentials** on the connection card; the new token is tested before it replaces the old one, so a failed change never leaves the connection without a working login.
+The token is stored encrypted and is never shown again. To change it, use **Re-enter credentials** on the connection card, fill in all three fields again and click **Save**. The form opens empty, and **Save** stays disabled until every field is filled. The new token is tested before it replaces the old one, so a failed change never leaves the connection without a working login. Credentials of another Cove partner are refused: add a new connection for them.
 
 ### Connection card actions
 
@@ -49,7 +49,7 @@ The token is stored encrypted and is never shown again. To change it, use **Re-e
 |--------|--------------|
 | **Test connection** | Signs in to Cove and reports the account name and how many customers are visible. |
 | **Sync now** | Queues an immediate sync instead of waiting for the next scheduled one. |
-| **Active** toggle | Turning a connection off stops syncing and resolves its open alerts. |
+| **Active** toggle | Turn it off and click **Save**: Breeze stops syncing the connection and resolves its open alerts. |
 | **Delete** | Removes the connection and its synced devices and history from Breeze. Cove itself is untouched. Open alerts from the connection are resolved. |
 
 The card also shows the last sync time, customer and device counts, how many devices are linked or ambiguous, and how many devices sit under unmapped customers.
@@ -86,7 +86,7 @@ If the check fails, the form says why. If Axcient does not accept the key, the m
 
 The key is stored encrypted. If Axcient later rejects it, the connection card offers **Re-enter credentials**: enter a new key, or leave the field blank to keep the stored one.
 
-Each Axcient client is a customer to map to a Breeze organization, as described below. Axcient client codes are short codes rather than Breeze organization IDs, so these customers do not map automatically: map each one yourself. A customer whose name matches an organization is only noted in the sync log; it is never suggested on the mapping screen. Clients that Axcient marks inactive are still listed and their devices are still fetched, so an inactive client stays visible rather than looking like a sync problem. You can map or unmap them like any other.
+Each Axcient client is a customer to map to a Breeze organization, as described below. Axcient client codes are short codes rather than Breeze organization IDs, so these customers do not map automatically: map each one yourself. When a customer's name matches an organization, the mapping list shows that organization as a suggestion that you can accept. Clients that Axcient marks inactive are still listed and their devices are still fetched, so an inactive client stays visible rather than looking like a sync problem. You can map or unmap them like any other.
 
 ### Paused devices
 
@@ -97,7 +97,7 @@ A device that has been parked in Axcient shows as **Paused**. Paused is its own 
 When Axcient has run a boot check on a device, Breeze shows the result in two places:
 
 - **Last boot check** on the external backup card of the device's **Backup** tab, with the time of the check and whether it passed or failed.
-- A **Verified bootable** column on the **Backup** page and in the backup status report, with **Passed** or **Failed** and the date of the check, or **Never run**.
+- A **Verified bootable** column in the **Backup health** table (**Backup > Device Backup > Overview**) and in the backup status report, with **Passed** or **Failed** and the date of the check, or **Never run**.
 
 The column shows **n/a** for providers that do not supply boot checks (Cove and NinjaOne SaaS Backup), and for backup status reports saved before the column existed.
 
@@ -115,14 +115,14 @@ A customer whose name matches an organization name is **not** mapped automatical
 
 An organization is only auto-mapped to one customer. Auto-mapped rows show an **Auto** badge.
 
-To map a customer yourself, pick an organization in the **Customer mapping** list, or choose **Unmapped (kept)** to deliberately leave it out. Manual choices are never overridden by auto-mapping. Re-mapping a customer immediately removes its devices, history and open alerts from the old organization and starts a sync so they reappear under the new one.
+To map a customer yourself, pick an organization in the **Customer mapping** list, or choose **Unmapped (kept)** to deliberately leave it out. Manual choices are never overridden by auto-mapping. When you change a mapped customer to another organization, Breeze asks first (**Change and delete**). It then removes the customer's devices, history and open alerts from the old organization and starts a sync. The devices appear under the new organization; the earlier history does not come back.
 
 ### Suggested matches
 
 The **Customer mapping** list suggests an organization for each unmapped customer whose name matches one, the same way the Pax8 company mapping does. Names match when they are the same apart from case, or apart from punctuation, accents and company suffixes such as *Inc*, *LLC* or *Ltd*. Nothing is mapped until you accept it:
 
 - Click **Accept** on a row's **Suggested** chip to map that one customer.
-- Click **Review suggested matches** above the list to see every suggestion, untick any you do not want, and map the rest at once.
+- Click **Review … suggested matches** above the list to see every suggestion, untick any you do not want, and click **Map … selected**. Both buttons show the number.
 
 There is no suggestion to accept when two organizations match the same name (the row shows the possible matches and its dropdown lists only those), or when two customers match the same organization (the row names the other customer). Pick the organization yourself in those cases. Customers you mapped or set to **Unmapped (kept)** get no suggestion, and an organization already mapped to a customer of the connection is never suggested for another. Suggestions are shown only to users with access to every organization, the same users who can change mappings. If the list changed since you opened it, the accept is refused and the list reloads. An accepted suggestion counts as a manual mapping, so auto-mapping never changes it.
 
@@ -134,7 +134,7 @@ Within a mapped organization, Breeze links each Cove device to a Breeze device a
 - If several devices share that name, Breeze narrows the match by MAC address.
 - If there is still no single match, or the matching device is already linked to another provider device, the Cove device stays unlinked and is counted as **Ambiguous** on the connection card.
 
-Decommissioned devices are never matched, and Microsoft 365 backup accounts are shown as accounts rather than linked to a device. If an automatic link is wrong, click **Unlink** on the device's external backup card (below). The Cove device stays in Cove and can be linked again later.
+Decommissioned devices are never matched, and Microsoft 365 backup accounts are shown as accounts rather than linked to a device. If an automatic link is wrong, click **Unlink** on the device's external backup card (below) and confirm. This needs the backup write permission and two-factor authentication. The Cove device stays in Cove. The next sync links it again if its name still matches, so correct the name in Cove or in Breeze first.
 
 ## Sync, History and Alerts
 
@@ -159,7 +159,7 @@ To avoid noise from one bad poll, an alert is raised only when the **same condit
 
 ## Where Provider Data Appears
 
-- **Backup overview → Backup health.** One table of every managed device plus every device the provider reports, with status, last successful backup, data sources, selected and used size, errors and the 28-day history. Filter by health, by source (Breeze or provider), or search by device or organization. Choose a part of the *Status* or *Last successful backup* summary to list exactly the devices it counts; the filter then stands above the table, where you can remove it. Summary counts show coverage, provider-only endpoints and SaaS accounts (Microsoft 365 / Google Workspace). Partner users in **all-organizations** mode see this health view across every organization.
+- **Backup overview → Backup health.** One table of the managed devices that have a backup and every device the provider reports, with status, last successful backup, data sources, selected and used size, errors and the 28-day history. Filter by health, by source (Breeze or provider), or search by device or organization. Choose a part of the *Status* or *Last successful backup* summary to list exactly the devices it counts; the filter then stands above the table, where you can remove it. Summary counts show coverage, provider-only endpoints and SaaS accounts (Microsoft 365 / Google Workspace). Partner users in **all-organizations** mode see this health view across every organization.
 - **Device → Backup tab.** An **External backup** card sits above Breeze's own backup sections, showing the Cove device name, status, last successful backup, last session, provider customer, data sources, sizes, errors and the 28-day history.
 - **Attention items.** A device covered by a recent provider backup is no longer listed as overdue.
 - **Microsoft 365 and Google Workspace workloads.** In backup health, these rows are labelled by workload (for example, *OneDrive backup*) and counted under **SaaS accounts**, never as devices or endpoints. They cannot be linked to a device.

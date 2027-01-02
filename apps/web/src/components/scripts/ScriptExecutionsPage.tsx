@@ -19,6 +19,7 @@ import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { useListAddress } from '@/lib/listAddress';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
@@ -70,6 +71,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const { can } = usePermissions();
   const canRun = can('scripts', 'execute'); // UX gate; the API enforces it
   usePageHistory();
+  const home = useListAddress('scripts');
   const [script, setScript] = useState<ScriptWithDetails | null>(null);
   // The read of the script itself; what the page shows of it is `script`.
   const [scriptRead, setScriptRead] = useState<'loading' | 'ready' | LoadError>('loading');
@@ -243,7 +245,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         <RecordState
           id={scriptId}
           object={t('scriptEditPage.object')}
-          home={{ href: '/scripts', label: t('scriptExecutionsPage.actions.backToScripts') }}
+          home={{ href: home, label: t('scriptExecutionsPage.actions.backToScripts') }}
           copy={{ errorTitle: t('scriptExecutionsPage.errors.fetchScript') }}
           status={scriptRead}
           onRetry={scriptFailure?.kind === 'forbidden' ? undefined : () => {
@@ -256,7 +258,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       ) : (
       <>
       <Breadcrumbs items={[
-        { label: t('scriptExecutionsPage.breadcrumb.scripts'), href: '/scripts' },
+        { label: t('scriptExecutionsPage.breadcrumb.scripts'), href: home },
         { label: script?.name || t('scriptExecutionsPage.breadcrumb.script'), href: `/scripts/${scriptId}` },
         { label: t('scriptExecutionsPage.breadcrumb.executions') }
       ]} />

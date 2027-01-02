@@ -179,7 +179,7 @@ describe('finding a guest', () => {
     render(<KnownGuestsSettings />);
     const card = within(await screen.findByTestId('known-guests-card-AA:BB:CC:DD:EE:FF'));
     expect(card.getByText('Tech laptop')).toBeInTheDocument();
-    fireEvent.click(card.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(card.getByRole('button', { name: 'Remove: Tech laptop' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Remove Tech laptop (AA:BB:CC:DD:EE:FF)?');
   });
 });
@@ -191,5 +191,75 @@ it('a person who may only read sees the guests, and neither the form nor Remove'
   await loaded();
   expect(screen.queryByTestId('known-guests-add')).toBeNull();
   expect(screen.queryByTitle('Remove')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+});
+
+describe('KnownGuestsSettings: with a screen reader and the keyboard', () => {
+  const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST');
+  const mac = () => screen.getByLabelText('MAC Address');
+  const label = () => screen.getByLabelText('Label');
+
+  it('a refused Add puts the focus in the first wrong field, with the reason tied to it', async () => {
+    route({});
+    render(<KnownGuestsSettings />);
+    await loaded();
+    const user = userEvent.setup();
+    screen.getByTestId('known-guests-add').focus();
+    await user.keyboard('{Enter}');
+    expect(mac()).toHaveFocus();
+    expect(mac()).toBeInvalid();
+    expect(mac()).toHaveAccessibleDescription('Invalid MAC format (XX:XX:XX:XX:XX:XX)');
+    expect(label()).toBeInvalid();
+    expect(label()).toHaveAccessibleDescription('Label is required');
+    expect(screen.getAllByRole('alert').map((el) => el.textContent)).toEqual(['Invalid MAC format (XX:XX:XX:XX:XX:XX)', 'Label is required']);
+
+    await user.keyboard('11:22:33:44:55:66{Enter}');
+    expect(mac()).not.toBeInvalid();
+    expect(label()).toHaveFocus();
+    await user.keyboard('Visitor');
+    expect(label()).not.toBeInvalid();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a second press while the guest is added sends nothing, and the focus stays on Add', async () => {
+    let answer!: (response: Response) => void;
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(json({ data: [GUEST] })));
+    render(<KnownGuestsSettings />);
+    await loaded();
+    const user = userEvent.setup();
+    await user.type(mac(), '11:22:33:44:55:66');
+    await user.type(label(), 'Visitor');
+    await user.tab();
+    await user.tab();
+    const add = screen.getByTestId('known-guests-add');
+    expect(add).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(add).not.toBeDisabled();
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+    answer(json({ data: GUEST }, 201));
+    await waitFor(() => expect(mac()).toHaveValue(''));
+    expect(add).toHaveFocus();
+  });
+
+  it('Remove names the guest, and after it the focus is on the guest that took its place', async () => {
+    const OTHER = { ...GUEST, id: 'g-2', macAddress: '11:22:33:44:55:66', label: 'Auditor tablet' };
+    let rows = [GUEST, OTHER];
+    route({
+      'GET /partner/known-guests': () => json({ data: rows }),
+      'DELETE /partner/known-guests/g-1': () => { rows = [OTHER]; return json({ success: true }); },
+    });
+    render(<KnownGuestsSettings />);
+    const row = within(await loaded());
+    row.getByRole('button', { name: 'Remove: Tech laptop' }).focus();
+    const user = userEvent.setup();
+    await user.keyboard('{Enter}');
+    (await screen.findByTestId('known-guests-remove-confirm')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('known-guests-row-AA:BB:CC:DD:EE:FF')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName('Remove: Auditor tablet'));
+  });
 });

@@ -35,6 +35,11 @@ export interface CreatePartnerInput {
    * features until breeze-billing activates post-payment + email verify).
    */
   status: PartnerStatus;
+  /**
+   * IANA zone of the person who signs up, already checked. Written to the company
+   * and to the first site. Omitted: no zone for the company, UTC for the site.
+   */
+  timezone?: string;
 }
 
 export interface CreatePartnerResult {
@@ -101,7 +106,10 @@ export async function createPartner(
         // The shape (and the reasoning for leaving the readers alone) lives in
         // services/partnerDefaultSettings.ts — shared with the platform-admin
         // POST /orgs/partners route and the dev seed so no creation path drifts.
-        settings: applyNewPartnerDefaultSettings(),
+        // The time zone is kept in the column and in `settings`, as PATCH
+        // /orgs/partners/me does (#1318).
+        ...(input.timezone ? { timezone: input.timezone } : {}),
+        settings: applyNewPartnerDefaultSettings(input.timezone ? { timezone: input.timezone } : undefined),
       })
       .returning();
 
@@ -205,8 +213,9 @@ export async function createPartner(
     // Seed the six system ticket statuses for this partner.
     await seedSystemTicketStatuses(tx, newPartner.id);
 
-    // Built-in CPU / memory / disk monitors + the partner-level policy that
-    // applies them to every device (services/monitors/builtInMonitors.ts).
+    // The built-in monitors (services/monitors/builtInMonitors.ts). They are
+    // attached to no policy at first, so nothing is monitored until somebody
+    // attaches them.
     await ensureBuiltInMonitorsForPartner(newPartner.id, { createdBy: newUser.id, exec: tx });
 
     // Default site.
@@ -215,7 +224,7 @@ export async function createPartner(
       .values({
         orgId: newOrg.id,
         name: 'Main Office',
-        timezone: 'UTC',
+        timezone: input.timezone ?? 'UTC',
       })
       .returning();
 

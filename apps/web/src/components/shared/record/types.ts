@@ -56,7 +56,7 @@ export type RecordActionConfirm =
   | { confirm: 'warning'; confirmation: (RecordConfirmation & { message: ReactNode }) | 'own'; tone?: 'default' | 'destructive' };
 
 /** An action of the object's registry (through `recordAction`), or one the page writes. */
-export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & {
+export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm' | 'href' | 'hint'> & {
   /** Defaults to `<testId>-action-<id>`. */
   testId?: string;
   /** What it does, one line under its label in the menu. While it is blocked the reason stands there instead. */

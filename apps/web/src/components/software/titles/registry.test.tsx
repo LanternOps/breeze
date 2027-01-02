@@ -77,7 +77,7 @@ describe('software title registry', () => {
       expect.stringContaining('Remove from devices'),
     ]);
     fireEvent.click(screen.getByTestId(`software-titles-action-removeFromDevices-${zoom}`));
-    await waitFor(() => expect(extraRun).toHaveBeenCalledWith({ mode: 'ids', ids: [zoom], facts: [] }));
+    await waitFor(() => expect(extraRun).toHaveBeenCalledWith({ mode: 'ids', ids: [zoom], facts: [] }, [expect.objectContaining({ name: 'Zoom' })]));
     // The provider's dialog is rendered once by the page.
     expect(screen.getAllByTestId('extra-provider-dialog')).toHaveLength(1);
   });

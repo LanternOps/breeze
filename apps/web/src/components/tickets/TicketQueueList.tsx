@@ -33,7 +33,8 @@ interface Props {
    *  repeat the same name the page's own header already shows. */
   hideOrg?: boolean;
   /** The host moves the selection with ArrowUp/ArrowDown itself (TicketsPage's
-   *  window-level j/k hook). Otherwise the list moves focus between rows. */
+   *  window-level j/k hook). Otherwise the list moves focus between rows; Home
+   *  and End are the list's in either case. */
   hostHandlesArrowKeys?: boolean;
   /** What a row offers without opening its ticket; without it the rows have no menu. */
   rowActions?: (t: TicketSummary) => ActionMenuItem[];
@@ -61,7 +62,8 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
   const tabStopId = inList(selectedId) ? selectedId : inList(focusedId) ? focusedId : tickets[0]?.id ?? null;
 
   const onRowArrowKey = (e: ReactKeyboardEvent<HTMLDivElement>, index: number) => {
-    if (hostHandlesArrowKeys) return;
+    // The host has no keys of its own for Home and End.
+    if (hostHandlesArrowKeys && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return;
     const last = tickets.length - 1;
     const target =
       e.key === 'ArrowDown' ? Math.min(last, index + 1)

@@ -107,7 +107,7 @@
       "missingEntitlement": "Login-window desktop is blocked until the required Apple entitlement is approved",
       "missingPermission": "macOS permissions required for unattended desktop access are still missing",
       "noDisplaySession": "No active graphical session — sign in to a desktop session at the device's console first",
-      "remoteAccessPermission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
+      "remoteAccessPermission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator for a role that has it. A built-in role can't be changed: the administrator can clone it, add Remote Access and assign the copy to you.",
       "unsupportedOs": "macOS blocks remote keyboard and mouse input at the login window, so Remote Desktop can't control this Mac there. Enable VNC Relay in the device's configuration policy to connect at the login screen.",
       "virtualDisplay": "No capturable display is available for this Mac. Enable VNC Relay to connect via macOS Screen Sharing.",
       "waylandUnsupported": "Remote desktop isn't supported on Wayland sessions yet",
@@ -233,7 +233,8 @@
       "olderFailed": "Older events could not be loaded",
       "search_one": "The search looks only in the loaded events. {{count}} matches.",
       "search_other": "The search looks only in the loaded events. {{count}} match."
-    }
+    },
+    "showDetails": "Show details: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "New Value",
     "noMatchingValues": "No Matching Values",
     "noValues": "No Values",
+    "numberBase": "Number base",
     "parentPath": "Parent Path",
     "root": "Root",
     "searchPlaceholder": "Search values...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "The device listed only the first {{count}} keys. There are more.",
     "valuesTruncated_one": "The device listed only {{count}} value. This key holds more.",
     "valuesTruncated_other": "The device listed only {{count}} values. This key holds more.",
-    "listNotExactReason": "The agent on this device did not confirm that it can read every entry of this list, so it cannot be edited here. Saving it could remove entries. An agent update may be needed."
+    "listNotExactReason": "The agent on this device did not confirm that it can read every entry of this list, so it cannot be edited here. Saving it could remove entries. An agent update may be needed.",
+    "unsaved": {
+      "title": "Discard unsaved changes?",
+      "message": "The changes to \"{{name}}\" are not saved. Closing this window discards them.",
+      "messageNew": "The new value is not saved. Closing this window discards it.",
+      "discard": "Discard changes",
+      "keep": "Keep editing"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -543,6 +552,7 @@
       "loadDevices": "Failed to load devices"
     },
     "lastSeen": "Last Seen",
+    "loadMore": "Load more",
     "modes": {
       "files": {
         "action": "Open Files",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "Couldn't connect",
       "deviceStatus": "This device can't start a session right now. It may be offline, updating or in maintenance. Check its status on the device page.",
-      "permission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
+      "permission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator for a role that has it. A built-in role can't be changed: the administrator can clone it, add Remote Access and assign the copy to you.",
       "policy": "Remote access to this device is not allowed right now. Try again in a moment. If it stays this way, ask an administrator to check the remote access policy.",
       "noAccess": "This device doesn't exist, or you don't have access to it. Ask an administrator for access.",
       "refused": "Breeze refused this session for security reasons. Ask an administrator to check your account and access.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "Files that are replaced cannot be brought back.",
     "replace": "Replace",
     "skip": "Skip These"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

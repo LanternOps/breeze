@@ -11,9 +11,9 @@ Open **AI → Impact** in the left menu. It needs the `ai_agents:read` permissio
 
 ## Choosing a window
 
-Pick **Last 7 days**, **Last 30 days** (the default), or **Last 90 days**. The window and the organization filter both live in the page's URL, so a view you are looking at is a view you can send someone.
+Pick **Last 7 days**, **Last 30 days** (the default), or **Last 90 days**. The window is part of the page's address, so a copied link opens the same window. The organization is not: it comes from the organization switcher of the person who opens the link.
 
-With a single organization selected in the organization switcher you get that organization's figures. With several, you get the total across the organizations you can see, plus a **By organization** table ranked by estimated time saved.
+With a single organization selected in the organization switcher you get that organization's figures. With several, you get the total across the organizations you can see, plus a **By organization** table ranked by estimated time saved. The table shows the top 50 organizations.
 
 ## What each counter means
 
@@ -29,6 +29,7 @@ With a single organization selected in the organization switcher you get that or
 | **Fix watches held** | Follow-up checks after a remediation run that confirmed the fix held. |
 | **Fix watches recurred** | Follow-up checks where the condition came back. |
 | **Weekly reports delivered** | Weekly-report schedule runs that produced a report. A run that found no schedule, or failed to write the report, earns nothing. |
+| **Fleet Designs delivered** | Fleet designer runs that produced a Fleet Design report. |
 | **LLM spend** | Actual model spend for every agent run queued that day, whatever its kind or outcome. |
 
 <Aside>
@@ -37,7 +38,13 @@ With a single organization selected in the organization switcher you get that or
 
 Select **Tickets triaged** to open the runs it counts. The same figure in the by-organization table opens the runs of that organization. The counters are built once a day and the list is read when you open it, so the list can show runs that are not counted yet. If you are limited to certain sites, neither figure is a link: the list would leave out runs that the figure includes.
 
-The page shows the headline tiles, an **Outcomes per day** chart, and the by-organization table. The [PDF export](#exporting-a-pdf) carries all ten counters plus the spend, whether or not each has its own tile.
+The page shows the headline tiles, an **Outcomes per day** chart, and the by-organization table. The [PDF export](#exporting-a-pdf) carries all eleven counters plus the spend, whether or not each has its own tile.
+
+Three more sections follow, for the same window. They are not in the PDF.
+
+- **Measured (correlational)** compares AI-touched work with untouched work of the same kind: alert resolution, first response to tickets, and recorded technician minutes. It needs at least 20 items on each side and is not shown if you are limited to certain sites.
+- **Helpdesk drafts and approvals** shows what technicians did with AI reply drafts, and how long approvals on ticket runs took.
+- **What Wisp proposed** shows what [Wisp](/features/wisp/) proposed in one organization and whether the fixes held. Select an organization first.
 
 ## Where the spend went
 
@@ -64,22 +71,22 @@ This section covers agent runs only. Breeze AI conversations and the script tool
 
 ## Estimated time saved
 
-**Estimated time saved is an estimate, and Breeze never presents it as anything else.** It is not measured. Breeze credits each outcome with a fixed allowance of human time and adds them up. The tile is labelled *Estimated time saved*, its tooltip lists the allowance behind every line, and it sits beside the LLM spend tile — which is the actual figure, not an estimate — on purpose.
+**Estimated time saved is an estimate, and Breeze never presents it as anything else.** It is not measured. Breeze credits each outcome with a fixed allowance of human time and adds them up. The tile is labelled *Estimated time saved*, **How is this estimated?** below the tiles lists the allowance behind every line, and it sits beside the LLM spend tile — which is the actual figure, not an estimate — on purpose.
 
 Six of the counters are priced. The rest are quality and funnel signals and contribute nothing to the estimate.
 
 | Priced outcome | Default allowance |
 |---|---|
-| Alert judged | 90 seconds |
-| Flagged as noise | 240 seconds |
-| Ticket triaged | 360 seconds |
-| Draft sent | 300 seconds |
-| Fix executed | 900 seconds |
-| Weekly report delivered | 1800 seconds |
+| Alert judged | 1.5 minutes |
+| Flagged as noise | 4 minutes |
+| Ticket triaged | 6 minutes |
+| Draft sent | 5 minutes |
+| Fix executed | 15 minutes |
+| Weekly report delivered | 30 minutes |
 
 ### Changing the weights
 
-Click **Edit weights** to set your own allowances. The drawer says what they do: *"These weights only change the estimate — they never change what your AI agents do."* Each weight is a number of seconds, capped at 86,400 (one day). **Reset to defaults** clears your overrides.
+Click **Edit weights** to set your own allowances. The drawer says what they do: *"These weights only change the estimate — they never change what your AI agents do."* Each weight is a number of minutes, from 0 to 1,440 (one day). Select **Save** to apply them. **Reset to defaults** asks you to confirm and then clears all your overrides.
 
 Weights belong to the partner, not to an individual agent or organization — one MSP, one estimate model. Editing them requires the `ai_agents:write` permission **and** partner-wide policy authority, so a partner administrator with access to all organizations can change them; an organization-scoped user or a partner user limited to selected organizations cannot, and does not see the button.
 
@@ -101,10 +108,10 @@ When an agent has operations with enough clean evidence to be pre-authorized, a 
 
 Breeze rebuilds the report nightly rather than computing it on every page load, so the page reports what it has and tells you how old that is.
 
-- Every day is a **complete UTC day**. The line under the header reads *"Data through &lt;date&gt; (UTC) · rebuilt &lt;time&gt;"*: the newest day that has figures, and when that day was rebuilt.
+- Every day is a **complete UTC day**. **Data freshness**, beside the window buttons, reads *"Data through &lt;date&gt; (UTC) · rebuilt &lt;time&gt;"*: the newest day that has figures, and when that day was rebuilt.
 - **Today is never included.** The most recent day you can see is yesterday, in UTC, once the nightly pass has run; until then it is the day before. That is deliberate — a partial day would make every trend line dip at the right-hand edge.
 - The nightly pass rebuilds the **last 7 complete days** for each organization, which is what picks up late-arriving facts. The first time it runs for an organization it rebuilds the full **90 days**, so the 30- and 90-day windows are complete from the start rather than filling in over three months.
-- **Refresh** rebuilds the last 90 complete days on demand. The button shows **Rebuilding…** while it waits and tells you when the new figures are in. A rebuild covering more than 200 organizations is refused — narrow to a single organization in the switcher and try again. Pressing it twice is harmless.
+- **Refresh** (the round arrow icon beside the freshness line) rebuilds the last 90 complete days on demand. It needs the `ai_agents:write` permission. The icon spins while it waits, and a message tells you when the new figures are in. A rebuild covering more than 200 organizations is refused — narrow to a single organization in the switcher and try again. Pressing it twice is harmless.
 
 <Aside>
   Rebuilds are queued as background work. If a rebuild is still running after a couple of minutes the page says so and asks you to reload later rather than spinning indefinitely.
@@ -112,8 +119,8 @@ Breeze rebuilds the report nightly rather than computing it on every page load, 
 
 ## Exporting a PDF
 
-**Export PDF** produces a report of the current window containing all ten counters, the estimated time saved, the actual LLM spend and where it went, the window and its through-date, when the figures were last rebuilt, and the six weights the estimate was priced with. Dates in the export are UTC. Recording the weights alongside the numbers is what makes an exported report reproducible after somebody re-tunes the estimate model.
+**Export PDF** appears once the window has something to report. It produces a report of the current window containing all eleven counters, the estimated time saved, the actual LLM spend and where it went, the window and its through-date, when the figures were last rebuilt, and the six weights the estimate was priced with. Dates in the export are UTC. Recording the weights alongside the numbers is what makes an exported report reproducible after somebody re-tunes the estimate model.
 
 ## If everything reads zero
 
-The nightly rollup only runs while AI agents are enabled for the deployment (`BREEZE_AI_AGENTS_ENABLED`). With agents off, no outcomes are produced and none are counted, so the page truthfully reports zero rather than hiding. The page itself stays reachable either way. See [Enabling agents](/features/ai-agents/#enabling-agents).
+The nightly rollup only runs while AI agents are enabled for the deployment (`BREEZE_AI_AGENTS_ENABLED`). With agents off, no outcomes are produced and none are counted. In a window with no outcomes the tiles are replaced by **No AI outcomes in this window yet**. The page itself stays reachable either way. See [Enabling agents](/features/ai-agents/#enabling-agents).

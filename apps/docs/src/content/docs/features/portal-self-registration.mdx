@@ -22,8 +22,8 @@ If the mode is on but the organization has no verified domain, the organization'
 
 | Mode | What happens when the person confirms their email |
 |---|---|
-| **Needs approval** | Breeze creates a pending request in the organization's queue (**Portal users → Requests**). You **Approve** it, which sends the normal portal invite, or **Deny** it, which sends a neutral "not approved" email. |
-| **Instant** | Breeze creates the account and takes the person straight to the account set-up page, where they choose a password. If the organization's password sign-in is off (Microsoft-only), that page offers Microsoft sign-in instead. |
+| **Needs approval** | Breeze creates a pending request under **Access requests**, above the organization's portal users list. You **Approve** it, which sends the normal portal invite, or **Deny** it, which asks you to confirm and sends a neutral "not approved" email. |
+| **Instant** | Breeze creates the account and takes the person straight to the account set-up page, where they choose a password. If the organization's password sign-in is off, that page offers Microsoft or Google sign-in instead. |
 
 **Needs approval** is the safer choice. **Instant** suits a customer whose domain you fully trust, because anyone who can read mail at that domain gets an account.
 
@@ -33,12 +33,12 @@ If the mode is on but the organization has no verified domain, the organization'
 1. They open the **Request access** page, enter their **name** and **work email**, and submit.
 2. The page shows: "If this address can request access, we've emailed you." They see this for every address.
 3. They open the email and click the link. It opens a page with a **Confirm my request** button. They must click it; opening the link alone does nothing.
-4. In **Needs approval** mode they are told the request is waiting for the organization to approve it. In **Instant** mode they land on the account set-up page.
+4. In **Needs approval** mode the page says "Your request was sent. You'll get an email when your IT provider decides." In **Instant** mode they land on the account set-up page.
 </Steps>
 
-The confirmation link works once and is valid for **30 minutes**. An expired or already-used link shows "This link is invalid or has expired", and the person can submit the form again. Requiring the button click means an email scanner that pre-fetches links cannot confirm a request on the person's behalf.
+The confirmation link works once and is valid for **30 minutes**. An expired or already-used link shows "This link is invalid or has expired", and the person can choose **Request access again**. Requiring the button click means an email scanner that pre-fetches links cannot confirm a request on the person's behalf.
 
-If the address already has a portal account in that organization, the email says so ("you already have an account") instead of creating a second one.
+If the address already has a portal account in that organization, the email says "You already have an account" instead of creating a second one.
 
 ## Where people find the Request access page
 
@@ -57,14 +57,14 @@ So an MSP without a custom portal domain can share that URL with the customer di
 - **The email's domain must match exactly.** `jane@example.com` matches a verified `example.com`. A subdomain such as `mail.example.com` does not match unless that subdomain is itself verified.
 - **A verified domain belongs to one organization**, so a match always resolves to a single customer.
 - **The page never says whether an address is eligible or already has an account.** It shows the same confirmation message every time, so the form cannot be used to find out who works at a customer or who has a login. Only the email in the person's own mailbox differs.
-- **Requests are rate-limited** per IP address, per email address and per domain, and the confirmation page is rate-limited too. A person who hits a limit is told to try again later.
+- **Requests are rate-limited** per IP address, per email address and per domain, and the confirmation page is rate-limited too. One address can ask 3 times a day, and one domain 50 times a day. A person who hits a limit is told to try again later.
 
 ## Managing requests
 
 In **Needs approval** mode, requests wait under **Access requests** above the organization's portal users list, alongside the other request types described in [Access requests](/features/portal/#access-requests). The **Requests (N)** button on the Sign-in & registration card jumps there.
 
 - A pending request **expires after 14 days** if nobody decides it.
-- Each organization holds at most **200 pending requests**. When the queue is full, new requests are not added until some are decided or expire.
+- Each organization holds at most **200 pending requests**. When the queue is full, new requests are not added until some are decided or expire, and the person is told to contact their IT provider.
 - Approve and Deny work singly or in bulk, the same as for the other request types.
 
 ## When a domain loses verification

@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Nessun dispositivo ancora registrato",
       "description": "Registra il tuo primo dispositivo per iniziare a monitorare la tua flotta.",
-      "add": "Aggiungi dispositivo"
+      "add": "Aggiungi dispositivo",
+      "noneVisible": "Ancora nessun dispositivo visibile per te. Chiedi a un amministratore di aggiungerne uno."
+    },
+    "noCards": {
+      "title": "Niente nella dashboard per il tuo ruolo",
+      "description": "Le sue schede richiedono autorizzazioni che il tuo ruolo non ha. Puoi aprire queste pagine:"
     },
     "fleetStatus": {
       "title": "Stato della flotta",
@@ -799,6 +804,10 @@
       "description": "Telefoni e tablet che hai accoppiato con l'app mobile Breeze. Questi dispositivi possono approvare richieste MCP ad alto rischio per tuo conto. Revoca qualsiasi dispositivo che non usi più.",
       "empty": "Nessun dispositivo accoppiato",
       "emptyDescription": "Installa l'app mobile Breeze e accedi per associare un dispositivo. Le approvazioni verranno quindi visualizzate sul tuo telefono.",
+      "appStore": "Installa Breeze RMM dall’App Store",
+      "opensInNewTab": "(si apre in una nuova scheda)",
+      "android": "Android: non ancora pubblicata su Google Play.",
+      "ownServer": "Se Breeze è in esecuzione sul tuo server, scegli “Custom server” nell’app e inserisci questo indirizzo:",
       "loadFailed": "Impossibile caricare i tuoi dispositivi affidabili",
       "thisDevice": "Questo dispositivo",
       "unknownDevice": "Dispositivo sconosciuto",
@@ -2159,6 +2168,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Arresta il timer",
+        "stoppedElsewhere": "Questo timer è già stato arrestato, quindi il testo non è stato salvato. Copialo se ti serve per la voce di tempo.",
+        "stoppedUnanswered": "Il timer si è fermato. Il testo potrebbe essere già salvato: controlla prima la voce di tempo e copia il testo se lì manca.",
         "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
         "openEntry": "Apri la voce",
         "descriptionPlaceholder": "Su cosa hai lavorato?",
@@ -2195,6 +2206,7 @@
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
+          "timeLoggedIn": "Tempo registrato. Si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
           "approvalRemoved": "La sua approvazione è stata rimossa, quindi deve essere approvata di nuovo.",
           "entryDeleted": "Voce eliminata"
@@ -3345,6 +3357,38 @@
     "cta": "Richiedi MFA",
     "dismiss": "Ignora per oggi il promemoria sui criteri MFA"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verifica in sospeso",
+      "restricted": "Account limitato"
+    },
+    "unavailable": {
+      "remote_control": "Il controllo remoto è temporaneamente non disponibile.",
+      "device_execute": "L’esecuzione degli script è temporaneamente non disponibile.",
+      "installer_distribute": "La distribuzione dei programmi di installazione è temporaneamente non disponibile.",
+      "agent_enroll": "La registrazione degli agenti è temporaneamente non disponibile.",
+      "custom_sending_domain": "Il dominio di invio personalizzato è temporaneamente non disponibile.",
+      "trust_page_publish": "La pubblicazione del Centro di fiducia è temporaneamente non disponibile."
+    },
+    "body": {
+      "pending": "Il controllo remoto e l’esecuzione degli script si sbloccano quando il primo pagamento con carta è stato regolato (circa 24 ore) o dopo la verifica del tuo account.",
+      "restricted": "Il tuo account è in fase di verifica. Alcune funzionalità non sono disponibili fino al termine della verifica. Richiedi una verifica o prenota una chiamata e ti ricontatteremo."
+    },
+    "checklist": {
+      "label": "Elenco dei controlli di verifica",
+      "ageOk": "24 ore dalla registrazione",
+      "emailVerified": "E-mail verificata",
+      "cardSettled": "Pagamento con carta regolato",
+      "complete": "completato",
+      "pending": "in sospeso"
+    },
+    "requestReview": "Richiedi verifica",
+    "requestingReview": "Richiesta in corso…",
+    "reviewRequested": "Verifica richiesta",
+    "requestFailed": "Impossibile richiedere la verifica",
+    "bookCall": "Prenota una chiamata",
+    "dismiss": "Chiudi l’avviso di verifica"
+  },
   "inheritedField": {
     "inheritsFrom": "Eredita da {{source}}",
     "noneConfigured": "Nessun {{source}} configurato",
@@ -3438,6 +3482,27 @@
     "description": "Un errore di rendering ha impedito la visualizzazione di questa pagina. Riprova e, se il problema persiste, includi il messaggio qui sotto nella segnalazione.",
     "retry": "Riprova"
   },
+  "listReadErrors": {
+    "partners": "Impossibile caricare i partner",
+    "organizations": "Impossibile caricare le organizzazioni",
+    "sites": "Impossibile caricare i siti",
+    "devices": "Impossibile caricare i dispositivi",
+    "devicesStatus": "Impossibile caricare i dispositivi (HTTP {{status}})",
+    "devicesMalformed": "La risposta con i dispositivi era incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} su {{count}} dispositivo in {{org}}?",
+    "oneOrg_other": "{{action}} su {{count}} dispositivi in {{org}}?",
+    "severalOrgs_one": "{{action}} su {{count}} dispositivo in {{orgs}} organizzazioni ({{names}})?",
+    "severalOrgs_other": "{{action}} su {{count}} dispositivi in {{orgs}} organizzazioni ({{names}})?",
+    "selectedOrg": "l’organizzazione selezionata"
+  },
+  "extensionHost": {
+    "unavailable": "Questa estensione non è disponibile al momento.",
+    "pageNotFound": "Pagina non trovata",
+    "pageNotFoundHint": "Questa pagina dell’estensione non esiste o l’estensione non è abilitata.",
+    "chooseOrganization": "Questa pagina dell’estensione riguarda una sola organizzazione."
+  },
   "featureLock": {
     "lockedLabel": "Bloccato",
     "upgrade": "Vedi i piani"
@@ -3458,6 +3523,7 @@
       "pageSelected_one": "La riga ({{formatted}}) di questa pagina è selezionata.",
       "pageSelected_other": "Tutte le {{formatted}} righe di questa pagina sono selezionate.",
       "clear": "Cancella selezione",
+      "notShown": "Selezionati, non mostrati qui: {{formatted}}",
       "announceSelected": "{{formatted}} selezionate",
       "announceSelected_one": "{{formatted}} selezionata",
       "announceSelected_other": "{{formatted}} selezionate",

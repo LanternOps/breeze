@@ -14,7 +14,7 @@ import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction, ty
 import { lastPage } from '@/components/shared/list/ListPager';
 import { EmptyState, MissingValue } from '@/components/shared/states';
 import { loadErrorFromThrown } from '@/components/shared/states/loadError';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate } from '@/lib/dateTimeFormat';
 import {
   pageTrustAccessRequests, type TrustAccessRequestItem, type TrustAccessRequestPageQuery, type TrustAccessRequestSort,
 } from '@/lib/api/trustPageAccess';
@@ -204,8 +204,9 @@ export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acti
       filterState={filterState}
       refreshToken={refreshToken}
       getRowId={getRowId}
-      // The row menu puts this in a title attribute, so it names the request by its state and time, not by the person.
-      getRowLabel={(r) => `${t(/* i18n-dynamic */ `orgRecord.trust.access.status.${r.status}`)}, ${formatDateTime(r.createdAt)}`}
+      getRowLabel={(r) => r.requesterName}
+      // A person's name belongs in no tooltip.
+      noMenuTitle
       rowSelection={false}
       actions={actions}
       toolbar={(list) => (

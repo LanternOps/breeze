@@ -1,10 +1,8 @@
 import { useMemo } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import {
-  detectStrictScriptPatterns,
-  strictScriptPatternExplanation,
-} from '@breeze/shared';
+import { detectStrictScriptPatterns } from '@breeze/shared';
+import { scriptPatternExplanation, scriptPatternName } from './scriptPatternText';
 
 /**
  * Security review for a script's content (#5129).
@@ -31,10 +29,10 @@ import {
  *     approval quietly degrades into the blanket flag this design exists to
  *     avoid.
  *
- * The pattern DESCRIPTIONS are not translated. They are protocol values
- * compared byte-for-byte against the agent's own strings — a translated
- * acknowledgement would never match on the device. Only the surrounding
- * chrome goes through i18n.
+ * The pattern DESCRIPTIONS are protocol values compared byte-for-byte against
+ * the agent's own strings: `value` and `onChange` carry them as they are, a
+ * translated acknowledgement would never match on the device. What a person
+ * reads is the text of the pattern in their language (`scriptPatternText`).
  */
 export type ScriptSecurityReviewProps = {
   /** Current script content, as typed in the editor. */
@@ -117,10 +115,9 @@ export default function ScriptSecurityReview({
                   onChange={() => toggle(description)}
                 />
                 <span className="space-y-1">
-                  {/* Not translated — a protocol value, see the file docblock. */}
-                  <span className="block text-sm font-medium text-foreground">{description}</span>
+                  <span className="block text-sm font-medium text-foreground">{scriptPatternName(t, description)}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {strictScriptPatternExplanation(description)}
+                    {scriptPatternExplanation(t, description)}
                   </span>
                   {!isAcknowledged && (
                     <span className="block text-xs font-medium text-warning">

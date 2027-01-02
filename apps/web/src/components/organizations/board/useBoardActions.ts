@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
-import { navigateTo } from '@/lib/navigation';
 import type { BoardRow } from '@/lib/orgReadiness';
+import { opensPage } from '../../shared/list/opensPage';
 import type { ObjectAction } from '../../shared/list/types';
 
 export interface BoardActionsInput {
@@ -34,13 +34,6 @@ function contactOf(row: BoardRow) {
   };
 }
 
-/** Hands an address to the mail or phone program; the page stays. */
-function openExternal(href: string): void {
-  const link = document.createElement('a');
-  link.href = href;
-  link.click();
-}
-
 /** The row menu of the organizations list. */
 export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow, never>[] {
   const { rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onArchive, onMerge, onRestore } = input;
@@ -49,17 +42,24 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
   return useMemo(() => {
     const byId = new Map(rows.map((row) => [row.org.id, row]));
     const live = (row: BoardRow) => row.org.archived !== true;
+    const base = (id: string, visibleFor: (row: BoardRow) => boolean) => ({
+      id,
+      label: t(/* i18n-dynamic */ `orgBoard.actions.${id}`),
+      surfaces: ['row' as const],
+      visibleFor,
+      appliesTo: () => true as const,
+    });
+    const page = (id: string, visibleFor: (row: BoardRow) => boolean, href: (row: BoardRow) => string): ObjectAction<BoardRow, never> => ({
+      ...base(id, visibleFor),
+      ...opensPage(href),
+    });
     const action = (
       id: string,
       visibleFor: (row: BoardRow) => boolean,
       run: (row: BoardRow) => unknown,
       more: Partial<ObjectAction<BoardRow, never>> = {},
     ): ObjectAction<BoardRow, never> => ({
-      id,
-      label: t(/* i18n-dynamic */ `orgBoard.actions.${id}`),
-      surfaces: ['row'],
-      visibleFor,
-      appliesTo: () => true,
+      ...base(id, visibleFor),
       run: async (targets) => {
         const row = targets.mode === 'ids' ? byId.get(targets.ids[0]!) : undefined;
         if (row) await run(row);
@@ -68,16 +68,17 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
     });
 
     return [
-      action('openRecord', () => true, ({ org }) => navigateTo(`/organizations/${org.id}`)),
-      action('contact', (row) => contactOf(row) !== null, (row) => openExternal(contactOf(row)!.href), {
+      page('openRecord', () => true, ({ org }) => `/organizations/${org.id}`),
+      {
+        ...page('contact', (row) => contactOf(row) !== null, (row) => contactOf(row)!.href),
         rowLabel: (row) => {
           const contact = contactOf(row)!;
           return [t('orgBoard.actions.contact', { name: contact.name }), contact.details].filter(Boolean).join(' · ');
         },
-      }),
-      action('newTicket', (row) => live(row) && mayCreateTickets, ({ org }) => navigateTo(`/tickets/new#orgId=${org.id}`)),
+      },
+      page('newTicket', (row) => live(row) && mayCreateTickets, ({ org }) => `/tickets/new#orgId=${org.id}`),
       action('workHere', live, ({ org }) => onWorkHere(org)),
-      action('settings', live, ({ org }) => navigateTo(`/settings/organizations/${org.id}`)),
+      page('settings', live, ({ org }) => `/settings/organizations/${org.id}`),
       action('archive', (row) => live(row) && mayWrite, ({ org }) => onArchive(org)),
       action('merge', (row) => live(row) && mayMerge, ({ org }) => onMerge(org), { confirm: 'destructive' }),
       action('restore', (row) => !live(row) && mayWrite, ({ org }) => onRestore(org), {

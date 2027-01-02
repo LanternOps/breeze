@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PREVIEW_REASON_MAX_LENGTH } from '@breeze/shared';
 import '../../lib/i18n';
@@ -85,6 +87,73 @@ describe('SwitchOffPreviewDialog', () => {
     fireEvent.change(screen.getByTestId('preview-dialog-reason'), { target: { value: 'Lab finished early' } });
     fireEvent.click(confirmButton());
     expect(onConfirm).toHaveBeenCalledWith('Lab finished early');
+  });
+});
+
+describe.each([['on', SwitchOnPreviewDialog], ['off', SwitchOffPreviewDialog]] as const)('Preview feature window to switch %s, with the keyboard', (_mode, Window) => {
+  /** As the page does it: the switch waits while the change is saved, and is there again when the window goes. */
+  function Page({ save }: { save: () => Promise<void> }) {
+    const [open, setOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
+    return (
+      <>
+        <button type="button" disabled={saving} onClick={() => setOpen(true)}>Switch</button>
+        <Window
+          open={open}
+          feature={feature}
+          partnerName="Acme MSP"
+          isLoading={saving}
+          onClose={() => setOpen(false)}
+          onConfirm={() => {
+            setSaving(true);
+            void save().then(() => {
+              setOpen(false);
+              setSaving(false);
+            });
+          }}
+        />
+      </>
+    );
+  }
+  const open = async (save: () => Promise<void> = async () => {}) => {
+    render(<Page save={save} />);
+    const user = userEvent.setup();
+    const opener = screen.getByRole('button', { name: 'Switch' });
+    await user.tab();
+    expect(opener).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('preview-dialog-reason')).toHaveFocus());
+    return { user, opener };
+  };
+
+  it('starts in the reason, and Escape gives the focus back', async () => {
+    const { user, opener } = await open();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('gives the focus back after the question about what was typed', async () => {
+    const { user, opener } = await open();
+    await user.keyboard('Lab{Escape}');
+    const discard = await screen.findByTestId('settings-discard-confirm');
+    act(() => discard.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('gives the focus back after the change was saved, and the next opening starts in the reason again', async () => {
+    let saved!: () => void;
+    const { user, opener } = await open(() => new Promise<void>((resolve) => { saved = resolve; }));
+    await user.keyboard('Lab tenant for circuits');
+    await user.tab();
+    await user.tab();
+    expect(confirmButton()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(confirmButton()).toHaveFocus();
+    await act(async () => saved());
+    await waitFor(() => expect(opener).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('preview-dialog-reason')).toHaveFocus());
   });
 });
 

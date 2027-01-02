@@ -110,10 +110,10 @@ describe('RowActions', () => {
     const connect = action({ id: 'connect', primary: true });
     renderActions([connect, peel]);
     await user.click(screen.getByTestId('fruit-inline-connect-f1'));
-    expect(connect.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['f1'], facts: [facts] });
+    expect(connect.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['f1'], facts: [facts] }, [row]);
     await user.click(screen.getByTestId('fruit-menu-f1'));
     await user.click(screen.getByRole('menuitem', { name: 'peel' }));
-    expect(peel.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['f1'], facts: [facts] });
+    expect(peel.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['f1'], facts: [facts] }, [row]);
   });
 
   it('marks a destructive action', async () => {
@@ -205,5 +205,64 @@ describe('RowActions: visibleFor', () => {
     const { container } = renderActions([action({ id: 'connect', primary: true, visibleFor: ripeOnly }), action({ id: 'peel', visibleFor: ripeOnly })]);
     expect(screen.queryByRole('button')).toBeNull();
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('RowActions: an entry that opens a page, its hint, and the row it is for', () => {
+  const opens = (over: Partial<ObjectAction<Fruit, unknown>> = {}) => action({ id: 'open', label: 'Open', href: (fruit) => `/fruits/${fruit.id}#about`, ...over });
+
+  it('is a link in the menu, which runs its action as it is followed', async () => {
+    const open = opens();
+    renderActions([open]);
+    await userEvent.click(screen.getByTestId('fruit-menu-f1'));
+    const item = screen.getByRole('menuitem', { name: 'Open' });
+    expect(item.tagName).toBe('A');
+    expect(item).toHaveAttribute('href', '/fruits/f1#about');
+    item.addEventListener('click', (event) => event.preventDefault());
+    await userEvent.click(item);
+    expect(open.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a link in the row too', () => {
+    renderActions([opens({ primary: true, accessibleName: (fruit) => `Open ${fruit.name}` })]);
+    expect(screen.getByRole('link', { name: 'Open Fig' })).toHaveAttribute('href', '/fruits/f1#about');
+  });
+
+  it('in the row, a link to another part of the page that is open moves the address, so the page hears of it', () => {
+    window.history.replaceState(null, '', '/fruits/f1');
+    renderActions([opens({ primary: true })]);
+    // `false`: the click was claimed, and the router of the page leaves it alone.
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Open' }))).toBe(false);
+    expect(window.location.hash).toBe('#about');
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('is no link where it does not apply, and says why', async () => {
+    renderActions([opens({ appliesTo: () => ({ reason: 'Not ripe' }) }), opens({ id: 'first', primary: true, appliesTo: () => ({ reason: 'Not ripe' }) })]);
+    expect(screen.getByTestId('fruit-inline-first-f1')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByTestId('fruit-menu-f1'));
+    expect(screen.getByRole('menuitem')).toHaveTextContent('OpenNot ripe');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(document.querySelector('a[href]')).toBeNull();
+  });
+
+  it('says under its name what it does, and instead why it does not apply', async () => {
+    renderActions([
+      action({ id: 'peel', hint: (fruit) => `Takes the skin off ${fruit.name}` }),
+      action({ id: 'cook', hint: () => 'Takes an hour', appliesTo: () => ({ reason: 'No pan' }) }),
+      action({ id: 'eat', hint: () => undefined }),
+    ]);
+    await userEvent.click(screen.getByTestId('fruit-menu-f1'));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peelTakes the skin off Fig', 'cookNo pan', 'eat']);
+    // Read as what it does, not as a part of its name.
+    expect(screen.getByRole('menuitem', { name: 'peel' })).toHaveAccessibleDescription('Takes the skin off Fig');
+  });
+
+  it('gives the action the row it was chosen for', async () => {
+    const peel = action({ id: 'peel' });
+    renderActions([peel]);
+    await userEvent.click(screen.getByTestId('fruit-menu-f1'));
+    await userEvent.click(screen.getByRole('menuitem'));
+    expect(peel.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['f1'], facts: [facts] }, [row]);
   });
 });

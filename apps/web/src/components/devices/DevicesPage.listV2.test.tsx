@@ -45,10 +45,12 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']), known: true }));
+const stream = vi.hoisted(() => ({ onEvent: undefined as undefined | ((event: unknown) => void) }));
+const addDevice = vi.hoisted(() => ({ liveEvents: undefined as DeviceListViewProps['liveEvents'] }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: [],
+    permissions: permState.known ? [] : undefined,
     can: (resource: string, action: string) => permState.grants.has(`${resource}:${action}`),
   }),
 }));
@@ -63,7 +65,10 @@ vi.mock('../../lib/devicesFetch', () => ({
 }));
 
 vi.mock('../../hooks/useEventStream', () => ({
-  useEventStream: () => ({ subscribe: vi.fn() }),
+  useEventStream: ({ onEvent }: { onEvent: (event: unknown) => void }) => {
+    stream.onEvent = onEvent;
+    return { subscribe: vi.fn() };
+  },
 }));
 
 vi.mock('../../services/deviceActions', async (importOriginal) => ({
@@ -180,8 +185,10 @@ vi.mock('./ScriptPickerModal', () => ({
     ) : null,
 }));
 vi.mock('./AddDeviceModal', () => ({
-  default: ({ isOpen, initialSiteId }: { isOpen: boolean; initialSiteId?: string | null }) =>
-    isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null,
+  default: ({ isOpen, initialSiteId, liveEvents }: { isOpen: boolean; initialSiteId?: string | null; liveEvents?: DeviceListViewProps['liveEvents'] }) => {
+    addDevice.liveEvents = liveEvents;
+    return isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null;
+  },
 }));
 vi.mock('./AddNetworkAssetModal', () => ({
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
@@ -590,7 +597,7 @@ describe('DevicesPage — device_list_v2 on', () => {
   // organizations:write. A role with neither is offered neither button.
   describe('header Add and Import follow the permissions their routes require (#14309)', () => {
     const allGrants = permState.grants;
-    afterEach(() => { permState.grants = allGrants; });
+    afterEach(() => { permState.grants = allGrants; permState.known = true; });
 
     it('a read-only user is offered neither, and still gets Refresh', async () => {
       permState.grants = new Set(['devices:read']);
@@ -611,12 +618,56 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
     });
 
-    it('#add-device opens nothing without organizations:write (#14340)', async () => {
+    it('#add-device opens nothing without organizations:write (#14340) and says whom to ask', async () => {
       permState.grants = new Set(['devices:write']);
       history.replaceState(null, '', '/devices#add-device');
       render(<DevicesPage />);
       expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
       expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
+      expect(screen.getByTestId('devices-add-device-denied')).toHaveTextContent('Ask an administrator to add one.');
+      // Another address takes the sentence away.
+      window.location.hash = '#add-manual-asset';
+      await waitFor(() => expect(screen.queryByTestId('devices-add-device-denied')).toBeNull());
+    });
+
+    it('says nothing of it without the address, or while the permissions are not known', async () => {
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(screen.queryByTestId('devices-add-device-denied')).toBeNull();
+      cleanup();
+      permState.grants = new Set();
+      permState.known = false;
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(screen.queryByTestId('devices-add-device-denied')).toBeNull();
+      expect(screen.queryByText(/Ask an administrator/)).toBeNull();
+    });
+
+    it('the empty page asks for the first device only from a person who may add one', async () => {
+      permState.grants = new Set(['devices:read']);
+      render(<DevicesPage />);
+      const empty = await screen.findByTestId('devices-list-v2-empty');
+      expect(empty).toHaveTextContent('No devices you can see yet. Ask an administrator to add one.');
+      expect(within(empty).queryByRole('button')).toBeNull();
+      cleanup();
+      permState.grants = new Set(['organizations:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('devices-list-v2-empty')).toHaveTextContent('adding your first device');
+    });
+
+    it('the Add device window hears what the page hears', async () => {
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      await screen.findByTestId('add-device-modal-stub');
+      expect(addDevice.liveEvents).toBeDefined();
+      const heard = vi.fn();
+      const off = addDevice.liveEvents!.subscribe(heard);
+      const event = { type: 'device.enrolled', orgId: 'org-1', siteId: 'site-1', payload: { deviceId: DEV_1, hostname: 'PC-1' } };
+      act(() => stream.onEvent?.(event));
+      expect(heard).toHaveBeenCalledWith(event);
+      off();
     });
 
     it('organizations:write alone offers only Install agent', async () => {

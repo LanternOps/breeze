@@ -87,7 +87,6 @@
     "refreshFailed": "Liste yenilenemedi.",
     "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
     "showMore": "Daha fazla göster",
-    "searchLabel": "Bu cihazın biletlerinde ara",
     "statusFilter": {
       "any": "Tüm durumlar",
       "allOpen": "Tüm açık olanlar",
@@ -145,8 +144,7 @@
   },
   "ticketComposer": {
     "replyVia": {
-      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
-      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden"
     },
     "pendingSend": "Gönderiliyor…",
     "failedSend": "Gönderilemedi: {{error}}",
@@ -185,6 +183,14 @@
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
+    },
+    "replyMail": {
+      "notice": "{{name}} e-postayla bir bildirim alır. Bildirim sizin metninizi içermez.",
+      "inPortal": "{{name}} metninizi portalda okuyabilir.",
+      "nothingSent": "Hiçbir şey gönderilmez: yapılandırılmış bir e-posta sağlayıcısı yok.",
+      "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bağlı bir Microsoft 365 posta kutusu üzerinden bildirim alır. Bildirim sizin metninizi içermez.",
+      "wholeText": "{{name}} metninizi e-postayla alır.",
+      "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
     }
   },
   "ticketFeed": {
@@ -380,6 +386,18 @@
       "rowNotFound": "Bu gelen e-posta artık kullanılamıyor.",
       "rowAlreadyResolved": "Bu gelen e-posta zaten işlendi. Liste yenileniyor.",
       "noSender": "Bu e-postanın kullanılabilir bir gönderen adresi bulunmadığından destek talebi haline getirilemez. Reddedin veya bant dışı takip edin."
+    },
+    "reason": {
+      "unknownSender": "Gönderen bir müşteriyle, bir portal kullanıcısıyla veya tek bir kuruluşun kişisiyle eşleşmiyor.",
+      "notVerified": "Gönderen doğrulanamadı (SPF, DKIM, DMARC).",
+      "checkFailed": "Gönderen denetimi başarısız oldu (DMARC). Adres sahte olabilir.",
+      "otherDomain": "Gönderen denetimi, gönderen adresindekinden başka bir etki alanı içindi.",
+      "beforeCheck": "E-posta, gönderen adresi denetlenmeden önce geldi; bu nedenle gönderen doğrulanmadı.",
+      "tooOld": "E-posta {{hours}} saat içinde işlenmedi.",
+      "tooManyAttempts": "İşleme birkaç denemeden sonra tamamlanmadı.",
+      "mailboxChanged": "Bu e-posta işlenmeden önce posta kutusunun bağlantısı kesildi veya yeniden kuruldu.",
+      "attachmentsLeft": "Ekleri hâlâ posta kutusunda.",
+      "notProcessed": "E-posta işlenemedi."
     }
   },
   "createTicketPage": {
@@ -524,8 +542,9 @@
     },
     "empty": {
       "title": "Açık bilet yok",
-      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
-      "viewClosed": "Kapalı biletleri görüntüle"
+      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri e-postayla, müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
+      "viewClosed": "Kapalı biletleri görüntüle",
+      "setUpEmail": "E-postaların bilete dönüştürülmesini ayarla"
     },
     "bulk": {
       "fieldAria": "Değiştirilecek alan",
@@ -637,6 +656,7 @@
     "unassignPerson": "{{assignee}} atamasını kaldır",
     "source": "Kaynak",
     "dueDate": "Son tarih",
+    "dueDateRefused": "2000 ile 9999 arasında bir yıl içeren tam bir tarih girin.",
     "waitingOn": "Bekliyoruz",
     "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",

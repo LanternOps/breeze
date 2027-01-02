@@ -5,21 +5,32 @@
  * something — never a blank panel.
  *
  * The selected recipe (its start form open) is `#recipe=<key>` in the hash,
- * alongside whatever else the page keeps there.
+ * alongside whatever else the page keeps there. The form is a part of the page:
+ * text in it is asked about before the page is left, before Back takes the form
+ * away and before another recipe replaces it.
  */
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { AiOperatorWorkflowDto } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { useOperatorWorkflows } from '@/lib/api/aiOperatorWorkflows';
+import { useUnsavedForms } from '../settings/unsavedForms';
 import RecipeCard from './RecipeCard';
 import { readHashParam, writeHashParam } from './operatorHash';
+import type { StartRecipeFormProps } from './StartRecipeForm';
 
 export interface RecipeLibraryProps {
   orgId: string | null;
-  /** The start surface for a selected recipe. Absent → the Library only lists. */
-  renderStart?: (workflow: AiOperatorWorkflowDto, close: () => void) => ReactNode;
+  /**
+   * The start surface for a selected recipe; it tells `onUnsaved` what it holds,
+   * and `close` asks. Absent → the Library only lists.
+   */
+  renderStart?: (
+    workflow: AiOperatorWorkflowDto,
+    close: () => void,
+    onUnsaved: NonNullable<StartRecipeFormProps['onUnsaved']>,
+  ) => ReactNode;
 }
 
 export default function RecipeLibrary({ orgId, renderStart }: RecipeLibraryProps) {
@@ -27,9 +38,23 @@ export default function RecipeLibrary({ orgId, renderStart }: RecipeLibraryProps
   const library = useOperatorWorkflows(orgId, orgId !== null);
   const [selected, setSelected] = useHashState<string | null>(null, (hash) => readHashParam(hash, 'recipe') ?? undefined);
 
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: selected ?? '',
+    viewOf: (hash) => readHashParam(hash, 'recipe') ?? '',
+  });
+  const starting = useRef(false);
+  const onUnsaved = useCallback<NonNullable<StartRecipeFormProps['onUnsaved']>>(({ dirty, busy }) => {
+    starting.current = busy;
+    register('start-recipe', dirty);
+  }, [register]);
+
   const select = (key: string | null) => {
-    setSelected(key);
-    writeHashParam('recipe', key);
+    // A start on its way keeps its form, as in a window.
+    if (key === selected || starting.current) return;
+    leaveView(() => {
+      setSelected(key);
+      writeHashParam('recipe', key);
+    });
   };
 
   if (!orgId) {
@@ -78,7 +103,7 @@ export default function RecipeLibrary({ orgId, renderStart }: RecipeLibraryProps
         </p>
       )}
       {active && renderStart && (
-        <div data-testid={`recipe-start-panel-${active.recipeKey}`}>{renderStart(active, () => select(null))}</div>
+        <div data-testid={`recipe-start-panel-${active.recipeKey}`}>{renderStart(active, () => select(null), onUnsaved)}</div>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
         {library.workflows.map((w) => (
@@ -90,6 +115,7 @@ export default function RecipeLibrary({ orgId, renderStart }: RecipeLibraryProps
           />
         ))}
       </div>
+      {leaveViewDialog}
     </div>
   );
 }

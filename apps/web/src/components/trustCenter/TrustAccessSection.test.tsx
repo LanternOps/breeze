@@ -175,6 +175,7 @@ describe('TrustAccessSection', () => {
     const { container } = render(<div />);
     mount();
     const tr = await screen.findByTestId('trust-access-table-row-r1');
+    expect(within(tr).getByTestId('trust-access-menu-r1')).toHaveAccessibleName('Actions for Name r1');
     for (const el of container.ownerDocument.querySelectorAll('[title]')) expect(el.getAttribute('title')).not.toMatch(/Name r1|ins\.test|Example Ins/);
     const more = within(tr).getByTestId('trust-access-purpose-r1');
     expect(more).toHaveAttribute('aria-expanded', 'false');

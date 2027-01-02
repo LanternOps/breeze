@@ -15,6 +15,8 @@ export interface ListCardsProps<Row> {
   rows: readonly Row[];
   getRowId(row: Row): string;
   sort: ListSort | null;
+  /** Another order is being read; the cards, and `sort`, are still of the one before. */
+  sortPending?: boolean;
   onSortChange(sort: ListSort | null): void;
   selection?: ListRowSelection<Row>;
   /** A row's actions; null when the row has none to show (the card then draws no action bar). */
@@ -155,6 +157,7 @@ export function ListCards<Row>({
   rows,
   getRowId,
   sort,
+  sortPending,
   onSortChange,
   selection,
   renderRowActions,
@@ -174,6 +177,7 @@ export function ListCards<Row>({
         <ListSortSelect
           options={sortable.map((c) => ({ key: c.sortKey!, label: c.label }))}
           sort={sort}
+          busy={sortPending}
           onSortChange={onSortChange}
           testId={`${testId}-sort`}
         />

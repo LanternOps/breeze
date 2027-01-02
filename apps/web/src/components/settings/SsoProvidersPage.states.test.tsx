@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 const openEdit = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Edit:/ }));
   return screen.findByRole('dialog', { name: 'Edit SSO Provider' });
 };
 const typeName = (value: string) => fireEvent.change(screen.getByLabelText('Provider name'), { target: { value } });
@@ -181,7 +181,7 @@ describe('an answer that arrives after another organization was selected', () =>
     answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true })] });
     const answer = pending('POST /sso/providers/enforcement-preflight');
     const { rerender } = render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('POST', '/sso/providers/enforcement-preflight')).toHaveLength(1));
     switchOrg(rerender);
     await answer({ data: { ...PREFLIGHT, unlinkedCount: 0, unlinked: [] } });
@@ -346,7 +346,7 @@ describe('Test Connection', () => {
   it('says what the test proves and what it does not', async () => {
     answers['POST /sso/providers/org-p/test'] = () => json({ success: true, message: 'Provider configuration is valid', discovery: DISCOVERY });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Test:/ }));
     const result = await screen.findByTestId('sso-test-result');
     expect(result).toHaveTextContent('Issuer reached');
     expect(result).toHaveTextContent(/client ID, the client secret and the redirect URI were not tried/i);
@@ -357,7 +357,7 @@ describe('Test Connection', () => {
   it('names the saved issuer, and says so when the document names another one', async () => {
     answers['POST /sso/providers/org-p/test'] = () => json({ success: true, discovery: { ...DISCOVERY, issuer: 'https://saved.example.com/' } });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Test:/ }));
     const result = await screen.findByTestId('sso-test-result');
     expect(result).toHaveTextContent('Saved issuer URL when the test started: https://saved.example.com');
     expect(within(result).getByTestId('sso-test-other-issuer')).toHaveTextContent('https://saved.example.com/');
@@ -368,7 +368,7 @@ describe('Test Connection', () => {
     answers['GET /sso/providers'] = () => json({ data: [row({ issuer: null })] });
     answers['POST /sso/providers/org-p/test'] = () => json({ success: true, message: 'Provider configuration appears valid' });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Test:/ }));
     const result = await screen.findByTestId('sso-test-result');
     expect(result).toHaveTextContent('Nothing was tested');
     expect(result).not.toHaveTextContent(/reached|valid/i);
@@ -377,7 +377,7 @@ describe('Test Connection', () => {
   it('names the saved issuer when the test fails, and blames no credentials', async () => {
     answers['POST /sso/providers/org-p/test'] = () => json({ success: false, error: 'No answer from the issuer' }, 400);
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Test:/ }));
     const result = await screen.findByTestId('sso-test-result');
     expect(result).toHaveTextContent('No answer from the issuer');
     expect(result).toHaveTextContent('https://saved.example.com');
@@ -388,7 +388,7 @@ describe('Test Connection', () => {
     let answer = (_: Response) => {};
     answers['POST /sso/providers/org-p/test'] = () => new Promise((resolve) => { answer = resolve; });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Test:/ }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
     await act(async () => { answer(json({ success: true, discovery: DISCOVERY })); });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -461,7 +461,7 @@ describe('Delete', () => {
   it('names the provider in a shared question, and stays open when the server refuses', async () => {
     answers['DELETE /sso/providers/org-p'] = () => json({ error: 'refused' }, 409);
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete:/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete SSO Provider' });
     expect(dialog).toHaveTextContent('Contoso Okta');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete provider' }));

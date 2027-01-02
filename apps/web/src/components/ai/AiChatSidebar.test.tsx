@@ -18,7 +18,7 @@ import AiChatSidebar from './AiChatSidebar';
 import { useAiStore } from '@/stores/aiStore';
 import { useFeaturesStore } from '@/stores/featuresStore';
 
-vi.mock('@/stores/aiStore', () => ({ useAiStore: vi.fn() }));
+vi.mock('@/stores/aiStore', () => ({ useAiStore: Object.assign(vi.fn(), { getState: () => ({ isOpen: true }) }) }));
 // Children pull in streaming/fetch concerns irrelevant to the shell test.
 vi.mock('./AiChatMessages', () => ({ default: () => null }));
 vi.mock('./AiContextBadge', () => ({ default: () => null }));

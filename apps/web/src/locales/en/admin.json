@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Unblock",
-        "blockOrgWide": "Block org-wide"
+        "blockOrgWide": "Block org-wide",
+        "unblockApp": "Unblock: {{name}}",
+        "blockAppOrgWide": "Block org-wide: {{name}}"
       },
       "blockDialog": {
         "title": "Block {{name}}?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Failed to approve device",
-        "deny": "Failed to deny device"
+        "deny": "Failed to deny device",
+        "noLongerQuarantined": "This device is no longer in quarantine, so nothing was changed. Someone may already have decided."
+      },
+      "reasons": {
+        "mtlsCertExpired": "mTLS certificate expired"
       },
       "empty": {
         "title": "No quarantined devices",
@@ -315,6 +321,7 @@
       "unknownDevice": "Unknown device",
       "thisUser": "this user",
       "blockThisDevice": "Block this device",
+      "blockNamedDevice": "Block this device: {{name}}",
       "empty": "This user has no paired devices.",
       "auditLink": "See this person's audit events",
       "auditSuffix": "for the organizations selected in the header. A block by an administrator is listed under that administrator.",
@@ -1058,6 +1065,26 @@
       }
     },
     "secondFactorNeeded": "This requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+    "signInAgain": "Sign in again",
+    "trustAct": {
+      "loading": "Loading the trust action…",
+      "loadFailed": "Unable to load this trust action",
+      "description": "Review the partner evidence before you confirm this action.",
+      "summary": "Partner summary",
+      "identity": "Identity and billing",
+      "asn": "Signup ASN",
+      "ipSource": "Signup IP classified by",
+      "code": "Six-digit code from your authenticator app",
+      "openQueue": "Open the partner trust queue",
+      "refused": "Not accepted. The code may be wrong or used already, there may have been too many tries, or this link is no longer valid. Wait a few minutes before you enter a new code, or decide in the partner trust queue.",
+      "unclear": "There was no clear answer, so this may have happened all the same. Look at the partner trust queue before you try again.",
+      "invalid": {
+        "expired": "This link has expired",
+        "used": "This link was already used",
+        "operator_mismatch": "This link was issued to a different operator",
+        "bad_signature": "This link is not valid"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Partner sending domains",
       "object": "sending domains",
@@ -1106,7 +1133,9 @@
       "errors": {
         "suspend": "Unable to suspend {{domain}}",
         "unsuspend": "Unable to unsuspend {{domain}}",
-        "forceRelease": "Unable to force release {{domain}}"
+        "forceRelease": "Unable to force release {{domain}}",
+        "notFound": "This domain is no longer here. It may have been released already.",
+        "unclear": "There was no clear answer, so this may have happened all the same. Look at the status of {{domain}} in the list before you try again."
       },
       "suspendConfirm": {
         "title": "Suspend {{domain}}?",
@@ -1630,6 +1659,7 @@
       "searchUsers": "Search users",
       "loadingUsers": "Loading users...",
       "noUsersFound": "No users found",
+      "keepText": "Keep the text “{{text}}”",
       "allUsers": "All users",
       "usersFailed": "The users could not be loaded.",
       "usersDenied": "You do not have access to the list of users.",

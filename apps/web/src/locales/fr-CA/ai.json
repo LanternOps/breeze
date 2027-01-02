@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Charger les précédents"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hypothèse : {{text}}",
+    "missingData": "Données manquantes : {{text}}",
+    "suggestedCheck": "Vérification suggérée ({{check}}) : {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Histoire",
     "title": "Breeze AI",
+    "backToConversation": "Retour à la conversation",
     "conversationHistory": "Historique des conversations",
     "newConversation": "Nouvelle conversation",
     "unflagConversation": "Retirer le signalement de la conversation",
@@ -564,6 +570,7 @@
       "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire.",
       "rename": "Impossible de renommer la conversation.",
       "start": "Impossible de démarrer la conversation.",
+      "sessionLoad": "Impossible de charger la conversation",
       "send": "Impossible d’envoyer le message.",
       "abortPlan": "Impossible d’interrompre le plan.",
       "pause": "Impossible de mettre l’IA en pause.",
@@ -710,6 +717,7 @@
     "files": "Fichiers :"
   },
   "aiModelPicker": {
+    "modelInUse": "Modèle : {{model}}",
     "chooseModel": "Choisir un modèle",
     "default": "(par défaut)",
     "suggested": "Suggéré",
@@ -798,7 +806,9 @@
       "actingExplain": "Cela permet à Wisp de redémarrer un service arrêté sans demander, mais uniquement là où votre politique des agents IA l’autorise et où deux personnes ont promu ce type de redémarrage. Vous pouvez réduire ce niveau à tout moment.",
       "actingNeedsFactor": "L’activer nécessite une clé d’accès ou une application d’authentification. Configurez-en une d’abord dans votre profil.",
       "levelNotAvailable": "Agir dans le cadre de la politique n’est pas activé pour cette organisation.",
-      "grantChanged": "Cette autorisation de Wisp a changé pendant la confirmation. Fermez cette fenêtre et réessayez."
+      "grantChanged": "Cette autorisation de Wisp a changé pendant la confirmation. Fermez cette fenêtre et réessayez.",
+      "prepareError": "Impossible de préparer l’autorisation Wisp.",
+      "threadOpenError": "Impossible d’ouvrir la conversation Wisp."
     },
     "header": {
       "scopeAll": "Toutes les organisations",

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,8 +19,8 @@ vi.mock('../../stores/ticketSessionStore', () => ({
 }));
 
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
-const userState = () => ({ id: 'user-1', permissions: authState.permissions });
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], characterKeyShortcuts: true }));
+const userState = () => ({ id: 'user-1', permissions: authState.permissions, preferences: { characterKeyShortcuts: authState.characterKeyShortcuts } });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // The site-in-hash hook reads the org store, which registers with auth.
@@ -196,6 +197,33 @@ describe('TicketsPage triage board', () => {
     press('Enter');
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));
     expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2');
+  });
+
+  it.each([true, false])('the queue is walked with arrows, Home, End and Enter (letter shortcuts: %s)', async (letters) => {
+    authState.characterKeyShortcuts = letters;
+    try {
+      const user = userEvent.setup();
+      mockApi();
+      render(<TicketsPage />);
+      const row = (id: string) => screen.getByTestId(`ticket-row-${id}`);
+      await screen.findByTestId('ticket-row-tk-1');
+      for (let i = 0; i < 80 && document.activeElement !== row('tk-1'); i++) await user.tab();
+      expect(row('tk-1')).toHaveFocus();
+      await user.keyboard('{ArrowDown}');
+      expect(row('tk-2')).toHaveFocus();
+      expect(row('tk-2')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{End}');
+      expect(row('tk-3')).toHaveFocus();
+      expect(row('tk-3')).toHaveAttribute('aria-selected', 'true');
+      await user.keyboard('{ArrowUp}{Home}');
+      expect(row('tk-1')).toHaveFocus();
+      await user.keyboard('j');
+      expect(row(letters ? 'tk-2' : 'tk-1')).toHaveFocus();
+      await user.keyboard('{End}{Enter}');
+      await waitFor(() => expect(window.location.hash).toBe('#T-1003'));
+    } finally {
+      authState.characterKeyShortcuts = true;
+    }
   });
 });
 

@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+  // Nobody, so the list saves no preferences among the requests counted here.
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
+}));
 const session = vi.hoisted(() => ({ grants: ['organizations:read', 'organizations:write'] }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
@@ -62,24 +67,24 @@ describe('PortalAccessRequestsList', () => {
   });
 
   describe('sorting and pages', () => {
-    const people = () => screen.getAllByTestId(/^portal-access-request-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-access-request-row-', ''));
+    const people = () => screen.getAllByTestId(/^portal-access-requests-list-table-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-access-requests-list-table-row-', ''));
     const sixty = () => Array.from({ length: 60 }, (_, i) => req(`r${String(i).padStart(2, '0')}`));
 
     it('a tick set while a decision on others runs is still there when it ends; what was sent is not', async () => {
       let answer: (value: Response) => void = () => {};
       mockApi([sixty()], () => new Promise<Response>((resolve) => { answer = resolve; }));
       render(<PortalAccessRequestsList orgId={ORG} />);
-      fireEvent.click(await screen.findByLabelText('Select the request from r00@acme.test'));
-      fireEvent.click(screen.getByLabelText('Select the request from r01@acme.test'));
-      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      fireEvent.click(await screen.findByLabelText('Select r00@acme.test'));
+      fireEvent.click(screen.getByLabelText('Select r01@acme.test'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
       await waitFor(() => expect(posts()).toHaveLength(1));
-      fireEvent.click(screen.getByTestId('portal-access-requests-pager-next'));
-      fireEvent.click(screen.getByLabelText('Select the request from r55@acme.test'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-pager-next'));
+      fireEvent.click(screen.getByLabelText('Select r55@acme.test'));
       const result = await res({ data: [{ requestId: 'r00', result: 'approved' }, { requestId: 'r01', result: 'PORTAL_ACCESS_REQUEST_NOT_PENDING' }] });
       await act(async () => { answer(result); });
-      await waitFor(() => expect(screen.getByTestId('portal-access-requests-bulk-approve')).toBeEnabled());
-      expect(screen.getByLabelText('Select the request from r55@acme.test')).toBeChecked();
-      expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('1');
+      await waitFor(() => expect(screen.queryByTestId('portal-access-requests-list-bulk-disabled-reason')).toBeNull());
+      expect(screen.getByLabelText('Select r55@acme.test')).toBeChecked();
+      expect(screen.getByTestId('portal-access-requests-list-bulk-count')).toHaveTextContent('1 selected');
       expect(screen.queryByTestId('portal-access-requests-selected-elsewhere')).toBeNull();
     });
 
@@ -92,23 +97,23 @@ describe('PortalAccessRequestsList', () => {
       render(<PortalAccessRequestsList orgId={ORG} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Sort by Person' }));
       expect(people()).toEqual(['a', 'b', 'c']);
-      fireEvent.click(screen.getByTestId('portal-access-requests-sort-requested'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-table-sort-requested'));
       expect(people()).toEqual(['c', 'a', 'b']);
-      fireEvent.click(screen.getByTestId('portal-access-requests-sort-source'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-table-sort-source'));
       expect(people().at(-1)).toBe('b');
     });
 
     it('a tick stays over a sort and a change of page, and the list says where it is', async () => {
       mockApi([sixty()]);
       render(<PortalAccessRequestsList orgId={ORG} />);
-      fireEvent.click(await screen.findByLabelText('Select the request from r00@acme.test'));
+      fireEvent.click(await screen.findByLabelText('Select r00@acme.test'));
       expect(screen.queryByTestId('portal-access-requests-selected-elsewhere')).toBeNull();
-      fireEvent.click(screen.getByTestId('portal-access-requests-pager-next'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-pager-next'));
       expect(people()).toHaveLength(10);
-      expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('Approve selected (1)');
+      expect(screen.getByTestId('portal-access-requests-list-bulk-count')).toHaveTextContent('1 selected');
       expect(screen.getByTestId('portal-access-requests-selected-elsewhere')).toHaveTextContent('Selected on other pages: 1');
-      fireEvent.click(screen.getByTestId('portal-access-requests-sort-person'));
-      expect(screen.getByLabelText('Select the request from r00@acme.test')).toBeChecked();
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-table-sort-person'));
+      expect(screen.getByLabelText('Select r00@acme.test')).toBeChecked();
     });
 
     it('a request that was not decided is named when it stands on another page', async () => {
@@ -118,7 +123,7 @@ describe('PortalAccessRequestsList', () => {
       });
       render(<PortalAccessRequestsList orgId={ORG} />);
       fireEvent.click(await screen.findByLabelText('Select all requests'));
-      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
       expect(await screen.findByTestId('portal-access-requests-failed-elsewhere')).toHaveTextContent('Not decided, on other pages: r55@acme.test');
     });
 
@@ -169,7 +174,7 @@ describe('PortalAccessRequestsList', () => {
     expect(await screen.findByTestId('portal-access-requests-load-error')).toHaveTextContent("Couldn't load access requests.");
     mockApi([[req('r1')]]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByTestId('portal-access-request-row-r1')).toBeInTheDocument();
+    expect(await screen.findByTestId('portal-access-requests-list-table-row-r1')).toBeInTheDocument();
   });
 
   it('approve calls the route via runAction and reloads users', async () => {
@@ -198,7 +203,7 @@ describe('PortalAccessRequestsList', () => {
     render(<PortalAccessRequestsList orgId={ORG} />);
     const btn = await screen.findByTestId('portal-access-request-approve-r1');
     expect(btn).toBeDisabled();
-    expect(screen.getByTestId('portal-access-request-row-r1')).toHaveTextContent('Already has an account');
+    expect(screen.getByTestId('portal-access-requests-list-table-row-r1')).toHaveTextContent('Already has an account');
   });
 
   it('deny asks for confirmation then POSTs deny', async () => {
@@ -218,7 +223,7 @@ describe('PortalAccessRequestsList', () => {
     ] }));
     render(<PortalAccessRequestsList orgId={ORG} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     expect(await screen.findByTestId('portal-access-request-error-r1')).toHaveTextContent(
       "This organization's Microsoft tenant is no longer proven",
     );
@@ -232,7 +237,7 @@ describe('PortalAccessRequestsList', () => {
     ] }));
     render(<PortalAccessRequestsList orgId={ORG} onChanged={onChanged} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     const [url, init] = posts()[0];
     expect(url).toBe(`${BASE}/decide`);
@@ -241,7 +246,7 @@ describe('PortalAccessRequestsList', () => {
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning', message: '1 of 2 requests decided. The others are marked in the list.' }));
     expect(await screen.findByTestId('portal-access-request-error-r2')).toHaveTextContent('Sign-in already linked to another account');
-    expect(screen.queryByTestId('portal-access-request-row-r1')).toBeNull();
+    expect(screen.queryByTestId('portal-access-requests-list-table-row-r1')).toBeNull();
   });
 
   it('bulk all-success shows one success toast', async () => {
@@ -250,7 +255,7 @@ describe('PortalAccessRequestsList', () => {
     ] }));
     render(<PortalAccessRequestsList orgId={ORG} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-deny'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-deny'));
     expect(await screen.findByTestId('portal-access-request-deny-confirm')).toBeInTheDocument();
     expect(posts()).toHaveLength(0); // the dialog gates the destructive call
     fireEvent.click(screen.getByTestId('portal-access-request-deny-confirm'));
@@ -267,7 +272,7 @@ describe('PortalAccessRequestsList', () => {
     });
     render(<PortalAccessRequestsList orgId={ORG} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success', message: '150 requests decided.' })));
     const sizes = posts().map(([, init]) => (JSON.parse((init as RequestInit).body as string) as { requestIds: string[] }).requestIds.length);
@@ -278,12 +283,12 @@ describe('PortalAccessRequestsList', () => {
     mockApi([[req('r1'), req('r2')]], () => res({ error: 'boom' }, 500));
     render(<PortalAccessRequestsList orgId={ORG} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
-    expect(screen.getByTestId('portal-access-request-row-r1')).toBeInTheDocument();
-    expect(screen.getByLabelText('Select the request from r1@acme.test')).toBeChecked();
+    expect(screen.getByTestId('portal-access-requests-list-table-row-r1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Select r1@acme.test')).toBeChecked();
   });
 
   it('a 401 on a later batch hands off to the login redirect without a partial-result toast', async () => {
@@ -297,7 +302,7 @@ describe('PortalAccessRequestsList', () => {
     });
     render(<PortalAccessRequestsList orgId={ORG} />);
     fireEvent.click(await screen.findByLabelText('Select all requests'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(vi.mocked(navigateTo)).toHaveBeenCalledWith('/login', { replace: true }));
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(showToastMock).not.toHaveBeenCalled();
@@ -314,7 +319,7 @@ describe('PortalAccessRequestsList', () => {
     fireEvent.click(await screen.findByTestId('portal-access-request-approve-r1'));
     expect(await screen.findByTestId('portal-access-requests-refresh-error')).toHaveTextContent(
       "Couldn't refresh the access requests, so this list may be out of date.");
-    expect(screen.getByTestId('portal-access-request-row-r2')).toBeInTheDocument();
+    expect(screen.getByTestId('portal-access-requests-list-table-row-r2')).toBeInTheDocument();
   });
 
   describe('W6: a self request whose domain is no longer verified', () => {
@@ -324,12 +329,12 @@ describe('PortalAccessRequestsList', () => {
       const approve = await screen.findByTestId('portal-access-request-approve-r1');
       expect(approve).toBeDisabled();
       expect(approve).toHaveAttribute('title', 'Approve is unavailable: invite this person directly if they should have access.');
-      const row = screen.getByTestId('portal-access-request-row-r1');
+      const row = screen.getByTestId('portal-access-requests-list-table-row-r1');
       expect(within(row).getByTestId('access-request-domain-unverified')).toHaveTextContent('Domain no longer verified');
       // Deny stays available, and other rows are unaffected.
       expect(screen.getByTestId('portal-access-request-deny-r1')).not.toBeDisabled();
       expect(screen.getByTestId('portal-access-request-approve-r2')).not.toBeDisabled();
-      expect(within(screen.getByTestId('portal-access-request-row-r2')).queryByTestId('access-request-domain-unverified')).toBeNull();
+      expect(within(screen.getByTestId('portal-access-requests-list-table-row-r2')).queryByTestId('access-request-domain-unverified')).toBeNull();
     });
 
     it('a non-self row (domainVerified null) never shows the badge', async () => {
@@ -362,7 +367,7 @@ describe('PortalAccessRequestsList', () => {
       ] }));
       render(<PortalAccessRequestsList orgId={ORG} />);
       fireEvent.click(await screen.findByLabelText('Select all requests'));
-      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
       expect(await screen.findByTestId('portal-access-request-error-r1')).toHaveTextContent('Email domain no longer verified');
     });
   });
@@ -374,7 +379,7 @@ describe('PortalAccessRequestsList', () => {
     it('a google request shows its Workspace domain', async () => {
       mockApi([[google('g1')]]);
       render(<PortalAccessRequestsList orgId={ORG} />);
-      const row = await screen.findByTestId('portal-access-request-row-g1');
+      const row = await screen.findByTestId('portal-access-requests-list-table-row-g1');
       expect(within(row).getByTestId('portal-access-request-source-g1')).toHaveTextContent('Google · acme.example.com');
       expect(screen.getByTestId('portal-access-request-approve-g1')).not.toBeDisabled();
       expect(within(row).queryByTestId('access-request-domain-unverified')).toBeNull();
@@ -385,8 +390,8 @@ describe('PortalAccessRequestsList', () => {
       render(<PortalAccessRequestsList orgId={ORG} />);
       const approve = await screen.findByTestId('portal-access-request-approve-g1');
       expect(approve).toBeDisabled();
-      expect(approve).toHaveAttribute('aria-describedby', 'portal-access-request-domain-reason-g1');
-      const row = screen.getByTestId('portal-access-request-row-g1');
+      expect(approve).toHaveAccessibleDescription('Approve is unavailable: invite this person directly if they should have access.');
+      const row = screen.getByTestId('portal-access-requests-list-table-row-g1');
       expect(within(row).getByTestId('access-request-domain-unverified')).toHaveTextContent('Domain no longer verified');
       expect(row).toHaveTextContent('Approve is unavailable: invite this person directly if they should have access.');
       expect(screen.getByTestId('portal-access-request-deny-g1')).not.toBeDisabled();
@@ -412,7 +417,7 @@ describe('PortalAccessRequestsList', () => {
       ] }));
       render(<PortalAccessRequestsList orgId={ORG} />);
       fireEvent.click(await screen.findByLabelText('Select all requests'));
-      fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+      fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
       expect(await screen.findByTestId('portal-access-request-error-g1')).toHaveTextContent('Google Workspace domain no longer verified');
       expect(screen.getByTestId('portal-access-request-error-s1')).toHaveTextContent('Email domain no longer verified');
     });
@@ -420,7 +425,7 @@ describe('PortalAccessRequestsList', () => {
     it('ships dark: a queue of self and Microsoft requests never says Google', async () => {
       mockApi([[req('s1', { domainVerified: false }), req('e1', { source: 'entra', domainVerified: null })]]);
       const { container } = render(<PortalAccessRequestsList orgId={ORG} />);
-      await screen.findByTestId('portal-access-request-row-e1');
+      await screen.findByTestId('portal-access-requests-list-table-row-e1');
       expect(container.textContent ?? '').not.toMatch(/google/i);
     });
   });

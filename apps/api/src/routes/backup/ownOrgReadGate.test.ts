@@ -29,6 +29,7 @@ const OPEN_FOR_OWN_ORG = [
   '/usage-history',
   '/dashboard',
   '/overdue-devices',
+  '/attention-items',
   '/status/:deviceId',
   '/sla/configs',
   '/sla/events',

@@ -1,6 +1,6 @@
 ---
 title: Accounting & Payments Integrations — QuickBooks & Stripe
-description: Connect QuickBooks Online and your Stripe account from the Accounting tab of the Integrations page to sync your books and collect card payments.
+description: Connect QuickBooks Online or Xero, and your Stripe account, from the Integrations page to sync your books and collect card payments.
 sidebar:
   label: "Accounting & Payments"
 ---
@@ -8,18 +8,20 @@ sidebar:
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import BetaNote from '../../../components/BetaNote.astro';
 
-The **Accounting** tab of the Integrations page is where you connect Breeze to the tools that handle your money: **QuickBooks Online** for your books, and **Stripe** for collecting card payments online. Open it at **Settings → Integrations → Accounting**.
+The Integrations page is where you connect Breeze to the tools that handle your money: **QuickBooks Online** or **Xero** for your books, and **Stripe** for collecting card payments online. Open **Settings → Integrations**, then choose **Accounting** or **Payments** in the list.
 
 <Aside type="note">
-  Accounting and payment integrations are **partner-account only**. They're set up once for your practice, not per customer. If you sign in with an organization (customer) account, the tab shows a message that the integration is available to partner accounts and there's nothing to configure.
+  Accounting and payment integrations are **partner-account only**. They're set up once for your practice, not per customer. If you sign in with an organization (customer) account, **Accounting** shows a message that the integration is available to partner accounts only, and there's nothing to configure.
 </Aside>
 
 <BetaNote feature="accounting_xero" detail="This applies to the Xero accounting connection." />
 
-The tab has two sub-tabs:
+The list has two entries for this:
 
-- **QuickBooks** — connect QuickBooks Online, choose how invoices push, and import your existing customers. Deep link: `/integrations#quickbooks`.
+- **Accounting** — choose the **QuickBooks** or **Xero** card, connect it, choose how invoices push, and import your existing customers. Deep link: `/integrations#accounting`.
 - **Payments** — connect your Stripe account so customers can pay invoices by card. Deep link: `/integrations#stripe`.
+
+Only one accounting system can be connected at a time. To change from one to the other, disconnect the first one. A card appears only when its accounting system is set up on your Breeze server.
 
 ---
 
@@ -32,10 +34,10 @@ QuickBooks Online connects through Intuit's standard OAuth consent flow. Once co
 
 <Steps>
 
-1. Open **Settings → Integrations → Accounting** and select the **QuickBooks** sub-tab.
+1. Open **Settings → Integrations**, choose **Accounting** in the list, and select the **QuickBooks** card.
 2. Click **Connect to QuickBooks**. Breeze hands you off with a full-page redirect to Intuit's consent screen.
-3. Sign in to Intuit and authorize Breeze. Approving returns you to the Accounting tab with the connection established, and a confirmation toast appears.
-4. The panel now shows the connection **status**, the connected **environment** (sandbox or production), and when it was connected.
+3. Sign in to Intuit and authorize Breeze. Approving returns you to **Accounting** with the connection established, and a confirmation toast appears.
+4. The panel now shows the connection **status**, the connected **environment** (sandbox or production), when it was connected, the **Home currency** and **Multi-currency**.
 
 </Steps>
 
@@ -47,14 +49,14 @@ Before it saves the connection, Breeze asks QuickBooks, with the access it was j
 
 ### Who can use the QuickBooks integration
 
-Since v0.112.0 the QuickBooks integration is gated by two dedicated permissions instead of the general billing and invoice permissions:
+Two permissions control the QuickBooks and Xero integrations:
 
 | Permission | Grants |
 |---|---|
-| **Accounting: read** (`accounting:read`) | See the connection status, browse and import QuickBooks customers, and view customer and income-account mappings. |
-| **Accounting: manage** (`accounting:manage`) | Connect and disconnect QuickBooks, change push settings, edit and sync mappings, reconcile, and push invoices (each also asks for MFA). |
+| **Accounting: read** (`accounting:read`) | See the connection status, browse the customers in the accounting system, and view mappings and income accounts. Importing customers also needs **Organizations: write** and **Sites: write**, and MFA. |
+| **Accounting: manage** (`accounting:manage`) | Connect and disconnect, change settings, edit and sync mappings, sync payments now, and push invoices (each also asks for MFA). Customer mappings also need **Organizations: write**, item mappings **Catalog: write**, and the push and payment settings, **Sync now** and invoice pushes **Invoices: write**. |
 
-**Partner Admin** holds both through its full-access grant, and the built-in **Org Admin** role is granted both on upgrade. **Every other role — including Partner Technician, Partner Billing and any custom role — must be granted the keys explicitly in Settings → Roles**, or its users get a 403 on the QuickBooks tab and sync actions. The permissions apply only to the QuickBooks routes; the Stripe payments sub-tab is unchanged. Recording and voiding invoice payments in Breeze still uses **Invoices: write**.
+**Partner Admin** holds both through its full-access grant. **Every other partner role — including Partner Technician, Partner Billing and any custom role — must be granted them explicitly in Settings → Roles**, or its users cannot open the connection or use the sync actions. Connecting Stripe needs **Billing: manage** (`billing:manage`) instead. Recording and voiding invoice payments in Breeze still uses **Invoices: write**.
 
 ### What syncs
 
@@ -63,17 +65,17 @@ Since v0.112.0 the QuickBooks integration is gated by two dedicated permissions 
 | **Customers** | QuickBooks → Breeze | Import your existing QuickBooks customers as Breeze organizations (see below). |
 | **Invoices** | Breeze → QuickBooks | Issued invoices push to QuickBooks, either automatically or manually (your choice). |
 | **Payments** | QuickBooks → Breeze | Payments recorded **in QuickBooks** against a pushed invoice mirror back into Breeze (see [Payment pull-back](#payment-pull-back) below). |
-| **Payments** | Breeze → QuickBooks | Payments you record **in Breeze** against an invoice already in QuickBooks are created there automatically, and removed there when you void or fully refund them in Breeze (see [Payment push](#payment-push) below). **On by default** since v0.111. |
+| **Payments** | Breeze → QuickBooks | Payments you record **in Breeze** against an invoice already in QuickBooks are created there automatically, and removed there when you void or fully refund them in Breeze (see [Payment push](#payment-push) below). **On by default**. |
 
 ### Invoice push mode
 
-On the connected panel, choose how issued invoices reach QuickBooks:
+On the connected panel, under **Invoice push**, choose how issued invoices reach QuickBooks:
 
-- **Automatic (on issue)** — an invoice pushes to QuickBooks the moment you issue it.
-- **Manual** — invoices are held so you push them on your own schedule.
+- **Automatic on issue** — an invoice pushes to QuickBooks the moment you issue it.
+- **Manual** — you push invoices yourself. Tick them in the **Invoices** list and choose **Push to QuickBooks**. The QuickBooks card on the invoice page appears after the first push.
 
 You can switch between the two at any time; the change is saved immediately.
-Changing the mode requires the **Invoices: write** permission.
+The setting is shown only with the **Accounting: manage** and **Invoices: write** permissions.
 
 Only an invoice that has been **issued** can push: sent, partially paid,
 overdue, and paid invoices are all eligible. Drafts and voided invoices are
@@ -86,23 +88,23 @@ page:
 
 | Status | Meaning |
 |---|---|
-| **Pending** | Queued to push, or a push is in flight. |
+| **Not pushed yet** | Queued to push, or a push is in flight. |
 | **Synced** | Pushed successfully and QuickBooks' totals match Breeze's. |
-| **Synced (tax variance)** | Pushed successfully, but QuickBooks computed a tax total or an invoice total more than 1¢ different from Breeze's. A tax difference usually means the QuickBooks customer or item has its own tax settings that override Breeze's line-level `TaxCodeRef`. The invoice is still synced; the variance is informational, so you can reconcile the difference in your books. |
-| **Error** | The push failed. The sync status carries the last error so you can see why before retrying. |
+| **Synced with tax difference** | Pushed successfully, but QuickBooks computed a tax total or an invoice total more than 1¢ different from Breeze's. A tax difference usually means the QuickBooks customer or item has its own tax settings that override Breeze's line-level `TaxCodeRef`. The invoice is still synced; the variance is informational, so you can reconcile the difference in your books. |
+| **Sync failed** | The push failed. The card carries the last error so you can see why before retrying. |
 
 **Automatic pushes are kept until they go through.** When QuickBooks does not
 answer, or the connection needs a new sign-in, Breeze tries the push again by
 itself: first after about 15 minutes, later every 6 hours, for up to 7 days.
 The same applies when you void an invoice that is in QuickBooks. After 7 days
-Breeze stops, and the invoice shows **Error**. A problem that only you can
-solve, such as an organization with no QuickBooks customer, shows **Error**
+Breeze stops, and the invoice shows **Sync failed**. A problem that only you can
+solve, such as an organization with no QuickBooks customer, shows **Sync failed**
 right away; solve it, then push the invoice.
 
 If an earlier try may have reached QuickBooks, Breeze first looks for the
 invoice there. When the number, the customer, the currency and the amount before
 tax all match, Breeze links that invoice and leaves it as it is. If QuickBooks
-computed another tax, the invoice shows **Synced (tax variance)**.
+computed another tax, the invoice shows **Synced with tax difference**.
 
 In every other case Breeze sends nothing and asks you. The accounting card on the
 invoice page shows what was found: number, total, currency, date and ID. Select
@@ -161,7 +163,8 @@ You'll see one of two errors on a blocked push:
 - **Home currency unavailable:** `QuickBooks home currency is unavailable, so
   this invoice cannot be pushed safely. Reconnect QuickBooks to capture it,
   then retry.` — QuickBooks' home currency was never captured (or the capture
-  failed). Reconnecting QuickBooks re-captures it.
+  failed). Click **Refresh settings** on the connected panel to capture it, then
+  push again.
 - **Currency mismatch:** `Invoice currency <code> does not match the connected QuickBooks home currency <code>. Cross-currency accounting pushes are not supported.`, followed by either `Enable multi-currency in QuickBooks or invoice in <home currency>.` (when your QuickBooks company
   isn't confirmed to have multi-currency turned on) or `QuickBooks foreign-currency invoice push is not yet supported.` (when it does — the
   seams to support it exist, but the push itself is a later release).
@@ -202,7 +205,7 @@ touched).
   payment for that invoice lands cleanly; errors from the invoice push (such as
   "Deleted in QuickBooks") are never cleared by a payment.
 - If an invoice itself is **voided or deleted in QuickBooks**, its mapping
-  shows an **Error** status with the message **"Deleted in QuickBooks"** in
+  shows **Sync failed** with the message **"Deleted in QuickBooks"** in
   the sync card, and Breeze never recreates it automatically.
 
 **How fast it happens:** Breeze checks for QuickBooks-side changes every
@@ -225,24 +228,26 @@ work — which is the supported configuration, not a degraded one.
 in QuickBooks back into Breeze invoices."* It is **on** by default. Turn it off
 to stop pulling payments from QuickBooks into Breeze — for example, while
 you're still reconciling manually and don't want QuickBooks payments
-overwriting Breeze's own record. A **Sync now** button next to the switch runs
-a pull immediately rather than waiting for the sweep or a webhook; with Payment
-sync turned off it declines with *"Payment sync is turned off for this
-connection. Turn on Payment sync to sync now."*
+overwriting Breeze's own record. **Sync now** below the switches starts a
+payment sync immediately rather than waiting for the sweep or a webhook. With
+both Payment sync and Payment push turned off it declines with *"Payment sync is
+turned off for this connection — turn on Payment sync or Payment push to sync
+now."*
 
-Changing Payment sync or the invoice push mode, and using **Sync now**, all
-require the **Invoices: write** permission and a multi-factor confirmation.
+Changing Payment sync, Payment push or the invoice push mode, and using **Sync
+now**, all require the **Accounting: manage** and **Invoices: write** permissions
+and a multi-factor confirmation.
 
-The panel shows the outcome of the last reconcile run underneath. Three
-messages are worth recognising:
+The panel shows **Last payment sync** next to the button, and a message below it
+when the last run had a problem. Three messages are worth recognising:
 
 | Message | What it means |
 |---|---|
-| *"run skipped — disabled for this connection"* | Payment sync is off. Nothing is wrong; nothing is being pulled either. |
+| *"run skipped — disabled for this connection"* | Payment sync and Payment push are both off. Nothing is wrong; nothing is being synced either. |
 | *"QuickBooks truncated the last change window and the backfill did not complete; payments may be missing"* | More changed in QuickBooks than one change window can report. Check recent QuickBooks payments against Breeze by hand. |
 | *"N item(s) failed in the last reconcile run"* | Some payments could not be applied — open the affected invoices to see why. |
 
-Turn it back on and the next sweep resumes from where it stopped — but only
+Turn Payment sync back on and the next sweep resumes from where it stopped — but only
 **within QuickBooks' 30-day change history**. QuickBooks cannot report changes
 older than that, so if the switch was off (or the connection was disconnected
 or erroring) for more than a month, payments recorded in the gap are **not**
@@ -253,16 +258,16 @@ connection panel shows the last pull's outcome.
 ### Payment push
 
 The other direction: a payment you record **in Breeze** against an invoice that
-is already in QuickBooks is created as a QuickBooks Payment automatically. The
+is already in QuickBooks is created as a QuickBooks Payment automatically. With
+**Invoice push** set to **Manual**, payments go along only when you push their
+invoice: tick it in the **Invoices** list and choose **Push to QuickBooks**. The
 switch is **Payment push** on the connected panel — *"Send payments recorded in
 Breeze to QuickBooks, and remove them there when they are voided."*
 
 <Aside type="caution" title="Payment push is on by default">
-  Payment push ships **enabled**, so a realm that is connected and in
-  **Automatic (on issue)** push mode begins writing Payments into QuickBooks as
-  soon as the API restarts on v0.111 — no per-realm opt-in step. If you are not
-  ready for Breeze to write into a realm's books, turn the switch **off** before
-  you upgrade, or immediately after.
+  A new connection starts with Payment push **on**. If you are not ready for
+  Breeze to write payments into your books, turn the switch **off** right after
+  you connect.
 </Aside>
 
 **Only payments recorded after the switch became active are pushed.** Breeze
@@ -280,9 +285,11 @@ customer's books.
 
 **When a push fails.** Breeze retries on the same sweep as the rest of the
 connection and gives up after 100 attempts — roughly five hours in practice —
-recording a message that names the reason on the invoice's sync card. Pushing
-the invoice again with **Push to QuickBooks** clears the counter and starts the
-payment over.
+and the payment on the invoice shows **QuickBooks sync failed**. Point at that
+label to read the reason. To start the payment over, tick the invoice in the
+**Invoices** list and choose **Push to QuickBooks**. Payments that still have to
+be sent or removed stand on the connected panel under **Owed QuickBooks
+operations**, with their age and last error.
 
 **Payment push and Payment sync are independent.** You can run push-only:
 Breeze still makes its reconcile pass so it can adopt, diverge from, or notice
@@ -293,8 +300,8 @@ Payment sync back on and the next sweep replays it, subject to the same 30-day
 QuickBooks change-history limit described above.
 
 <Aside type="note" title="Voiding an invoice that has payments applied">
-  Voiding an invoice with payments applied to it is now refused outright, synced
-  to QuickBooks or not, rather than silently un-applying them: *"This invoice has
+  Voiding an invoice with payments applied to it is refused, synced
+  to QuickBooks or not: *"This invoice has
   &lt;amount&gt; of payments applied to it. Remove those payments first (and in
   QuickBooks, if it is synced there), then void the invoice."* Remove the
   payments, then void. See [Invoices](/features/invoices/).
@@ -331,8 +338,8 @@ record you chose but have not confirmed stays chosen while you search or change
 pages.
 
 <Aside>
-  Set a default **Income account** before creating or syncing items — QuickBooks
-  requires one, and Breeze blocks the action rather than creating an unusable
+  On the **Items** tab, choose an **Income account** and click **Save income
+  account** before you create items — QuickBooks requires one, and Breeze blocks the action rather than creating an unusable
   item without it.
 </Aside>
 
@@ -348,7 +355,7 @@ Once QuickBooks is connected, an **Import customers** section appears so you can
 
 1. In the **Import customers** section, click **Load customers** to pull your QuickBooks customer list.
 2. Tick the customers you want. Customers you've already imported show an **Already imported** badge, are disabled, and are excluded from select-all. Customers you ticked stay ticked while you search, sort or change pages.
-3. Click **Import selected**. Breeze reports how many were **imported**, **skipped**, and **failed**, and lists any failures inline so you can see exactly which customer and why.
+3. Click **Import** in the bar with the number of ticked customers. Breeze reports how many were **imported**, **skipped**, and **failed**, and lists any failures inline so you can see exactly which customer and why.
 
 </Steps>
 
@@ -360,12 +367,38 @@ Once QuickBooks is connected, an **Import customers** section appears so you can
 
 - If the panel shows a **Reconnect required** badge, Intuit's authorization has expired — click **Reconnect QuickBooks** to run the consent flow again. The last error is shown to help you understand why.
 - **Refresh** re-checks the current connection status.
-- **Disconnect** removes the QuickBooks connection from Breeze (MFA-gated).
+- **Disconnect** asks for confirmation (MFA-gated). Breeze then deletes the stored sign-in, the sync settings, and all mappings of customers, items, invoices and payments. Records in QuickBooks stay.
+
+</TabItem>
+<TabItem label="Xero">
+
+Xero connects on the same **Accounting** page. Invoice push, payment sync, payment push, mapping and import stand on the same kind of panel as for QuickBooks. This section covers the steps that differ.
+
+### Connecting Xero
+
+<Steps>
+
+1. Open **Settings → Integrations**, choose **Accounting** in the list, and select the **Xero** card.
+2. Click **Connect to Xero**, sign in to Xero and authorize your organisation.
+3. If you authorized more than one, **Choose your Xero organisation** appears. Choose one and click **Connect organisation** before the time shown. **Cancel connection** stops without connecting.
+4. Under **Xero settings**, choose the **Default revenue account**, **Tax rate for taxable lines**, **Tax rate for non-taxable lines** and **Bank account for payments**, then click **Save settings**.
+
+</Steps>
+
+Invoices are not pushed while the revenue account, or a tax rate the invoice needs, is missing. Payments recorded in Breeze are not sent to Xero until you choose a bank account.
+
+The environment always reads `production`, because Xero has no sandbox.
+
+### Reconnecting and disconnecting Xero
+
+**Reconnect Xero** keeps your current organisation. **Disconnect** deletes the same data in Breeze as for QuickBooks, and also removes the connection in Xero.
+
+Self-hosting? Set the [Xero variables](/deploy/environment/#accounting-xero) first. The **Xero** card only appears when they are set.
 
 </TabItem>
 <TabItem label="Stripe Payments">
 
-The **Payments** sub-tab connects your Stripe account so your customers can pay invoices by card online. This is the one-time, partner-level connection step — the collecting, payment links, and refunds are covered under [Online Payments](/features/online-payments/).
+The **Payments** entry connects your Stripe account so your customers can pay invoices by card online. This is the one-time, partner-level connection step — the collecting, payment links, and refunds are covered under [Online Payments](/features/online-payments/).
 
 <Aside type="note">
   You are always the merchant of record and Breeze takes no platform fee. See [Online Payments](/features/online-payments/) for how the money flows.
@@ -377,7 +410,7 @@ Breeze connects to Stripe using a **secret API key** you paste in from your Stri
 
 <Steps>
 
-1. Open **Settings → Integrations → Accounting** and select the **Payments** sub-tab.
+1. Open **Settings → Integrations** and choose **Payments** in the list.
 2. In your [Stripe dashboard](https://dashboard.stripe.com/apikeys), copy a secret key — a standard secret key (`sk_live…` / `sk_test…`) or a restricted key (`rk_live…`).
 3. Paste it into the key field and click **Save key**. The field is masked, so the key is never shown back to you.
 4. On success the panel switches to the connected view.
@@ -391,15 +424,16 @@ Once connected, the panel shows:
 - The **Stripe account** it's linked to, masked to the last few characters (for example `acct_••••1A2b`).
 - The **last 4** characters of the saved key.
 - A **Live** or **Test mode** badge, so you can tell at a glance whether you're taking real payments.
+- The currency and country of the account. **Refresh** reads them from Stripe again.
 
-To disconnect, click **Disconnect** — this removes the saved Stripe key from Breeze.
+To disconnect, click **Disconnect** and confirm. Customers can then no longer pay online, open payment links are cancelled, and the saved Stripe key is removed from Breeze. Payments already received stay.
 
 ### What this enables
 
 Connecting Stripe here is what makes online payments possible everywhere else in Breeze:
 
 - **Payment links** on issued [invoices](/features/invoices/).
-- A **Pay now** button in the [Customer Portal](/features/portal/).
+- A **Pay** button with the amount in the [Customer Portal](/features/portal/).
 - Automatic recording of online payments against the invoice, badged **Online**.
 
 Refunds are reflect-only — you issue them from your own Stripe dashboard and Breeze stays in sync. The full collect-and-refund workflow lives in [Online Payments](/features/online-payments/).
@@ -412,5 +446,5 @@ Refunds are reflect-only — you issue them from your own Stripe dashboard and B
 ## Related
 
 - [Online Payments](/features/online-payments/) — collect card payments, send payment links, and handle refunds
-- [Invoices](/features/invoices/) — issue invoices that push to QuickBooks and carry payment links
+- [Invoices](/features/invoices/) — issue invoices that push to QuickBooks or Xero and carry payment links
 - [Integrations](/features/integrations/) — the full Integrations page, including PSA and distributor connections

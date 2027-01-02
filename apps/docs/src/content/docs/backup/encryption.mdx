@@ -14,10 +14,10 @@ Backup data at rest is protected by your storage destination's own encryption, n
 
 ## What's Actually Enforced
 
-Encryption is a toggle on your [storage configuration](/backup/storage/), and it's only enforceable for **Amazon S3** (or S3-compatible) destinations:
+Encryption is the **Server-side encryption** switch on your [storage configuration](/backup/storage/), and it is off for a new destination. It is only enforceable for **Amazon S3** (or S3-compatible) destinations, and the form shows it only for these:
 
-- **SSE-S3 (AES-256)** — set `serverSideEncryption` to `AES256` in the provider config. S3 encrypts every object with an AWS-managed key.
-- **SSE-KMS** — set `serverSideEncryption` to `aws:kms` and provide a `kmsKeyId` (or `keyArn`). S3 encrypts objects using your own KMS key.
+- **SSE-S3 (AES-256)** — turn on **Server-side encryption**. In the API, set `encryption` to `true` and `serverSideEncryption` to `AES256` in `details`. S3 encrypts every object with a key that the storage provider manages.
+- **SSE-KMS** — only through the API: set `encryption` to `true`, and in `details` set `serverSideEncryption` to `aws:kms` and provide a `kmsKeyId` (or `kmsKeyArn`). S3 encrypts objects using your own KMS key.
 
 If you enable encryption on a **Local disk** destination, or on S3 without a recognized `serverSideEncryption` value, Breeze rejects the configuration as unsupported — there is no client-side fallback cipher for those cases.
 

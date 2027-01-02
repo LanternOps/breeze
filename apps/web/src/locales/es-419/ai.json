@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Cargar anteriores"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hipótesis: {{text}}",
+    "missingData": "Datos que faltan: {{text}}",
+    "suggestedCheck": "Comprobación sugerida ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Historial",
     "title": "Breeze AI",
+    "backToConversation": "Volver a la conversación",
     "conversationHistory": "Historial de conversaciones",
     "newConversation": "Nueva conversación",
     "unflagConversation": "Desmarcar conversación",
@@ -564,6 +570,7 @@
       "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos.",
       "rename": "No se pudo cambiar el nombre del chat.",
       "start": "No se pudo iniciar la conversación.",
+      "sessionLoad": "No se pudo cargar la conversación",
       "send": "No se pudo enviar el mensaje.",
       "abortPlan": "No se pudo cancelar el plan.",
       "pause": "No se pudo pausar la IA.",
@@ -710,6 +717,7 @@
     "files": "Archivos:"
   },
   "aiModelPicker": {
+    "modelInUse": "Modelo: {{model}}",
     "chooseModel": "Elegir un modelo",
     "default": "(predeterminado)",
     "suggested": "Sugerido",
@@ -798,7 +806,9 @@
       "actingExplain": "Esto permite que Wisp reinicie un servicio detenido sin preguntar, pero solo donde tu política de agentes de IA lo permita y dos personas hayan promovido ese tipo de reinicio. Puedes bajar este nivel en cualquier momento.",
       "actingNeedsFactor": "Para activarlo necesitas una passkey o una app de autenticación. Configura una primero en tu perfil.",
       "levelNotAvailable": "Actuar dentro de la política no está activado para esta organización.",
-      "grantChanged": "Este permiso de Wisp cambió mientras confirmabas. Cierra esto e inténtalo de nuevo."
+      "grantChanged": "Este permiso de Wisp cambió mientras confirmabas. Cierra esto e inténtalo de nuevo.",
+      "prepareError": "No se pudo preparar el permiso de Wisp.",
+      "threadOpenError": "No se pudo abrir la conversación de Wisp."
     },
     "header": {
       "scopeAll": "Todas las organizaciones",

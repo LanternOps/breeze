@@ -164,9 +164,15 @@
     },
     "loadEarlier": "Carica precedenti"
   },
+  "topologyAnswer": {
+    "hypothesis": "Ipotesi: {{text}}",
+    "missingData": "Dati mancanti: {{text}}",
+    "suggestedCheck": "Controllo suggerito ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "Cronologia",
     "title": "Breeze AI",
+    "backToConversation": "Torna alla conversazione",
     "conversationHistory": "Cronologia conversazioni",
     "newConversation": "Nuova conversazione",
     "unflagConversation": "Rimuovi segnalazione conversazione",
@@ -564,6 +570,7 @@
       "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli.",
       "rename": "Impossibile rinominare la chat.",
       "start": "Impossibile avviare la conversazione.",
+      "sessionLoad": "Impossibile caricare la conversazione",
       "send": "Impossibile inviare il messaggio.",
       "abortPlan": "Impossibile interrompere il piano.",
       "pause": "Impossibile mettere in pausa l’IA.",
@@ -710,6 +717,7 @@
     "files": "File:"
   },
   "aiModelPicker": {
+    "modelInUse": "Modello: {{model}}",
     "chooseModel": "Scegli un modello",
     "default": "(predefinito)",
     "suggested": "Suggerito",
@@ -798,7 +806,9 @@
       "actingExplain": "Questo consente a Wisp di riavviare un servizio fermo senza chiedere, ma solo dove il criterio dell’agente IA lo consente e due persone hanno promosso quel tipo di riavvio. Puoi abbassare questo livello in qualsiasi momento.",
       "actingNeedsFactor": "Per attivarlo serve una passkey o un’app di autenticazione. Configurane prima una nel tuo profilo.",
       "levelNotAvailable": "Agire entro il criterio non è attivato per questa organizzazione.",
-      "grantChanged": "Questa autorizzazione di Wisp è cambiata durante la conferma. Chiudi e riprova."
+      "grantChanged": "Questa autorizzazione di Wisp è cambiata durante la conferma. Chiudi e riprova.",
+      "prepareError": "Impossibile preparare l’autorizzazione di Wisp.",
+      "threadOpenError": "Impossibile aprire la conversazione di Wisp."
     },
     "header": {
       "scopeAll": "Tutte le organizzazioni",

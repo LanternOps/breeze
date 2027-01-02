@@ -10,6 +10,7 @@ import { zValidator } from '../../lib/validation';
 import { invoiceActorFrom } from '../invoices/invoices';
 import { autopayErrorHandler } from './errors';
 import { requireAutopayEnabled } from '../../services/autopay/autopayGate';
+import { requireOrgAccess } from '../../services/invoiceTypes';
 import { listAutopayEnrollments } from '../../services/autopay/enrollmentViews';
 import { requestAutopay,pauseAutopay,resumeAutopay,turnOffAutopay } from '../../services/autopay/enrollmentService';
 export const autopayRoutes=new Hono();
@@ -27,8 +28,11 @@ const reader=(c:{get:(k:string)=>unknown})=>{
   const perms=c.get('permissions') as UserPermissions|undefined;
   return {canReadInvoices:!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
 };
-autopayRoutes.get('/billing/autopay',async c=>{
-  const data=await listAutopayEnrollments(invoiceActorFrom(c),undefined,reader(c));
+autopayRoutes.get('/billing/autopay',zValidator('query',z.object({orgId:z.string().guid().optional()})),async c=>{
+  const actor=invoiceActorFrom(c),{orgId}=c.req.valid('query');
+  // The organization in view, refused as the invoice list refuses it.
+  if(orgId)requireOrgAccess(actor,orgId);
+  const data=await listAutopayEnrollments(actor,orgId,reader(c));
   return c.json({data,notRequestedCount:data.filter(row=>row.status==='not_requested').length});
 });
 autopayRoutes.post('/billing/autopay/requests',zValidator('json',z.object({

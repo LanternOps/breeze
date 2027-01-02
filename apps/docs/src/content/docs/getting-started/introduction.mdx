@@ -16,7 +16,7 @@ Breeze is an open-source **Remote Monitoring and Management (RMM)** platform bui
 
 <CardGrid>
   <Card title="Lightweight Agent" icon="rocket">
-    A single Go binary (~8 MB) that runs on Linux (Beta), macOS, and Windows. No runtime dependencies.
+    A single Go binary (about 40 MB) that runs on Linux (Beta), macOS, and Windows. No runtime dependencies.
   </Card>
   <Card title="Real-time Visibility" icon="magnifier">
     WebSocket-powered live telemetry, remote terminal, and file transfer — no polling delays.
@@ -47,7 +47,7 @@ Breeze is an open-source **Remote Monitoring and Management (RMM)** platform bui
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | Astro 5 + React Islands |
+| **Frontend** | Astro 7 + React Islands |
 | **API** | Hono (TypeScript) on Node >= 22.22.2 |
 | **Database** | PostgreSQL (16 by default; 17 and 18 supported) + Drizzle ORM |
 | **Queue** | BullMQ + Redis 8 |
@@ -62,14 +62,14 @@ The left menu puts the pages you use every day first and groups the rest into ar
 - **Daily pages** are always visible: **Dashboard**, **Alerts**, **Tickets**, **Action approvals**, **Devices & Assets** and **Organizations**. A number beside **Alerts** counts the active alerts, and one beside **Tickets** counts the open tickets assigned to you, for the organization you chose at the top.
 - **Pinned** is your own shortlist of up to 8 pages, saved to your account. Hover or focus a page inside an area and use its pin button; use the button again to unpin it. Until you change the list, it holds **Scripts**, **Remote Access** and **Patches**.
 - **Recent** takes you back to the devices and records you opened last.
-- **Areas** open to show their pages: **Fleet**, **Security**, **Backup**, **Service & Billing**, **AI** and **Reports**. Platform administrators also see **Administration**.
+- **Areas** open to show their pages: **Fleet**, **Security**, **Backup**, **Service & Billing**, **AI** and **Reports**. Platform administrators also see **Administration**, and an enabled [extension](/features/extensions/) can add an area of its own.
 - **Settings** is at the bottom of the menu.
 
 To collapse the menu, use its collapse button or press `[`. The menu switches between open, auto-hide and icons only. You see only the pages that your role and your server's enabled features allow.
 
 ## Finding Settings
 
-**Settings** opens the Settings page at `/settings`. It shows one card for every settings screen your role can open, grouped by area (Account & Access, Billing & Service Desk, Devices & Enrollment, Automation & Data, AI, Integrations), with a search box. Where these docs say **Settings → Roles**, open **Settings** and select that card. The **Saved Filters** settings screen has been removed: saved filters are now [device groups](/features/device-groups/#saved-filters), and `/settings/filters` opens the **Device Groups** page.
+**Settings** opens the Settings page at `/settings`. It shows one card for every settings screen your role can open, grouped by area (Account & Access, Billing & Service Desk, Devices & Enrollment, Automation & Data, AI, Integrations), with a search box. Where these docs say **Settings → Roles**, open **Settings** and select that card. Saved device filters are [device groups](/features/device-groups/#saved-filters); the address `/settings/filters` opens the **Device Groups** page.
 
 ## Next Steps
 

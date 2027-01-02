@@ -23,7 +23,7 @@ Doors for other people           → Breeze Assist (end users on the device)
 
 ## Operators
 
-You and your technicians are the operators. Roles and permissions decide who can use AI at all (`ai_sessions:use`), who can manage agents (`ai_agents:*`) and who can approve what the AI proposes. There is one approval object and one place for it: **Approvals**. See [Approvals](#approval-workflow) below and [Approval security](/features/approval-security/).
+You and your technicians are the operators. Roles and permissions decide who can use AI at all (`ai_sessions:use`), who can manage agents (`ai_agents:*`) and who can approve what the AI proposes. There is one approval object and one place for it: **Action approvals**. See [Approvals](#approval-workflow) below and [Approval security](/features/approval-security/).
 
 ## The workers
 
@@ -60,7 +60,7 @@ The AI Risk Engine categorises every AI tool into one of four tiers that control
 
 You can also extend the assistant with your own tools: point Breeze at an MCP server you run and its tools appear alongside these, with the same tiers and approvals — see [Tool Sources](/features/tool-sources/).
 
-The assistant and background agents can author a script mid-conversation, have it independently reviewed, and run it once you approve — see [AI Script Authoring & Review](/features/ai-script-authoring/) for the full walkthrough. The AI Risk Dashboard's **Script Proposals** panel tracks proposals per day, unattended runs, and how often a human's decision disagrees with the independent reviewer's recommendation.
+The assistant and background agents can author a script mid-conversation, have it independently reviewed, and run it once you approve — see [AI Script Authoring & Review](/features/ai-script-authoring/) for the full walkthrough. The **Script Proposals** tab of the **AI governance** page tracks proposals per day, unattended runs, and how often a human's decision disagrees with the independent reviewer's recommendation.
 
 ### Tool tiers
 
@@ -78,7 +78,7 @@ The assistant and background agents can author a script mid-conversation, have i
 </Aside>
 
 <Aside type="note">
-  When a partner-scoped agent lists configuration policies (`list_configuration_policies`), the results now include **partner-wide ("All orgs") policies** — those that belong to the partner rather than a single organization — alongside org-owned ones. Previously partner-wide policies were invisible to the AI, so a policy defined once for every customer wouldn't show up in a fleet-wide question; it now appears as expected.
+  When a partner-scoped agent lists configuration policies (`list_configuration_policies`), the results include **partner-wide ("All orgs") policies** — those that belong to the partner rather than a single organization — alongside org-owned ones.
 </Aside>
 
 ### Approval workflow
@@ -111,6 +111,7 @@ A small, fixed set of actions always requires a different user to approve:
 - **Computer control** and unattended remote session creation
 - **Releasing security containment** — lifting a Breeze network isolation (`release_containment`), un-isolating a device through an EDR, rolling back threats. (Isolating or quarantining stays supervised — urgent protective containment should not wait on a colleague.)
 - **AI agent governance** — granting an agent a pre-authorized action key, so its future runs may take that action unattended
+- **Other actions** — requesting a temporary admin elevation, applying or rolling back a Fleet Design, deleting an AI agent schedule, submitting a Pax8 order, pushing invoices to QuickBooks or Xero, changing access to sensitive customer portal data, and deleting notification channels or ticket configuration
 
 To decide a pending four-eyes request:
 
@@ -120,7 +121,7 @@ To decide a pending four-eyes request:
 
 2. Find the pending request and review the action details.
 
-3. Click **Approve** to allow execution, or **Reject** to cancel it.
+3. Click **Approve** to allow execution, or **Deny** to cancel it.
 
 </Steps>
 
@@ -138,10 +139,10 @@ The **approval mode** decides how a chat asks before running gated actions. It a
 
 | Mode | Behavior |
 |---|---|
-| **Per step** (default) | Each gated action waits for its own approval. |
-| **Action plan** | The AI proposes a multi-step plan and you approve the whole plan once. |
-| **Auto approve** | Tier 2 actions run without a prompt and are audit-logged; Tier 3 still asks. The chat shows a **Pause AI** button that drops back to per-step. |
-| **Hybrid plan** | Like action plan, plus live screenshots between steps and a persistent **Stop** button. |
+| **Per Step** (default) | Each gated action waits for its own approval. |
+| **Action Plan** | The AI proposes a multi-step plan and you approve the whole plan once. |
+| **Auto Approve** | Tier 2 actions run without a prompt and are audit-logged; Tier 3 still asks. The chat shows a **Pause AI** button that drops back to per-step. |
+| **Hybrid Plan** (**Hybrid Plan + Abort** in the organization's settings) | Like action plan, plus live screenshots between steps and a persistent **Stop** button. |
 
 - **Partner default:** **Settings → Partner → AI Approvals**.
 - **Organization:** **Organizations → (organization) → Settings → AI**, in the **AI approval mode** card. A partner-set mode overrides the organization's and locks the field.
@@ -254,14 +255,14 @@ Each proposed plan is also one request on the **Action approvals** page and in t
 
 ### Dashboard sections
 
-The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix and Rate Limit Status are filterable by time range (24 h / 7 d / 30 d):
+The **AI governance** page has seven tabs. All but **Guardrails** and **Rate Limits** are filterable by time range (24h / 7d / 30d):
 
-| Section | What it shows |
+| Tab | What it shows |
 |---|---|
-| **Tier Overview Matrix** | Tool counts per tier with colour-coded risk levels |
-| **Tool Execution Analytics** | Execution status breakdown, top tools, average duration |
+| **Guardrails** | Tool counts per tier with colour-coded risk levels |
+| **Analytics** | Execution status breakdown, top tools, average duration |
 | **Approvals** | Actions that need approval, whatever their state: tool calls made in AI sessions, and the action requests that the **Action approvals** page shows you. Action requests that only other people can see are not listed. A request carries the same title as on the Action approvals page and links to it |
-| **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
+| **Rate Limits** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
 | **Denials** | Failed, denied, and stopped tool calls, failed and denied action requests that the **Action approvals** page shows you, and security-denied operations, with the reason where one was recorded |
 | **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
 | **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
@@ -284,10 +285,10 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 ## AI attribution on the device page
 
 Scripts and commands that an AI assistant or an autonomous AI agent dispatches to a
-device are now recorded as such. Each `script_executions` and `device_commands` row
-carries who *decided* the work — `ai_assistant` (a person asked, in chat or over MCP)
-or `ai_agent` (an autonomous agent run decided, with no human in the loop) — plus the
-conversation or agent run it came from, and an `ai.command.executed` / `ai.script.executed`
+device are recorded as such. Each `script_executions` and `device_commands` row
+carries who *decided* the work — `ai_assistant` (a person asked, in chat or over MCP),
+`ai_agent` (an autonomous agent run decided, with no human in the loop) or `flow` (a flow
+ran it) — plus the conversation or agent run it came from, and an `ai.command.executed` / `ai.script.executed`
 audit event is written alongside the dispatch.
 
 This answers a question the audit trail could not answer before: *who decided to do
@@ -341,7 +342,7 @@ this to my machine" gets the answer in the one artifact designed to hold it.
 
 ## Helper AI Chat
 
-The Breeze Assist tray application (installed as Breeze Helper) includes an AI chat interface designed for end users (not just administrators). When enabled at the organisation level, end users can ask Assist questions about their device, troubleshoot issues, and request common IT actions — all without opening a support ticket.
+The Breeze Assist tray application (installed as Breeze Helper) includes an AI chat interface designed for end users (not just administrators). When the **Assistant** switch is on for the device, end users can ask Assist questions about their device, troubleshoot issues, and request common IT actions — all without opening a support ticket.
 
 ### How it works
 
@@ -354,12 +355,12 @@ The Helper AI agent runs on the API server using a filtered tool set. Not all AI
 | Self-service actions | Common IT tasks like clearing temp files, restarting services, checking updates |
 | Computer control | AI can interact with the desktop to perform guided actions (Tier 3, requires approval) |
 
-### Organisation toggle
+### Turning the chat on or off
 
-Helper chat is controlled per organisation. Administrators can enable or disable it via organisation settings. The toggle is delivered to agents through the heartbeat response — when disabled, the Helper hides its chat interface.
+The chat is controlled by configuration policy. Open the policy, open its **Breeze Assist** settings, and turn **Assistant** on or off. It is on by default. Turning it off keeps Assist, the **This computer** tab and your contact card, and the server refuses new chat messages from the device.
 
 <Aside type="note">
-  Helper AI chat uses the same cost tracking and guardrail infrastructure as the main AI assistant. All tool executions from the Helper are audit-logged with `actorType: 'helper'`.
+  Helper AI chat uses the same cost tracking and guardrail infrastructure as the main AI assistant. Tool executions from the Helper are audit-logged under the action `ai.tool.<tool name>`.
 </Aside>
 
 ---
@@ -374,11 +375,11 @@ Navigate to **Settings → AI → AI Usage** (`/settings/ai-usage`) to view:
 
 | Metric | Description |
 |---|---|
-| Total sessions | Number of AI conversations |
-| Total tokens | Combined input + output tokens consumed |
-| Estimated cost | Dollar cost based on Claude API pricing |
-| Per-user breakdown | Token usage grouped by user |
-| Per-session detail | Individual session cost and token counts |
+| **Today's cost** / **Monthly cost** | Estimated cost, with the budget when one is set |
+| **Messages today** | Messages sent today |
+| **Tokens this month** | Input and output tokens |
+| **AI usage by model** | Calls, cost, tokens and refusals. Group it by model, feature, technician or organization |
+| **Recent Sessions** | Each session's user, model, turns, cost, status and flag |
 
 Cost data is stored alongside the conversation history.
 
@@ -386,7 +387,7 @@ Cost data is stored alongside the conversation history.
 
 ### Model quality
 
-The **AI usage by model** card has two views. **Spend** shows cost, tokens and refusals by the model that served each call. **Quality** shows how conversations went, grouped by model, feature, or model family:
+The **AI usage by model** card has two views. **Spend** shows cost, tokens and refusals by the model that served each call. **Quality** shows how conversations went, grouped by model, feature, model family, or tool profile:
 
 | Column | What it counts |
 |---|---|
@@ -444,10 +445,10 @@ Alerts are delivered to active users with the `billing:manage` permission, wheth
 
 The threshold ladder is configured in two places:
 
-- **Organisation**: **Organizations → (organization) → Settings → AI** (v0.114.0+; previously on the AI Usage page). The **AI Usage** page itself is now usage-only, and shows a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
+- **Organisation**: **Organizations → (organization) → Settings → AI** (v0.114.0+). The **AI Usage** page shows usage only, and a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
 - **Partner**: the **AI Budgets & Limits** tab of Partner Settings, which can set a value that applies across every organisation under the partner.
 
-A partner-set value locks the corresponding field in **Organizations → (organization) → Settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **View partner-wide budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
+A partner-set value locks the corresponding field in **Organizations → (organization) → Settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **Partner AI budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
 
 Either field takes two kinds of input: leave it empty to inherit (the org inherits the partner value, or the 50/80/95 default when the partner sets nothing), or type an explicit ladder of up to five whole percentages, such as `60, 90`. Turning pre-cap warnings off entirely requires storing an empty list, which the UI cannot produce; do that through `PUT /ai/budget` with `"alertThresholdPercents": []`. The 100% cap-reached alert still fires regardless.
 
@@ -986,7 +987,7 @@ Two tools start AI work, the same work as the **Run now** buttons. Both need one
 - **`apply` and `rollback` are bound to what the approver saw.** If what they touch changes after approval, they refuse and change nothing. `apply` bills through role corrections, reaches devices and can install automatic service restarts. `rollback` removes monitoring from devices and restores roles; items changed since the apply stay as they are. `run` uses AI credits, may notify people and applies nothing. Enabling the designer agent stays on the Fleet Design page.
 - **Neither tool is offered to AI agents, and both refuse a session limited to some sites or devices.**
 
-All seven tools are now available in the assistant chat, not just over MCP. AI agents get the read actions by default and the write actions only when the agent's tool allowlist names them; tag changes are never available to agents. Public ticket comments, resolving a ticket, and changing a ticket's requester need approval, while internal notes do not. The billing price book tool is `manage_billing_catalog` (renamed from `manage_catalog`; the old name keeps working over MCP for one release).
+All seven tools are available in the assistant chat, not just over MCP. AI agents get the read actions by default and the write actions only when the agent's tool allowlist names them; tag changes are never available to agents. Public ticket comments, resolving a ticket, and changing a ticket's requester need approval, while internal notes do not. The billing price book tool is `manage_billing_catalog` (renamed from `manage_catalog`; the old name keeps working over MCP for one release).
 
 #### Organization, user and role reads
 
@@ -1030,7 +1031,7 @@ When a model declines, Breeze:
 
 - records the refusal and its category against the model in AI usage;
 - shows the technician "The model declined this request (category: …)", lists the other models they are allowed to switch to, and links here;
-- ends an AI agent run as **Blocked — model refused**, with the category in the run outcome.
+- ends an AI agent run as **Blocked**. The run page gives the reason "The AI model turned this request down."
 
 ### Configuring a refusal fallback
 
@@ -1052,7 +1053,7 @@ From v0.124.0 a partner can hold more than one Anthropic connection under **AI P
 
 ## Switching models mid-conversation
 
-Switching to another model keeps the conversation when the new model is on the same AI connection and the conversation fits its context window. Breeze counts the conversation with the new model before switching. Otherwise Breeze offers **Continue with the new model in a new chat**: the newly chosen model summarises the conversation and a linked chat starts from that summary. Your message is kept either way, and you can choose **Keep the current model** instead.
+Switching to another model keeps the conversation when the new model is on the same AI connection and the conversation fits its context window. Breeze counts the conversation with the new model before switching. Otherwise Breeze offers **Continue with (model) in a new chat**: the newly chosen model summarises the conversation and a linked chat starts from that summary. Your message is kept either way, and you can choose **Keep the current model** instead.
 
 ## The model an AI agent uses
 

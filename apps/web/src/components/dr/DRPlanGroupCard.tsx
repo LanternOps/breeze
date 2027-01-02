@@ -194,7 +194,7 @@ export default function DRPlanGroupCard({
           </span>
           <div>
             <p className="text-sm font-medium text-foreground">
-              {group.name.trim() || `Recovery group ${index + 1}`}
+              {group.name.trim() || t('dRPlanGroupCard.unnamedGroup', { number: index + 1 })}
             </p>
             <p className="text-xs text-muted-foreground">
               {t('dRPlanGroupCard.deviceCount', { count: group.deviceIds.length })}
@@ -324,7 +324,7 @@ export default function DRPlanGroupCard({
             <option value="">{t('dRPlanGroupCard.noDependency')}</option>
             {dependencyOptions.map((option, optionIndex) => (
               <option key={option.localId} value={option.localId}>
-                {optionIndex + 1}. {option.name || `Recovery group ${optionIndex + 1}`}
+                {optionIndex + 1}. {option.name || t('dRPlanGroupCard.unnamedGroup', { number: optionIndex + 1 })}
               </option>
             ))}
             {laterDependency && <option value={laterDependency.localId}>{laterDependency.name}</option>}

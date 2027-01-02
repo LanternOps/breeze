@@ -152,13 +152,23 @@ function ConnectionCard({
           <button
             type="button"
             data-testid={`connection-probe-${entry.id}`}
-            disabled={probing}
-            onClick={onProbe}
-            className="px-3 py-1.5 text-sm border rounded-md hover:bg-muted disabled:opacity-60"
+            // Not `disabled`: the focus stays here while the check runs.
+            aria-disabled={probing}
+            aria-busy={probing}
+            onClick={probing ? undefined : onProbe}
+            className="px-3 py-1.5 text-sm border rounded-md hover:bg-muted aria-disabled:opacity-60 aria-disabled:cursor-not-allowed"
           >
             {probing ? t('admin.systemPage.connections.probe.checking') : t('admin.systemPage.connections.probe.checkNow')}
           </button>
-          {probe && <ProbeResult probe={probe} />}
+          {/* Always mounted, so a screen reader reads the result that appears in it. One check fills the region of two cards: each says whose it is. */}
+          <div role="status">
+            {probe && (
+              <>
+                <span className="sr-only">{entry.label}: </span>
+                <ProbeResult probe={probe} />
+              </>
+            )}
+          </div>
         </div>
       )}
       {docsUrl && (
@@ -225,6 +235,8 @@ export default function ConnectionsTab() {
   // #9324: one probe call covers both M365 executors; each card shows its own rows.
   const runProbe = useCallback(async () => {
     setProbing(true);
+    // The same words again are read only when they were gone meanwhile.
+    setProbes({});
     try {
       const result = await runAction<ExecutorProbeView[]>({
         request: () => fetchWithAuth('/admin/system/connections/m365-executors/probe', { method: 'POST' }),

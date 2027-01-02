@@ -4,11 +4,11 @@ import { SCRIPT_BULK_MAX, type BulkItemsResult, type ScriptBulkCode } from '@bre
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
-import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '../../lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
+import { opensPage } from '../shared/list/opensPage';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { deleteScriptsAfterUndo, scriptBulkLabels, ScriptDeleteDialog } from './deleteScripts';
@@ -23,7 +23,6 @@ export interface ScriptListActionOptions {
   /** The categories the category dialog suggests. */
   categories: string[];
   onRun?: (script: Script) => void;
-  onEdit?: (script: Script) => void;
   onDuplicate?: (script: Script) => void;
   /** The row delete: the page owns its undo window. */
   onDelete?: (script: Script) => void;
@@ -52,7 +51,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   element: ReactNode;
 } {
   const { t } = useTranslation(['scripts', 'common']);
-  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onQuestion } = opts;
+  const { scripts, categories, onRun, onDuplicate, onDelete, onChanged, onQuestion } = opts;
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
@@ -124,8 +123,8 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     });
     const list: ObjectAction<Script, unknown>[] = [
       ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
-      rowAction('runs', t('scripts:scriptExecutionsPage.title'), (script) => void navigateTo(scriptExecutionsHref(script.id)), { permission: 'scripts:read' }),
-      rowAction('edit', t('common:actions.edit'), onEdit, { permission: 'scripts:write' }),
+      rowAction('runs', t('scripts:scriptExecutionsPage.title'), undefined, { permission: 'scripts:read', ...opensPage((script) => scriptExecutionsHref(script.id)) }),
+      rowAction('edit', t('common:actions.edit'), undefined, { permission: 'scripts:write', ...opensPage((script) => `/scripts/${script.id}`) }),
     ];
     if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
     list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
@@ -151,7 +150,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       run: async (targets) => ask('delete', targets),
     });
     return list;
-  }, [t, byId, onRun, onEdit, onDuplicate, onDelete]);
+  }, [t, byId, onRun, onDuplicate, onDelete]);
 
   const count = formatNumber(pending?.ids.length ?? 0);
   const element = (

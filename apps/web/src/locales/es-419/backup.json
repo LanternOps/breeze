@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Trabajo de copia de seguridad",
     "search": "Buscar por dispositivo o configuración",
-    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto",
+    "unknownDevice": "Dispositivo desconocido"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -284,7 +285,8 @@
     "overdueAllTitle": "Dispositivos atrasados",
     "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
-    "attentionSeeStatuses": "Ver todas las copias de seguridad con el estado {{unsuccessful}} o {{withErrors}}",
+    "attentionSeeAll": "Ver todas las alertas",
+    "attentionUnread": "Breeze no pudo leer la lista de todas las alertas.",
     "runOverdueUnread": "Breeze no pudo leer qué dispositivos están atrasados. No se inició ningún respaldo.",
     "overdueUnknown": "Breeze no pudo comprobar qué dispositivos están atrasados. Esto no significa que no haya ninguno.",
     "attentionUnknown": "Breeze no pudo comprobar si hay problemas de copia de seguridad. Esto no significa que no los haya.",
@@ -474,7 +476,7 @@
     "jobHistory": "Historial de trabajos",
     "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
     "jobsLimit": "Estos son los {{count}} trabajos más recientes; los anteriores no se muestran.",
-    "searchAllJobs": "Buscar {{device}} en todos los trabajos de copia de seguridad",
+    "allDeviceJobs": "Todos los trabajos de copia de seguridad de {{device}}",
     "type": "Tipo",
     "status": "Estado",
     "started": "Iniciado",
@@ -1357,6 +1359,7 @@
     "typeDatabase": "Base de datos",
     "typeApplication": "Aplicación",
     "rootFolder": "Raíz",
+    "subfoldersOf": "Subcarpetas de {{name}}",
     "selectFile": "Seleccionar {{name}}",
     "pickFolder": "Seleccione una carpeta del árbol para ver sus archivos.",
     "noFiles": "No hay archivos en esta instantánea. Es posible que la copia de seguridad aún se esté procesando."
@@ -1792,6 +1795,7 @@
     "moveGroupDown": "Mover grupo hacia abajo",
     "removeGroup": "Quitar grupo",
     "groupName": "Nombre del grupo",
+    "unnamedGroup": "Grupo de recuperación {{number}}",
     "coreServices": "Servicios básicos",
     "estimatedDuration": "Duración estimada",
     "dependency": "Dependencia",
@@ -1979,6 +1983,7 @@
     "openPart": "{{field}}: {{part}} ({{value}}). Mostrar en la lista",
     "atLeast": "al menos {{value}}",
     "countsAreLowerLimits": "No se pudieron contar todas las copias de seguridad. Cada número de aquí es un límite inferior.",
+    "filtersLabel": "Filtros de la lista del estado de las copias de seguridad",
     "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints tienen una copia de seguridad reciente",
     "definition": "«Reciente» significa una copia de seguridad exitosa en las últimas 48 horas. El estado de un dispositivo refleja su última ejecución, por lo que puede tener una copia reciente y aun así mostrar Crítico si esa ejecución falló.",

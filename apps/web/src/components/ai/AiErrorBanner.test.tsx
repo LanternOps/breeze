@@ -65,4 +65,9 @@ describe('AiErrorBanner', () => {
     fireEvent.click(screen.getByText('Dismiss'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it('reads out the error and its detail, not the buttons', () => {
+    setup({ retryTarget: target({ detail: 'upstream said no' }) });
+    expect(screen.getByRole('alert').textContent).toBe('This response timed outupstream said no');
+  });
 });

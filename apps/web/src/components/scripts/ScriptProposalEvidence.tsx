@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
 import { executionRowStatusConfig } from './executionStatus';
+import { scriptPatternName } from './scriptPatternText';
 import {
   canStillDecide, ProposalAcknowledgeRequirement, ProposalDevices, ProposalFindings, ProposalLanguage, ProposalRunFacts, ProposalRunState, ProposalScanHits,
 } from './ScriptProposalParts';
@@ -79,7 +80,7 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
           <div className="mt-4 text-sm" data-testid="script-proposal-dangerous-patterns">
             <h3 className="font-medium text-destructive">{t('scriptProposalDetail.dangerousPatterns')}</h3>
             <ul className="mt-1 list-disc pl-5">
-              {proposal.strictHits.map((hit) => <li key={hit} className="break-words">{hit}</li>)}
+              {proposal.strictHits.map((hit) => <li key={hit} className="break-words">{scriptPatternName(t, hit)}</li>)}
             </ul>
             {canStillDecide(proposal) && <ProposalAcknowledgeRequirement viewer={detail.viewer} />}
           </div>

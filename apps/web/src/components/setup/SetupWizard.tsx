@@ -177,6 +177,7 @@ export default function SetupWizard() {
         )}
         {currentStep === 2 && (
           <RegionalSetupStep
+            orgId={orgId}
             siteId={siteId}
             onNext={handleRegionalStepComplete}
             onBack={handleBackToOrg}

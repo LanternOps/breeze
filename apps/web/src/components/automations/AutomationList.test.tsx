@@ -33,7 +33,7 @@ const baseAutomation: Automation = {
   updatedAt: '2026-08-24T12:00:00.000Z',
 };
 
-const everyAction = () => ({ onEdit: vi.fn(), onRun: vi.fn(), onDelete: vi.fn(), onToggle: vi.fn(), onViewHistory: vi.fn() });
+const everyAction = () => ({ editHref: ({ id }: Automation) => `/jobs/${id}`, onRun: vi.fn(), onDelete: vi.fn(), onToggle: vi.fn(), onViewHistory: vi.fn() });
 
 describe('AutomationList managed automations', () => {
   const managed = { ...baseAutomation, managedByAgentId: 'agent-1' };
@@ -51,8 +51,7 @@ describe('AutomationList managed automations', () => {
     for (const action of ['run', 'edit', 'delete'] as const) expect(isOff(jobAction(row, action))).toBe(false);
     expect(isOff(jobSwitch(row))).toBe(false);
 
-    fireEvent.click(jobAction(row, 'edit')!);
-    await waitFor(() => expect(page.onEdit).toHaveBeenCalledWith(baseAutomation));
+    expect(jobAction(row, 'edit')).toHaveAttribute('href', `/jobs/${baseAutomation.id}`);
   });
 
   it('locks every mutating control on a managed row, and says why', async () => {
@@ -65,10 +64,9 @@ describe('AutomationList managed automations', () => {
     expect(jobAction(row, 'run')).toHaveAttribute('title', why);
     expect(jobAction(row, 'edit')).toHaveTextContent(why);
 
-    fireEvent.click(jobAction(row, 'edit')!);
+    expect(jobAction(row, 'edit')).not.toHaveAttribute('href');
     fireEvent.click(jobAction(row, 'run')!);
     await Promise.resolve();
-    expect(page.onEdit).not.toHaveBeenCalled();
     expect(page.onRun).not.toHaveBeenCalled();
   });
 });
@@ -152,7 +150,7 @@ describe('AutomationList empty state (#7155)', () => {
     render(
       <AutomationList
         automations={[]}
-        onEdit={vi.fn()}
+        editHref={() => '/jobs/x'}
         onDelete={vi.fn()}
         onRun={vi.fn()}
         onToggle={vi.fn()}

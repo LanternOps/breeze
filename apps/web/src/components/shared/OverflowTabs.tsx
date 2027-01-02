@@ -542,6 +542,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                     ref={(el) => { if (el) menuItemRefs.current[index] = el; else delete menuItemRefs.current[index]; }}
                     type="button"
                     role="menuitem"
+                    aria-current={activeTab === tab.id ? 'true' : undefined}
                     aria-disabled={disabled || undefined}
                     tabIndex={-1}
                     title={tab.title}

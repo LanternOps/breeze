@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Desbloquear",
-        "blockOrgWide": "Bloquear na organização inteira"
+        "blockOrgWide": "Bloquear na organização inteira",
+        "unblockApp": "Desbloquear: {{name}}",
+        "blockAppOrgWide": "Bloquear na organização inteira: {{name}}"
       },
       "blockDialog": {
         "title": "Bloquear {{name}}?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Falha ao aprovar dispositivo",
-        "deny": "Falha ao negar dispositivo"
+        "deny": "Falha ao negar dispositivo",
+        "noLongerQuarantined": "Este dispositivo não está mais em quarentena, então nada foi alterado. Talvez alguém já tenha decidido."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificado mTLS expirado"
       },
       "empty": {
         "title": "Nenhum dispositivo em quarentena",
@@ -315,6 +321,7 @@
       "unknownDevice": "Dispositivo desconhecido",
       "thisUser": "este usuário",
       "blockThisDevice": "Bloquear este dispositivo",
+      "blockNamedDevice": "Bloquear este dispositivo: {{name}}",
       "empty": "Este usuário não tem dispositivos pareados.",
       "auditLink": "Ver os eventos de auditoria desta pessoa",
       "auditSuffix": "das organizações selecionadas no cabeçalho. Um bloqueio feito por um administrador aparece entre os eventos desse administrador.",
@@ -1058,6 +1065,26 @@
       }
     },
     "secondFactorNeeded": "Isto exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com o segundo fator.",
+    "signInAgain": "Entrar novamente",
+    "trustAct": {
+      "loading": "Carregando a ação de confiança…",
+      "loadFailed": "Não foi possível carregar esta ação de confiança",
+      "description": "Revise as evidências do parceiro antes de confirmar esta ação.",
+      "summary": "Resumo do parceiro",
+      "identity": "Identidade e cobrança",
+      "asn": "ASN de cadastro",
+      "ipSource": "IP de cadastro classificado por",
+      "code": "Código de seis dígitos do seu aplicativo autenticador",
+      "openQueue": "Abrir a fila de confiança de parceiros",
+      "refused": "Não aceito. O código pode estar errado ou já ter sido usado, pode ter havido tentativas demais, ou este link não é mais válido. Aguarde alguns minutos antes de inserir um novo código ou decida na fila de confiança de parceiros.",
+      "unclear": "Não houve uma resposta clara, portanto a ação pode ter sido realizada mesmo assim. Consulte a fila de confiança de parceiros antes de tentar novamente.",
+      "invalid": {
+        "expired": "Este link expirou",
+        "used": "Este link já foi usado",
+        "operator_mismatch": "Este link foi emitido para outro administrador",
+        "bad_signature": "Este link não é válido"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Domínios de envio dos parceiros",
       "object": "domínios de envio",
@@ -1106,7 +1133,9 @@
       "errors": {
         "suspend": "Não foi possível suspender {{domain}}",
         "unsuspend": "Não foi possível remover a suspensão de {{domain}}",
-        "forceRelease": "Não foi possível forçar a liberação de {{domain}}"
+        "forceRelease": "Não foi possível forçar a liberação de {{domain}}",
+        "notFound": "Este domínio não está mais aqui. Talvez já tenha sido liberado.",
+        "unclear": "Não houve uma resposta clara, portanto a ação pode ter sido realizada mesmo assim. Verifique o status de {{domain}} na lista antes de tentar novamente."
       },
       "suspendConfirm": {
         "title": "Suspender {{domain}}?",
@@ -1630,6 +1659,7 @@
       "searchUsers": "Pesquisar usuários",
       "loadingUsers": "Carregando usuários...",
       "noUsersFound": "Nenhum usuário encontrado",
+      "keepText": "Manter o texto “{{text}}”",
       "allUsers": "Todos os usuários",
       "usersFailed": "Não foi possível carregar os usuários.",
       "usersDenied": "Você não tem acesso à lista de usuários.",

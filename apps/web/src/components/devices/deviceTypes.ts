@@ -164,6 +164,9 @@ export type Device = {
   maintenanceUntil?: string | null;
   /** Why the device was put into maintenance (`GET /devices/:id` only). */
   maintenanceReason?: string | null;
+  /** When and why the device was quarantined (`GET /devices/:id` only). Read them only while `status` is `quarantined`. */
+  quarantinedAt?: string | null;
+  quarantinedReason?: string | null;
   tags: string[];
   /**
    * Custom field values (#6594), agent rows only — keyed by fieldKey, same

@@ -277,7 +277,7 @@ describe('the filters of the tab', () => {
     stored = [...many(3), ...Array.from({ length: 60 }, (_, i) => ticket(100 + i, { subject: `Printer ${i}` }))];
     render(<DeviceTicketsTab deviceId="dev-1" />);
     await screen.findByText('Subject 1');
-    const box = screen.getByRole('textbox', { name: "Search this device's tickets" });
+    const box = screen.getByRole('textbox', { name: 'Search by number or subject' });
     for (const typed of ['Pri', 'Print', 'Printer']) fireEvent.change(box, { target: { value: typed } });
     expect(await screen.findByText('The newest 50 of 60 matching tickets are shown.')).toBeInTheDocument();
     expect(reads().map(([url]) => queryOf(url).get('search'))).toEqual([null, 'Printer']);

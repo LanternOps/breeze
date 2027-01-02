@@ -190,6 +190,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
+    let lacksOwner = false;
 
     try {
       const url = isNew ? '/scripts' : `/scripts/${scriptId}`;
@@ -205,6 +206,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         if (values.availability === 'org') {
           // Org-specific script: use the selected orgId from the form or fall back to the current org
           const orgId = values.orgId || useOrgStore.getState().currentOrgId || undefined;
+          lacksOwner = !orgId;
           payload = { ...baseValues, availability: 'org', orgId };
         } else {
           // Partner-wide (default) or single-org user: let the backend resolve
@@ -218,11 +220,14 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         const canRescope =
           jwtScope === 'partner' && !scriptScope?.isSystem && _availability !== undefined;
         if (canRescope) {
-          // A new script made without choosing an organization went to the one of the header;
+          const storedOrgId = scriptScope?.orgId ?? null;
+          // A script made on this page without choosing an organization went to the one of the header;
           // the form does not know that one, and it is no wish to change the owner.
-          const targetOrgId = _availability === 'org' ? (_orgId || scriptScope?.orgId || undefined) : null;
-          const scopeUnchanged = (scriptScope?.orgId ?? null) === (targetOrgId ?? null);
-          if (!scopeUnchanged) {
+          const unchosen = created ? storedOrgId : null;
+          const targetOrgId = _availability === 'org' ? (_orgId || unchosen) : null;
+          // Without an organization it is sent all the same: the server refuses it, and nothing says "saved".
+          lacksOwner = _availability === 'org' && targetOrgId === null;
+          if (lacksOwner || targetOrgId !== storedOrgId) {
             payload = { ...baseValues, availability: _availability, orgId: targetOrgId };
           }
         }
@@ -231,6 +236,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       const stored = await runAction<StoredScript | null>({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('scriptEditPage.errors.save'),
+        // The server says it with the name of a field, and without a code.
+        friendly: (reason) => (lacksOwner && reason.startsWith('orgId is required')
+          ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined),
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
@@ -368,13 +376,22 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     here.current = true;
     return () => { here.current = false; };
   }, []);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const handleDelete = () => {
     setAsksDelete(false);
     if (!scriptId) return;
     setDeleting(true);
     deleteScriptsAfterUndo([{ id: scriptId, name: storedName ?? '' }], {
       t,
-      onKept: () => { if (here.current) setDeleting(false); },
+      onKept: () => {
+        if (!here.current) return;
+        setDeleting(false);
+        // Undo stands in a message that closes with it. Who is somewhere else by now stays there.
+        const at = document.activeElement;
+        if (at?.closest('[data-toast-type]')) deleteButton.current?.focus();
+        // Nobody asked to go there, so the page does not move either.
+        else if (!at || at === document.body) deleteButton.current?.focus({ preventScroll: true });
+      },
       onDeleted: () => { if (here.current) setDeleted(true); },
     });
   };
@@ -420,11 +437,14 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
           <>
             {mayDelete && (
               <button
+                ref={deleteButton}
                 type="button"
-                onClick={() => setAsksDelete(true)}
-                disabled={submitting || duplicating || deleting}
+                onClick={() => { if (!deleting) setAsksDelete(true); }}
+                disabled={submitting || duplicating}
+                // Not `disabled`: the question gives the focus back to this button as it is answered.
+                aria-disabled={deleting}
                 data-testid="script-page-delete"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" />
                 {t('common:actions.delete')}

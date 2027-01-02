@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +56,101 @@ describe('processes without a mouse', () => {
     expect(order(['alpha', 'beta'])).toEqual(['alpha', 'beta']);
     expect(row()).toContainElement(document.activeElement as HTMLElement);
   });
+
+  const details = () => screen.queryByText(/^run /)?.textContent;
+
+  it.each(['alpha', 'beta'])('after an answer in another order %s has the focus, and its details stay open', async (name) => {
+    const { rerender } = render(<ProcessManager deviceId="d" processes={list} />);
+    await press(screen.getByRole('button', { name }), '{Enter}');
+    rerender(<ProcessManager deviceId="d" processes={[process(1, 'alpha', 50), process(2, 'beta', 9), process(3, 'gamma', 60)]} />);
+    expect(order(['alpha', 'beta', 'gamma'])).toEqual(['gamma', 'alpha', 'beta']);
+    expect(screen.getByRole('button', { name })).toHaveFocus();
+    expect(details()).toBe(`run ${name}`);
+  });
+
+  it('another process with the same number is not the one that was open', async () => {
+    const onGetProcess = vi.fn(async () => ({ ...process(1, 'alpha', 5), commandLine: 'run alpha --secret' }));
+    const { rerender } = render(<ProcessManager deviceId="d" processes={list} onGetProcess={onGetProcess} />);
+    await press(screen.getByRole('button', { name: 'alpha' }), '{Enter}');
+    expect(await screen.findByText('run alpha --secret')).toBeInTheDocument();
+    rerender(<ProcessManager deviceId="d" processes={[process(1, 'gamma', 5), process(2, 'beta', 9)]} onGetProcess={onGetProcess} />);
+    expect(screen.getByRole('button', { name: 'gamma' })).toHaveAttribute('aria-expanded', 'false');
+    expect(details()).toBeUndefined();
+  });
+
+  it('a process that ended gives the focus to the one in its place', async () => {
+    const { rerender } = render(<ProcessManager deviceId="d" processes={[...list, process(3, 'gamma', 1)]} />);
+    screen.getByRole('button', { name: 'alpha' }).focus();
+    rerender(<ProcessManager deviceId="d" processes={[process(2, 'beta', 9), process(3, 'gamma', 1)]} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'gamma' })).toHaveFocus());
+  });
+
+  it('the buttons of a row say what they do and to what', () => {
+    render(<ProcessManager deviceId="d" processes={list} />);
+    expect(screen.getByRole('button', { name: 'Kill Process: alpha (PID 1)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Monitor this: beta (PID 2)' })).toBeInTheDocument();
+  });
+
+  it('details of another process that has the number by now do not show under this name', async () => {
+    const onGetProcess = vi.fn(async () => ({ ...process(1, 'other', 5), commandLine: 'run other --secret' }));
+    render(<ProcessManager deviceId="d" processes={list} onGetProcess={onGetProcess} />);
+    await press(screen.getByRole('button', { name: 'alpha' }), '{Enter}');
+    await waitFor(() => expect(screen.queryByText('Loading Details')).toBeNull());
+    expect(onGetProcess).toHaveBeenCalledTimes(1);
+    expect(details()).toBe('run alpha');
+  });
+
+  it('the answer for one process does not end the waiting for the next', async () => {
+    const answers: Array<(detail: Process) => void> = [];
+    render(<ProcessManager deviceId="d" processes={list} onGetProcess={() => new Promise((resolve) => { answers.push(resolve); })} />);
+    await press(screen.getByRole('button', { name: 'alpha' }), '{Enter}');
+    await press(screen.getByRole('button', { name: 'beta' }), '{Enter}');
+    await act(async () => { answers[0]!(list[0]!); });
+    expect(screen.getByText('Loading Details')).toBeInTheDocument();
+  });
+});
+
+describe.each([
+  ['processes', (props: object) => <ProcessManager deviceId="d" processes={[]} {...props} />, 'Process Manager', { processes: [process(1, 'alpha', 1)] }],
+  ['services', (props: object) => <ServicesManager deviceId="d" services={[]} {...props} />, 'Services', { services: [service('alpha', 'Running')] }],
+] as const)('%s that are read again', (_what, list, title, rows) => {
+  it('Refresh keeps the focus and takes no second press', async () => {
+    const onRefresh = vi.fn();
+    const { rerender } = render(list({ onRefresh, ...rows }));
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await press(refresh, '{Enter}');
+    rerender(list({ onRefresh, loading: true, ...rows }));
+    await userEvent.keyboard('{Enter}');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    expect(refresh).toHaveFocus();
+  });
+
+  it('a failure is said once for each answer, and Retry keeps the focus until the rows are there', async () => {
+    const onRefresh = vi.fn();
+    const { rerender } = render(list({ loading: true }));
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    rerender(list({ onRefresh, loadError: 'The device is offline.' }));
+    expect(region).toHaveTextContent('The device is offline.');
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    await press(retry, '{Enter}');
+    rerender(list({ onRefresh, loadError: 'The device is offline.', loading: true }));
+    await userEvent.keyboard('{Enter}');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    // Gone while it reads, so that the same error again is read out again.
+    expect(region).toHaveTextContent('Loading…');
+    expect(region).not.toHaveTextContent('offline');
+    expect(retry).toHaveFocus();
+    rerender(list({ onRefresh, loadError: 'The device is offline.' }));
+    expect(region).toHaveTextContent('The device is offline.');
+    // A list that reads itself says nothing in between.
+    rerender(list({ onRefresh, loadError: 'The device is offline.', loading: true }));
+    expect(region).toHaveTextContent('The device is offline.');
+    rerender(list({ onRefresh, ...rows }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: title })).toHaveFocus());
+  });
 });
 
 describe('services without a mouse', () => {
@@ -86,6 +181,44 @@ describe('services without a mouse', () => {
     screen.getByRole('button', { name: 'beta unit' }).focus();
     rerender(<ServicesManager deviceId="d" services={list} loading />);
     expect(screen.getByRole('button', { name: 'beta unit' })).toHaveFocus();
+  });
+
+  it('the button that was pressed keeps the focus while the service starts, then its name has it', async () => {
+    const start = Promise.withResolvers<void>();
+    const onStartService = vi.fn(() => start.promise);
+    const { rerender } = render(<ServicesManager deviceId="d" services={list} onStartService={onStartService} />);
+    const button = screen.getByRole('button', { name: 'Start Service: beta unit' });
+    await press(button, '{Enter}');
+    await userEvent.keyboard('{Enter}');
+    expect(onStartService).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // The list is read before the action ends.
+    rerender(<ServicesManager deviceId="d" services={[service('alpha', 'Running'), service('beta', 'Running')]} onStartService={onStartService} />);
+    expect(button).toBeEnabled();
+    await act(async () => { start.resolve(); });
+    expect(screen.getByRole('button', { name: 'beta unit' })).toHaveFocus();
+  });
+
+  it('a start that failed leaves the focus on its button', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<ServicesManager deviceId="d" services={list} onStartService={vi.fn().mockRejectedValue(new Error('no'))} />);
+    const button = screen.getByRole('button', { name: 'Start Service: beta unit' });
+    await press(button, '{Enter}');
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+    expect(button).toHaveFocus();
+  });
+
+  it('a list that got shorter shows its last page, not "No services found"', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => service(`svc${String(i).padStart(2, '0')}`, 'Running'));
+    const { rerender } = render(<ServicesManager deviceId="d" services={many} />);
+    const next = screen.getByRole('button', { name: 'Next page' });
+    await press(next, '{Enter}');
+    expect(screen.getByText('svc11')).toBeInTheDocument();
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    rerender(<ServicesManager deviceId="d" services={many.slice(0, 3)} />);
+    expect(screen.getByText('svc00')).toBeInTheDocument();
   });
 });
 

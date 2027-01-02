@@ -25,13 +25,13 @@ A local vault mirrors your backup snapshots from cloud storage to a disk attache
 2. Click **Add Vault**.
 3. Fill in the vault configuration:
    - **Device** — which device the vault is attached to
-   - **Vault path** — a dedicated directory on a local disk or USB drive attached to the device
-   - **Type** — Local Disk or USB Device
-   - **Retention count** — number of snapshots to keep locally (1–100)
+   - **Vault Path** — a dedicated directory on a local disk or USB drive attached to the device
+   - **Vault Type** — **Local disk** or **USB**
+   - **Retention Count** — number of snapshots to keep locally (1–100, default 3)
 4. Click **Create Vault**.
 </Steps>
 
-The vault appears in the list with a **Never synced** status.
+The vault appears in the list with a **Never synced** status. After each file backup, the device copies the new snapshot to the vault by itself. A device uses one vault at a time: the most recently added active one. Adding or changing a vault needs the organization write permission and two-factor authentication.
 
 Use a dedicated vault directory. New roots and newly written directories and objects are private to the agent service account. An existing non-private root pauses vault operations with a migration diagnostic; Breeze does not change its permissions automatically. Verify the path, then migrate to a new private location or harden it explicitly before retrying; the steps are in [Local destination permissions](/backup/storage/#local-destination-permissions). Review existing object permissions too; Windows descendant ACLs require a separate maintenance pass.
 
@@ -41,12 +41,14 @@ SMB and NAS shares are not supported as vaults. Breeze refuses to save a vault o
 
 ## Syncing a Vault
 
-Click **Sync** on a vault's row to trigger an immediate sync. The sync process:
+Every file backup starts a sync. To start one yourself, click **Sync** on a vault's row. This needs the permission to run actions on devices and two-factor authentication. The sync process:
 
-1. Compares local vault contents against the latest cloud snapshots
-2. Downloads only missing files (incremental sync)
+1. Takes the device's newest file backup snapshot. Older snapshots are not copied.
+2. Downloads only the files that the vault does not hold yet (incremental sync)
 3. Removes snapshots that exceed the retention count
 4. Updates the vault status and last sync timestamp
+
+If one file cannot be copied, the sync fails and the vault does not keep that snapshot.
 
 <Aside type="tip">
   Vaults sync intelligently — they only download files that aren't already present locally. After the initial sync, subsequent syncs are fast and bandwidth-efficient.
@@ -62,12 +64,14 @@ Click **Sync** on a vault's row to trigger an immediate sync. The sync process:
 | **Completed** | Last sync finished successfully |
 | **Failed** | Last sync encountered an error — check the vault path and connectivity |
 | **Never synced** | Vault was created but hasn't been synced yet |
+| **Inactive** | The vault is switched off. The device does not copy to it |
 
 ---
 
 ## Managing Vaults
 
 - **Deactivate** — temporarily disables the vault without deleting its configuration. No further syncs will run, and copies that are already in the vault stay there. Breeze asks first. Use **Activate** on the inactive vault to turn it on again.
+- **Edit** — changes the path, the type or the retention count. The device of a vault cannot be changed.
 - **Delete** — removes the vault configuration. Does not delete the data already on the local storage.
 
 ---

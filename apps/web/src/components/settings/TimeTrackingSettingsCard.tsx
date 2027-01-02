@@ -74,6 +74,18 @@ function readApproval(data: unknown): { draft: ApprovalDraft; sources: ApprovalS
   return { draft, sources };
 }
 
+/** A whole number from `min` to `max`. */
+const inRange = (text: string, min: number, max: number) => {
+  const value = Number(text);
+  return Number.isInteger(value) && value >= min && value <= max;
+};
+
+/** Why a field was refused, under it. The field itself points here with `aria-describedby`. */
+function FieldProblem({ field, problem }: { field: string; problem: string | undefined }) {
+  if (!problem) return null;
+  return <p id={`${field}-error`} role="alert" className="mt-1 max-w-xs text-sm text-destructive" data-testid={`${field}-error`}>{problem}</p>;
+}
+
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 function readBlock(settings: unknown): typeof DEFAULTS {
@@ -114,7 +126,6 @@ export default function TimeTrackingSettingsCard() {
   const [mergeGap, setMergeGap] = useState(String(DEFAULTS.mergeGapMinutes));
   const [locationEnabled, setLocationEnabled] = useState(LOCATION_DEFAULTS.enabled);
   const [radius, setRadius] = useState(String(LOCATION_DEFAULTS.defaultRadiusM));
-  const [radiusError, setRadiusError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // A failed initial read leaves defaults in the form; Save would then PATCH
   // those defaults over the stored settings, so Save stays disabled instead.
@@ -128,8 +139,8 @@ export default function TimeTrackingSettingsCard() {
   const [approvalSources, setApprovalSources] = useState<ApprovalSources>(APPROVAL_DEFAULT_SOURCES);
   const [approvalLoaded, setApprovalLoaded] = useState(false);
   const [approvalLoadFailed, setApprovalLoadFailed] = useState(false);
-  const [approvalError, setApprovalError] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  // Set by a refused Save; each field then clears its own reason as it is corrected.
+  const [showInvalid, setShowInvalid] = useState(false);
   const form = JSON.stringify([enabled, minSession, mergeGap, locationEnabled, radius]);
   const [savedForm, setSavedForm] = useState(form);
   useUnsavedForm(form !== savedForm || JSON.stringify(approval) !== JSON.stringify(approvalBase));
@@ -183,29 +194,33 @@ export default function TimeTrackingSettingsCard() {
     return () => { cancelled = true; };
   }, []);
 
-  const save = useCallback(async () => {
-    if (loadFailed) return;
-    const minSessionSeconds = Number(minSession);
-    const mergeGapMinutes = Number(mergeGap);
-    if (!Number.isInteger(minSessionSeconds) || minSessionSeconds < MIN_SESSION_MIN || minSessionSeconds > MIN_SESSION_MAX) {
-      setValidationError(t('timeTrackingSettingsCard.minSessionRange', { min: MIN_SESSION_MIN, max: MIN_SESSION_MAX }));
-      return;
-    }
-    if (!Number.isInteger(mergeGapMinutes) || mergeGapMinutes < MERGE_GAP_MIN || mergeGapMinutes > MERGE_GAP_MAX) {
-      setValidationError(t('timeTrackingSettingsCard.mergeGapRange', { min: MERGE_GAP_MIN, max: MERGE_GAP_MAX }));
-      return;
-    }
-    setValidationError(null);
-    const defaultRadiusM = Number(radius);
-    const radiusValid = Number.isInteger(defaultRadiusM) && defaultRadiusM >= RADIUS_MIN && defaultRadiusM <= RADIUS_MAX;
+  const radiusValid = inRange(radius, RADIUS_MIN, RADIUS_MAX);
+  /** What keeps the form from being saved, in the order of the fields. The key is the id of the field. */
+  const problems: Record<string, string> = {
+    ...(!inRange(minSession, MIN_SESSION_MIN, MIN_SESSION_MAX) && { 'time-suggestions-min-session': t('timeTrackingSettingsCard.minSessionRange', { min: MIN_SESSION_MIN, max: MIN_SESSION_MAX }) }),
+    ...(!inRange(mergeGap, MERGE_GAP_MIN, MERGE_GAP_MAX) && { 'time-suggestions-merge-gap': t('timeTrackingSettingsCard.mergeGapRange', { min: MERGE_GAP_MIN, max: MERGE_GAP_MAX }) }),
     // The radius is only editable (and only validated) while the feature is on;
     // when off we still send the stored/default value so it is never lost.
-    if (locationEnabled && !radiusValid) {
-      setRadiusError(t('timeTrackingSettingsCard.radiusRange', { min: RADIUS_MIN, max: RADIUS_MAX }));
+    ...(locationEnabled && !radiusValid && { 'location-suggestions-radius': t('timeTrackingSettingsCard.radiusRange', { min: RADIUS_MIN, max: RADIUS_MAX }) }),
+    // Only a changed value is sent, so only that is looked at.
+    ...(approvalLoaded && mayChange && approval.requestTtlHours !== approvalBase.requestTtlHours && !inRange(approval.requestTtlHours, TTL_MIN, TTL_MAX)
+      && { 'approval-ttl': t('timeTrackingSettingsCard.approval.ttlRange', { min: TTL_MIN, max: TTL_MAX }) }),
+  };
+  const shown = (field: string): string | undefined => (showInvalid ? problems[field] : undefined);
+  const invalidProps = (field: string) => (shown(field) ? { 'aria-invalid': true, 'aria-describedby': `${field}-error` } : {});
+  const firstProblem = Object.keys(problems)[0];
+
+  const save = useCallback(async () => {
+    if (loadFailed || saving) return;
+    if (firstProblem) {
+      setShowInvalid(true);
+      document.getElementById(firstProblem)?.focus();
       return;
     }
-    setRadiusError(null);
-    const locationRadius = radiusValid ? defaultRadiusM : LOCATION_DEFAULTS.defaultRadiusM;
+    setShowInvalid(false);
+    const minSessionSeconds = Number(minSession);
+    const mergeGapMinutes = Number(mergeGap);
+    const locationRadius = radiusValid ? Number(radius) : LOCATION_DEFAULTS.defaultRadiusM;
     // Only fields that actually changed go to the approval endpoint.
     const approvalPatch: Record<string, unknown> = {};
     if (approvalLoaded && mayChange) {
@@ -214,15 +229,9 @@ export default function TimeTrackingSettingsCard() {
       if (approval.afterHoursTrigger !== approvalBase.afterHoursTrigger) approvalPatch.afterHoursTrigger = approval.afterHoursTrigger;
       if (approval.enforcement !== approvalBase.enforcement) approvalPatch.enforcement = approval.enforcement;
       if (approval.requestTtlHours !== approvalBase.requestTtlHours) {
-        const ttl = Number(approval.requestTtlHours);
-        if (!Number.isInteger(ttl) || ttl < TTL_MIN || ttl > TTL_MAX) {
-          setApprovalError(t('timeTrackingSettingsCard.approval.ttlRange', { min: TTL_MIN, max: TTL_MAX }));
-          return;
-        }
-        approvalPatch.requestTtlHours = ttl;
+        approvalPatch.requestTtlHours = Number(approval.requestTtlHours);
       }
     }
-    setApprovalError(null);
     const hasApprovalPatch = Object.keys(approvalPatch).length > 0;
     setSaving(true);
     try {
@@ -261,7 +270,9 @@ export default function TimeTrackingSettingsCard() {
           onUnauthorized: UNAUTHORIZED,
         });
         const { draft, sources } = readApproval(res?.data);
-        setApproval(draft);
+        // What was changed while it was sent stays, and stays unsaved.
+        setApproval((now) => Object.fromEntries((Object.keys(draft) as (keyof ApprovalDraft)[])
+          .map((key) => [key, now[key] === approval[key] ? draft[key] : now[key]])) as ApprovalDraft);
         setApprovalBase(draft);
         setApprovalSources(sources);
       }
@@ -270,7 +281,7 @@ export default function TimeTrackingSettingsCard() {
     } finally {
       setSaving(false);
     }
-  }, [form, enabled, minSession, mergeGap, locationEnabled, radius, loadFailed, approval, approvalBase, approvalLoaded, mayChange, t]);
+  }, [form, enabled, minSession, mergeGap, locationEnabled, radius, radiusValid, firstProblem, loadFailed, saving, approval, approvalBase, approvalLoaded, mayChange, t]);
 
   const approvalDisabled = !approvalLoaded || !mayChange;
   const sourceBadge = (field: keyof ApprovalDraft, testId: string) => (
@@ -310,11 +321,14 @@ export default function TimeTrackingSettingsCard() {
       </label>
 
       <div className="mt-3 flex flex-wrap gap-4">
+        <div>
         <label className="flex flex-col gap-1 text-sm">
           {t('timeTrackingSettingsCard.minSessionLabel')}
           <input
             type="number"
+            id="time-suggestions-min-session"
             data-testid="time-suggestions-min-session"
+            {...invalidProps('time-suggestions-min-session')}
             className="w-32 rounded-md border px-2 py-1"
             value={minSession}
             min={MIN_SESSION_MIN}
@@ -323,11 +337,16 @@ export default function TimeTrackingSettingsCard() {
             onChange={(e) => setMinSession(e.target.value)}
           />
         </label>
+        <FieldProblem field="time-suggestions-min-session" problem={shown('time-suggestions-min-session')} />
+        </div>
+        <div>
         <label className="flex flex-col gap-1 text-sm">
           {t('timeTrackingSettingsCard.mergeGapLabel')}
           <input
             type="number"
+            id="time-suggestions-merge-gap"
             data-testid="time-suggestions-merge-gap"
+            {...invalidProps('time-suggestions-merge-gap')}
             className="w-32 rounded-md border px-2 py-1"
             value={mergeGap}
             min={MERGE_GAP_MIN}
@@ -336,11 +355,9 @@ export default function TimeTrackingSettingsCard() {
             onChange={(e) => setMergeGap(e.target.value)}
           />
         </label>
+        <FieldProblem field="time-suggestions-merge-gap" problem={shown('time-suggestions-merge-gap')} />
+        </div>
       </div>
-
-      {validationError && (
-        <p className="mt-2 text-sm text-destructive" data-testid="time-suggestions-error">{validationError}</p>
-      )}
 
       <div className="mt-6 border-t pt-4">
         <label className="flex items-center gap-2 text-sm">
@@ -359,7 +376,9 @@ export default function TimeTrackingSettingsCard() {
             {t('timeTrackingSettingsCard.radiusLabel')}
             <input
               type="number"
+              id="location-suggestions-radius"
               data-testid="location-suggestions-radius"
+              {...invalidProps('location-suggestions-radius')}
               className="w-32 rounded-md border px-2 py-1"
               value={radius}
               min={RADIUS_MIN}
@@ -369,9 +388,7 @@ export default function TimeTrackingSettingsCard() {
             />
           </label>
         )}
-        {radiusError && (
-          <p className="mt-2 text-sm text-destructive" data-testid="location-suggestions-error">{radiusError}</p>
-        )}
+        <FieldProblem field="location-suggestions-radius" problem={shown('location-suggestions-radius')} />
       </div>
 
       <div className="mt-6 border-t pt-4" data-testid="approval-section">
@@ -418,6 +435,7 @@ export default function TimeTrackingSettingsCard() {
               <option value="hard">{t('timeTrackingSettingsCard.approval.enforcementHard')}</option>
             </select>
           </label>
+          <div>
           <label className="flex flex-col gap-1 text-sm">
             <span className="flex items-center gap-2">
               {t('timeTrackingSettingsCard.approval.ttlLabel')}
@@ -425,7 +443,9 @@ export default function TimeTrackingSettingsCard() {
             </span>
             <input
               type="number"
+              id="approval-ttl"
               data-testid="approval-ttl"
+              {...invalidProps('approval-ttl')}
               className="w-32 rounded-md border px-2 py-1"
               value={approval.requestTtlHours}
               min={TTL_MIN}
@@ -434,17 +454,18 @@ export default function TimeTrackingSettingsCard() {
               onChange={(e) => setApproval((prev) => ({ ...prev, requestTtlHours: e.target.value }))}
             />
           </label>
+          <FieldProblem field="approval-ttl" problem={shown('approval-ttl')} />
+          </div>
         </div>
-        {approvalError && (
-          <p className="mt-2 text-sm text-destructive" data-testid="approval-error">{approvalError}</p>
-        )}
       </div>
 
       <button
         type="button"
         data-testid="time-suggestions-save"
-        className="mt-4 rounded-md border px-3 py-1.5 text-sm font-medium"
-        disabled={saving || loading || loadFailed}
+        className="mt-4 rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        // Not `disabled` while it is sent, which would drop the focus.
+        aria-disabled={saving}
+        disabled={loading || loadFailed}
         onClick={() => void save()}
       >
         {t('timeTrackingSettingsCard.save')}

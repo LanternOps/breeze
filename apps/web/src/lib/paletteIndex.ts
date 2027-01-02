@@ -50,6 +50,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches', 'smart group', 'smart groups', 'dynamic group', 'custom view', 'custom views'],
   '/sites': ['locations', 'offices', 'branches'],
   '/devices/unassigned': ['unassigned', 'pre-assignment', 'unclaimed', 'pending devices', 'holding area'],
+  '/admin/quarantined': ['quarantine', 'approve device', 'blocked device'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],
   '/software-inventory': ['installed software', 'applications', 'apps'],

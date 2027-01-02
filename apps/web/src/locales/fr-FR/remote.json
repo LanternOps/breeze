@@ -107,7 +107,7 @@
       "missingEntitlement": "Le bureau de la fenêtre de connexion est bloqué jusqu’à ce que le droit requis Apple soit approuvé",
       "missingPermission": "macOS les permissions requises pour un accès non surveillé au bureau manquent toujours",
       "noDisplaySession": "Aucune session graphique active — ouvrez d’abord une session de bureau à la console de l’appareil",
-      "remoteAccessPermission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
+      "remoteAccessPermission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur un rôle qui l’inclut. Un rôle intégré ne peut pas être modifié : l’administrateur peut le cloner, y ajouter Accès à distance et vous attribuer la copie.",
       "unsupportedOs": "macOS bloque la saisie clavier et souris à distance dans la fenêtre de connexion : le Bureau à distance ne peut donc pas contrôler ce Mac à cet endroit. Activez le relais VNC dans la politique de configuration de l’appareil pour se connecter à l’écran de connexion.",
       "virtualDisplay": "Aucun écran capturable n’est disponible pour ce Mac. Activez le relais VNC pour se connecter via le partage d’écran macOS.",
       "waylandUnsupported": "Le bureau à distance n’est pas encore pris en charge sur les sessions Wayland",
@@ -233,7 +233,8 @@
       "olderFailed": "Les événements plus anciens n’ont pas pu être chargés",
       "search_one": "La recherche porte uniquement sur les événements chargés. {{count}} correspond.",
       "search_other": "La recherche porte uniquement sur les événements chargés. {{count}} correspondent."
-    }
+    },
+    "showDetails": "Afficher les détails : {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -515,6 +516,7 @@
     "newValue": "Nouvelle valeur",
     "noMatchingValues": "Aucune valeur correspondante",
     "noValues": "Aucune valeur",
+    "numberBase": "Base numérique",
     "parentPath": "Chemin parent",
     "root": "Racine",
     "searchPlaceholder": "Rechercher des valeurs...",
@@ -534,7 +536,14 @@
     "keysTruncated_other": "L'appareil n'a listé que les {{count}} premières clés. Il y en a d'autres.",
     "valuesTruncated_one": "L'appareil n'a listé que {{count}} valeur. Cette clé en contient d'autres.",
     "valuesTruncated_other": "L'appareil n'a listé que {{count}} valeurs. Cette clé en contient d'autres.",
-    "listNotExactReason": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste ; elle ne peut donc pas être modifiée ici. L'enregistrer pourrait supprimer des entrées. Une mise à jour de l'agent peut être nécessaire."
+    "listNotExactReason": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste ; elle ne peut donc pas être modifiée ici. L'enregistrer pourrait supprimer des entrées. Une mise à jour de l'agent peut être nécessaire.",
+    "unsaved": {
+      "title": "Abandonner les modifications non enregistrées ?",
+      "message": "Les modifications de « {{name}} » ne sont pas enregistrées. Fermer cette fenêtre les abandonne.",
+      "messageNew": "La nouvelle valeur n’est pas enregistrée. Fermer cette fenêtre l’abandonne.",
+      "discard": "Abandonner les modifications",
+      "keep": "Continuer la modification"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -543,6 +552,7 @@
       "loadDevices": "Impossible de charger les appareils"
     },
     "lastSeen": "Dernière apparition",
+    "loadMore": "Charger plus",
     "modes": {
       "files": {
         "action": "Fichiers ouverts",
@@ -1181,7 +1191,7 @@
     "failed": {
       "title": "Connexion impossible",
       "deviceStatus": "Cet appareil ne peut pas démarrer de session pour le moment. Il est peut-être hors ligne, en cours de mise à jour ou en maintenance. Vérifiez son état sur la page de l’appareil.",
-      "permission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
+      "permission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur un rôle qui l’inclut. Un rôle intégré ne peut pas être modifié : l’administrateur peut le cloner, y ajouter Accès à distance et vous attribuer la copie.",
       "policy": "L’accès à distance à cet appareil n’est pas autorisé pour le moment. Réessayez dans un instant. Si cela persiste, demandez à un administrateur de vérifier la politique d’accès à distance.",
       "noAccess": "Cet appareil n’existe pas, ou vous n’y avez pas accès. Demandez l’accès à un administrateur.",
       "refused": "Breeze a refusé cette session pour des raisons de sécurité. Demandez à un administrateur de vérifier votre compte et vos accès.",
@@ -1213,5 +1223,6 @@
     "explanationUpload": "Les fichiers remplacés ne peuvent pas être récupérés.",
     "replace": "Remplacer",
     "skip": "Ignorer ceux-ci"
-  }
+  },
+  "rowAction": "{{action}} : {{name}}"
 }

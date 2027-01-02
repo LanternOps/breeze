@@ -6,7 +6,6 @@ import { ActionError, runAction } from '../../../lib/runAction';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../../shared/Toast';
-import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { EmptyState } from '../../shared/EmptyState';
 import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from '../PreAssignmentDenied';
@@ -21,7 +20,7 @@ import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
 import { SearchBox } from '../../shared/filter/SearchBox';
-import { ObjectList } from '../../shared/list';
+import { ObjectList, type ObjectAction } from '../../shared/list';
 import { DEFAULT_DEPLOY_KEY_COLUMNS, deployKeyColumns, matchesDeployKey } from './deployKeyList';
 import { DEPLOY_KEY_NAME_HASH } from './deployKeyHash';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
@@ -178,37 +177,29 @@ function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
     }
   }, [revoking, revokeBusy, partnerId, load, t]);
 
-  const rowActions = useCallback((key: DeployKeyRow): ActionMenuItem[] => {
-    const state = deployKeyState(key);
-    const items: ActionMenuItem[] = [];
-    if (state !== 'revoked') {
-      items.push({
-        id: 'rotate',
-        label: t('deployKeys.actions.rotate'),
-        description: issueBlockedReason ?? t('deployKeys.actions.rotateDescription'),
-        disabled: issueBlockedReason !== null,
-        onSelect: () => setIssue({ rotateFrom: key }),
-        testId: `deploy-key-rotate-${key.id}`,
-      });
-      items.push({
-        id: 'revoke',
-        label: t('deployKeys.actions.revoke'),
-        tone: 'destructive',
-        separatorBefore: true,
-        onSelect: () => setRevoking(key),
-        testId: `deploy-key-revoke-${key.id}`,
-      });
-    } else if (key.parkedCount > 0) {
-      // A revoke whose expiry did not finish: revoking again re-runs it.
-      items.push({
-        id: 'expire',
-        label: t('deployKeys.actions.expireRemaining'),
-        tone: 'destructive',
-        onSelect: () => setRevoking(key),
-        testId: `deploy-key-expire-${key.id}`,
-      });
-    }
-    return items;
+  const actions = useMemo<ObjectAction<DeployKeyRow, never>[]>(() => {
+    const ofRow = (act: (key: DeployKeyRow) => void): ObjectAction<DeployKeyRow, never>['run'] => async (_targets, rows) => {
+      if (rows?.[0]) act(rows[0]);
+    };
+    const revoked = (key: DeployKeyRow) => deployKeyState(key) === 'revoked';
+    return [
+      {
+        id: 'rotate', label: t('deployKeys.actions.rotate'), surfaces: ['row'],
+        visibleFor: (key) => !revoked(key),
+        appliesTo: () => (issueBlockedReason === null ? true : { reason: issueBlockedReason }),
+        hint: () => t('deployKeys.actions.rotateDescription'),
+        run: ofRow((key) => setIssue({ rotateFrom: key })),
+      },
+      {
+        id: 'revoke', label: t('deployKeys.actions.revoke'), surfaces: ['row'], confirm: 'destructive',
+        visibleFor: (key) => !revoked(key), appliesTo: () => true, run: ofRow(setRevoking),
+      },
+      {
+        // A revoke whose expiry did not finish: revoking again re-runs it.
+        id: 'expire', label: t('deployKeys.actions.expireRemaining'), surfaces: ['row'], confirm: 'destructive',
+        visibleFor: (key) => revoked(key) && key.parkedCount > 0, appliesTo: () => true, run: ofRow(setRevoking),
+      },
+    ];
   }, [issueBlockedReason, t]);
 
   const keys = useMemo(() => listing?.deployKeys ?? [], [listing]);
@@ -376,11 +367,7 @@ function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
               getRowId={(key) => key.id}
               getRowLabel={(key) => key.name}
               rowSelection={false}
-              renderRowActions={(key) => {
-                const items = rowActions(key);
-                return items.length === 0 ? null
-                  : <ActionMenu label={t('deployKeys.actions.menu', { name: key.name })} items={items} testId={`deploy-key-actions-${key.id}`} />;
-              }}
+              actions={actions}
               toolbar={(list) => (
                 <SearchBox framed value={list.search} onChange={list.setSearch} scope={t('deployKeys.search')} wait={false} className="sm:w-80" testId="deploy-keys-search" />
               )}

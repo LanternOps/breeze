@@ -92,10 +92,10 @@ To return one computer to the old in-memory method, set the environment variable
 
 The **Size** column in the job list and on the device's **Backup** tab shows, for a run that ended **Completed**, **Completed with errors** or **Partial**:
 
-- **Uploaded:** the data this backup sent to storage. For a run that continued an interrupted backup, this includes what the interrupted attempt uploaded.
-- **Reused:** the data in unchanged files that this run pointed to instead of uploading.
+- **uploaded:** the data this backup sent to storage. For a run that continued an interrupted backup, this includes what the interrupted attempt uploaded.
+- **reused:** the data in unchanged files that this run pointed to instead of uploading.
 
-The two add up to **Protected**, the total size of everything the backup covers. Open a job to see all three under **What this run stored**, with the backup type (Incremental, or Full with its reason).
+The two add up to **Protected**, the total size of everything the backup covers. Open a job to see all three under **What this run stored**, as **Protected**, **Uploaded this run** and **Reused from earlier backups**, with the **Backup type** (Incremental, or Full with its reason).
 
 For a run that failed or was cancelled, the column shows how much data it **processed before it stopped**. That figure includes files it checked and reused, so it is not what the run uploaded, and nothing from that run is a restore point.
 

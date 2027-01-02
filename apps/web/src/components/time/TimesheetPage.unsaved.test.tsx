@@ -98,14 +98,14 @@ describe('a correction that is not saved', () => {
     expect(note()).toBeNull();
   });
 
-  it('time logged in another week asks before the page goes there', async () => {
+  it('time logged in another week leaves the page on this one, and asks nothing', async () => {
     await correct();
     press('timesheet-log-time')();
     press('log-in-may')();
-    expect(question()).toBeInTheDocument();
+    await act(async () => {});
+    expect(question()).toBeNull();
     expect(note()).toHaveValue('patched the server');
-    press('settings-discard-confirm')();
-    expect(await screen.findByTestId('timesheet-day-2026-05-20')).toHaveAttribute('data-just-logged', 'true');
+    expect(window.location.hash).toBe('#week=2026-06-08');
   });
 
   it('nothing typed, or put back: no question', async () => {

@@ -48,7 +48,7 @@ function setup(opts: Partial<ScriptListActionOptions> = {}) {
   const options: ScriptListActionOptions = {
     scripts: [script(), script({ id: 's2', name: 'Other' })],
     categories: ['maintenance', 'security'],
-    onRun: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
+    onRun: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
     ...opts,
   };
   const hook = renderHook(() => useScriptListActions(options));
@@ -92,11 +92,9 @@ describe('useScriptListActions', () => {
   it('row actions hand the page the script of the row', async () => {
     const { action, options } = setup({ onDuplicate: vi.fn() });
     await action('run').run({ mode: 'ids', ids: ['s2'], facts: [] });
-    await action('edit').run({ mode: 'ids', ids: ['s1'], facts: [] });
     await action('delete').run({ mode: 'ids', ids: ['s2'], facts: [] });
     await action('duplicate').run({ mode: 'ids', ids: ['s1'], facts: [] });
     expect(options.onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
-    expect(options.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
     expect(options.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
     expect(options.onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
   });

@@ -17,11 +17,11 @@ Flows is in preview. You can build a flow by hand in the flow editor (see [Build
 
 ## Building a flow by hand
 
-Choose **New flow** on the Flows page to open the editor at `/flows/new`. To change an existing flow, choose **Edit** in its row menu or on its page (`/flows/<id>/edit`). The row menu also has **Run now** for an enabled flow and **View runs**. The editor has two tabs on one document: **Form** (guided) and **Document** (the flow as JSON, with completion and inline validation markers).
+Choose **New flow** on the Flows page to open the editor at `/flows/new`. To change an existing flow, choose **Edit** in its row menu or on its page (`/flows/<id>/edit`). The row menu also has **Enable**, **Disable**, **Run now** for an enabled flow and **View runs**. Tick several flows to enable them, disable them or delete drafts in one go. Flows enabled this way have no pre-approved steps, so their sensitive steps wait for a person. For a new flow, choose the owner first: one organization, or all organizations. The editor has two tabs on one document: **Form** (guided) and **Document** (the flow as JSON, with completion and inline validation markers).
 
 ### Form
 
-- **Trigger.** A schedule (cron expression and time zone), an event (event type plus an exact-match filter), a webhook (HMAC or token authentication), or manual. For an all-organizations flow, a webhook trigger also asks which body field identifies the organization a delivery belongs to, and whether that value is an external system's identifier (name the system) or a Breeze organization ID.
+- **When it runs.** Choose **Add schedule** (cron expression and time zone), **Add event** (event type plus an exact-match filter) or **Add webhook** (HMAC or token authentication). A flow can have up to 5 triggers: see [Several triggers on one flow](#several-triggers-on-one-flow). With no triggers, the flow runs only when someone starts it. **Quiet period (minutes)** is described [below](#quiet-period). For an all-organizations flow, a webhook trigger also asks which body field identifies the organization a delivery belongs to, and whether that value is an external system's identifier (name the system) or a Breeze organization ID.
 - **Target.** The devices the script and alert actions run on. A new flow starts with none chosen, and Save waits until you choose. The editor never chooses all devices for you. When every trigger is an event, you can also choose the device that raised the event. If you then add a schedule or webhook trigger, or remove the last trigger, that choice is cleared and you choose again. Other choices are kept when the triggers change. Some events can arrive without a device. For `alert.triggered` and `alert.resolved` no run starts. For the Huntress and SentinelOne events the run starts and fails. The editor says which applies to the event you pick. An all-organizations flow can target all devices, partner-wide device groups or a filter. For all devices and a filter, the form says [how many devices a run started now would reach](/features/automations/#how-many-devices-a-target-reaches). A filter on details that a device reports about itself, such as hostname, tags or software, [cannot be used](/features/automations/#filters-a-run-does-not-use): the flow is not saved or enabled with it. A flow that already has such a filter can still be edited, but not enabled until the filter is changed. When you change who a new flow belongs to, Breeze asks before it removes the devices, device groups and sites you picked.
 - **Actions, in order.** Run a script: the form shows the script's own parameters with their type and default, and marks a parameter that only the flow has; send a notification (one message per run that links to the run, with succeeded and failed device counts appended when a script runs first); raise an alert on each device. There is no command action: save the command as a script and run that. Reordering actions renumbers the step ids.
 - **If the script can't be sent to a device.** Stop, continue, or notify channels. **Notify** sends one summary per channel for each script that had failures, with the succeeded and failed device counts. A flow moved from a Job keeps the older shape (one notice per failed device, at most 20 notices per run). To change such a flow to the summary, choose another option and then **Notify** again.
@@ -38,7 +38,7 @@ Save sends the version you loaded. If someone else saved first, you keep your ch
 
 A change saved from the **Form** tab to a flow stored as version 1 stores it as version 2, and before that save the editor says what it adds: once the flow is enabled, events start at most 60 runs a minute for each organization, and **Run now** is available whatever its triggers.
 
-**Save and enable** opens the enable dialog, which names the number of devices a run started now would reach. It names none for a flow that runs on the device that raised the event, or for a document the form can't show. If you tick pre-approval on a script step, you must enter a maximum number of target devices (1 to 500) before **Confirm** is active.
+**Save and enable** opens the enable dialog, which names the number of devices a run started now would reach. It names none for a flow that runs on the device that raised the event, or for a document the form can't show. If you tick **Pre-approve this step** on a script step, you must enter **Most devices per run (1–500)** before **Enable flow** is active.
 
 If your access is limited to some sites, a draft can name only devices and device groups at those sites. A group that has no site is outside them. This applies when you save a draft and when you check one, in the editor, over the API and from Breeze AI. When an AI agent run that is limited to specific devices checks a draft, the draft can name only those devices, and no device group.
 
@@ -70,7 +70,7 @@ A flow that is enabled cannot be edited. Edit it while it is a draft, paused, or
 
 By default, any step that Breeze classifies as sensitive (Tier 3) stops the run and waits in the Action approvals inbox. At enable time you can pre-approve certain steps so scheduled and event-driven runs do not wait for a person.
 
-A step can be pre-approved only when it is a **Run script** step and all of these hold:
+A script action made on the editor's **Form** tab is a `run_script_on_targets` step. You pre-approve it with a device cap: see [`run_script_on_targets`](#run_script_on_targets). A `run_script` step, which runs on one device, can be pre-approved only when all of these hold:
 
 - The script is chosen directly (not looked up from a variable) and its parameters are fixed values.
 - It targets exactly one device.
@@ -130,7 +130,7 @@ Flows that are triggered by other flows are limited to a chain depth of 3 to pre
 
 ### Several triggers on one flow
 
-A flow document of version 2 holds a list of triggers instead of one. You write it on the editor's **Document** tab, over the API, or with Breeze AI's `draft_flow`. The **Form** tab shows a flow with one trigger.
+A flow document of version 2 holds a list of triggers instead of one. You build it on the editor's **Form** tab with **Add schedule**, **Add event** and **Add webhook**, on the **Document** tab, over the API, or with Breeze AI's `draft_flow`.
 
 ```json
 {
@@ -249,7 +249,7 @@ Webhook runs never use pre-approvals. Every step that requires approval waits fo
 
 ### Delivery log
 
-The Webhook tab lists deliveries with one of these statuses: `accepted`, `org_unresolved`, `refused`, `invalid_body`. **Load more** adds older ones.
+The **Webhook** tab lists deliveries under **Recent deliveries** with one of these statuses: **Accepted** (`accepted`), **No matching organization** (`org_unresolved`), **Refused** (`refused`), **Invalid body** (`invalid_body`). **Load more** adds older ones.
 
 Requests that fail authentication are never logged as deliveries. The tab shows the reason for the last refused request instead. Users limited to some sites or devices see deliveries without the delivery id and the resolver value.
 
@@ -311,7 +311,7 @@ Raises an alert on one device of the run's organization: `{ deviceId, severity, 
 
 ### `run_script_on_targets`
 
-Runs one library script on a device set: `{ scriptId, parameters?, runAs?, whenOffline, target | conditions | deviceIds | fromStep }`.
+Runs one library script on a device set: `{ scriptId, parameters?, runAs?, whenOffline, target | fleetFilter | conditions | deviceIds | fromStep }` (exactly one selector).
 
 - Tier 3, so each run waits for approval unless the step is pre-approved (below). Needs the `run_script` permission.
 - `whenOffline: queue` (default) queues the script for an offline device; a queued dispatch counts as success, as it did for Jobs. `skip` leaves offline devices out.
@@ -398,7 +398,7 @@ The same limits are available over the API:
 
 Four AI tools work with flows:
 
-- `run_flow` starts a flow. It always requires a human approval tap, and it is not available to MCP clients.
+- `run_flow` starts a flow. An on-demand flow that only reads starts at once, a Tier 2 one asks for confirmation, and every other flow requires a human approval tap. It is not available to MCP clients.
 - `list_flow_runs` and `get_flow_run` read run history and the step ledger.
 - `cancel_flow_run` cancels an active run. People using Breeze AI can call it directly; autonomous AI agents cannot use it.
 
