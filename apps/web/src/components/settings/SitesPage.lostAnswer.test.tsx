@@ -78,12 +78,24 @@ describe('SitesPage: a new site without an answer', () => {
     expect(screen.queryByTestId('site-form-lost')).toBeNull();
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [OLD, site('new', 'Branch', new Date().toISOString())];
+    save();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     create = async () => { list = [OLD, site('new', 'Branch', new Date().toISOString())]; listFails = true; return new Response('<html>', { status: 504 }); };
     await send();
     expect(await screen.findByText(/and the list could not be read/)).toBeInTheDocument();
     expect(screen.getByTestId('site-form-submit')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('site-form-submit')).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByTestId('site-form-name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     await act(async () => {});
     expect(posts()).toBe(1);
@@ -100,6 +112,17 @@ describe('SitesPage: a new site without an answer', () => {
     fireEvent.click(screen.getByRole('button', { name: /add site/i }));
     expect(await screen.findByTestId('site-form-name')).toHaveValue('');
     expect(screen.queryByTestId('site-form-lost')).toBeNull();
+  });
+
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    create = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/and the list could not be read/);
+    const reads = () => fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/orgs/sites?') && !init?.method).length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Branch" was saved/) }]]));
+    await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
   it('a refusal stays as it was', async () => {

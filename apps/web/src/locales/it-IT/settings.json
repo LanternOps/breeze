@@ -5910,7 +5910,7 @@
     "revoking": "Revoca...",
     "revokeKey": "Revoca chiave",
     "revokedToast": "Chiave API \"{{name}}\" revocata",
-    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure revocala."
+    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" ({{prefix}}…) è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure revocala."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Questo dispositivo ora può approvare richieste",
@@ -8726,12 +8726,13 @@
     "lostInvite": {
       "reading": "Non è arrivata alcuna risposta, quindi non è noto se l'invito sia stato inviato. L'elenco viene letto per verificarlo.",
       "unread": "Non è arrivata alcuna risposta, quindi non è noto se l'invito sia stato inviato, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
-      "absent": "Non è arrivata alcuna risposta e questa persona non è nell'elenco. I dati inseriti sono ancora qui: invia di nuovo l'invito, oppure controlla ancora l'elenco con Riprova.",
+      "absent": "Non è arrivata alcuna risposta e questa persona non è ancora nell'elenco. I dati inseriti sono ancora qui: invia di nuovo l'invito, oppure controlla ancora l'elenco con Riprova.",
       "foundSent": "Non è arrivata alcuna risposta, ma {{email}} è nell'elenco e l'email di invito è stata inviata.",
       "foundPending": "Non è arrivata alcuna risposta, ma {{email}} è nell'elenco e l'email di invito è in arrivo.",
       "foundNotSent": "Non è arrivata alcuna risposta. {{email}} è nell'elenco, ma l'email di invito non è stata inviata. Reinvia l'invito dall'elenco.",
       "foundUnknown": "Non è arrivata alcuna risposta. {{email}} è nell'elenco, ma non è noto se sia stata inviata un'email di invito.",
-      "wasListed": "Non è arrivata alcuna risposta. Questa persona era già nell'elenco, e chi è nell'elenco non può essere invitato una seconda volta. Modifica il ruolo o invia di nuovo l'invito dall'elenco."
+      "wasListed": "Non è arrivata alcuna risposta. Questa persona era già nell'elenco, e chi è nell'elenco non può essere invitato una seconda volta. Modifica il ruolo o invia di nuovo l'invito dall'elenco.",
+      "closed": "Non è arrivata alcuna risposta, quindi non si sa se l'invito a {{email}} sia stato inviato. Controlla l'elenco prima di invitare di nuovo questa persona."
     }
   },
   "moveUserToOrg": {

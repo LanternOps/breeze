@@ -14,11 +14,13 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import WebhooksPage from './WebhooksPage';
 import { showToast } from '../shared/Toast';
+import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 const toast = vi.mocked(showToast);
 const hook = (id: string, createdAt: string) => ({ id, orgId: 'org-1', name: 'Relay', url: 'https://hooks.example.com/a', events: ['device.online'], headers: [], status: 'active', hasSecret: true, createdAt });
 const OLD = hook('old', '2026-01-01T00:00:00Z');
-const made = () => hook('new', new Date().toISOString());
+const made = () => ({ ...hook('new', new Date().toISOString()), ownerScope: 'organization', createdBy: 'me' });
 let server: ReturnType<typeof makerServer>;
 const save = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create Webhook' }));
 
@@ -44,6 +46,8 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     server = makerServer('/webhooks', (path) => path.startsWith('/webhooks?'), () => ({ data: [], pagination: { total: 0 } }));
     server.list = [OLD];
     held.fetch = server.fetch as never;
+    useAuthStore.setState({ user: { id: 'me' } as never });
+    useOrgStore.setState({ currentOrgId: 'org-1' });
   });
 
   it('lost after the server: says that it was saved, and closes as after a success', async () => {
@@ -67,6 +71,32 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(server.posts()).toBe(2);
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    save();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(server.posts()).toBe(1);
+  });
+
+  it('an entry of the same name that a colleague made at this moment is not this one', async () => {
+    server.losesBefore();
+    server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('an entry of the same name for another organization is not this one', async () => {
+    server.losesBefore();
+    server.list = [{ ...made(), orgId: 'org-2' }, { ...made(), id: 'wide', orgId: null, ownerScope: 'partner' }, ...server.list];
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     server.losesAfter(made(), () => { server.listFails = true; });
     await send();
@@ -74,6 +104,8 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     const button = within(screen.getByRole('dialog')).getByRole('button', { name: 'Create Webhook' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByRole('dialog').querySelector('#webhook-name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     await act(async () => {});
     expect(server.posts()).toBe(1);
@@ -90,6 +122,17 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     await act(async () => lose());
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Relay" was saved/) }));
     expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    server.losesAfter(made(), () => { server.listFails = true; });
+    await send();
+    await screen.findByText(/and the list could not be read/);
+    const reads = server.fetch.mock.calls.filter(([path]) => path.startsWith('/webhooks?')).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Relay" was saved/) }));
+    expect(toast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(server.fetch.mock.calls.filter(([path]) => path.startsWith('/webhooks?')).length).toBe(reads + 1));
   });
 
   it('a refusal stays as it was', async () => {

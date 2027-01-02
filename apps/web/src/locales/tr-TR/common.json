@@ -3863,7 +3863,7 @@
   "lostAnswer": {
     "reading": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
     "unread": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
-    "absent": "Yanıt gelmedi ve yeni kayıt listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile listeye bir kez daha bakın.",
+    "absent": "Yanıt gelmedi ve yeni kayıt henüz listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile listeye bir kez daha bakın.",
     "found": "Yanıt gelmedi ama \"{{name}}\" listede: kaydedildi.",
     "closed": "Yanıt gelmediği için \"{{name}}\" öğesinin kaydedilip kaydedilmediği bilinmiyor. Yeniden oluşturmadan önce listeye bakın."
   }

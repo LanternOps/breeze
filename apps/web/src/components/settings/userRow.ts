@@ -11,6 +11,7 @@ export function toUserRow(u: Record<string, unknown>, formatLastLogin: (at: stri
     name: (u.name as string) || '',
     email: (u.email as string) || '',
     role: (u.roleName as string) || '',
+    roleId: u.roleId as string | undefined,
     status: (u.status as string) || '',
     lastLogin: formatLastLogin((u.lastLoginAt as string | null | undefined) || null),
     lastLoginAt: (u.lastLoginAt as string | null | undefined) ?? null,

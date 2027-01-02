@@ -624,6 +624,7 @@ export function useDeviceRecordActions({
           });
           void reload();
         }}
+        onUnknown={() => void reload()}
       />
       {moveOrgDialogOpen && (
         <MoveDeviceOrgDialog

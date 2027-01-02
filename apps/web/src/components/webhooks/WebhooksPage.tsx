@@ -6,7 +6,7 @@ import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
 import WebhookList, { type Webhook, type WebhookOwnerFilter, isWebhookActive, NONE_BUSY, whileBusy } from './WebhookList';
 import WebhookForm, { type WebhookFormValues, webhookEventOptions } from './WebhookForm';
 import WebhookDeliveryHistory, { normalizeDelivery, type WebhookDelivery } from './WebhookDeliveryHistory';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -19,7 +19,7 @@ import { lastPage, ListPager } from '../shared/list/ListPager';
 import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
-import { findMade } from '@/lib/findMade';
+import { findMade, madeBy } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -382,10 +382,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   /** The window whose text is being sent: the form checks it first, so a second press can come before `submitting`. */
   const sendingRef = useRef<number | null>(null);
   const handleSubmit = async (values: WebhookFormValues) => {
+    if (sendingRef.current === openSeq.current) return;
+    await lostHook.press(() => send(values));
+  };
+
+  const send = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
-    if (sendingRef.current === seq || lostHook.waiting) return;
     sendingRef.current = seq;
-    lostHook.clear();
     setSubmitting(true);
     const pressedAt = Date.now();
     setFormError(undefined);
@@ -434,16 +437,20 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     } catch (err) {
       if (modalMode === 'create' && isLostAnswer(err)) {
         // The form was closed meanwhile: nothing waits for the answer, but the person has to know.
-        if (seq !== openSeq.current) {
+        const closed = () => {
           showToast({ type: 'warning', message: t('lostAnswer.closed', { name: values.name }) });
           void fetchWebhooks({ quiet: true });
-          return;
-        }
+        };
+        if (seq !== openSeq.current) return closed();
         lostHook.begin(async () => {
-          const made = await findMade<Webhook & { createdAt?: string }>({
+          const made = await findMade<Webhook & { createdAt?: string; createdBy?: string | null }>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
-            fits: (row) => row.name === values.name,
+            fits: (row) => row.name === values.name
+              && madeBy(row, useAuthStore.getState().user?.id)
+              && (values.ownerScope === 'partner'
+                ? row.ownerScope === 'partner'
+                : row.ownerScope !== 'partner' && (!currentOrgId || row.orgId === currentOrgId)),
             newestFirst: true,
           });
           return made && (() => {
@@ -451,7 +458,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
             void fetchWebhooks({ quiet: true });
           });
-        });
+        }, closed);
         return;
       }
       // runAction toasted the failure; also keep the inline message inside the

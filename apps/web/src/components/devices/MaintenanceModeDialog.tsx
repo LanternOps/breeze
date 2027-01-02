@@ -12,7 +12,8 @@ import { notBefore } from '../../lib/findMade';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchWithAuth } from '../../stores/auth';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { showToast } from '../shared/Toast';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import {
   canonicalMaintenanceResource,
   MAINTENANCE_DURATION_OPTIONS,
@@ -46,6 +47,8 @@ export interface MaintenanceModeDialogProps {
   totpEnrolled?: boolean;
   onClose: () => void;
   onCompleted: (result: unknown) => void;
+  /** Closed before it was known whether maintenance was started: read the devices again. The dialog says it. */
+  onUnknown?: () => void;
 }
 
 type Phase = 'form' | 'stepUp';
@@ -94,6 +97,7 @@ export default function MaintenanceModeDialog({
   totpEnrolled,
   onClose,
   onCompleted,
+  onUnknown,
 }: MaintenanceModeDialogProps) {
   const { t } = useTranslation('devices');
   // A scope change can unmount this dialog while step-up proof is pending.
@@ -112,7 +116,7 @@ export default function MaintenanceModeDialog({
   const [submitting, setSubmitting] = useState(false);
   const [discoveredTier, setDiscoveredTier] = useState<ReauthTier | null>(null);
   const lostStart = useLostAnswer();
-  const { clear: clearLostStart, begin: beginLostStart } = lostStart;
+  const { clear: clearLostStart, begin: beginLostStart, press: pressStart } = lostStart;
 
   // Reset when the dialog is reopened for a different selection: a stale reason
   // would otherwise be minted into a grant for the wrong devices.
@@ -176,7 +180,6 @@ export default function MaintenanceModeDialog({
 
     if (!live.current) return;
     setError(null);
-    clearLostStart();
     const pressedAt = Date.now();
 
     const body = {
@@ -230,7 +233,10 @@ export default function MaintenanceModeDialog({
                 : { success: true });
               onClose();
             }
-          : null));
+          : null), () => {
+          showToast({ type: 'warning', message: t('maintenanceModeDialog.lost.closed') });
+          onUnknown?.();
+        });
         return;
       }
       setError(
@@ -238,13 +244,15 @@ export default function MaintenanceModeDialog({
           t('maintenanceModeDialog.genericError'),
       );
     }
-  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t, clearLostStart, beginLostStart]);
+  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, onUnknown, t, beginLostStart]);
 
   const handleSubmit = useCallback(() => {
-    if (submitting || lostStart.waiting) return;
-    setSubmitting(true);
-    void submit().finally(() => setSubmitting(false));
-  }, [submit, submitting, lostStart.waiting]);
+    if (submitting) return;
+    void pressStart(async () => {
+      setSubmitting(true);
+      try { await submit(); } finally { setSubmitting(false); }
+    });
+  }, [submit, submitting, pressStart]);
 
   const title = isBulk
     ? t('maintenanceModeDialog.titleMany', { deviceCount: devices.length })
@@ -278,7 +286,7 @@ export default function MaintenanceModeDialog({
           {t('maintenanceModeDialog.noStepUpFactor')}
         </p>
       ) : (
-        <div className="mt-6 space-y-4">
+        <LostAnswerFields lost={lostStart} noticeId={LOST_ID} className="mt-6 space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="maintenance-reason">
               {t('maintenanceModeDialog.reasonLabel')}
@@ -364,7 +372,7 @@ export default function MaintenanceModeDialog({
               )}
             </div>
           )}
-        </div>
+        </LostAnswerFields>
       )}
 
       {error != null && (

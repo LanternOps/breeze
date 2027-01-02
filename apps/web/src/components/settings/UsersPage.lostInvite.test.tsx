@@ -24,7 +24,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const toast = vi.mocked(showToast);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const EMAIL = 'new.person@example.com';
-const person = (inviteMail: string | null) => ({ id: 'u9', name: 'New Person', email: EMAIL, roleName: 'Technician', status: 'invited', inviteMail });
+const person = (inviteMail: string | null) => ({ id: 'u9', name: 'New Person', email: EMAIL, roleId: 'role-1', roleName: 'Technician', status: 'invited', inviteMail });
 
 /** What the server holds, and what comes back from it. */
 let list: object[];
@@ -51,7 +51,7 @@ describe('UsersPage: an invitation without an answer', () => {
     listFails = false;
     fetchMock.mockImplementation(async (url, init) => {
       if (url === '/users/invite') return invite();
-      if (url === '/users/roles') return json({ data: [{ id: 'role-1', name: 'Technician', scope: 'organization' }] });
+      if (url === '/users/roles') return json({ data: [{ id: 'role-1', name: 'Technician', scope: 'partner' }] });
       if (url === '/users' && !init?.method) return listFails ? json({}, 503) : json({ data: list });
       return json({});
     });
@@ -82,9 +82,31 @@ describe('UsersPage: an invitation without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: `Invitation sent to ${EMAIL}` }));
   });
 
+  it('a person who came into the list after the look is found by the next press, which invites nobody', async () => {
+    invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    await screen.findByText(/this person is not in the list yet/);
+    list = [person('sent')];
+    fireEvent.click(screen.getByTestId('invite-submit'));
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(calls('/users/invite', 'POST')).toBe(1);
+  });
+
   it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
     list = [person('sent')];
     invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    expect(await screen.findByText(/was in the list already/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('invite-email-input')).toHaveValue(EMAIL);
+  });
+
+  it.each([
+    ['role', { roleId: 'role-2', roleName: 'Billing' }],
+    ['reach', { orgAccess: 'none', orgIds: null }],
+    ['organizations', { orgAccess: 'selected', orgIds: ['org-9'] }],
+  ])('a person whom a colleague added meanwhile with another %s is not this invitation', async (_, other) => {
+    invite = async () => { list = [{ ...person('sent'), orgAccess: 'all', ...other }]; throw new TypeError('Failed to fetch'); };
     await sendInvite();
     expect(await screen.findByText(/was in the list already/)).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
@@ -95,6 +117,10 @@ describe('UsersPage: an invitation without an answer', () => {
     invite = async () => { list = [person('sent')]; listFails = true; return new Response('<html>', { status: 504 }); };
     await sendInvite();
     expect(await screen.findByText(/the list could not be read/)).toBeInTheDocument();
+    expect(screen.getByTestId('invite-email-input')).toBeDisabled();
+    expect(screen.getByTestId('invite-cancel')).toBeEnabled();
+    expect(screen.getByTestId('invite-submit')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('invite-submit')).toHaveAccessibleDescription(/No answer came back/);
     fireEvent.click(screen.getByTestId('invite-submit'));
     await act(async () => {});
     expect(calls('/users/invite', 'POST')).toBe(1);
@@ -102,6 +128,16 @@ describe('UsersPage: an invitation without an answer', () => {
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('invite-user-modal')).toBeNull();
+  });
+
+  it('closed while it is not known: says so once, and reads the list again', async () => {
+    invite = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    await screen.findByText(/the list could not be read/);
+    const reads = calls('/users');
+    fireEvent.click(screen.getByTestId('invite-cancel'));
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether the invitation to new\.person@example\.com was sent/) }]]);
+    await waitFor(() => expect(calls('/users')).toBe(reads + 1));
   });
 
   it('a refusal stays as it was: its reason, and no second read', async () => {

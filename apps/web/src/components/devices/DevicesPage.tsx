@@ -2408,6 +2408,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             reportMaintenanceEntryOutcome(maintenanceDialogDevices, result);
             void refreshDevices();
           }}
+          onUnknown={() => void refreshDevices()}
         />
       )}
 

@@ -190,6 +190,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
               setAdding(false);
               bump();
             }}
+            onUnknown={bump}
             onCancel={() => setAdding(false)}
           />
         </div>

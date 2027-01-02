@@ -5910,7 +5910,7 @@
     "revoking": "İptal ediliyor...",
     "revokeKey": "Anahtarı İptal Et",
     "revokedToast": "\"{{name}}\" API anahtarı iptal edildi",
-    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya iptal edin."
+    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" ({{prefix}}…) anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya iptal edin."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Bu cihaz artık istekleri onaylayabilir",
@@ -8736,12 +8736,13 @@
     "lostInvite": {
       "reading": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
       "unread": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
-      "absent": "Yanıt gelmedi ve bu kişi listede yok. Girdikleriniz hâlâ burada: daveti yeniden gönderin veya Tekrar dene ile listeye bir kez daha bakın.",
+      "absent": "Yanıt gelmedi ve bu kişi henüz listede yok. Girdikleriniz hâlâ burada: daveti yeniden gönderin veya Tekrar dene ile listeye bir kez daha bakın.",
       "foundSent": "Yanıt gelmedi ama {{email}} listede ve davet e-postası gönderildi.",
       "foundPending": "Yanıt gelmedi ama {{email}} listede ve davet e-postası yolda.",
       "foundNotSent": "Yanıt gelmedi. {{email}} listede ama davet e-postası gönderilmedi. Daveti listeden yeniden gönderin.",
       "foundUnknown": "Yanıt gelmedi. {{email}} listede ama davet e-postasının gönderilip gönderilmediği bilinmiyor.",
-      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin."
+      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin.",
+      "closed": "Yanıt gelmedi, bu nedenle {{email}} adresine davetin gönderilip gönderilmediği bilinmiyor. Bu kişiyi yeniden davet etmeden önce listeye bakın."
     }
   },
   "moveUserToOrg": {

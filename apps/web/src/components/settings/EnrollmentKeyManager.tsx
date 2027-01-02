@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES, type ResolvedEnrollmentDefaults } from '@breeze/shared';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { navigateTo } from '@/lib/navigation';
@@ -15,10 +15,10 @@ import { ObjectList, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
-import { findMade } from '../../lib/findMade';
+import { findMade, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -293,10 +293,13 @@ export default function EnrollmentKeyManager() {
     formExpiresAt !== '' && expiryLatest !== null && new Date(formExpiresAt).getTime() > expiryLatest.getTime();
   const expiryLimit = enrollmentDefaults ? formatDefaultDuration(enrollmentDefaults.maxTtlMinutes, i18n.language) : '';
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || lostKey.waiting || !formSiteId || expiryInPast || expiryTooLate) return;
-    lostKey.clear();
+    if (submitting || !formSiteId || expiryInPast || expiryTooLate) return;
+    void lostKey.press(sendNewKey);
+  };
+
+  const sendNewKey = async () => {
     setSubmitting(true);
     const pressedAt = Date.now();
     try {
@@ -372,7 +375,7 @@ export default function EnrollmentKeyManager() {
           const made = await findMade<EnrollmentKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
-            fits: (key) => key.name === formName && key.siteId === formSiteId,
+            fits: (key) => key.name === formName && key.siteId === formSiteId && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && (() => {
@@ -380,6 +383,9 @@ export default function EnrollmentKeyManager() {
             showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
             readAgain();
           });
+        }, () => {
+          showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: formName }) });
+          readAgain();
         });
         return;
       }
@@ -774,6 +780,7 @@ export default function EnrollmentKeyManager() {
               {t('enrollmentKeys.createDescription')}
             </p>
             <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
+              <LostAnswerFields lost={lostKey} noticeId={`${formId}-lost`} className="space-y-4">
               <div>
                 <label htmlFor={`${formId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
                 <input
@@ -906,6 +913,7 @@ export default function EnrollmentKeyManager() {
                   </p>
                 )}
               </div>
+              </LostAnswerFields>
               <LostAnswerNotice lost={lostKey} id={`${formId}-lost`} testId="enrollment-key-lost" />
               <div className="flex justify-end gap-3 pt-2">
                 <button

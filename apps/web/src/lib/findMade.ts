@@ -14,6 +14,13 @@ export const serverAhead = (response: Response): number => {
 export const notBefore = (moment: string | null | undefined, pressedAt: number, response: Response): boolean =>
   Date.parse(moment ?? '') >= pressedAt + serverAhead(response) - SLACK_MS;
 
+/**
+ * The row was made by the person who is signed in: a colleague can make one of
+ * the same name at the same moment. A row without `createdBy` says nothing.
+ */
+export const madeBy = (row: { createdBy?: string | null }, userId: string | undefined): boolean =>
+  row.createdBy === undefined || userId === undefined || row.createdBy === userId;
+
 const LIMIT = 100;
 /** As in `fetchAllPages`: a wrong total never spins. */
 const MAX_PAGES = 100;

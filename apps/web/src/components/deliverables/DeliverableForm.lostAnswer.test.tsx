@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeliverableForm from './DeliverableForm';
 import { showToast } from '../shared/Toast';
+import { useAuthStore } from '../../stores/auth';
 
 vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -20,10 +21,11 @@ const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
 });
 const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').length;
 const onSaved = vi.fn();
+const onUnknown = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('deliverable-form-save'));
 
 async function send() {
-  const view = render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onCancel={vi.fn()} />);
+  const view = render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onUnknown={onUnknown} onCancel={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
   save();
   await waitFor(() => expect(posts()).toBe(1));
@@ -59,6 +61,24 @@ describe('DeliverableForm: a save without an answer', () => {
     expect(screen.queryByTestId('deliverable-form-lost')).toBeNull();
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [made()];
+    save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(posts()).toBe(1);
+  });
+
+  it('a deliverable of the same name that a colleague made at this moment is not this one', async () => {
+    useAuthStore.setState({ user: { id: 'me' } as never });
+    create = async () => { list = [made({ createdBy: 'colleague' })]; throw new TypeError('Failed to fetch'); };
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     create = async () => { list = [made()]; listFails = true; return new Response('<html>', { status: 504 }); };
     await send();
@@ -67,6 +87,8 @@ describe('DeliverableForm: a save without an answer', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toBeEnabled();
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     save();
     fireEvent.submit(screen.getByTestId('deliverable-form'));
     await act(async () => {});
@@ -85,6 +107,16 @@ describe('DeliverableForm: a save without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Monthly report" was saved/) }));
     expect(toast).toHaveBeenCalledTimes(1);
     expect(onSaved).not.toHaveBeenCalled();
+    expect(onUnknown).toHaveBeenCalledTimes(1);
+  });
+
+  it('closed while it is not known: says so once, and has the list read again', async () => {
+    create = async () => { listFails = true; throw new TypeError('Failed to fetch'); };
+    const { unmount } = await send();
+    await screen.findByText(/and the list could not be read/);
+    unmount();
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Monthly report" was saved/) }]]);
+    expect(onUnknown).toHaveBeenCalledTimes(1);
   });
 
   it('a refusal stays as it was', async () => {

@@ -18,7 +18,7 @@ import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 import { showToast } from '../shared/Toast';
 
 const toast = vi.mocked(showToast);
-const row = (id: string, createdAt: string, isBundle = false) => ({ id, name: 'Support', sku: null, itemType: 'service', billingType: 'one_time', isBundle, isActive: true, taxable: true, prices: [], createdAt });
+const row = (id: string, createdAt: string, isBundle = false) => ({ id, name: 'Support', sku: null, itemType: 'service', billingType: 'one_time', isBundle, isActive: true, taxable: true, prices: [{ currencyCode: 'EUR', unitPrice: '65.00' }], createdAt });
 const OLD = row('old', '2026-01-01T00:00:00Z');
 const made = (isBundle = false) => row('new', new Date().toISOString(), isBundle);
 let server: ReturnType<typeof makerServer>;
@@ -27,13 +27,14 @@ const onClose = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('catalog-form-save'));
 
 async function send({ bundle = false, name = 'Support' } = {}) {
-  render(<CatalogItemEditorDrawer open item={null} onSaved={onSaved} onClose={onClose} />);
+  const view = render(<CatalogItemEditorDrawer open item={null} onSaved={onSaved} onClose={onClose} />);
   fireEvent.change(await screen.findByTestId('catalog-form-price-0'), { target: { value: '65' } });
   fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: name } });
   if (bundle) fireEvent.click(screen.getByTestId('catalog-form-bundle'));
   await waitFor(() => expect(screen.getByTestId('catalog-form-save')).toBeEnabled());
   save();
   await waitFor(() => expect(server.posts()).toBe(1));
+  return view;
 }
 
 describe('CatalogItemEditorDrawer: a new item without an answer', () => {
@@ -75,6 +76,24 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     expect(server.fetch.mock.calls.some(([path, init]) => path === '/catalog/new' && init?.method === 'PATCH')).toBe(true);
   });
 
+  it.each([
+    ['SKU', { sku: 'SUP-1' }],
+    ['type', { itemType: 'hardware' }],
+    ['billing', { billingType: 'recurring', billingFrequency: 'monthly' }],
+    ['price', { prices: [{ currencyCode: 'EUR', unitPrice: '66.00' }] }],
+    ['currency', { prices: [{ currencyCode: 'USD', unitPrice: '65.00' }] }],
+  ])('a bundle of the same name with another %s is the one of a colleague, and is never edited', async (_, other) => {
+    server.losesBefore();
+    server.list = [{ ...made(true), ...other }, OLD];
+    await send({ bundle: true });
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    server.create = async () => server.json({ data: { ...made(true), id: 'mine' } }, 201);
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(server.fetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  });
+
   it('lost before the server: an older item of that name proves nothing, and the person decides', async () => {
     server.losesBefore();
     await send();
@@ -87,6 +106,16 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     expect(server.posts()).toBe(2);
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(server.posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     server.losesAfter(made(), () => { server.listFails = true; });
     await send();
@@ -94,12 +123,23 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     const button = screen.getByTestId('catalog-form-save');
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(/No answer came back/);
+    expect(screen.getByTestId('catalog-form-name')).toBeDisabled();
+    expect(screen.getByTestId('catalog-form-cancel')).toBeEnabled();
     save();
     await act(async () => {});
     expect(server.posts()).toBe(1);
     server.listFails = false;
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('closed while it is not known: says so once, and has the list read again', async () => {
+    server.losesAfter(made(), () => { server.listFails = true; });
+    const view = await send();
+    await screen.findByText(/and the list could not be read/);
+    view.rerender(<CatalogItemEditorDrawer open={false} item={null} onSaved={onSaved} onClose={onClose} />);
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/not known whether "Support" was saved/) }]]));
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('a refusal stays as it was', async () => {

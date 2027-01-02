@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth';
 import { useJwtClaims } from '../../lib/authScope';
 import { CHIP_TONE } from '../shared/chipTones';
-import { heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import type { LostAnswer } from '../../lib/useLostAnswer';
 
 const createWebhookSchema = (t: (key: string) => string) => z
@@ -219,6 +219,7 @@ export default function WebhookForm({
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
     >
       <input type="hidden" {...register('enabled')} />
+      <LostAnswerFields lost={lost} noticeId={lostId} className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookForm.title')}</h2>
@@ -540,6 +541,8 @@ export default function WebhookForm({
           </div>
         )}
       </div>
+
+      </LostAnswerFields>
 
       {lost && <LostAnswerNotice lost={lost} id={lostId} testId="webhook-form-lost" />}
 

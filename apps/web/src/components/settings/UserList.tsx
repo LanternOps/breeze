@@ -37,6 +37,7 @@ export type User = {
   name: string;
   email: string;
   role: string;
+  roleId?: string;
   status: UserStatus | string;
   lastLogin: string;
   /** The time behind `lastLogin`, which the column sorts by. */

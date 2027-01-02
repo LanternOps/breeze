@@ -20,13 +20,14 @@ import {
 import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
-import { findMade } from '../../lib/findMade';
+import { useAuthStore } from '../../stores/auth';
+import { findMade, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
 import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
-import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import { showToast } from '../shared/Toast';
 import { OwnerField, TicketCategoryField } from './RoutingFields';
 import { CONTRACT_OPTIONS_LIMIT } from './useContractOptions';
@@ -78,6 +79,8 @@ export interface DeliverableFormProps {
   /** Present in edit mode; cadence and anchor date become read-only. */
   initial?: Deliverable;
   onSaved: (d: Deliverable) => void;
+  /** Closed before it was known whether a new one was saved: read the list again. The form says it. */
+  onUnknown?: () => void;
   onCancel: () => void;
 }
 
@@ -181,6 +184,7 @@ export default function DeliverableForm({
   contractsState,
   initial,
   onSaved,
+  onUnknown,
   onCancel,
 }: DeliverableFormProps) {
   const { t } = useTranslation('deliverables');
@@ -301,13 +305,16 @@ export default function DeliverableForm({
     return isEdit ? undefined : null;
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     // Enter in a field submits past the disabled Save button; the guard has to
     // live here too or a failed contracts load still files the row standalone.
-    if (saving || contractsFailed || lostAnswer.waiting) return;
+    if (saving || contractsFailed) return;
+    void lostAnswer.press(send);
+  };
+
+  const send = async () => {
     setError(null);
-    lostAnswer.clear();
     setSaving(true);
     const pressedAt = Date.now();
     const sent = { name: form.name.trim(), contractId: resolvedContractId() ?? null };
@@ -362,20 +369,22 @@ export default function DeliverableForm({
         return;
       }
       if (!initial && err instanceof ActionError && isLost(err.status, err.code, err.body)) {
-        const looks = lostAnswer.begin(async () => {
+        lostAnswer.begin(async () => {
           const made = await findMade<Deliverable>({
             pressedAt,
             // The whole list: this route has no pages.
             read: () => fetcher(`/orgs/${encodeURIComponent(orgId)}/deliverables?includeInactive=true`),
-            fits: (row) => row.name === sent.name && row.contractId === sent.contractId,
+            fits: (row) => row.name === sent.name && row.contractId === sent.contractId
+              && madeBy(row, useAuthStore.getState().user?.id),
           });
           return made && (() => {
             showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
             onSaved(made);
           });
+        }, () => {
+          showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
+          onUnknown?.();
         });
-        // The window was closed meanwhile.
-        if (!looks) showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
         return;
       }
       if (err instanceof ActionError && err.status !== 401) setError(err.message);
@@ -386,7 +395,8 @@ export default function DeliverableForm({
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3" data-testid="deliverable-form" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-3" data-testid="deliverable-form" noValidate>
+      <LostAnswerFields lost={lostAnswer} noticeId={id('lost')} className="space-y-3">
       <div>
         <label htmlFor={id('name')} className={labelClass}>{t('form.name')}</label>
         <input
@@ -674,6 +684,7 @@ export default function DeliverableForm({
           {t('form.checklistTemplateManage')}
         </a>
       </div>
+      </LostAnswerFields>
       {error && (
         <p className="text-sm text-destructive" role="alert" data-testid="deliverable-form-error">
           {error}

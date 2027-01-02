@@ -138,6 +138,7 @@ export default function SiteModals({
                 id={SITE_ORG_PICKER_ID}
                 data-testid="sites-org-picker"
                 value={pickedOrgId ?? ''}
+                disabled={lostAdd?.waiting}
                 onChange={(event) => orgPicker.onChange(event.target.value || null)}
                 aria-invalid={orgPickError || undefined}
                 aria-describedby={orgPickError ? `${SITE_ORG_PICKER_ID}-error` : undefined}

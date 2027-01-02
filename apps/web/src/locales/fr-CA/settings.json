@@ -5910,7 +5910,7 @@
     "revoking": "Révoque...",
     "revokeKey": "Révoquer la clé",
     "revokedToast": "Clé API \"{{name}}\" révoquée",
-    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou révoquez-la."
+    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » ({{prefix}}…) a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou révoquez-la."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Cet appareil peut désormais approuver les requêtes",
@@ -8726,12 +8726,13 @@
     "lostInvite": {
       "reading": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée. La liste est en cours de lecture pour le vérifier.",
       "unread": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée, et la liste n’a pas pu être lue. Elle sera relue dès le retour de la connexion.",
-      "absent": "Aucune réponse n’est revenue, et cette personne n’est pas dans la liste. Votre saisie est toujours là : envoyez de nouveau l’invitation, ou consultez encore la liste avec « Réessayer ».",
+      "absent": "Aucune réponse n’est revenue, et cette personne n’est pas encore dans la liste. Votre saisie est toujours là : envoyez de nouveau l’invitation, ou consultez encore la liste avec « Réessayer ».",
       "foundSent": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation a été envoyé.",
       "foundPending": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation est en route.",
       "foundNotSent": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais le courriel d’invitation n’a pas été envoyé. Renvoyez l’invitation depuis la liste.",
       "foundUnknown": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais on ne sait pas si un courriel d’invitation a été envoyé.",
-      "wasListed": "Aucune réponse n'est revenue. Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste."
+      "wasListed": "Aucune réponse n'est revenue. Cette personne était déjà dans la liste, et une personne de la liste ne peut pas être invitée une seconde fois. Modifiez son rôle ou renvoyez l'invitation depuis la liste.",
+      "closed": "Aucune réponse n’est revenue : on ne sait pas si l’invitation à {{email}} a été envoyée. Consultez la liste avant d’inviter à nouveau cette personne."
     }
   },
   "moveUserToOrg": {

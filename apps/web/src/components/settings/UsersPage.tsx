@@ -11,7 +11,7 @@ import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
-import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
+import { isLostAnswer } from '@/lib/useLostAnswer';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '../../lib/authScope';
@@ -24,6 +24,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from './useDiscardGuard';
+import { sameIds, useLostInvite } from './useLostInvite';
 
 type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa' | 'move';
 
@@ -257,7 +258,15 @@ export default function UsersPage() {
     }
   };
 
-  const lostInvite = useLostAnswer();
+  const lostInvite = useLostInvite({
+    readUsers: async () => {
+      const rows = await fetchUsers(true, true);
+      if (!rows) throw new Error('the users could not be read');
+      return rows;
+    },
+    onFound: () => handleCloseModal(),
+    onUnknown: () => void fetchUsers(true),
+  });
   const handleCloseModal = () => {
     lostInvite.clear();
     setModalMode('closed');
@@ -276,50 +285,32 @@ export default function UsersPage() {
     onClose: handleCloseModal,
   });
 
-  const wasListed = useRef(false);
-  /** After an invitation without an answer: the list shows whether the person was added. */
-  const lookForInvited = async (email: string) => {
-    const rows = await fetchUsers(true, true);
-    if (!rows) throw new Error('the users could not be read');
-    const person = rows.find(user => user.email.toLowerCase() === email.toLowerCase());
-    // In the list before the press: that says nothing of this invitation.
-    if (!person || wasListed.current) return null;
-    return () => {
-      handleCloseModal();
-      const [type, message] = person.inviteMail === 'sent' ? ['success', t('usersPage.lostInvite.foundSent', { email })] as const
-        : person.inviteMail === 'pending' ? ['success', t('usersPage.lostInvite.foundPending', { email })] as const
-        : person.inviteMail === 'not_sent' ? ['warning', t('usersPage.lostInvite.foundNotSent', { email })] as const
-        : ['warning', t('usersPage.lostInvite.foundUnknown', { email })] as const;
-      showToast({ type, message });
-    };
-  };
+  const handleInviteSubmit = async (values: InviteFormValues) => { await lostInvite.press(() => sendInvite(values)); };
 
-  const handleInviteSubmit = async (values: InviteFormValues) => {
-    if (lostInvite.waiting) return;
-    lostInvite.clear();
-    wasListed.current = users.some(user => user.email.toLowerCase() === values.email.toLowerCase());
+  const sendInvite = async (values: InviteFormValues) => {
+    const listed = users.some(user => user.email.toLowerCase() === values.email.toLowerCase());
+    const payload: { email: string; name: string; roleId: string; orgAccess?: OrgAccessLevel; orgIds?: string[] } = {
+      email: values.email,
+      name: values.name,
+      roleId: values.roleId
+    };
+
+    // Organization reach belongs to a partner member: the API refuses the
+    // field in a session of an organization.
+    const withOrgAccess = listOwner !== 'organization';
+    if (withOrgAccess && values.orgAccess) {
+      payload.orgAccess = values.orgAccess;
+    }
+
+    if (withOrgAccess && values.orgAccess === 'selected' && values.orgIds) {
+      payload.orgIds = values.orgIds
+        .split(',')
+        .map(id => id.trim())
+        .filter(Boolean);
+    }
+
     setSubmitting(true);
     try {
-      const payload: Record<string, unknown> = {
-        email: values.email,
-        name: values.name,
-        roleId: values.roleId
-      };
-
-      // Organization reach belongs to a partner member: the API refuses the
-      // field in a session of an organization.
-      const withOrgAccess = listOwner !== 'organization';
-      if (withOrgAccess && values.orgAccess) {
-        payload.orgAccess = values.orgAccess;
-      }
-
-      if (withOrgAccess && values.orgAccess === 'selected' && values.orgIds) {
-        payload.orgIds = values.orgIds
-          .split(',')
-          .map(id => id.trim())
-          .filter(Boolean);
-      }
-
       const body = await runAction<InviteDelivery>({
         request: () =>
           fetchWithAuth('/users/invite', {
@@ -336,8 +327,15 @@ export default function UsersPage() {
       showInviteDelivery(t, 'invite', values.email, body);
       void fetchUsers(true);
     } catch (err) {
-      if (isLostAnswer(err)) lostInvite.begin(() => lookForInvited(values.email));
-      else handleActionError(err, t('usersPage.errors.sendInvite'));
+      if (isLostAnswer(err)) {
+        lostInvite.begin({
+          email: values.email,
+          listed,
+          fits: person => person.roleId === payload.roleId
+            && (person.orgAccess === undefined || payload.orgAccess === undefined
+              || (person.orgAccess === payload.orgAccess && sameIds(person.orgIds, payload.orgIds))),
+        });
+      } else handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {
       setSubmitting(false);
     }
@@ -565,22 +563,7 @@ export default function UsersPage() {
           onSubmit={handleInviteSubmit}
           onCancel={handleCloseModal}
           loading={submitting}
-          errorMessage={lostInvite.state === 'reading' ? t('usersPage.lostInvite.reading')
-            : lostInvite.state === 'unread' ? t('usersPage.lostInvite.unread')
-            : lostInvite.state === 'absent' ? (wasListed.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'))
-            : undefined}
-          errorAction={
-            <button
-              type="button"
-              // Not `disabled`, which would drop focus.
-              aria-disabled={lostInvite.state === 'reading' || undefined}
-              onClick={lostInvite.lookAgain}
-              data-testid="invite-look-again"
-              className="ml-1 font-medium underline hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-            >
-              {t('common:actions.retry')}
-            </button>
-          }
+          {...lostInvite.form}
           title={t('usersPage.invite.title')}
           description={t('usersPage.invite.description')}
         />

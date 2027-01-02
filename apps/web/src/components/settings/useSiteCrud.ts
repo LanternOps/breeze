@@ -146,7 +146,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   const [siteSubmitting, setSiteSubmitting] = useState(false);
   const [guidingFirstSite, setGuidingFirstSite] = useState(false);
   const lostAdd = useLostAnswer();
-  const { clear: clearLostAdd, begin: beginLostAdd } = lostAdd;
+  const { clear: clearLostAdd, begin: beginLostAdd, press: pressAdd } = lostAdd;
   const [writeOrgId, setWriteOrgId] = useState<string | null>(null);
   // The org whose listing last loaded successfully: an empty `sites` only means
   // "no sites yet" once that org's list has actually come back.
@@ -285,19 +285,17 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     showToast({ message: t('settings:organizationsPage.errors.generic'), type: 'error' });
   }, [t]);
 
-  const submit = useCallback(
+  const send = useCallback(
     async (values: Record<string, unknown>) => {
       // The org captured when the modal opened — never the bound org at submit
       // time, which an org switch may have moved since.
       const targetOrgId = writeOrgId;
-      if (lostAdd.waiting) return;
       if (!targetOrgId) {
         // Fleet-view add is stopped earlier by the dialog's org picker; this
         // only trips on a row that carries no org — refuse visibly.
         refuseNoOrg();
         return;
       }
-      clearLostAdd();
       setSiteSubmitting(true);
       const pressedAt = Date.now();
       const edited = siteModalMode === 'edit' ? selectedSite : null;
@@ -368,6 +366,9 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
               fits: (site) => site.name.trim() === name,
             });
             return made && (() => showAdded(made, t('common:lostAnswer.found', { name: made.name })));
+          }, () => {
+            showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name }) });
+            void latest.current.refresh();
           });
           return;
         }
@@ -376,8 +377,9 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         setSiteSubmitting(false);
       }
     },
-    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged, lostAdd.waiting, clearLostAdd, beginLostAdd],
+    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged, beginLostAdd],
   );
+  const submit = useCallback(async (values: Record<string, unknown>) => { await pressAdd(() => send(values)); }, [pressAdd, send]);
 
   const confirmDelete = useCallback(async () => {
     const targetOrgId = writeOrgId;
