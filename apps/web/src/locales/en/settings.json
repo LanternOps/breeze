@@ -625,8 +625,8 @@
         "partner": "Partner default",
         "none": "No default"
       },
-      "noCrossFunding": "Don’t fail over between Breeze credits and the partner’s own key",
-      "crossFundingLocked": "Not allowed by the partner",
+      "noCrossFunding": "Use only backup models that are paid the same way: with Breeze credits, or with the partner’s own key",
+      "crossFundingLocked": "Always on: the partner does not allow a switch between the two",
       "fallbackInherit_one": "Inherit — {{count}} backup model (partner)",
       "fallbackInherit_other": "Inherit — {{count}} backup models (partner)",
       "fallbackOnlyThese": "Only these backup models",
@@ -2984,7 +2984,7 @@
     "disabled": "Disabled",
     "managedByPartner": "Managed by partner",
     "approvalMode": "Approval Mode",
-    "perStepDefault": "Per Step (default)",
+    "perStepDefault": "Per Step",
     "actionPlan": "Action Plan",
     "autoApprove": "Auto Approve",
     "hybridPlanAbort": "Hybrid Plan + Abort",
@@ -7539,8 +7539,8 @@
       "settingsSaved": "Settings saved",
       "typeSaved": "Organization type saved"
     },
-    "errors": {
     "extensionsEmpty": "No extension adds settings to an organization.",
+    "errors": {
       "fetchDetails": "Failed to fetch organization details",
       "generic": "An error occurred",
       "saveName": "Failed to save organization name",

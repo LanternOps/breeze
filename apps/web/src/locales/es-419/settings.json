@@ -625,8 +625,8 @@
         "partner": "Predeterminado del socio",
         "none": "Sin predeterminado"
       },
-      "noCrossFunding": "No conmutar entre créditos de Breeze y la clave propia del socio",
-      "crossFundingLocked": "No permitido por el socio",
+      "noCrossFunding": "Usar solo modelos de respaldo que se pagan de la misma forma: con créditos de Breeze o con la clave propia del socio",
+      "crossFundingLocked": "Siempre activado: el socio no permite cambiar entre ambos",
       "fallbackInherit_one": "Heredar — {{count}} modelo de respaldo (socio)",
       "fallbackInherit_other": "Heredar — {{count}} modelos de respaldo (socio)",
       "fallbackOnlyThese": "Solo estos modelos de respaldo",
@@ -2984,7 +2984,7 @@
     "disabled": "Desactivado",
     "managedByPartner": "Gestionado por socio",
     "approvalMode": "Modo de aprobación",
-    "perStepDefault": "Por paso (predeterminado)",
+    "perStepDefault": "Por paso",
     "actionPlan": "Plan de acción",
     "autoApprove": "Aprobación automática",
     "hybridPlanAbort": "Plan híbrido + cancelar",
@@ -7478,8 +7478,8 @@
       "settingsSaved": "Configuración guardada",
       "typeSaved": "Tipo de organización guardado"
     },
-    "errors": {
     "extensionsEmpty": "Ninguna extensión agrega configuración a una organización.",
+    "errors": {
       "fetchDetails": "No se pudieron recuperar los detalles de la organización",
       "generic": "Se produjo un error",
       "saveName": "No se pudo guardar el nombre de la organización",

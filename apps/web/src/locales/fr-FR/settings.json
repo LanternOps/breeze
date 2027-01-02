@@ -625,8 +625,8 @@
         "partner": "Valeur par défaut du partenaire",
         "none": "Aucune valeur par défaut"
       },
-      "noCrossFunding": "Ne pas basculer entre les crédits Breeze et la clé propre du partenaire",
-      "crossFundingLocked": "Non autorisé par le partenaire",
+      "noCrossFunding": "Utiliser uniquement des modèles de secours payés de la même façon : avec les crédits Breeze ou avec la clé propre du partenaire",
+      "crossFundingLocked": "Toujours activé : le partenaire n’autorise pas le passage de l’un à l’autre",
       "fallbackInherit_one": "Hériter — {{count}} modèle de secours (partenaire)",
       "fallbackInherit_other": "Hériter — {{count}} modèles de secours (partenaire)",
       "fallbackOnlyThese": "Uniquement ces modèles de secours",
@@ -2984,7 +2984,7 @@
     "disabled": "Désactivé",
     "managedByPartner": "Géré par un partenaire",
     "approvalMode": "Mode d’approbation",
-    "perStepDefault": "Par étape (par défaut)",
+    "perStepDefault": "Par étape",
     "actionPlan": "Plan d’action",
     "autoApprove": "Approbation automatique",
     "hybridPlanAbort": "Plan hybride + Abandon",
@@ -7478,8 +7478,8 @@
       "settingsSaved": "Paramètres enregistrés",
       "typeSaved": "Type d’organisation enregistré"
     },
-    "errors": {
     "extensionsEmpty": "Aucune extension n’ajoute de paramètres à une organisation.",
+    "errors": {
       "fetchDetails": "Impossible de récupérer les détails de l’organisation",
       "generic": "Une erreur s’est produite",
       "saveName": "Impossible d’enregistrer le nom de l’organisation",

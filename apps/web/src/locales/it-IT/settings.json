@@ -625,8 +625,8 @@
         "partner": "Predefinito del partner",
         "none": "Nessun predefinito"
       },
-      "noCrossFunding": "Non passare tra crediti Breeze e la chiave propria del partner",
-      "crossFundingLocked": "Non consentito dal partner",
+      "noCrossFunding": "Usa solo modelli di riserva pagati nello stesso modo: con i crediti Breeze o con la chiave propria del partner",
+      "crossFundingLocked": "Sempre attivo: il partner non consente di passare dall'uno all'altra",
       "fallbackInherit_one": "Eredita — {{count}} modello di riserva (partner)",
       "fallbackInherit_other": "Eredita — {{count}} modelli di riserva (partner)",
       "fallbackOnlyThese": "Solo questi modelli di riserva",
@@ -2984,7 +2984,7 @@
     "disabled": "Disabilitato",
     "managedByPartner": "Gestito dal partner",
     "approvalMode": "Modalità approvazione",
-    "perStepDefault": "Per passaggio (predefinito)",
+    "perStepDefault": "Per passaggio",
     "actionPlan": "Piano d'azione",
     "autoApprove": "Approvazione automatica",
     "hybridPlanAbort": "Piano ibrido + interruzione",
@@ -7534,8 +7534,8 @@
       "settingsSaved": "Impostazioni salvate",
       "typeSaved": "Tipo organizzazione salvato"
     },
-    "errors": {
     "extensionsEmpty": "Nessuna estensione aggiunge impostazioni a un'organizzazione.",
+    "errors": {
       "fetchDetails": "Impossibile recuperare i dettagli dell'organizzazione",
       "generic": "Si è verificato un errore",
       "saveName": "Impossibile salvare il nome dell'organizzazione",
