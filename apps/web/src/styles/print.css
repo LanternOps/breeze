@@ -209,4 +209,9 @@
     font-size: 1.125rem;
     font-weight: 600;
   }
+
+  /* A cell whose words belong in one line, such as a time. */
+  [data-frame='page'] [data-print='one-line'] {
+    white-space: nowrap !important;
+  }
 }

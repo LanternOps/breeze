@@ -149,6 +149,11 @@ describe('the content of a page on paper', () => {
     expect(printed('<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', 'font-weight')).toBe('600');
   });
 
+  it('a time stands in one line, also in the cell of a table', () => {
+    expect(printed(row('<td><p data-print="one-line" data-target>10/13/2026, 8:15:00 AM</p></td>'), 'white-space')).toBe('nowrap !important');
+    expect(printed(row('<td><p data-target>a</p></td>'), 'white-space')).toBe('normal');
+  });
+
   it('a compact or dense page has the same distances, which its rules would force with !important', () => {
     const source = read('../styles/globals.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const start = source.indexOf('@media not print {\n\n');
