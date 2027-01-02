@@ -164,7 +164,65 @@ describe('recentsStore — page item names', () => {
     s.hydrate('u1');
     s.recordPage({ path: quote, title: 'Quote' });
     s.namePage(quote, '   ');
-    expect(useRecentsStore.getState().pages[0].name).toBeUndefined();
+    expect(useRecentsStore.getState().pages).toEqual([]);
+  });
+});
+
+describe('a page of one record that was left before its name was known', () => {
+  const store = () => useRecentsStore.getState();
+  const paths = () => store().pages.map((p) => p.path);
+  const saved = () => (JSON.parse(localStorage.getItem(recentsStorageKey('u1')) ?? '{"pages":[]}').pages as { path: string }[]).map((p) => p.path);
+  beforeEach(() => store().hydrate('u1'));
+
+  it('is not remembered', () => {
+    store().recordPage({ path: '/alerts/a1', title: 'Alert' });
+    store().recordPage({ path: '/alerts/a2', title: 'Alert' });
+    store().recordPage({ path: '/scripts', title: 'Scripts' });
+    expect(paths()).toEqual(['/scripts']);
+    expect(saved()).toEqual(['/scripts']);
+  });
+
+  it('stands first once its name is known, with the time of the visit', () => {
+    store().recordPage({ path: '/scripts', title: 'Scripts' });
+    store().recordPage({ path: '/alerts/a1', title: 'Alert' });
+    expect(paths()).toEqual(['/scripts']);
+    store().namePage('/alerts/a1', 'CPU high', 'org-1');
+    expect(store().pages[0]).toEqual({ path: '/alerts/a1', title: 'Alert', name: 'CPU high', orgId: 'org-1', visitedAt: expect.any(Number) });
+    expect(saved()).toEqual(['/alerts/a1', '/scripts']);
+    // A change of the name is no further visit.
+    store().namePage('/alerts/a1', 'CPU very high');
+    expect(store().pages.map((p) => p.name)).toEqual(['CPU very high', undefined]);
+  });
+
+  it('is not brought back by a name that comes after another page was opened, nor does that name hold up the other page', () => {
+    store().recordPage({ path: '/alerts/a1', title: 'Alert' });
+    store().recordPage({ path: '/alerts/a2', title: 'Alert' });
+    store().namePage('/alerts/a1', 'Late');
+    expect(paths()).toEqual([]);
+    store().namePage('/alerts/a2', 'Disk full');
+    expect(store().pages.map((p) => [p.path, p.name])).toEqual([['/alerts/a2', 'Disk full']]);
+  });
+
+  it('is not remembered for the person who signs in next', () => {
+    store().recordPage({ path: '/alerts/a1', title: 'Alert' });
+    store().hydrate(null);
+    store().hydrate('u2');
+    store().namePage('/alerts/a1', 'CPU high');
+    expect(paths()).toEqual([]);
+  });
+
+  it('is dropped when it was stored before; a page of its own and a named one stay', () => {
+    store().hydrate(null);
+    localStorage.setItem(recentsStorageKey('u1'), JSON.stringify({ devices: [], pages: [
+      { path: '/alerts/a1', title: 'Alert', visitedAt: 9 },
+      { path: '/alerts/a2?tab=x', title: 'Alert', name: '  ', visitedAt: 8 },
+      { path: '/settings/sites/s1', title: 'Site Settings', visitedAt: 7 },
+      { path: '/tickets/new', title: 'Create Ticket', visitedAt: 6 },
+      { path: '/alerts/a3', title: 'Alert', name: 'CPU high', visitedAt: 5 },
+      { path: '/scripts', title: 'Scripts', visitedAt: 4 },
+    ] }));
+    store().hydrate('u1');
+    expect(paths()).toEqual(['/tickets/new', '/alerts/a3', '/scripts']);
   });
 });
 

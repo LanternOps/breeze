@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { isDeviceRecordPath } from '../lib/deviceStaticPages';
+import { isItemPagePath } from '../lib/itemPages';
 import { currentSiteAddress } from '../lib/siteAddress';
 
 /**
@@ -50,13 +51,16 @@ export interface RecentsState {
   forgetDevice: (id: string) => void;
   /**
    * A visit, with what is known of the item already. `insteadOf`: another address
-   * of the same item, which is not remembered beside this one.
+   * of the same item, which is not remembered beside this one. The page of one item
+   * waits for its name: left before that, it is not remembered.
    */
   recordPage: (page: { path: string; title: string; insteadOf?: string } & PageItem) => void;
   /** Attach the displayed item's name, and its organization where the page knows it, to a detail page (see `usePageItem`). */
   namePage: (path: string, name: string, orgId?: string | null) => void;
   /** What was reported before its page visit was recorded; applied by `recordPage`. Not persisted. */
   pendingPage: { path: string } & PageItem | null;
+  /** The page of one item that is open, while its name is not known. Not persisted. */
+  unnamedVisit: RecentPage | null;
 }
 
 const STORAGE_PREFIX = 'breeze.recents.';
@@ -99,6 +103,11 @@ function atCurrentAddresses(pages: RecentPage[]): RecentPage[] {
   return [...byPath.values()];
 }
 
+/** The page of one item without its name says only of what kind it is, and so do all the others of that kind. */
+function lacksItsName({ path, name }: Pick<RecentPage, 'path' | 'name'>): boolean {
+  return !name?.trim() && isItemPagePath(path);
+}
+
 function readPersisted(userId: string): Persisted {
   const empty: Persisted = { devices: [], pages: [] };
   try {
@@ -121,7 +130,7 @@ function readPersisted(userId: string): Persisted {
         .map((p) => (p.name === undefined || typeof p.name === 'string' ? p : { ...p, name: undefined }))
         .map((p) => (p.orgId === undefined || typeof p.orgId === 'string' ? p : { ...p, orgId: undefined }))
         .map((p) => (isTicketBoard(p.path) ? { path: p.path, title: p.title, visitedAt: p.visitedAt } : p)),
-    ).slice(0, MAX_RECENT_PAGES);
+    ).filter((p) => !lacksItsName(p)).slice(0, MAX_RECENT_PAGES);
     return { devices, pages };
   } catch {
     return empty;
@@ -141,15 +150,16 @@ export const useRecentsStore = create<RecentsState>()((set, get) => ({
   devices: [],
   pages: [],
   pendingPage: null,
+  unnamedVisit: null,
 
   hydrate: (userId) => {
     if (userId === get().userId && userId !== null) return;
     if (userId === null) {
-      set({ userId: null, devices: [], pages: [], pendingPage: null });
+      set({ userId: null, devices: [], pages: [], pendingPage: null, unnamedVisit: null });
       return;
     }
     const { devices, pages } = readPersisted(userId);
-    set({ userId, devices, pages });
+    set({ userId, devices, pages, unnamedVisit: null });
   },
 
   recordDevice: ({ id, name, orgId }) => {
@@ -181,8 +191,12 @@ export const useRecentsStore = create<RecentsState>()((set, get) => ({
     const entry: RecentPage = {
       path, title: title || path, visitedAt: Date.now(), ...(name ? { name } : {}), ...(orgId ? { orgId } : {}),
     };
+    if (lacksItsName(entry)) {
+      set({ pendingPage: null, unnamedVisit: entry });
+      return;
+    }
     const next = [entry, ...pages.filter((p) => p.path !== path && p.path !== insteadOf)].slice(0, MAX_RECENT_PAGES);
-    set({ pages: next, pendingPage: null });
+    set({ pages: next, pendingPage: null, unnamedVisit: null });
     writePersisted(userId, { devices, pages: next });
   },
 
@@ -194,8 +208,14 @@ export const useRecentsStore = create<RecentsState>()((set, get) => ({
 
 /** Adds to a remembered page, or keeps it for the visit that is about to be recorded. */
 function describePage(path: string, item: PageItem): void {
-  const { userId, devices, pages, pendingPage } = useRecentsStore.getState();
+  const { userId, devices, pages, pendingPage, unnamedVisit } = useRecentsStore.getState();
   if (!userId || !path) return;
+  if (unnamedVisit?.path === path) {
+    const next = [{ ...unnamedVisit, ...item }, ...pages.filter((p) => p.path !== path)].slice(0, MAX_RECENT_PAGES);
+    useRecentsStore.setState({ pages: next, unnamedVisit: null });
+    writePersisted(userId, { devices, pages: next });
+    return;
+  }
   if (!pages.some((p) => p.path === path)) {
     useRecentsStore.setState({ pendingPage: { ...(pendingPage?.path === path ? pendingPage : {}), path, ...item } });
     return;

@@ -214,18 +214,19 @@ describe('a ticket', () => {
     it('a change of its subject is no further visit', async () => {
       const { rerender } = render(<TicketWorkbench ticketId={ID} namesPage />);
       await waitFor(() => expect(entries()).toHaveLength(1));
-      visit('/alerts/a1');
+      visit('/scripts');
       window.history.replaceState(null, '', '/tickets#T-0042');
       answer(`/tickets/${ID}`, { data: { ...ticket, subject: 'Paper jam' } });
       rerender(<TicketWorkbench ticketId={ID} namesPage refreshToken={1} />);
       await waitFor(() => expect(entries()[0]!.label).toBe('T-0042 Paper jam'));
-      expect(useRecentsStore.getState().pages[0]!.path).toBe('/alerts/a1');
+      expect(useRecentsStore.getState().pages[0]!.path).toBe('/scripts');
     });
   });
 
   it('shown inside another page changes nothing of what is remembered of that page', async () => {
     render(<TicketWorkbench ticketId={ID} namesPage={false} />);
     await screen.findAllByText('Printer jam');
-    expect(useRecentsStore.getState().pages).toEqual([{ path: `/tickets/${ID}`, title: 'Record', visitedAt: expect.any(Number) }]);
+    expect(useRecentsStore.getState()).toMatchObject({ pages: [], unnamedVisit: { path: `/tickets/${ID}`, title: 'Record', visitedAt: expect.any(Number) } });
+    expect(useRecentsStore.getState().unnamedVisit).not.toHaveProperty('name');
   });
 });
