@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import ContractDetail from './ContractDetail';
 import * as api from '../../lib/api/contracts';
@@ -227,5 +228,14 @@ describe('ContractDetail — block hours (#4547 W03)', () => {
     expect(await screen.findByTestId('hour-block-history')).toBeInTheDocument();
     expect(screen.queryByTestId('hour-block-bar')).toBeNull();
     expect(screen.getByTestId('contract-detail-line-b1')).toHaveTextContent('Retired');
+  });
+
+  it('writes its hours in the language of the person; the bar keeps the plain number', async () => {
+    formatsIn('de-DE');
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(7, { consumedHours: '12.50' })], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    expect(await screen.findByTestId('hour-block-usage')).toHaveTextContent(/6,5 of 10 hours used · 3,5 remaining/);
+    expect(screen.getByTestId('hour-block-bar')).toHaveAttribute('aria-valuenow', '6.5');
+    expect(await screen.findByText('12,5')).toBeInTheDocument();
   });
 });

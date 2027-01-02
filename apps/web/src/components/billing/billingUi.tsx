@@ -6,7 +6,11 @@ import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { marginPct, type QuoteProfit } from '@breeze/shared';
+import { formatPercent } from '@/lib/i18n/format';
 import { formatMoney } from './quotes/quoteTypes';
+
+/** `marginPct` counts in hundredths: 37.5 is written "37.5%". */
+const marginText = (pct: number): string => formatPercent(pct / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
  * The ONE persisted "internal costs on screen?" preference for the whole billing
@@ -198,7 +202,7 @@ export function MarginPanel({
           <dt className="text-muted-foreground">{t('billingUi.margin.profitOneTime')}</dt>
           <dd data-testid={`${idPrefix}-margin-net-onetime`}>
             {formatMoney(profit.oneTimeNet, currency)}
-            {oneTimePct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-onetime`}>({oneTimePct.toFixed(1)}%)</span>}
+            {oneTimePct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-onetime`}>({marginText(oneTimePct)})</span>}
           </dd>
         </div>
         {Number(profit.monthlyRecurringNet) !== 0 && (
@@ -206,7 +210,7 @@ export function MarginPanel({
             <dt className="text-muted-foreground">{t('billingUi.margin.profitMonthly')}</dt>
             <dd data-testid={`${idPrefix}-margin-net-monthly`}>
               {formatMoney(profit.monthlyRecurringNet, currency)}<span className="text-xs text-muted-foreground">{t('billingUi.units.perMonth')}</span>
-              {monthlyPct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-monthly`}>({monthlyPct.toFixed(1)}%)</span>}
+              {monthlyPct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-monthly`}>({marginText(monthlyPct)})</span>}
             </dd>
           </div>
         )}
@@ -215,7 +219,7 @@ export function MarginPanel({
             <dt className="text-muted-foreground">{t('billingUi.margin.profitAnnual')}</dt>
             <dd data-testid={`${idPrefix}-margin-net-annual`}>
               {formatMoney(profit.annualRecurringNet, currency)}<span className="text-xs text-muted-foreground">{t('billingUi.units.perYear')}</span>
-              {annualPct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-annual`}>({annualPct.toFixed(1)}%)</span>}
+              {annualPct !== null && <span className="ml-1 text-xs text-muted-foreground" data-testid={`${idPrefix}-margin-pct-annual`}>({marginText(annualPct)})</span>}
             </dd>
           </div>
         )}
