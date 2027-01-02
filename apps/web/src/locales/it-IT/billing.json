@@ -355,7 +355,7 @@
         "count_one": "{{count}} contratto è fatturato in una valuta diversa da quella della sua organizzazione.",
         "count_other": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
         "countPlus": "{{count}}+ contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
-        "review": "Esaminali"
+        "review": "Esamina"
       },
       "title": "Contratti",
       "description": "Accordi ricorrenti che generano automaticamente bozze di fattura secondo una cadenza.",

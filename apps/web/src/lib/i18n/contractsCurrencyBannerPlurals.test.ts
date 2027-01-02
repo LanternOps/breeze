@@ -23,4 +23,10 @@ describe('contracts currency banner plurals', () => {
     expect(t(/* i18n-dynamic */ KEY, { count: 1 })).toContain(one);
     expect(t(/* i18n-dynamic */ KEY, { count: 3 })).toContain(several);
   });
+
+  // The link stands beside both sentences: "1 contract ... Review them" is wrong again.
+  it.each([['en', 'Review'], ['es-419', 'Revisar'], ['fr-CA', 'Examiner'], ['fr-FR', 'Examiner'], ['it-IT', 'Esamina']] as const)('the link in %s names no number', async (locale, word) => {
+    await loadLocale(locale);
+    expect(i18n.getFixedT(locale, 'billing')('contracts.contractsList.currencyBanner.review')).toBe(word);
+  });
 });
