@@ -552,6 +552,14 @@ The **Actions** menu on each row is a shortcut into policy management without le
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
+| **Add to existing policy** | Asks for a software policy and opens it on the **Policies** tab with the software added. Nothing changes until you save the policy. |
+
+To put several titles in one policy, tick their rows and choose **Create policy** or **Add to existing policy** in the bar above the list. The form shows one rule for each title, so you can remove titles, change the mode and, for a new policy, choose where it applies before you save.
+
+- Both take up to 100 ticked titles. They are not offered for **Select all matching**.
+- A title that the chosen policy already has is not added again, and the form names it.
+- In an allowlist policy, an added title is marked **Permitted, not required**, as **Approve** does it.
+- **Add to existing policy** needs one organization in the header. It offers the active policies of that organization and, for partner users, the partner-wide ones. A policy that a configuration policy writes is left out.
 
 When you tick several titles and choose **Approve** or **Deny**, a question first names the titles, each with its publisher, and says what the action does. The action takes every version of a title and holds for the whole organization. A title that reports no publisher takes every title of that name, whoever publishes it, so the question also comes when you approve or deny only one such title. Afterwards, the titles that could not be changed stay ticked.
 
