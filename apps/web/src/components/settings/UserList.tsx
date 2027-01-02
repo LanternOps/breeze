@@ -140,7 +140,9 @@ const CHIP = 'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-med
 const LINKED_ROW = '[data-linked-user]';
 /** The whole row, and the whole card, of the user a link names. */
 const LINKED_ROW_CLASS =
-  '[&_tr:has([data-linked-user])]:bg-primary/5 [&_tr:has([data-linked-user])]:outline [&_tr:has([data-linked-user])]:outline-2 [&_tr:has([data-linked-user])]:-outline-offset-2 [&_tr:has([data-linked-user])]:outline-primary/60 [&_li:has([data-linked-user])]:rounded-md [&_li:has([data-linked-user])]:outline [&_li:has([data-linked-user])]:outline-2 [&_li:has([data-linked-user])]:outline-primary/60';
+  '[&_tr:has([data-linked-user])]:bg-primary/5 [&_tr:has([data-linked-user])]:outline [&_tr:has([data-linked-user])]:outline-2 [&_tr:has([data-linked-user])]:-outline-offset-2 [&_tr:has([data-linked-user])]:outline-primary/60 [&_li:has([data-linked-user])]:rounded-md [&_li:has([data-linked-user])]:outline [&_li:has([data-linked-user])]:outline-2 [&_li:has([data-linked-user])]:outline-primary/60 '
+  // The fixed cell has a ground of its own, which covers the ring: it draws its piece itself.
+  + '[&_tr:has([data-linked-user])>td.sticky]:bg-linear-to-r [&_tr:has([data-linked-user])>td.sticky]:from-primary/5 [&_tr:has([data-linked-user])>td.sticky]:to-primary/5 [&_tr:has([data-linked-user])>td.sticky]:shadow-[inset_-2px_0_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent),inset_0_2px_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent),inset_0_-2px_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent)]';
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const userId = (user: User) => user.id;
