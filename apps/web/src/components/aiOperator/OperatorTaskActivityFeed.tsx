@@ -11,6 +11,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import { cn } from '@/lib/utils';
 import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 import { taskStateLabel } from './operatorTaskLabels';
@@ -20,6 +21,7 @@ const AI_OPERATOR_DOCS_URL = 'https://docs.breezermm.com/features/ai-tasks/';
 export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: string }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('aiOperator');
+  const timeZone = useDeviceTimezone();
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -97,7 +99,7 @@ export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: strin
                 {taskStateLabel(t, task.state)}
               </span>
               <span className="truncate font-medium">{task.objective}</span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt, { timeZone })}</span>
             </a>
           </li>
         ))}

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import MaturityBadge from '../shared/MaturityBadge';
 import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 import { useTranslation } from 'react-i18next';
@@ -78,6 +79,7 @@ function normalizeVaultStatus(raw?: string | null): VaultStatus {
 export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
+  const timeZone = useDeviceTimezone();
   const [vault, setVault] = useState<DeviceVault | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -267,7 +269,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
         </div>
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.lastSync')}</p>
-          <p className="mt-0.5 text-xs text-foreground">{formatTime(vault.lastSyncAt)}</p>
+          <p className="mt-0.5 text-xs text-foreground">{formatTime(vault.lastSyncAt, timeZone)}</p>
         </div>
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.status')}</p>

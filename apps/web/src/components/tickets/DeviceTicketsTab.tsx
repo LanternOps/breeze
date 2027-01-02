@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatLastSeen } from '@/lib/formatTime';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import { navigateTo } from '@/lib/navigation';
 import { fetchForOrg } from '@/lib/orgFetch';
 import type { RecordFetch } from '@/hooks/useRecordOrg';
@@ -61,6 +62,7 @@ const STICKY_END = '@4xl:sticky @4xl:right-0 @4xl:z-[1] @4xl:bg-card';
 
 function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
+  const timeZone = useDeviceTimezone();
   const rowActions = useTicketRowActions();
   // Pinned to the device's own org: the ambient switcher org would AND to zero
   // rows for a device in another org (#11644).
@@ -214,9 +216,9 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
                     <td className={cn(CELL, '@max-4xl:order-1 @max-4xl:empty:hidden')}><SlaChip ticket={ticket} /></td>
                     <td
                       className={cn(CELL, 'whitespace-nowrap tabular-nums text-muted-foreground @max-4xl:order-1')}
-                      title={t('ticketQueueList.ageTitle', { created: formatDateTime(ticket.createdAt), updated: formatDateTime(ticket.updatedAt) })}
+                      title={t('ticketQueueList.ageTitle', { created: formatDateTime(ticket.createdAt, { timeZone }), updated: formatDateTime(ticket.updatedAt, { timeZone }) })}
                     >
-                      {formatLastSeen(ticket.updatedAt)}
+                      {formatLastSeen(ticket.updatedAt, timeZone)}
                     </td>
                     <td className={cn(CELL, STICKY_END, 'text-right')} onClick={(e) => e.stopPropagation()}>
                       {busyIds.has(ticket.id) ? (

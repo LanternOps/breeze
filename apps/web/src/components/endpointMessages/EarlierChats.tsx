@@ -23,6 +23,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { usePermissions } from '@/lib/permissions';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 
 type Props = { deviceId: string; orgId?: string };
 
@@ -34,6 +35,7 @@ export default function EarlierChats({ deviceId, orgId }: Props) {
 
 function ChatHistory({ deviceId, orgId }: Props) {
   const { t } = useTranslation('tickets');
+  const timeZone = useDeviceTimezone();
   const [selectedId, setSelectedId] = useHashState<string | undefined>(undefined, hash =>
     parseHashGrammar(hash, ['tickets']).params.chat?.[0],
   );
@@ -86,7 +88,7 @@ function ChatHistory({ deviceId, orgId }: Props) {
                   onClick={() => select(c.id)}
                   className="flex w-full flex-wrap items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
                 >
-                  <time dateTime={c.createdAt}>{formatDateTime(c.createdAt)}</time>
+                  <time dateTime={c.createdAt}>{formatDateTime(c.createdAt, { timeZone })}</time>
                   {c.openedBy && <span>{c.openedBy.name}</span>}
                   <span className="ml-auto text-xs text-muted-foreground">
                     {isLiveStatus(c.status)

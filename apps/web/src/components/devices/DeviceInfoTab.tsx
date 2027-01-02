@@ -58,6 +58,7 @@ import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { formatHardwareIdentityValue } from "./hardwareIdentity";
+import { useDeviceTimezone } from "./deviceTimezone";
 import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
 import DeviceTagsCard from "./DeviceTagsCard";
 import PurchaseDateRow from "./PurchaseDateRow";
@@ -204,9 +205,10 @@ function formatBatteryDuration(minutes: number | null | undefined): string {
   return `${m}m`;
 }
 
-function formatDate(dateString: string | null | undefined): string {
+function formatDate(dateString: string | null | undefined, timeZone: string | undefined): string {
   if (!dateString) return "—";
   return formatDateTime(dateString, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -309,6 +311,7 @@ const CONTROL_PLANE_BLOCK_DOCS_URL = `${DOCS_BASE_URL}/agents/advanced-install/#
  */
 function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlock"] }) {
   const { t } = useTranslation("devices");
+  const timeZone = useDeviceTimezone();
   if (!block) return null;
   if (block.state !== "active" && block.state !== "last_known" && block.state !== "cleared") return null;
 
@@ -353,8 +356,8 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
       {cleared ? (
         <p>
           {t("deviceInfoTab.controlPlaneBlock.cleared", {
-            from: formatDate(block.firstSeenAt),
-            to: formatDate(block.clearedAt ?? block.lastSeenAt),
+            from: formatDate(block.firstSeenAt, timeZone),
+            to: formatDate(block.clearedAt ?? block.lastSeenAt, timeZone),
           })}
         </p>
       ) : lastKnown ? (
@@ -362,7 +365,7 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
           <p>{message}</p>
           <p>
             {t("deviceInfoTab.controlPlaneBlock.lastKnown", {
-              time: formatDate(block.lastReportedAt ?? block.lastSeenAt),
+              time: formatDate(block.lastReportedAt ?? block.lastSeenAt, timeZone),
             })}
           </p>
         </>
@@ -431,11 +434,12 @@ const LOG_SHIPPING_CHIP_CLASS: Record<string, string> = {
  */
 function WatchdogInstallNotice({ watchdogInstall }: { watchdogInstall: DeviceInfo["watchdogInstall"] }) {
   const { t } = useTranslation("devices");
+  const timeZone = useDeviceTimezone();
   if (!watchdogInstall) return null;
   const { state } = watchdogInstall;
   if (state !== "gave_up" && state !== "unsupported") return null;
 
-  const since = watchdogInstall.since ? formatDay(watchdogInstall.since) : "—";
+  const since = watchdogInstall.since ? formatDay(watchdogInstall.since, { timeZone }) : "—";
   let message: React.ReactNode;
   if (state === "unsupported") {
     message = t("deviceInfoTab.watchdogInstall.unsupported", { since });
@@ -506,6 +510,7 @@ function WatchdogInstallNotice({ watchdogInstall }: { watchdogInstall: DeviceInf
  */
 function LogShippingRow({ logShipping }: { logShipping: DeviceInfo["logShipping"] }) {
   const { t } = useTranslation("devices");
+  const timeZone = useDeviceTimezone();
   const state = logShipping?.state;
   if (state !== "healthy" && state !== "quiet" && state !== "failing") return null;
 
@@ -545,7 +550,7 @@ function LogShippingRow({ logShipping }: { logShipping: DeviceInfo["logShipping"
     }
     const sinceDate = logShipping?.failingSince ? new Date(logShipping.failingSince) : null;
     const since =
-      sinceDate && !Number.isNaN(sinceDate.getTime()) ? formatDay(sinceDate) : "—";
+      sinceDate && !Number.isNaN(sinceDate.getTime()) ? formatDay(sinceDate, { timeZone }) : "—";
     tooltip = t("deviceInfoTab.logShipping.tooltip.failing", { since, reason });
   } else {
     tooltip =
@@ -661,6 +666,7 @@ function Section({
 export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
+  const timeZone = useDeviceTimezone();
   // PATCH /devices/:id asks for devices:write: a reader sees the values alone.
   const canWrite = usePermissions().can("devices", "write");
   const [info, setInfo] = useState<DeviceInfo | null>(null);
@@ -1399,7 +1405,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           )}
           <InfoRow
             label={t("deviceInfoTab.lastReported")}
-            value={formatDate(info.batteryStatus.reportedAt)}
+            value={formatDate(info.batteryStatus.reportedAt, timeZone)}
           />
         </Section>
       )}
@@ -1475,7 +1481,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       />
                       <InfoRow
                         label={t("deviceInfoTab.lastReported")}
-                        value={formatDate(vpn.reportedAt)}
+                        value={formatDate(vpn.reportedAt, timeZone)}
                       />
                     </dl>
                   </div>
@@ -1510,7 +1516,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               // #7214 (paper cut #22): use the same shared date style as the
               // Last Seen / Enrolled rows below, instead of the locale-default
               // format (which can include seconds and a different order).
-              since: formatDate(info.updateAttemptStartedAt),
+              since: formatDate(info.updateAttemptStartedAt, timeZone),
               attempts: info.updateAttemptCount ?? 1,
             })}
           </div>
@@ -1523,7 +1529,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           >
             {(() => {
               const since = info.updateOfferWithheldSince
-                ? formatDay(info.updateOfferWithheldSince)
+                ? formatDay(info.updateOfferWithheldSince, { timeZone })
                 : "—";
               switch (info.updateOfferWithheldReason) {
                 case "os_below_minimum":
@@ -1560,7 +1566,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           >
             {(() => {
               const since = info.helperInstallIssueSince
-                ? formatDay(info.helperInstallIssueSince)
+                ? formatDay(info.helperInstallIssueSince, { timeZone })
                 : "—";
               switch (helperInstallIssueKey(info.helperInstallIssue)) {
                 case "awaitingServerOffer":
@@ -1592,7 +1598,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             </dt>
             <dd data-testid="logs-not-arriving" className="text-sm text-right">
               {t("deviceInfoTab.logsNotArriving.text", {
-                since: formatDate(info.logsNotArriving.since),
+                since: formatDate(info.logsNotArriving.since, timeZone),
               })}
             </dd>
           </div>
@@ -1611,11 +1617,11 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         </div>
         <InfoRow
           label={t("deviceInfoTab.lastSeen")}
-          value={formatDate(info?.lastSeenAt)}
+          value={formatDate(info?.lastSeenAt, timeZone)}
         />
         <InfoRow
           label={t("deviceInfoTab.enrolled")}
-          value={formatDate(info?.enrolledAt)}
+          value={formatDate(info?.enrolledAt, timeZone)}
         />
         <InfoRow
           label={t("deviceInfoTab.systemUptime")}
@@ -1673,7 +1679,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           />
           <InfoRow
             label={t("deviceInfoTab.lastChecked")}
-            value={formatDate(info.desktopAccess.checkedAt)}
+            value={formatDate(info.desktopAccess.checkedAt, timeZone)}
           />
           {info.desktopAccess.mode === "unavailable" && (
             <div className="pt-3">
@@ -1700,7 +1706,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         <MacOSPermissionsCard
           deviceId={deviceId}
           tccPermissions={info.tccPermissions}
-          formatDate={formatDate}
+          formatDate={(value) => formatDate(value, timeZone)}
         />
       )}
 

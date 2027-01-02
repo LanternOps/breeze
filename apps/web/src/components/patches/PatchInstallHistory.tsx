@@ -7,6 +7,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import { Drawer } from '../shared/Drawer';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter/FilterBar';
@@ -31,7 +32,7 @@ const POLL_INTERVAL_MS = 30000;
 const HASH_PREFIX = 'history';
 const OPEN_KEY = `${HASH_PREFIX}.open`;
 
-function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void): ListColumn<PatchHistoryEntry>[] {
+function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void, timeZone: string | undefined): ListColumn<PatchHistoryEntry>[] {
   const columns: ListColumn<PatchHistoryEntry>[] = [
     {
       id: 'operation', label: t('patchInstallHistory.table.operation'), locked: true, card: 'title',
@@ -54,7 +55,7 @@ function columnsOf(t: T, onOpen: (entry: PatchHistoryEntry) => void): ListColumn
     },
     { id: 'patches', label: t('patchInstallHistory.table.patches'), cell: (entry) => patchCount(entry) ?? <MissingValue reason="notReported" /> },
     { id: 'duration', label: t('patchInstallHistory.table.duration'), cell: (entry) => durationText(t, entry) ?? <MissingValue reason={isInProgress(entry) ? 'notApplicable' : 'notReported'} /> },
-    { id: 'date', label: t('patchInstallHistory.table.date'), cell: (entry) => formatDateTime(entry.createdAt) },
+    { id: 'date', label: t('patchInstallHistory.table.date'), cell: (entry) => formatDateTime(entry.createdAt, { timeZone }) },
   ];
   // The server sends one page, newest first, and takes no other order.
   const sortDisabledReason = t('patchInstallHistory.sortNotHere');
@@ -77,6 +78,7 @@ type PatchInstallHistoryProps = {
 
 export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryProps) {
   const { t } = useTranslation('patches');
+  const timeZone = useDeviceTimezone();
   // The rows on screen, for the open operation and to know what is still going on.
   const [shown, setShown] = useState<{ deviceId: string; rows: PatchHistoryEntry[]; changed: boolean } | null>(null);
   const [stale, setStale] = useState(false);
@@ -151,7 +153,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
     replaceUrl(`${window.location.pathname}${window.location.search}${withOpen(window.location.hash, null)}`);
   }, [setOpenId]);
 
-  const columns = useMemo(() => columnsOf(t, onOpen), [t, onOpen]);
+  const columns = useMemo(() => columnsOf(t, onOpen, timeZone), [t, onOpen, timeZone]);
   const fields = useMemo(() => patchOperationFilterFields(t), [t]);
   const supports = useMemo(() => oneValuePerField(HISTORY_FILTER_VALUES, t('patchInstallHistory.filterNotHere')), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => [
@@ -193,7 +195,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
         sourceKey={`${deviceId}:${refusals}`}
         refreshToken={refreshToken}
         getRowId={getRowId}
-        getRowLabel={(entry) => `${operationName(t, entry.type)}, ${formatDateTime(entry.createdAt)}`}
+        getRowLabel={(entry) => `${operationName(t, entry.type)}, ${formatDateTime(entry.createdAt, { timeZone })}`}
         rowSelection={false}
         states={{ empty: <EmptyState title={t('patchInstallHistory.empty')} variant="plain" testId="patch-history-empty" /> }}
         toolbar={(api) => (

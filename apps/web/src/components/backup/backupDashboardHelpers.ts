@@ -326,8 +326,8 @@ export function formatBytes(bytes: number | null | undefined, missing = '0 B'): 
   return `${formatNumber(value, { minimumFractionDigits: precision, maximumFractionDigits: precision })} ${units[unitIndex]}`;
 }
 
-export function formatTime(iso?: string | null): string {
-  return formatDateTime(iso, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function formatTime(iso?: string | null, timeZone?: string): string {
+  return formatDateTime(iso, { timeZone, fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatDuration(startedAt?: string | null, completedAt?: string | null): string {

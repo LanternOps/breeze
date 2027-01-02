@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import { ObjectList, type ListColumn } from '../shared/list';
 import { MissingValue } from '../shared/states';
@@ -79,6 +80,7 @@ const UPDATE_COLUMNS = ['patch', 'kb', 'status'];
 /** What one operation did: its counts and times, what went wrong, and its updates. */
 export function PatchHistoryDetail({ entry }: { entry: PatchHistoryEntry }) {
   const { t } = useTranslation('patches');
+  const timeZone = useDeviceTimezone();
   const result = entry.result;
   const scan = isScan(entry);
   // The device counts what a rollback removed as "installed" too.
@@ -105,8 +107,8 @@ export function PatchHistoryDetail({ entry }: { entry: PatchHistoryEntry }) {
         {scan && result?.pendingCount != null && <Fact label={t('patchInstallHistory.detail.pending')} className="text-warning-ink">{result.pendingCount}</Fact>}
         {scan && result?.scannedCount != null && <Fact label={t('patchInstallHistory.detail.scanned')}>{result.scannedCount}</Fact>}
         {result?.rebootRequired && <Fact label={t('patchInstallHistory.detail.rebootRequired')} className="text-warning-ink">{t('patchInstallHistory.detail.yes')}</Fact>}
-        <Fact label={t('patchInstallHistory.detail.started')}>{formatDateTime(entry.createdAt)}</Fact>
-        {entry.completedAt && <Fact label={t('patchInstallHistory.detail.completed')}>{formatDateTime(entry.completedAt)}</Fact>}
+        <Fact label={t('patchInstallHistory.detail.started')}>{formatDateTime(entry.createdAt, { timeZone })}</Fact>
+        {entry.completedAt && <Fact label={t('patchInstallHistory.detail.completed')}>{formatDateTime(entry.completedAt, { timeZone })}</Fact>}
       </dl>
       <RestorePointInline outcome={result?.restorePoint} />
 

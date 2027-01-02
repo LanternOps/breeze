@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { useDeviceTimezone } from '../devices/deviceTimezone';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -57,6 +58,7 @@ export default function ExternalBackupCard({
 }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
+  const timeZone = useDeviceTimezone();
   const [row, setRow] = useState<ProviderDeviceRow | null>(null);
   const [error, setError] = useState<LoadError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -173,13 +175,13 @@ export default function ExternalBackupCard({
         <div>
           <dt className="text-xs text-muted-foreground">{t('backupHealth.external.lastSuccess')}</dt>
           <dd className="text-sm text-foreground">
-            {formatDateTime(row.lastSuccessAt, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            {formatDateTime(row.lastSuccessAt, { timeZone, fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('backupHealth.external.lastSession')}</dt>
           <dd className="text-sm text-foreground">
-            {formatDateTime(row.lastSessionAt, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            {formatDateTime(row.lastSessionAt, { timeZone, fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
           </dd>
         </div>
         <div>
@@ -214,7 +216,7 @@ export default function ExternalBackupCard({
               {row.verifiedBootableAt && (
                 <>
                   {' '}
-                  {formatDateTime(row.verifiedBootableAt, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  {formatDateTime(row.verifiedBootableAt, { timeZone, fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </>
               )}
               {bootCheck === 'failed' && failedChecks.length > 0 && ` (${failedChecks.join(', ')})`}
