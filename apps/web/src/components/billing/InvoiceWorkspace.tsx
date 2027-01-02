@@ -13,7 +13,7 @@ import InvoiceDetail from './InvoiceDetail';
 import InvoiceDocumentPreview from './InvoiceDocument';
 import InvoiceActions from './InvoiceActions';
 import { useStaleRead } from './shared/useStaleRead';
-import type { SendRemovals } from './shared/pendingRemovals';
+import type { DropRemovals, SendRemovals } from './shared/pendingRemovals';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { UnsavedDraft, type DraftState } from './shared/draftWork';
@@ -91,11 +91,18 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   // fires as soon as the deferred DELETE lands instead of waiting out the
   // remainder of the undo window (mirrors QuoteWorkspace's Send bridge).
   const pendingDeleteFlushRef = useRef<SendRemovals | null>(null);
-  const registerPendingDeleteFlush = useCallback((flush: SendRemovals | null) => {
+  const pendingDeleteDropRef = useRef<DropRemovals | null>(null);
+  const registerPendingDeleteFlush = useCallback((flush: SendRemovals | null, drop?: DropRemovals) => {
     pendingDeleteFlushRef.current = flush;
+    pendingDeleteDropRef.current = drop ?? null;
   }, []);
   const flushEditorPendingDeletes = useCallback<SendRemovals>(async () => (await pendingDeleteFlushRef.current?.()) ?? true, []);
   const [removalsWaiting, setRemovalsWaiting] = useState(false);
+  // A removal that still waits would be sent when the page closes, for a document that is gone.
+  const documentDone = () => {
+    pendingDeleteDropRef.current?.();
+    draft.documentDone();
+  };
 
   // Set when the invoice on screen could not be read again.
   const { stale, readingSaved, reads } = useStaleRead();
@@ -249,7 +256,7 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
                 <InvoiceActions
                   detail={d}
                   onChanged={reload}
-                  onDocumentDone={draft.documentDone}
+                  onDocumentDone={documentDone}
                   variant="header"
                   savePending={editorSavePending || readingSaved}
                   unsavedFieldLabel={draft.refused?.name ?? null}

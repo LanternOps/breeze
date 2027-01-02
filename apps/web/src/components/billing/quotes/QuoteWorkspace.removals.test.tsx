@@ -36,6 +36,7 @@ let asked: string[];
 let stored: ReturnType<typeof line>[];
 /** A DELETE of a line waits here until the test answers it; null = answered at once. */
 let holdDelete: Promise<Response> | null;
+let refuseDraft: boolean;
 const removeLine = (id: string) => { stored = stored.filter((l) => l.id !== id); };
 
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -45,7 +46,7 @@ const pdfs = () => sent(/\/pdf$/);
 const undo = () => showToast.mock.calls.map(([toast]) => toast as { type: string; clock: UndoClock }).findLast((toast) => toast.type === 'undo')!;
 
 async function openAndRemove() {
-  render(<QuoteWorkspace id="q-1" />);
+  const page = render(<QuoteWorkspace id="q-1" />);
   await settle();
   fireEvent.click(screen.getByTestId('quote-line-actions-l-1'));
   fireEvent.click(screen.getByTestId('quote-line-remove-l-1'));
@@ -54,6 +55,7 @@ async function openAndRemove() {
   await settle();
   expect(screen.queryByTestId('quote-line-l-1')).toBeNull();
   expect(lineDeletes()).toHaveLength(0);
+  return page;
 }
 const openPreview = async () => { fireEvent.click(screen.getByTestId('quote-tab-preview')); await settle(); };
 
@@ -70,6 +72,7 @@ beforeEach(() => {
   asked = [];
   stored = [line('l-1', 0), line('l-2', 1)];
   holdDelete = null;
+  refuseDraft = false;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     asked.push(`${method} ${url}`);
@@ -78,6 +81,7 @@ beforeEach(() => {
       if (answer.ok) removeLine(url.split('/').at(-1)!);
       return answer;
     }
+    if (method === 'DELETE' && refuseDraft) return json({ error: 'no' }, 500);
     if (method !== 'GET') return json({ data: {} });
     if (url === '/quotes/q-1') {
       return json({ data: { quote, blocks: [{ id: 'b-1', quoteId: 'q-1', blockType: 'line_items', sortOrder: 0, content: {} }], lines: stored } });
@@ -206,5 +210,34 @@ describe('Clone and Accept on behalf while a removal waits for Undo', () => {
     await settle(400);
     expect(screen.queryByTestId('accept-on-behalf-submit')).toBeNull();
     expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Add at least one item before accepting.' });
+  });
+});
+
+describe('deleting the draft while a removal waits for Undo', () => {
+  const deleteDraft = async () => {
+    fireEvent.click(screen.getByTestId('quote-actions-menu'));
+    fireEvent.click(screen.getByTestId('quote-delete-open'));
+    fireEvent.click(screen.getByTestId('quote-delete-confirm'));
+    await settle();
+  };
+
+  it('drops the removal with its message: nothing is sent for a line of a draft that is gone', async () => {
+    const page = await openAndRemove();
+    const taken = vi.fn();
+    undo().clock.onEnd(taken);
+    await deleteDraft();
+    expect(sent(/^DELETE \/quotes\/q-1$/)).toHaveLength(1);
+    expect(taken).toHaveBeenCalledExactlyOnceWith(true);
+    page.unmount();
+    await settle(21_000);
+    expect(lineDeletes()).toHaveLength(0);
+  });
+
+  it('keeps it when the draft could not be deleted', async () => {
+    await openAndRemove();
+    refuseDraft = true;
+    await deleteDraft();
+    await settle(21_000);
+    expect(lineDeletes()).toHaveLength(1);
   });
 });

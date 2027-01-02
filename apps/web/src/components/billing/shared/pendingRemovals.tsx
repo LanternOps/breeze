@@ -4,6 +4,8 @@ import '../../../lib/i18n';
 
 /** Sends every removal that waits for Undo, and answers when all are answered: false = one was refused. */
 export type SendRemovals = () => Promise<boolean>;
+/** The draft is gone: what waited for Undo is dropped, with its message, and never sent. */
+export type DropRemovals = () => void;
 
 /**
  * The server makes the PDF, and it still has a line whose removal waits for Undo.

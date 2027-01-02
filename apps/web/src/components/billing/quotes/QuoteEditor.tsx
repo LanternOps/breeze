@@ -62,7 +62,7 @@ import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 import { useHeldEdits } from '../shared/useHeldEdits';
-import type { SendRemovals } from '../shared/pendingRemovals';
+import type { DropRemovals, SendRemovals } from '../shared/pendingRemovals';
 import { hasText, useShownField, useUnsavedForm, type RefusedField } from '../shared/draftWork';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -161,7 +161,7 @@ interface Props {
    *  (called with null on unmount). QuoteActions invokes it when Send is
    *  clicked during the undo grace window, so the held Send fires as soon as
    *  the DELETE lands instead of waiting out the rest of the window. */
-  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null) => void;
+  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null, drop?: DropRemovals) => void;
   /** True while the stored quote still has something that was removed here. */
   onRemovalsWaitingChange?: (waiting: boolean) => void;
   /** Controlled cost/margin visibility: when provided (the workspace renders
@@ -2027,6 +2027,13 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     }
     return (await Promise.all(sentDeletes.current)).every(Boolean);
   }, [flushLineDelete, flushBlockDelete]);
+  const dropPendingDeletes = useCallback<DropRemovals>(() => {
+    const waiting = [...pendingDeleteEntries.current.values()];
+    pendingDeleteEntries.current.clear();
+    for (const entry of waiting) entry.clock.cancel();
+    setPendingDeletedLineIds(new Set());
+    setPendingDeletedBlockIds(new Set());
+  }, []);
   const flushAllRef = useRef(flushAllPendingDeletes);
   useEffect(() => { flushAllRef.current = flushAllPendingDeletes; }, [flushAllPendingDeletes]);
   useEffect(() => {
@@ -2043,9 +2050,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     };
   }, []);
   useEffect(() => {
-    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes);
+    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes, dropPendingDeletes);
     return () => onRegisterPendingDeleteFlush?.(null);
-  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes]);
+  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes, dropPendingDeletes]);
 
   // Inline edit of an existing line. `body` carries only the changed fields
   // (matches updateQuoteLineSchema). Routed through runAction so failures are

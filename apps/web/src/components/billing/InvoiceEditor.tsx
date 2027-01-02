@@ -11,7 +11,7 @@ import { formatTime } from '../../lib/dateTimeFormat';
 import { showToast } from '../shared/Toast';
 import { UnsavedBadge, MarginPanel, useShowMargin } from './billingUi';
 import { useSavedFlash, SrSaved, fieldRing, unsavedHintId, UnsavedFieldHint } from './shared/saveCues';
-import type { SendRemovals } from './shared/pendingRemovals';
+import type { DropRemovals, SendRemovals } from './shared/pendingRemovals';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
 import { useBarScrollPadding } from './shared/useBarScrollPadding';
 import { useHeldEdits } from './shared/useHeldEdits';
@@ -53,7 +53,7 @@ interface Props {
   /** Registers a "flush deferred deletions NOW" hook with the workspace, so a
    *  held Issue fires as soon as the deferred DELETE lands instead of waiting
    *  out the undo grace window (mirrors the quote editor's Send bridge). */
-  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null) => void;
+  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null, drop?: DropRemovals) => void;
   /** True while the stored invoice, as far as this page has read it, still has a line that was removed here. */
   onRemovalsWaitingChange?: (waiting: boolean) => void;
   /** Controlled cost/margin visibility from the workspace's header toggle;
@@ -583,6 +583,12 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     }
     return failed === 0 && (await Promise.all(underWay)).every(Boolean);
   }, [flushLineDelete, stableT]);
+  const dropPendingDeletes = useCallback<DropRemovals>(() => {
+    const waiting = [...pendingDeleteEntries.current.values()];
+    pendingDeleteEntries.current.clear();
+    for (const entry of waiting) entry.clock.cancel();
+    setPendingDeletedLineIds(new Set());
+  }, []);
   const flushAllRef = useRef(flushAllPendingDeletes);
   useEffect(() => { flushAllRef.current = flushAllPendingDeletes; }, [flushAllPendingDeletes]);
   useEffect(() => {
@@ -608,9 +614,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     };
   }, []);
   useEffect(() => {
-    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes);
+    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes, dropPendingDeletes);
     return () => onRegisterPendingDeleteFlush?.(null);
-  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes]);
+  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes, dropPendingDeletes]);
 
   const saveNotes = useCallback(async () => {
     if (!notesDirty) return;
