@@ -589,10 +589,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     return () => { current = false; };
   }, [readOrgsFor]);
   // While it is read nothing older is offered: a chosen organization could be gone from the new list.
-  // The line has no id, as the one above it, so nothing can be moved to it.
   const orgsToMoveTo = useMemo<OrgOption[]>(
-    () => (readingOrgs ? [{ id: '', name: t('common:states.loading') }] : readOrgs ?? switcherOrgs),
-    [readOrgs, switcherOrgs, readingOrgs, t],
+    () => (readingOrgs ? [] : readOrgs ?? switcherOrgs),
+    [readOrgs, switcherOrgs, readingOrgs],
   );
 
   // Fetch ticket config once (module-cached across islands). Failure leaves
@@ -1193,6 +1192,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         onClose={() => setMoveOrgOpen(false)}
         ticket={ticket}
         orgs={orgsToMoveTo}
+        reading={readingOrgs}
         draftCount={draftsToMove}
         onMoved={() => afterMutation()}
       />

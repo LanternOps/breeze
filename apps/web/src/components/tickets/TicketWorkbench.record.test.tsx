@@ -816,6 +816,7 @@ describe('canned responses that cannot be loaded', () => {
 describe('the organizations', () => {
   const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
   const names = () => within(screen.getByTestId('ticket-workbench-move-org-select')).getAllByRole('option').map((o) => o.textContent);
+  const status = () => screen.getByTestId('ticket-workbench-move-org-reading');
   const open = async () => {
     fireEvent.click(await screen.findByTestId('ticket-workbench-more'));
     fireEvent.click(screen.getByTestId('ticket-workbench-move-org'));
@@ -838,11 +839,13 @@ describe('the organizations', () => {
     await act(async () => {});
     expect(asked()).toBe(0);
     const select = await open();
-    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    expect(names()).toEqual(['Select organization…']);
+    expect(status()).toHaveTextContent('Loading…');
     expect(asked()).toBe(1);
     select.focus();
     await act(async () => { arrive(json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-3', name: 'Initech' }] })); });
     expect(names()).toEqual(['Select organization…', 'Initech']);
+    expect(status()).toBeEmptyDOMElement();
     expect(select).toHaveFocus();
     fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
     await open();
@@ -864,11 +867,13 @@ describe('the organizations', () => {
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
     const select = await open();
     await act(async () => {});
-    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    expect(names()).toEqual(['Select organization…']);
+    expect(status()).toHaveTextContent('Loading…');
     fireEvent.change(select, { target: { value: '' } });
     expect(screen.getByTestId('ticket-workbench-move-org-confirm')).toBeDisabled();
     await act(async () => { arrive(json({ data: [{ id: 'org-3', name: 'Initech' }] })); });
     expect(names()).toEqual(['Select organization…', 'Initech']);
+    expect(status()).toBeEmptyDOMElement();
   });
 
   it('a ticket whose organization the page does not know reads them for its currency, once', async () => {

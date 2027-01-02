@@ -21,6 +21,8 @@ interface Props {
   onClose: () => void;
   ticket: TicketDetail;
   orgs: OrgOption[];
+  /** The organizations are being read: `orgs` is empty until then. */
+  reading?: boolean;
   /** AI drafts that wait on the ticket; a move deletes them. 0 while they are read, null when they could not be. */
   draftCount?: number | null;
   /** Fired after a move, and when it is not known whether it happened: the host reads the ticket and its list again. */
@@ -33,7 +35,7 @@ interface Props {
  * anyway" is gated on an explicit checkbox (spec §7: bill first, or
  * deliberately accept).
  */
-export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, draftCount = 0, onMoved }: Props) {
+export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, reading = false, draftCount = 0, onMoved }: Props) {
   const { t } = useTranslation('tickets');
   const { id: ticketId, orgId: currentOrgId } = ticket;
   const runAction = useTicketAction();
@@ -133,6 +135,10 @@ export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, draft
             <option key={o.id} value={o.id}>{o.name}</option>
           ))}
         </select>
+        {/* Mounted before it has words, so that they are announced. */}
+        <p role="status" className={reading ? 'text-xs text-muted-foreground' : 'sr-only'} data-testid="ticket-workbench-move-org-reading">
+          {reading ? t('common:states.loading') : null}
+        </p>
         {losesSomething && (
           <div id={LOSES_ID} className="text-sm" data-testid="ticket-move-loses">
             <p className="font-medium">{t('ticketWorkbench.move.loses')}</p>
