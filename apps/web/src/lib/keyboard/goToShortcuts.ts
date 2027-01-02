@@ -1,3 +1,5 @@
+import type { PermissionGrant } from '@breeze/shared';
+
 /**
  * Two-key chords (GitHub / Linear style):
  *   g then <key>  go to a page
@@ -7,8 +9,8 @@
  * section) — `Sidebar.nav.test.tsx` asserts each href is in the nav and reuses
  * its label, so the cheat sheet, the chord handler and the nav can never
  * disagree about where a key goes.
- * Permission-gated pages are still listed: the route renders its own
- * access-denied state, the same as clicking the nav item would.
+ * These are all the keys there are; which of them a person has follows the menu
+ * (`useOfferedShortcuts` in `shortcutAccess.ts`).
  */
 export interface GoToShortcut {
   key: string;
@@ -44,14 +46,18 @@ export interface CreateShortcut {
   labelKey: string;
   /** Set when `href` is a list page that opens its create dialog on this intent. */
   intent?: CreateIntentKind;
+  /** The menu entry the form belongs to: without it in the menu there is no shortcut. */
+  menuHref: string;
+  /** What the server asks for to create one. */
+  requiredPermission: PermissionGrant;
 }
 
 export const CREATE_SHORTCUTS: readonly CreateShortcut[] = [
-  { key: 't', href: '/tickets/new', labelKey: 'layout.shortcuts.newItems.ticket' },
-  { key: 'q', href: '/billing/quotes', labelKey: 'layout.shortcuts.newItems.quote', intent: 'quote' },
-  { key: 'i', href: '/billing/invoices', labelKey: 'layout.shortcuts.newItems.invoice', intent: 'invoice' },
-  { key: 'c', href: '/contracts/new', labelKey: 'layout.shortcuts.newItems.contract' },
-  { key: 's', href: '/scripts/new', labelKey: 'layout.shortcuts.newItems.script' },
+  { key: 't', href: '/tickets/new', labelKey: 'layout.shortcuts.newItems.ticket', menuHref: '/tickets', requiredPermission: { resource: 'tickets', action: 'write' } },
+  { key: 'q', href: '/billing/quotes', labelKey: 'layout.shortcuts.newItems.quote', intent: 'quote', menuHref: '/billing/quotes', requiredPermission: { resource: 'quotes', action: 'write' } },
+  { key: 'i', href: '/billing/invoices', labelKey: 'layout.shortcuts.newItems.invoice', intent: 'invoice', menuHref: '/billing/invoices', requiredPermission: { resource: 'invoices', action: 'write' } },
+  { key: 'c', href: '/contracts/new', labelKey: 'layout.shortcuts.newItems.contract', menuHref: '/contracts', requiredPermission: { resource: 'contracts', action: 'write' } },
+  { key: 's', href: '/scripts/new', labelKey: 'layout.shortcuts.newItems.script', menuHref: '/scripts', requiredPermission: { resource: 'scripts', action: 'write' } },
 ];
 
 export const CREATE_BY_KEY: ReadonlyMap<string, CreateShortcut> = new Map(

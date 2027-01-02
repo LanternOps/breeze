@@ -9,7 +9,10 @@ import { showToast } from '@/components/shared/Toast';
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: 'user-1' } }),
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: { id: 'user-1', permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
 }));
 
 const orgState = vi.hoisted(() => ({

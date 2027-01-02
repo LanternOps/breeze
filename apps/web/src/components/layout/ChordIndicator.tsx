@@ -1,16 +1,19 @@
 import { useTranslation } from 'react-i18next';
-import { CREATE_SHORTCUTS, GO_TO_SHORTCUTS, type ChordPrefix } from '../../lib/keyboard/goToShortcuts';
+import type { ChordPrefix } from '../../lib/keyboard/goToShortcuts';
+import { useOfferedShortcuts } from '../../lib/keyboard/shortcutAccess';
 
 /**
  * Which-key style hint shown while a chord prefix (`g`, `c`) is waiting for
- * its second key: the pressed key plus every key that can complete it. Purely
- * visual — the chord itself is handled by `useGlobalShortcuts`.
+ * its second key: the pressed key plus every key that can complete it for this
+ * person (nothing when there is none). Purely visual — the chord itself is handled by `useGlobalShortcuts`.
  */
 export default function ChordIndicator({ prefix }: { prefix: ChordPrefix | null }) {
   const { t } = useTranslation('common');
+  const offered = useOfferedShortcuts();
   if (!prefix) return null;
 
-  const options = prefix === 'g' ? GO_TO_SHORTCUTS : CREATE_SHORTCUTS;
+  const options = prefix === 'g' ? offered.goTo : offered.create;
+  if (options.length === 0) return null;
   const heading = prefix === 'g' ? t('layout.shortcuts.goTo') : t('layout.shortcuts.create');
 
   return (

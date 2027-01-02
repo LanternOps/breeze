@@ -18,7 +18,7 @@ function press(key: string, init: Partial<KeyboardEventInit> = {}) {
 
 function setPref(value: boolean | undefined) {
   useAuthStore.setState({
-    user: { id: 'u1', email: 'a@b.c', name: 'A', preferences: value === undefined ? {} : { characterKeyShortcuts: value } },
+    user: { id: 'u1', email: 'a@b.c', name: 'A', permissions: [{ resource: '*', action: '*' }], preferences: value === undefined ? {} : { characterKeyShortcuts: value } },
   } as never);
 }
 
