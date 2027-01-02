@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -14,9 +15,9 @@ import {
   FLOW_ICONS,
   FLOW_KEYS,
   STATUS_KEYS,
-  requestTarget,
   statusBadgeClass,
 } from './types';
+import { requestTarget } from './requestTarget';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 /**
@@ -62,8 +63,8 @@ export function useSeveralOrganizations(): boolean {
 }
 
 /** Who asks for what on which device: what a button of the request's row adds to its name. */
-export function requestName(r: ElevationRequest): string {
-  return [r.subjectUsername, requestTarget(r), deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)].filter(Boolean).join(', ');
+export function requestName(t: TFunction, r: ElevationRequest): string {
+  return [r.subjectUsername, requestTarget(t, r), deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)].filter(Boolean).join(', ');
 }
 
 /** Inline error banner (role=alert), shared shape across every PAM surface. */

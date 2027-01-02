@@ -3583,6 +3583,7 @@
       "actuating": "Em aplicação",
       "withdrawn": "Retirada"
     },
+    "elevation": "Elevação",
     "flow": {
       "uac_intercept": "Interceptação de UAC",
       "tech_jit_admin": "Administrador JIT",

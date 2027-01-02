@@ -125,7 +125,7 @@ describe('PamRequestsTab', () => {
     ]));
     render(<PamRequestsTab liveTick={0} />);
     expect(await screen.findByText('setup.exe')).toBeInTheDocument();
-    expect(screen.getByText('read/file')).toBeInTheDocument();
+    expect(screen.getByText('Read/File')).toBeInTheDocument();
     expect(screen.queryByTestId(/^pam-request-path-/)).toBeNull();
   });
 

@@ -61,7 +61,7 @@ describe('PamAuditTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-audit-row-aud-1')).toBeInTheDocument();
     });
-    expect(screen.getByText('run_script')).toBeInTheDocument();
+    expect(screen.getByText('Run a script')).toBeInTheDocument();
     // ai_tool_action rows carry a risk tier badge next to the target.
     expect(screen.getByTestId('pam-audit-risk-tier-aud-1')).toHaveTextContent('T2');
   });

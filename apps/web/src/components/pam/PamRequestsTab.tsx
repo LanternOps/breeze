@@ -13,9 +13,9 @@ import {
   ACTIVE_STATUSES,
   type ElevationRequest,
   decisionAttribution,
-  requestTarget,
   requestToRuleDraft,
 } from './types';
+import { requestTarget } from './requestTarget';
 import RemediationApprovalSummary from './RemediationApprovalSummary';
 import {
   EmptyState,
@@ -57,9 +57,9 @@ const programFile = (r: ElevationRequest): string | null =>
   (r.flowType !== 'ai_tool_action' && r.targetExecutablePath?.match(/[\\/]([^\\/]+)$/)?.[1]) || null;
 
 /** What a person may remember of a request, for the search of the loaded page. */
-function searchText(r: ElevationRequest, orgName: string | undefined): string {
+function searchText(t: TFunction, r: ElevationRequest, orgName: string | undefined): string {
   return [
-    r.subjectUsername, requestTarget(r), r.reason, r.targetExecutableSigner, r.deviceDisplayName, r.deviceHostname, orgName,
+    r.subjectUsername, requestTarget(t, r), r.toolName, r.reason, r.targetExecutableSigner, r.deviceDisplayName, r.deviceHostname, orgName,
   ].filter(Boolean).join('\n').toLowerCase();
 }
 
@@ -180,7 +180,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
   const needle = filters.search.trim().toLowerCase();
   const onlyThisPage = needle !== '' || orgId !== '';
   const matching = (rows: ElevationRequest[]) => rows.filter((r) =>
-    (!orgId || r.orgId === orgId) && (!needle || searchText(r, orgNames.get(r.orgId)).includes(needle)));
+    (!orgId || r.orgId === orgId) && (!needle || searchText(t, r, orgNames.get(r.orgId)).includes(needle)));
 
   return (
     <div className="space-y-4">
@@ -304,8 +304,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate" title={requestTarget(r)}>
-                          {file ?? requestTarget(r)}
+                        <span className="truncate" title={requestTarget(t, r)}>
+                          {file ?? requestTarget(t, r)}
                         </span>
                         {r.flowType === 'ai_tool_action' && r.riskTier != null && (
                           <RiskTierBadge
@@ -319,8 +319,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                         )}
                       </div>
                       {file && (
-                        <div className="mt-0.5 truncate text-xs text-muted-foreground" title={requestTarget(r)} data-testid={`pam-request-path-${r.id}`}>
-                          {requestTarget(r)}
+                        <div className="mt-0.5 truncate text-xs text-muted-foreground" title={requestTarget(t, r)} data-testid={`pam-request-path-${r.id}`}>
+                          {requestTarget(t, r)}
                         </div>
                       )}
                       {r.reason && (
@@ -418,7 +418,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             onClick={() => setResponding(r)}
                             data-testid={`pam-respond-btn-${r.id}`}
                             data-focus-first
-                            aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(r)}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(t, r)}`}
                             className={btnOutlineClass}
                           >
                             {t('pamPamRequestsTab.actions.respond', { defaultValue: 'Respond' })}
@@ -429,7 +429,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRevoking(r)}
                             data-testid={`pam-revoke-btn-${r.id}`}
-                            aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(r)}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
                             className={btnOutlineDestructiveClass}
                           >
                             {t('pamPamRequestsTab.actions.revoke', { defaultValue: 'Revoke' })}
@@ -440,7 +440,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRuleDraft(r)}
                             data-testid={`pam-create-rule-btn-${r.id}`}
-                            aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(r)}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(t, r)}`}
                             title={t('pamPamRequestsTab.actions.ruleTitle', {
                               defaultValue: 'Create a PAM rule pre-filled from this request',
                             })}

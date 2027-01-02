@@ -12,8 +12,8 @@ import {
   FLOW_KEYS,
   STATUS_KEYS,
   decisionAttribution,
-  requestTarget,
 } from './types';
+import { plainRequestTarget, requestTarget } from './requestTarget';
 import {
   EmptyState,
   ErrorAlert,
@@ -113,7 +113,7 @@ export function buildAuditCsv(rows: ElevationRequest[], organizations: readonly 
         r.deviceHostname ?? r.deviceId,
         r.siteName ?? '',
         r.subjectUsername,
-        requestTarget(r),
+        plainRequestTarget(r),
         r.targetExecutableSigner ?? '',
         r.targetExecutableHash ?? '',
         r.toolName ?? '',
@@ -379,8 +379,8 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   <td className={tdClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate" title={requestTarget(r)}>
-                        {requestTarget(r)}
+                      <span className="truncate" title={requestTarget(t, r)}>
+                        {requestTarget(t, r)}
                       </span>
                       {r.flowType === 'ai_tool_action' && r.riskTier != null && (
                         <RiskTierBadge

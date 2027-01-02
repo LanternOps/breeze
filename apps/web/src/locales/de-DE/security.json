@@ -3583,6 +3583,7 @@
       "actuating": "Wird umgesetzt",
       "withdrawn": "Zurückgezogen"
     },
+    "elevation": "Rechteerhöhung",
     "flow": {
       "uac_intercept": "UAC-Abfrage",
       "tech_jit_admin": "JIT-Adminrechte",

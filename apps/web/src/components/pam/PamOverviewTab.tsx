@@ -14,8 +14,8 @@ import {
   FLOW_KEYS,
   STATUS_KEYS,
   decisionAttribution,
-  requestTarget,
 } from './types';
+import { requestTarget } from './requestTarget';
 import {
   EmptyState,
   ErrorAlert,
@@ -397,8 +397,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                       </td>
                         {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
                         <td className={tdClass}>{r.subjectUsername}</td>
-                        <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(r)}>
-                          {requestTarget(r)}
+                        <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
+                          {requestTarget(t, r)}
                         </td>
                         <td className={`${tdClass} whitespace-nowrap`}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</td>
                         <td className={tdClass}>
@@ -415,7 +415,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                                   type="button"
                                   onClick={() => setRevoking(r)}
                                   data-testid={`pam-active-revoke-${r.id}`}
-                                  aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(r)}`}
+                                  aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
                                   className={btnOutlineDestructiveClass}
                                 >
                                   {t('pamPamRequestsTab.actions.revoke')}
@@ -471,8 +471,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                         <span className="min-w-0 max-w-[50%] shrink-0 truncate font-medium">
                           <EntityLink kind="device" id={r.deviceId} name={deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)} />
                         </span>
-                        <span className="min-w-0 truncate text-muted-foreground" title={requestTarget(r)}>
-                          · {r.subjectUsername} · {requestTarget(r)}
+                        <span className="min-w-0 truncate text-muted-foreground" title={requestTarget(t, r)}>
+                          · {r.subjectUsername} · {requestTarget(t, r)}
                         </span>
                       </div>
                       {showOrg && (
