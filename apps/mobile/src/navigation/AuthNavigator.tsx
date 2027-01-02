@@ -20,6 +20,7 @@ const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export function AuthNavigator() {
   const mfaChallenge = useAppSelector((state) => state.auth.mfaChallenge);
+  const signInEmail = useAppSelector((state) => state.auth.signInEmail);
   const [initialRoute, setInitialRoute] = useState<keyof AuthStackParamList | null>(null);
   const [initialUrl, setInitialUrl] = useState<string | null>(null);
 
@@ -61,7 +62,9 @@ export function AuthNavigator() {
 
   return (
     <Stack.Navigator
-      initialRouteName={initialRoute}
+      // `initialRoute` is read once, before the very first sign-in chose a server.
+      // A kept address means that somebody was signing in, so a server is known.
+      initialRouteName={signInEmail ? 'Login' : initialRoute}
       screenOptions={{
         headerStyle: { backgroundColor: palette.dark.bg0 },
         headerShadowVisible: false,
