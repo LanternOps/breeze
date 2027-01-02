@@ -541,6 +541,26 @@ describe('FilterBar: keyboard and announcements', () => {
     expect(get('filters')).toHaveFocus();
     expect(seen.filter).toEqual(and(PRINTER));
   });
+
+  it("below sm it folds the page's own controls into the drawer, when the page says so", async () => {
+    narrowWindow();
+    show({ end: <button>Sort</button>, foldEnd: true });
+    expect(screen.queryByRole('button', { name: 'Sort' })).toBeNull();
+    await userEvent.click(get('filters'));
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toContainElement(screen.getByRole('button', { name: 'Sort' }));
+  });
+
+  it("keeps the page's own controls in the bar in a wide window, without a drawer to open, and without `foldEnd`", () => {
+    const { unmount } = render(<Host seen={newSeen()} end={<button>Sort</button>} foldEnd />);
+    expect(screen.getByRole('button', { name: 'Sort' })).toBeInTheDocument();
+    unmount();
+    narrowWindow();
+    const none = render(<Host seen={newSeen()} fields={[]} end={<button>Sort</button>} foldEnd />);
+    expect(screen.getByRole('button', { name: 'Sort' })).toBeInTheDocument();
+    none.unmount();
+    show({ end: <button>Sort</button> });
+    expect(screen.getByRole('button', { name: 'Sort' })).toBeInTheDocument();
+  });
 });
 
 describe('FilterBar: the keyboard after Add filter', () => {

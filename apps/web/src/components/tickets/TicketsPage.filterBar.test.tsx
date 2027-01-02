@@ -94,6 +94,30 @@ beforeEach(() => {
   });
 });
 
+describe('on a phone', () => {
+  it('the order and Show merged are behind the Filters button, and the list keeps room for more than two tickets', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width'), addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      open('/tickets');
+      await board();
+      expect(screen.queryByTestId('ticket-sort')).toBeNull();
+      expect(screen.queryByTestId('ticket-list-show-merged')).toBeNull();
+      expect(screen.getByTestId('tickets-queue-scroll').closest('.rounded-lg')).toHaveClass('max-sm:min-h-[80dvh]');
+
+      fireEvent.click(screen.getByTestId('tickets-filter-bar-filters'));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'due' } });
+      await waitFor(() => expect(lastQuery()).toContain('sort=due'));
+      fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+      await waitFor(() => expect(lastQuery()).toContain('Merged=true'));
+      // Still open after the answers, with what was chosen.
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('due');
+      expect(screen.getByTestId('ticket-list-show-merged')).toBeChecked();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('the filter is in the address', () => {
   it('priority, category, assignee and search survive a reload', async () => {
     open('/tickets');

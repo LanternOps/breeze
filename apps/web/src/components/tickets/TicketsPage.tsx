@@ -1192,7 +1192,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         ) : filterHeld ? (
           <UnreadableFilterState onClear={bar.clearFilters} testId="tickets-filter-held" />
         ) : tab === 'archived' ? (
-          <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
+          <div className="flex min-h-0 max-sm:min-h-[80dvh] flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
             {error ? (
               <div className="p-4">{listError('tickets-archived-error')}</div>
             ) : (
@@ -1235,7 +1235,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           listError('tickets-error')
         ) : (
           // On a phone the filter bar takes most of the height: the page scrolls instead of the list getting none.
-          <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col overflow-hidden rounded-lg border">
+          <div className="flex min-h-0 max-sm:min-h-[80dvh] flex-1 flex-col overflow-hidden rounded-lg border">
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
               {mayWrite && <button
                 type="button"

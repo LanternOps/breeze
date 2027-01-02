@@ -25,7 +25,8 @@ const NO_CHIPS: readonly QuickFilter[] = [];
  * The one filter bar for a list: search, one-click filters, Add filter,
  * Groups and Advanced in a row, and under it what is applied. It knows only
  * the fields it is given and keeps its state where the page says (`state`).
- * Below `sm` the last three open from one Filters button, in a drawer.
+ * Below `sm` the last three open from one Filters button, in a drawer, and with
+ * `foldEnd` the page's own controls too.
  */
 export function FilterBar({
   state,
@@ -44,6 +45,7 @@ export function FilterBar({
   valueFooter,
   filterFooter,
   end,
+  foldEnd = false,
   testId,
   testIds,
 }: FilterBarProps): JSX.Element {
@@ -53,6 +55,8 @@ export function FilterBar({
   // Without a field to filter on, Add filter, Advanced and the drawer would open an empty list.
   const fieldless = fields.length === 0 && deviceFields === undefined && !groups;
   const advanced = advancedWanted && !fieldless;
+  // Without a drawer it stays in the bar.
+  const endInDrawer = foldEnd && narrow && !fieldless;
   const searchOnly = fieldless && quickFilters.length === 0 && !end;
   // What is on screen to be edited. A draft or an open edit is of one of these and goes when it changes,
   // so it is never applied to a filter the person did not see when starting it.
@@ -236,7 +240,7 @@ export function FilterBar({
                 {advancedToggle}
               </>
             )}
-            {end}
+            {!endInDrawer && end}
           </div>
           )}
         </div>
@@ -288,6 +292,7 @@ export function FilterBar({
           {groupMenu}
           {advancedToggle}
           {advancedPanel}
+          {endInDrawer && end}
         </FilterDrawer>
       )}
     </div>
