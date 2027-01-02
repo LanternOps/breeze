@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
-import ContactPortalReadFailed from './ContactPortalReadFailed';
-import { useContactPortalAccess } from './contactPortalAccess';
+import { ContactPortalReadFailed, useContactPortalAccess } from './contactPortalAccess';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn<(path: string) => Promise<Response>>());
 vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));

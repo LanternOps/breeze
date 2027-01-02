@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   CONTACT_PORTAL_INVITE_OUTCOMES,
@@ -9,6 +10,7 @@ import {
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction } from '@/lib/runAction';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import { showToast } from '../shared/Toast';
 import type { InviteMail } from './InviteMailChip';
 
@@ -177,6 +179,18 @@ export function useContactPortalAccess(orgId: string): ContactPortalAccess {
 
   const statusFor = useCallback((c: ContactRef) => derivePortalStatus(c, logins, pendingEmails), [logins, pendingEmails]);
   return { available, failed, statusFor, reload };
+}
+
+/** Above the contacts: why the column "Portal" and "Give portal access" are not there, with a Retry. */
+export function ContactPortalReadFailed({ portal }: { portal: Pick<ContactPortalAccess, 'failed' | 'reload'> }) {
+  const { t } = useTranslation('settings');
+  return createElement(ReadFailedLine, {
+    label: t('contactsCard.portal.column'),
+    message: t('contactsCard.portal.notRead'),
+    onReadAgain: portal.failed ? portal.reload : undefined,
+    variant: 'warning',
+    testId: 'org-contacts-portal-error',
+  });
 }
 
 const unauthorized = () => { void navigateTo('/login', { replace: true }); };
