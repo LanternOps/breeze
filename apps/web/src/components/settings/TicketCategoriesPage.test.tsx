@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketCategoriesPage, { moveWithinSiblings } from './TicketCategoriesPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { __resetTicketConfigCacheForTests } from '../../lib/ticketConfigApi';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 
 vi.mock('../../stores/auth', () => ({
@@ -263,6 +265,44 @@ describe('TicketCategoriesPage', () => {
         expect(fetchMock).toHaveBeenCalledWith('/ticket-categories', expect.objectContaining({ method: 'POST' }));
       });
       expect(postBody).not.toHaveProperty('parentId');
+    });
+  });
+
+  describe('the default priority has the words of the ticket pages', () => {
+    const options = () => within(screen.getByTestId('ticket-category-edit-priority')).getAllByRole('option').map((option) => option.textContent);
+    const withConfig = (config: Response) => {
+      mockGetCategories([CAT_PARENT, CAT_CHILD]);
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/ticket-config' ? config : answer(input, init)));
+    };
+
+    beforeEach(async () => {
+      __resetTicketConfigCacheForTests();
+      await loadLocale('de-DE');
+      await i18n.changeLanguage('de-DE');
+    });
+    afterEach(async () => {
+      __resetTicketConfigCacheForTests();
+      await i18n.changeLanguage('en');
+    });
+
+    it('in the language of the reader, also when the names of the partner cannot be read', async () => {
+      withConfig(makeJsonResponse({ error: 'boom' }, false, 500));
+      render(<TicketCategoriesPage />);
+      expect(await screen.findByTestId(`ticket-category-row-${CAT_CHILD.id}`)).toHaveTextContent('Hoch');
+      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      expect(options().slice(1)).toEqual(['Dringend', 'Hoch', 'Normal', 'Niedrig']);
+      expect(screen.getByTestId('ticket-category-edit-priority')).toHaveValue('high');
+    });
+
+    it('with the own name that the partner gave it', async () => {
+      const unnamed = { label: null, responseSlaMinutes: null, resolutionSlaMinutes: null };
+      withConfig(makeJsonResponse({ data: { statuses: [], priorities: { urgent: unnamed, high: { ...unnamed, label: 'P2' }, normal: unnamed, low: unnamed } } }));
+      render(<TicketCategoriesPage />);
+      const row = await screen.findByTestId(`ticket-category-row-${CAT_CHILD.id}`);
+      await waitFor(() => expect(row).toHaveTextContent('P2'));
+      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      expect(options().slice(1)).toEqual(['Dringend', 'P2', 'Normal', 'Niedrig']);
     });
   });
 
