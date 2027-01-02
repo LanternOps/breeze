@@ -1142,8 +1142,9 @@ export async function listConfigPolicies(
   }
   if (filters.appliesToOrgId) {
     // W03a: every policy this org owns (#12567), plus the MSP-managed ones
-    // that apply to it or are inactive and apply nowhere yet (Q3). The org's partner is read in the caller's context, as
-    // the orgId filter above reads it; a missing or invisible org fails closed
+    // that apply to it, or that are inactive or archived and apply nowhere (Q3,
+    // #16056). The org's partner is read in the caller's context, as the orgId
+    // filter above reads it; a missing or invisible org fails closed
     // to that org's own policies.
     const [appliesOrg] = await db
       .select({ partnerId: organizations.partnerId })
