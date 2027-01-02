@@ -39,9 +39,9 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
 
   return (
     <div className="rounded-lg border bg-card shadow-xs" data-testid="contract-deliverables">
-      <div className="flex items-center justify-between border-b px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('section.title')}</h3>
-        {canWrite && <div className="flex items-center gap-2">
+        {canWrite && <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setMovingHere(true)}
