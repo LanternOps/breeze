@@ -121,3 +121,9 @@ describe('loadErrorFromThrown', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 });
+
+it('keeps the code of a refusal and of nothing else', () => {
+  expect(loadErrorFromStatus(403, { code: 'MFA_REQUIRED' })).toEqual({ kind: 'forbidden', retryable: false, code: 'MFA_REQUIRED' });
+  expect(loadErrorFromStatus(403, { code: 7 })).toEqual({ kind: 'forbidden', retryable: false });
+  expect(loadErrorFromStatus(500, { code: 'X' })).toEqual({ kind: 'error', retryable: true });
+});

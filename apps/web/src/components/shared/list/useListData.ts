@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { LIST_PAGE_SIZES } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 import { withRequestLimit } from '../../../hooks/requestLimit';
 import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
@@ -47,11 +48,25 @@ export interface ListData<Row, Q> {
 
 const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout', 'invalid', 'network']);
 
+/**
+ * `code`: why the server refused. Its own sentence is English, so it is never passed on: the list
+ * says the app's sentence for the code, made at drawing, or its general one for a refusal.
+ */
+type Failure = ListLoadError & { code?: string };
+
+function inWords(failure: Failure | null): ListLoadError | null {
+  if (!failure?.code) return failure;
+  const { code, ...error } = failure;
+  return i18n.exists(`errors:${code}`) ? { ...error, message: i18n.t(/* i18n-dynamic */ `errors:${code}`) } : error;
+}
+
 /** The list's error for what its source gave; null when there is nothing to show (`loadErrorFromThrown`). */
-function toLoadError(err: unknown): ListLoadError | null {
+function toLoadError(err: unknown): Failure | null {
   if (typeof err === 'object' && err !== null) {
-    const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
-    if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
+    const { kind, message, refused, retryable } = err as { kind?: unknown; message?: unknown; refused?: unknown; retryable?: unknown };
+    // A `LoadError` (it has `retryable`) of a refusal holds the server's sentence, not one of the page.
+    const fromServer = kind === 'forbidden' && typeof retryable === 'boolean';
+    if (!fromServer && typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
       return {
         kind: kind as ListLoadError['kind'],
         message: typeof message === 'string' ? message : '',
@@ -61,8 +76,9 @@ function toLoadError(err: unknown): ListLoadError | null {
   }
   const shared = loadErrorFromThrown(err);
   if (shared === null) return null;
-  const { kind, retryable, message } = shared;
-  if (kind === 'forbidden' || kind === 'timeout') return { kind, message: message ?? '' };
+  const { kind, retryable, message, code } = shared;
+  if (kind === 'forbidden') return { kind, message: '', ...(code ? { code } : {}) };
+  if (kind === 'timeout') return { kind, message: message ?? '' };
   if (!retryable) return { kind: 'invalid', message: message ?? '' };
   // Not the error's own text, which is for a developer.
   return { kind: 'network', message: message ?? '' };
@@ -157,8 +173,9 @@ export function useListData<Row, Q>({
     queryKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
-  const error = failure?.error ?? null;
+  const [failure, setFailure] = useState<{ error: Failure; state: ListQueryState } | null>(null);
+  // Made again for each language, and the same object between two drawings.
+  const error = useMemo(() => inWords(failure?.error ?? null), [failure, i18n.language]);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   // Presses of the Retry above old rows: each is one more quiet re-read.
@@ -335,7 +352,7 @@ export function useListData<Row, Q>({
     const staleError = source.staleError ? toLoadError(source.staleError) : null;
     // As from a server source: nothing that was read before stays after a refusal.
     const refused = isRefusal(staleError);
-    const staticError = source.error ? toLoadError(source.error) : refused ? staleError : null;
+    const staticError = inWords(source.error ? toLoadError(source.error) : refused ? staleError : null);
     return {
       rows: refused ? [] : staticPage.rows,
       total: refused ? null : staticPage.total,
