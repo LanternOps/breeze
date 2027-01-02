@@ -10,7 +10,7 @@ import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -728,24 +728,24 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             {(source?.replaces || source?.replacedBy) && (
               <p className="mb-3 flex min-w-0 flex-wrap gap-x-3 text-sm" data-testid="invoice-detail-reissue">
                 {source.replaces && (
-                  <EntityLink kind="invoice" id={source.replaces.id} tone="muted" name={t('invoiceDetail.reissue.replaces', { number: source.replaces.invoiceNumber ?? '—' })} />
+                  <EntityLink kind="invoice" id={source.replaces.id} tone="muted" className={WHOLE_ENTITY_NAME} name={t('invoiceDetail.reissue.replaces', { number: source.replaces.invoiceNumber ?? '—' })} />
                 )}
                 {source.replacedBy && (
-                  <EntityLink kind="invoice" id={source.replacedBy.id} tone="muted" name={source.replacedBy.invoiceNumber
+                  <EntityLink kind="invoice" id={source.replacedBy.id} tone="muted" className={WHOLE_ENTITY_NAME} name={source.replacedBy.invoiceNumber
                     ? t('invoiceDetail.reissue.replacedBy', { number: source.replacedBy.invoiceNumber }) : t('invoiceDetail.reissue.replacedByDraft')} />
                 )}
               </p>
             )}
             <dl className="space-y-1 text-sm tabular-nums">
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
               {showTax && (
-                <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.tax')}{invoice.taxRate ? ` (${pctFromFraction(invoice.taxRate)}%)` : ''}</dt><dd>{formatMoney(invoice.taxTotal, currency)}</dd></div>
+                <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.tax')}{invoice.taxRate ? ` (${pctFromFraction(invoice.taxRate)}%)` : ''}</dt><dd>{formatMoney(invoice.taxTotal, currency)}</dd></div>
               )}
-              <div className="flex min-w-0 justify-between gap-2 font-semibold"><dt>{t('invoiceDetail.summary.total')}</dt><dd className="break-words">{formatMoney(invoice.total, currency)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.paid')}</dt><dd>{formatMoney(invoice.amountPaid, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2 font-semibold"><dt>{t('invoiceDetail.summary.total')}</dt><dd className="break-words">{formatMoney(invoice.total, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.paid')}</dt><dd>{formatMoney(invoice.amountPaid, currency)}</dd></div>
             </dl>
             {/* Balance-due focal number */}
-            <div className="mt-3 flex min-w-0 items-end justify-between gap-2 border-t pt-3">
+            <div className="mt-3 flex min-w-0 flex-wrap items-end justify-between gap-x-2 border-t pt-3">
               {invoice.status === 'void' || invoice.status === 'refunded' ? (
                 // A void or refunded invoice owes nothing — show the state, not a stale balance.
                 <span className="text-2xl font-semibold uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-void-state">
@@ -756,13 +756,13 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 // (#8786) so an operator recording an offline deposit payment sees
                 // it first; the full balance stays visible as the secondary line.
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-end justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-2">
                     <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-headline-label">{t('invoiceDetail.summary.depositDueNow')}</span>
                     <span className="break-words text-2xl font-semibold tabular-nums" data-testid="invoice-detail-deposit-due-now">
                       {formatMoney(chargeNow.amount, currency)}
                     </span>
                   </div>
-                  <div className="mt-1 flex min-w-0 justify-between gap-2 text-sm text-muted-foreground">
+                  <div className="mt-1 flex min-w-0 flex-wrap justify-between gap-x-2 text-sm text-muted-foreground">
                     <span className="shrink-0">{t('invoiceDetail.summary.balanceDue')}</span>
                     <span className="break-words tabular-nums" data-testid="invoice-detail-balance">{formatMoney(invoice.balance, currency)}</span>
                   </div>

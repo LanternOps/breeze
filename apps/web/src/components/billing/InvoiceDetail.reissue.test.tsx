@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import InvoiceDetail from './InvoiceDetail';
 import type { InvoiceDetail as InvoiceDetailData } from './invoiceTypes';
 import { fetchWithAuth } from '../../stores/auth';
@@ -41,6 +42,11 @@ describe('InvoiceDetail: a reissued invoice', () => {
     unmount();
     show({ source: { ...source, replaces: { id: 'inv-0', invoiceNumber: 'INV-0006' } } });
     expect(screen.getByRole('link', { name: 'Replaces invoice INV-0006' })).toHaveAttribute('href', '/billing/invoices/inv-0');
+  });
+
+  it.each(['replacedBy', 'replaces'] as const)('shows the whole number of the other invoice (%s)', (side) => {
+    show({ source: { ...source, [side]: { id: 'inv-2', invoiceNumber: 'INV-2027-0000123456' } } });
+    expect(screen.getByRole('link', { name: /INV-2027-0000123456$/ })).toHaveClass(...WHOLE_ENTITY_NAME.split(' '));
   });
 
   it('a replacement that is still a draft has no number', () => {
