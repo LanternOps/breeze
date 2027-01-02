@@ -187,15 +187,15 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const computeVisible = useCallback(() => {
     const container = containerRef.current;
     if (!container || tabWidths.current.length === 0) return;
-    // `offsetWidth` is rounded, so each tab, "More" and the row itself can be half a pixel off.
-    const rounding = Math.ceil((tabWidths.current.length + 2) / 2);
-    const availableWidth = container.clientWidth - rounding;
+    // Widths are read in whole pixels, so each can be half a pixel more: every tab, "More" and the row.
+    const ROUNDING = 0.5;
+    const availableWidth = container.clientWidth - 2 * ROUNDING;
     const gap = 12;
     const moreButtonWidth = moreWidthRef.current || 80;
 
     let totalAll = 0;
     for (let i = 0; i < tabWidths.current.length; i++) {
-      totalAll += tabWidths.current[i] + (i > 0 ? gap : 0);
+      totalAll += tabWidths.current[i] + ROUNDING + (i > 0 ? gap : 0);
     }
     if (totalAll <= availableWidth && secondaryTabs.length === 0) {
       setVisibleCount(primaryTabs.length);
@@ -205,7 +205,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     let total = 0;
     let fits = 0;
     for (let i = 0; i < tabWidths.current.length; i++) {
-      total += tabWidths.current[i] + (i > 0 ? gap : 0);
+      total += tabWidths.current[i] + ROUNDING + (i > 0 ? gap : 0);
       if (total + gap + moreButtonWidth <= availableWidth) {
         fits = i + 1;
       } else {
