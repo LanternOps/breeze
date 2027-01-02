@@ -186,7 +186,7 @@ describe('a person who may only read a channel, with the keyboard', () => {
     await user.keyboard('{Enter}');
     const drawer = screen.getByTestId('channel-drawer');
     expect(within(drawer).queryByRole('button', { name: /^(Save|Cancel)$/ })).toBeNull();
-    const fields = within(drawer).getByRole('region', { name: 'View: Ops mail' });
+    const fields = within(drawer).getByRole('region', { name: 'Ops mail' });
     // The X in the head has the name "Close" too; the one of the form is the last.
     const close = within(drawer).getAllByRole('button', { name: 'Close' }).at(-1)!;
     expect(drawer.querySelector('form')).toContainElement(close);

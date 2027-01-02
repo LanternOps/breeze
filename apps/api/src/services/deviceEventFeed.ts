@@ -744,6 +744,21 @@ const shownCommandNames: Record<string, string> = {
   vault_configure: 'Configure vault',
   collect_evidence: 'Collect evidence',
   execute_containment: 'Execute containment',
+  apply_browser_policy: 'Apply browser policy',
+  collect_audit_policy: 'Collect audit policy',
+  collect_reliability_metrics: 'Collect reliability metrics',
+  filesystem_analysis: 'Filesystem analysis',
+  force_reboot: 'Force reboot',
+  hardware_profile: 'Hardware profile',
+  notify_user: 'Notify user',
+  refresh_inventory: 'Refresh inventory',
+  release_containment: 'Release containment',
+  repair_package: 'Repair package',
+  retract_message: 'Retract message',
+  set_auto_update: 'Set auto update',
+  set_log_level: 'Set log level',
+  shutdown: 'Shutdown',
+  verify_packages: 'Verify packages',
 };
 for (const [type, name] of Object.entries(shownCommandNames)) shownNames[`agent.command.${type}`] = `Queued command: ${name}`;
 

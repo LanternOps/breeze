@@ -54,7 +54,7 @@ export function PageHeader({
             {badge && <span className="ml-2 align-middle">{badge}</span>}
           </h1>
           {description && (
-            <p className="mt-1 max-w-prose text-muted-foreground">{description}</p>
+            <p className="mt-1 max-w-prose break-words text-muted-foreground">{description}</p>
           )}
         </div>
       </div>

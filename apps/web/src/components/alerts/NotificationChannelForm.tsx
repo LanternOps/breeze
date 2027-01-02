@@ -351,7 +351,7 @@ export default function NotificationChannelForm({
       <div
         className="flex-1 space-y-6 overflow-y-auto px-5 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         // No locked field takes the focus: without a stop here the keyboard could not scroll.
-        {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': t('deliveryPage.actions.viewNamed', { name: defaultValues?.name ?? '' }) } : {})}
+        {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': defaultValues?.name ?? '' } : {})}
       >
       {lead}
       <PermissionFieldset allowed={!readOnly} note={false} className="space-y-6">

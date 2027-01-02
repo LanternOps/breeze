@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -86,6 +86,8 @@ describe('MonitorActivityTab when a read fails', () => {
     await waitFor(() => expect(panel).toHaveTextContent('The episodes of this device could not be loaded.'));
     expect(panel).not.toHaveTextContent('No episodes on this device yet.');
     expect(panel).not.toHaveTextContent('No devices are covered by this monitor yet.');
+    // The keyboard scrolls the episodes, also where none has a link.
+    expect(within(panel).getByRole('region')).toHaveAttribute('tabindex', '0');
 
     episodes = async () => json({ data: [EPISODE] });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

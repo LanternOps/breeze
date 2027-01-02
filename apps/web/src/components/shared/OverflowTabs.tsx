@@ -262,7 +262,6 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   // A deep link to #alerts, or a tab that a page opens.
   useEffect(() => {
     if (!scrollMode) return;
-    tabButtonRefs.current[activeTab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     showOpenTab();
   }, [scrollMode, activeTab, showOpenTab]);
 

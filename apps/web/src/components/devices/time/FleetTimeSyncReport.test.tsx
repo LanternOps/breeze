@@ -503,6 +503,24 @@ describe('the list of devices', () => {
     expect(m.sites).toHaveBeenCalledTimes(sites);
   });
 
+  it('unticks a device that has no data about its clock any more', async () => {
+    let silent = false;
+    m.fetch.mockImplementation(async () => page([
+      silent ? { ...row('First'), view: { ...row('First').view, state: 'not_reported' } } : row('First'),
+      row('Second'),
+    ]));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    tick('First');
+    tick('Second');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    silent = true;
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-First')).not.toBeChecked();
+    expect(screen.getByTestId('time-select-Second')).toBeChecked();
+  });
+
   it('keeps rows and ticks when Refresh fails, and the next one still looks for every ticked device', async () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');

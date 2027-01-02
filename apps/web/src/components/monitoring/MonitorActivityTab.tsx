@@ -215,7 +215,12 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             title={t('activity.episodes.titleOf', { device: episodesOf?.deviceName ?? '' })}
             dataTestId="monitor-activity-episodes"
           >
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div
+              role="region"
+              aria-label={episodesOf?.deviceName ?? ''}
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
               {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
             </div>
           </Drawer>

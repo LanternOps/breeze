@@ -48,8 +48,8 @@ type Loaded = { filters: string } & (
 // `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
 const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
-/** What the newest answer says of a device; `asked`: the number of its request. */
-type Known = { asked: number; orgId: string; status: string };
+/** What the newest answer says of a device; `asked`: the number of its request; `reported`: it has data about its clock. */
+type Known = { asked: number; orgId: string; status: string; reported?: boolean };
 /** How many devices one request can name. */
 const IDS_AT_ONCE = 100;
 /** How many requests go out at a time where each names one device. */
@@ -100,7 +100,7 @@ export default function FleetTimeSyncReport() {
     setKnown(next);
   };
   const learnRows = (rows: FleetTimeRow[], asked: number) =>
-    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status })));
+    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status, reported: row.view.state === 'reported' })));
   const isSelectable = useCallback(
     (row: FleetTimeRow): true | { reason: string } => {
       const now = known.get(row.deviceId) ?? row;
@@ -127,12 +127,12 @@ export default function FleetTimeSyncReport() {
   const targets = [...selection.tickedRows().values()]
     .map(({ row }): TimeSyncTarget => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname), orgId: row.orgId }))
     .filter(mayReceive);
-  /** Unticks the devices that are now known to be removed or in another organization. */
+  /** Unticks the devices that are now known to be removed, in another organization or without data about their clock. */
   const untickChanged = () => {
     const { tickedRows, untickRows } = now.current.selection;
     untickRows([...tickedRows().values()].flatMap(({ row }) => {
       const device = knownNow.current.get(row.deviceId);
-      return device && (device.orgId !== row.orgId || device.status === 'decommissioned') ? [row] : [];
+      return device && (device.orgId !== row.orgId || device.status === 'decommissioned' || device.reported === false) ? [row] : [];
     }));
   };
   // Refresh and Retry look for every ticked device, until an answer came: one on another page can have left the list too.
