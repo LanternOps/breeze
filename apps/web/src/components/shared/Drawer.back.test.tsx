@@ -257,6 +257,58 @@ describe('Back on a phone', () => {
   });
 });
 
+describe('a reload of a phone page with an open drawer', () => {
+  const MARKED = { index: 1, breezeDrawers: [`${location.origin}/list`] };
+  const pageLoads = async () => { act(() => { document.dispatchEvent(new Event('astro:page-load')); }); await settled(); };
+  /** Waits for a request before it opens what the address names. */
+  function Late() {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+      const timer = setTimeout(() => setOpen(location.hash === '#item'), 60);
+      return () => clearTimeout(timer);
+    }, []);
+    return <Drawer open={open} title="item" dataTestId="item" onClose={() => { setOpen(false); history.replaceState(history.state, '', '/list'); }}><p>text</p></Drawer>;
+  }
+
+  it('keeps the address of a record that is still being read, and adds no second entry for it', async () => {
+    history.pushState(MARKED, '', '/list#item');
+    const before = entries();
+    render(<Late />);
+    await pageLoads();
+    expect(here()).toBe('/list#item');
+    await settled();
+    await settled();
+    expect(screen.getByTestId('item')).toBeInTheDocument();
+    expect(entries()).toBe(before);
+    await back();
+    expect(screen.queryByTestId('item')).toBeNull();
+    expect(here()).toBe('/list');
+    await back();
+    expect(here()).toBe('/before');
+  });
+
+  it('takes away the entry of a drawer that is in no address', async () => {
+    history.pushState(MARKED, '', '/list');
+    await pageLoads();
+    await back();
+    expect(here()).toBe('/before');
+  });
+
+  it('of two, takes away the entry of the upper one only', async () => {
+    history.pushState(MARKED, '', '/list#item');
+    history.pushState({ index: 1, breezeDrawers: [`${location.origin}/list`, `${location.origin}/list#item`] }, '', '/list#item');
+    render(<Late />);
+    await pageLoads();
+    await settled();
+    await settled();
+    expect(screen.getByTestId('item')).toBeInTheDocument();
+    await shut('item');
+    expect(here()).toBe('/list');
+    await back();
+    expect(here()).toBe('/before');
+  });
+});
+
 /** Steps back in the history, but not from a drawer. */
 const NO_DRAWER = ['components/tickets/useTicketQueueHash.ts'];
 

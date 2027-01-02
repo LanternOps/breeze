@@ -12,7 +12,7 @@ import { ownStepEnds, ownStepStarts } from '@/lib/unsavedWork';
  * (`MARK`), and so says how many there were. So the entries never have to be
  * matched with the drawers: whenever one opens or closes, `settle` adds or takes
  * away what is too few or too many. It also takes away an entry that a reload,
- * or Back from another page, came upon without its drawer.
+ * or Back from another page, came upon without its drawer: see `settleAtLoad`.
  *
  * Back gives the entry back first and then closes the drawer, so that there is
  * one way to close it: whether it asks about typed text, may not close now, or
@@ -104,6 +104,19 @@ function settle(written?: string, asEntry = false): void {
 }
 
 /**
+ * The page came upon its entry by a load. A drawer that the address names may still wait for its request, so an entry
+ * with another address than the one under it stays, and is there when the drawer opens. The others have lost theirs.
+ */
+function settleAtLoad(): void {
+  if (stepping || leaving) return;
+  const addresses = [...addressesUnder(), location.href];
+  let keep = onEntry();
+  while (keep > open.length && addresses[keep] === addresses[keep - 1]) keep -= 1;
+  if (keep < onEntry()) stepBack(onEntry() - keep, settleAtLoad);
+  else if (keep <= open.length) settle();
+}
+
+/**
  * Back or Forward. A hash that the page writes comes here as well, without a state; an entry under a drawer has one.
  * True: it was a step between the page and its drawers, and no one else hears of it.
  */
@@ -162,11 +175,11 @@ if (typeof window !== 'undefined') {
   (window as { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', noteAdded);
   document.addEventListener('astro:before-preparation', onLeave);
   document.addEventListener('astro:after-swap', () => { leaving = false; learnEntry(); });
-  document.addEventListener('astro:page-load', () => settle());
+  document.addEventListener('astro:page-load', settleAtLoad);
   // The browser put the page back as it was.
   window.addEventListener('pageshow', (event) => { if (event.persisted) { leaving = false; settle(); } });
   // After the effects of the first render: a drawer that the address opens keeps the entry it had.
-  setTimeout(() => settle());
+  setTimeout(settleAtLoad);
 }
 
 /**
