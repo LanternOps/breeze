@@ -3061,6 +3061,8 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       // evidence_version IS, because the evidence itself is being cloned — a
       // clone must not read as a pre-W07 invoice.
       evidenceVersion: inv.evidenceVersion,
+      // Who was told that nothing is collected automatically is not charged after a correction.
+      autopayExcluded: inv.autopayExcluded,
       // #8604: the voided invoice's frozen line itemization becomes the
       // replacement draft's override, so the reissue keeps the presentation
       // the customer already saw (still editable while it is a draft). An

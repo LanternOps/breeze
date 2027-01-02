@@ -204,6 +204,21 @@ describe('reissuing the invoice of an accepted quote', () => {
     expect(await signed(draftId)).toMatchObject({ total: '1100.00', deposit: '550.00', footer: 'Footer of today' });
   });
 
+  runDb.each([true, false])('an invoice from a quote and any other take over whether they are excluded from automatic payment (%s)', async (excluded) => {
+    const m = await accepted('USD', 1000);
+    const plain = await as(m.f, () => createManualInvoice({ orgId: m.f.orgId }, m.f.actor));
+    await as(m.f, () => addInvoiceLine(plain.id, { description: 'Work', quantity: 1, unitPrice: 1000, taxable: false, customerVisible: true } as never, m.f.actor));
+    await issue(m, plain.id);
+    for (const id of [m.invoiceId, plain.id]) {
+      await sys(() => db.update(invoices).set({ autopayExcluded: excluded }).where(eq(invoices.id, id)));
+      const draftId = await reissue(m, id);
+      expect((await row(draftId)).autopayExcluded).toBe(excluded);
+      await issue(m, draftId);
+      expect(await row(draftId)).toMatchObject({ status: 'sent', autopayExcluded: excluded });
+      expect((await row(id)).autopayExcluded).toBe(excluded);
+    }
+  });
+
   runDb('a payment on the old invoice still blocks the void', async () => {
     const m = await accepted('USD', 1000);
     await sys(() => db.insert(invoicePayments).values({ invoiceId: m.invoiceId, orgId: m.f.orgId, amount: '550.00', method: 'check', receivedAt: '2026-01-05' } as never));
