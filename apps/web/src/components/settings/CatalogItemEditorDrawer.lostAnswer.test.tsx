@@ -18,7 +18,7 @@ import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 import { showToast } from '../shared/Toast';
 
 const toast = vi.mocked(showToast);
-const row = (id: string, createdAt: string, isBundle = false) => ({ id, name: 'Support', sku: null, itemType: 'service', billingType: 'one_time', isBundle, isActive: true, taxable: true, prices: [], createdAt });
+const row = (id: string, createdAt: string, isBundle = false) => ({ id, name: 'Support', sku: null, itemType: 'service', billingType: 'one_time', isBundle, isActive: true, taxable: true, prices: [{ currencyCode: 'EUR', unitPrice: '65.00' }], createdAt });
 const OLD = row('old', '2026-01-01T00:00:00Z');
 const made = (isBundle = false) => row('new', new Date().toISOString(), isBundle);
 let server: ReturnType<typeof makerServer>;
@@ -74,6 +74,24 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(server.posts()).toBe(1);
     expect(server.fetch.mock.calls.some(([path, init]) => path === '/catalog/new' && init?.method === 'PATCH')).toBe(true);
+  });
+
+  it.each([
+    ['SKU', { sku: 'SUP-1' }],
+    ['type', { itemType: 'hardware' }],
+    ['billing', { billingType: 'recurring', billingFrequency: 'monthly' }],
+    ['price', { prices: [{ currencyCode: 'EUR', unitPrice: '66.00' }] }],
+    ['currency', { prices: [{ currencyCode: 'USD', unitPrice: '65.00' }] }],
+  ])('a bundle of the same name with another %s is the one of a colleague, and is never edited', async (_, other) => {
+    server.losesBefore();
+    server.list = [{ ...made(true), ...other }, OLD];
+    await send({ bundle: true });
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    server.create = async () => server.json({ data: { ...made(true), id: 'mine' } }, 201);
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(server.fetch.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
   });
 
   it('lost before the server: an older item of that name proves nothing, and the person decides', async () => {

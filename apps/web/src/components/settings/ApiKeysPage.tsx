@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useState, useCallback } from 'react';
 import ApiKeyList, { ApiKeyOrganization, apiKeyStatusLabelKeys, type ApiKey, type ApiKeyListAnswer } from './ApiKeyList';
 import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { findMade } from '@/lib/findMade';
+import { findMade, madeBy } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { PageHeader } from '../shared/PageHeader';
@@ -147,7 +147,7 @@ export default function ApiKeysPage() {
           const made = await findMade<ApiKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/api-keys?${new URLSearchParams({ orgId: targetOrgId, search: values.name, page: String(page), limit: String(limit) })}`),
-            fits: (key) => key.name === values.name,
+            fits: (key) => key.name === values.name && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && (() => {

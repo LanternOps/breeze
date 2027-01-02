@@ -92,6 +92,10 @@ const sameAmounts = (rows: PriceDraft[], base: PriceBookEntry[]) =>
     return !!stored && r.unitPrice.trim() !== '' && Number(r.unitPrice) === Number(stored.unitPrice);
   });
 
+const samePriceBook = (stored: PriceBookEntry[], sent: Array<{ currencyCode: string; unitPrice: number }>) =>
+  stored.length === sent.length && sent.every((s) =>
+    stored.some((p) => p.currencyCode === s.currencyCode && Number(p.unitPrice).toFixed(2) === s.unitPrice.toFixed(2)));
+
 const sameComponents = (a: ComponentDraft[], b: ComponentDraft[]) =>
   a.length === b.length && a.every((c, i) => c.componentItemId === b[i]?.componentItemId
     && c.quantity === b[i]?.quantity && c.showOnInvoice === b[i]?.showOnInvoice);
@@ -653,7 +657,15 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             const made = await findMade<CatalogItem>({
               pressedAt,
               read: (page, limit) => listCatalog({ search: body.name.slice(0, MAX_SEARCH), limit, page }),
-              fits: (row) => row.name === body.name,
+              // The next save of a bundle edits this row: it must not be the one of a colleague.
+              fits: (row) => row.name === body.name
+                && (row.sku ?? null) === body.sku
+                && row.itemType === body.itemType
+                && row.isBundle === body.isBundle
+                && row.billingType === body.billingType
+                && (row.billingFrequency ?? null) === body.billingFrequency
+                && (row.commitmentTermMonths ?? null) === body.commitmentTermMonths
+                && samePriceBook(row.prices, prices),
             });
             return made && (() => {
               noteStored(made.id);

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makerServer } from './lostAnswer.testkit';
 
-const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined, auth: { user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null } }));
+const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined, auth: { user: { id: 'me', permissions: [{ resource: '*', action: '*' }] }, tokens: null } }));
 vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: never[]) => held.fetch(...args),
@@ -23,7 +23,7 @@ import { showToast } from '../shared/Toast';
 const toast = vi.mocked(showToast);
 const row = (id: string, createdAt: string) => ({ id, orgId: 'org-1', siteId: 'site-a', siteName: 'Site A', name: 'Office key', usageCount: 0, maxUsage: null, expiresAt: null, createdBy: null, createdAt });
 const OLD = row('old', '2026-01-01T00:00:00Z');
-const made = () => row('new', new Date().toISOString());
+const made = () => ({ ...row('new', new Date().toISOString()), createdBy: 'me' });
 let server: ReturnType<typeof makerServer>;
 const nameField = () => screen.getByLabelText('Name');
 const submit = () => fireEvent.submit(nameField().closest('form')!);
@@ -78,6 +78,14 @@ describe('EnrollmentKeyManager: a new key without an answer', () => {
     submit();
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(server.posts()).toBe(1);
+  });
+
+  it('an entry of the same name that a colleague made at this moment is not this one', async () => {
+    server.losesBefore();
+    server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('holds the button, with the reason, until the list could be read', async () => {

@@ -10,7 +10,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: never[]) => held.fetch(...args),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: Object.assign((selector: (s: { user: null }) => unknown) => selector({ user: null }), { getState: () => ({ user: null }) }),
+  useAuthStore: Object.assign((selector: (s: object) => unknown) => selector({ user: { id: 'me' } }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: object) => unknown) =>
@@ -25,7 +25,7 @@ const toast = vi.mocked(showToast);
 const row = (id: string, createdAt: string) => ({ id, orgId: 'org-1', name: 'CI key', keyPrefix: 'brz_a', scopes: ['devices:read'], status: 'active', createdAt, lastUsedAt: null, expiresAt: null, rateLimit: null });
 // An older key of the same name does not prove that the new one was made.
 const OLD = row('old', '2026-01-01T00:00:00Z');
-const made = () => row('new', new Date().toISOString());
+const made = () => ({ ...row('new', new Date().toISOString()), createdBy: 'me' });
 let server: ReturnType<typeof makerServer>;
 
 async function send() {
@@ -77,6 +77,14 @@ describe('ApiKeysPage: a new key without an answer', () => {
     fireEvent.submit(screen.getByLabelText(/^Name/).closest('form')!);
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(server.posts()).toBe(1);
+  });
+
+  it('an entry of the same name that a colleague made at this moment is not this one', async () => {
+    server.losesBefore();
+    server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list yet/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('holds the button, with the reason, until the list could be read', async () => {

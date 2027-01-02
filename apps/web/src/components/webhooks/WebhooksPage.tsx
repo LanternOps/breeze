@@ -6,7 +6,7 @@ import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
 import WebhookList, { type Webhook, type WebhookOwnerFilter, isWebhookActive } from './WebhookList';
 import WebhookForm, { type WebhookFormValues, webhookEventOptions } from './WebhookForm';
 import WebhookDeliveryHistory, { normalizeDelivery, type WebhookDelivery } from './WebhookDeliveryHistory';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -19,7 +19,7 @@ import { lastPage, ListPager } from '../shared/list/ListPager';
 import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
-import { findMade } from '@/lib/findMade';
+import { findMade, madeBy } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -442,10 +442,14 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         };
         if (seq !== openSeq.current) return closed();
         lostHook.begin(async () => {
-          const made = await findMade<Webhook & { createdAt?: string }>({
+          const made = await findMade<Webhook & { createdAt?: string; createdBy?: string | null }>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
-            fits: (row) => row.name === values.name,
+            fits: (row) => row.name === values.name
+              && madeBy(row, useAuthStore.getState().user?.id)
+              && (values.ownerScope === 'partner'
+                ? row.ownerScope === 'partner'
+                : row.ownerScope !== 'partner' && (!currentOrgId || row.orgId === currentOrgId)),
             newestFirst: true,
           });
           return made && (() => {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES, type ResolvedEnrollmentDefaults } from '@breeze/shared';
-import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { navigateTo } from '@/lib/navigation';
@@ -15,7 +15,7 @@ import { ObjectList, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
-import { findMade } from '../../lib/findMade';
+import { findMade, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
 import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
@@ -375,7 +375,7 @@ export default function EnrollmentKeyManager() {
           const made = await findMade<EnrollmentKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
-            fits: (key) => key.name === formName && key.siteId === formSiteId,
+            fits: (key) => key.name === formName && key.siteId === formSiteId && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && (() => {
