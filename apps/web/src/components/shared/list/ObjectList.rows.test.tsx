@@ -111,12 +111,33 @@ afterEach(async () => {
 });
 
 describe('ObjectList draws only the rows that changed', () => {
-  it('a tick draws its own row, once in the table and once in the cards', async () => {
+  it('a tick draws the box of its row, and no cell of any row', async () => {
     await renderList();
     fireEvent.click(box('f2'));
     expect(ticked()).toEqual(['f2']);
     expect(cardBox('f2')).toBeChecked();
-    expect(drawn).toEqual(['f2', 'f2']);
+    expect(drawn).toEqual([]);
+  });
+
+  it('another order of the same rows draws no cell again', async () => {
+    const rows = fruits(5);
+    const { again } = await renderList({ source: { kind: 'static', rows } });
+    again({ source: { kind: 'static', rows: [...rows].reverse() } });
+    expect(row('f4')).toHaveAttribute('data-row-index', '0');
+    expect(row('f0')).toHaveAttribute('data-row-index', '4');
+    expect(row('f4')).toHaveTextContent('Fruit 4');
+    expect(drawn).toEqual([]);
+  });
+
+  it('a selection leaves the class of the list and what stands beside it as they are', async () => {
+    await renderList();
+    const list = screen.getByTestId('fruit-list');
+    const before = { className: list.className, children: [...list.children] };
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk')).toBeInTheDocument();
+    expect(list).toHaveAttribute('data-ticks');
+    expect(list.className).toBe(before.className);
+    expect([...list.children]).toEqual(before.children);
   });
 
   it('a parent that renders again with the same props draws no row', async () => {
@@ -125,10 +146,11 @@ describe('ObjectList draws only the rows that changed', () => {
     expect(drawn).toEqual([]);
   });
 
-  it('columns made anew on every render draw every row, and stay right', async () => {
+  it('a column made anew is drawn in every row, and the others are kept', async () => {
     const { again } = await renderList();
     again({ columns: COLUMNS.map((c) => (c.id === 'weight' ? { ...c, cell: (r: Fruit) => `${r.weight} g` } : c)) });
-    expect(new Set(drawn)).toEqual(new Set(ids));
+    expect(drawn).toEqual([]);
+    for (const id of ids) expect(row(id)).toHaveTextContent(/100\d\.5 g/);
     expect(row('f1')).toHaveTextContent('1001.5 g');
     expect(card('f1')).toHaveTextContent('1001.5 g');
   });

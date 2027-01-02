@@ -199,7 +199,8 @@ describe('ObjectList: the row whose record is open', () => {
     expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(2);
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
     expect(current[0]).toHaveClass('bg-primary/10', 'hover:bg-primary/15');
-    expect(current[0]).not.toHaveClass('bg-primary/5');
+    expect(current[0]).toHaveAttribute('data-ticked');
+    expect(current[0]!.className).not.toMatch(/primary\/5/);
     // The cell of the row menu stands over the scrolled cells: it stays opaque.
     expect(current[0]!.lastElementChild).toHaveClass('bg-card', 'from-primary/10');
     expect(current[1]!.firstElementChild).toHaveClass('bg-card', 'from-primary/10');

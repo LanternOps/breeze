@@ -42,6 +42,7 @@ import { useListSelection, type SettledRows } from './useListSelection';
 import { useListState } from './useListState';
 import { usePageOfSet } from './usePageOfSet';
 import { useRovingRows } from './useRovingRows';
+import { useRowRefresh } from './useRowRefresh';
 import { chooserItemsForVisit, useVisitColumns } from './visitColumns';
 
 /** What a filter toolbar reads and changes. Every change goes through the list's URL state. */
@@ -326,6 +327,16 @@ function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: strin
   return new Set((permissions ?? []).map((p) => `${p.resource}:${p.action}`));
 }
 
+/** What was drawn for a row, as long as it is the same row. React leaves an element alone that it gets again. */
+function keepByRow<Row>(draw: (row: Row) => ReactNode): (row: Row) => ReactNode {
+  const drawn = new WeakMap<object, ReactNode>();
+  return (row) => {
+    const key = row as object;
+    if (!drawn.has(key)) drawn.set(key, draw(row));
+    return drawn.get(key);
+  };
+}
+
 function sameSort(a: ListSort | null, b: ListSort | null): boolean {
   return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
 }
@@ -448,6 +459,17 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { shown: resolved.shown, chooserItems: chooserItemsForVisit(resolved.chooserItems, columns, addedIds) };
   }, [columns, columnOrder, visibleSet, addedIds, ctx]);
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
+  // A tick, or another place in the order, draws a row again but not what is in it: that is kept for each column and row.
+  const refresh = useRowRefresh();
+  const keptColumns = useMemo(() => new WeakMap<ListColumn<Row>, ListColumn<Row>>(), [refresh]);
+  const drawnColumns = useMemo(
+    () => shown.map((col) => {
+      const kept = keptColumns.get(col) ?? { ...col, cell: keepByRow(col.cell) };
+      keptColumns.set(col, kept);
+      return kept;
+    }),
+    [shown, keptColumns],
+  );
 
   // The default sort this list wrote into the address in place of the saved one.
   const standIn = useRef<ListSort | null>(null);
@@ -891,9 +913,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const renderRowActions = useMemo(
     () =>
       ownRowActions
-        ? (row: Row) => ownRowActions(row) || null
+        ? keepByRow((row: Row) => ownRowActions(row) || null)
         : hasRowActions
-          ? (row: Row) =>
+          ? keepByRow((row: Row) =>
               visibleRowActions(actions, row, can).length === 0 ? null : (
                 <RowActions
                   row={row}
@@ -905,9 +927,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                   noMenuTitle={noMenuTitle}
                   testId={testId}
                 />
-              )
+              ))
           : undefined,
-    [ownRowActions, hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, noMenuTitle, testId],
+    [ownRowActions, hasRowActions, actions, can, getRowId, rowLabel, givesFacts, readRowFacts, noMenuTitle, testId, refresh],
   );
 
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
@@ -974,8 +996,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const focusRoot = useRef<HTMLElement>(null);
   useListFocus(focusRoot, label);
 
+  // By an attribute, as the rows mark a tick: another `class` here makes the browser style the whole list anew.
   return (
-    <section ref={focusRoot} className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
+    <section ref={focusRoot} data-ticks={selection.selectedCount > 0 ? '' : undefined} className="space-y-3 max-sm:data-ticks:pb-20" data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
         {spoken}
       </div>
@@ -1007,36 +1030,39 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </div>
       )}
 
-      {offerMatching && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
-          {t('list.selection.pageSelected', { count: tickable, formatted: formatNumber(tickable) })}
-          <button
-            type="button"
-            className="font-medium text-primary underline-offset-2 hover:underline"
-            onClick={() => data.query !== null && data.total !== null && selection.selectAllMatching(data.query, data.total)}
-            data-testid={`${testId}-select-all-matching`}
-          >
-            {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
-          </button>
-          {matchingNote && <span data-testid={`${testId}-matching-note`}>{matchingNote}</span>}
-        </p>
-      )}
+      {/* Always there: what comes and goes beside the list itself makes the browser style the whole list anew. */}
+      <div className="contents [:where(&>*)]:mb-3">
+        {offerMatching && (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
+            {t('list.selection.pageSelected', { count: tickable, formatted: formatNumber(tickable) })}
+            <button
+              type="button"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+              onClick={() => data.query !== null && data.total !== null && selection.selectAllMatching(data.query, data.total)}
+              data-testid={`${testId}-select-all-matching`}
+            >
+              {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
+            </button>
+            {matchingNote && <span data-testid={`${testId}-matching-note`}>{matchingNote}</span>}
+          </p>
+        )}
 
-      {rowSelection && selection.selectedCount > 0 && !forbidden && rowsCurrent && (
-        <BulkBar
-          selectedLabel={selectedLabel}
-          actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
-          gateFor={(action) => gateBulkAction(action, gateInputFor(action))}
-          onRun={runBulk}
-          onClear={selection.clear}
-          unavailable={data.error ? t('list.bulk.unavailable') : null}
-          emptyHint={bulkEmptyHint}
-          note={selection.selection.mode === 'matching' ? matchingNote : keptNote}
-          inlineCount={bulkInlineCount}
-          inList={bulkBarInList}
-          testId={`${testId}-bulk`}
-        />
-      )}
+        {rowSelection && selection.selectedCount > 0 && !forbidden && rowsCurrent && (
+          <BulkBar
+            selectedLabel={selectedLabel}
+            actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
+            gateFor={(action) => gateBulkAction(action, gateInputFor(action))}
+            onRun={runBulk}
+            onClear={selection.clear}
+            unavailable={data.error ? t('list.bulk.unavailable') : null}
+            emptyHint={bulkEmptyHint}
+            note={selection.selection.mode === 'matching' ? matchingNote : keptNote}
+            inlineCount={bulkInlineCount}
+            inList={bulkBarInList}
+            testId={`${testId}-bulk`}
+          />
+        )}
+      </div>
 
       <StateRegion label={label}>
         {data.stale && (!view || view.kind === 'empty' || view.kind === 'noMatch') && (
@@ -1086,7 +1112,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         ) : (
           <ListTable
             label={label}
-            columns={shown}
+            columns={drawnColumns}
             rows={drawnRows}
             getRowId={getRowId}
             sort={headSort}
@@ -1105,7 +1131,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             onBodyFocus={roving.onBodyFocus}
             cards={
               <ListCards
-                columns={shown}
+                columns={drawnColumns}
                 rows={drawnRows}
                 getRowId={getRowId}
                 sort={headSort}

@@ -126,6 +126,9 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
 /** False for a row that says nothing of its owner. */
 const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
 
+const scriptId = (s: Script) => s.id;
+const scriptName = (s: Script) => s.name;
+
 const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'language', 'category', 'origin', 'os', 'lastRun'];
 
 export default function ScriptList({
@@ -360,8 +363,8 @@ export default function ScriptList({
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         source={source}
-        getRowId={(s) => s.id}
-        getRowLabel={(s) => s.name}
+        getRowId={scriptId}
+        getRowLabel={scriptName}
         isSelectable={isSelectable}
         rowSelection={mayBulk}
         actions={actions}
