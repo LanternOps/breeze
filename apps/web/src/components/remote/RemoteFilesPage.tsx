@@ -89,7 +89,7 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center u-min-h-px-400 gap-4">
-        <AlertCircle className="h-12 w-12 text-red-500" />
+        <AlertCircle className="h-12 w-12 text-destructive-ink" />
         <h2 className="text-lg font-semibold">{t('remoteFilesPage.errorTitle')}</h2>
         <p className="text-muted-foreground">{error}</p>
         <button
@@ -148,7 +148,7 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
         </div>
 
         <div className="flex flex-col items-center justify-center u-min-h-px-400 gap-4 rounded-lg border bg-card p-8">
-          <AlertCircle className="h-12 w-12 text-yellow-500" />
+          <AlertCircle className="h-12 w-12 text-warning-ink" />
           <h2 className="text-lg font-semibold">{t('remoteFilesPage.deviceOfflineTitle')}</h2>
           <p className="text-muted-foreground text-center max-w-md">
             {t('remoteFilesPage.deviceOfflineDescription', { status: device.status })}

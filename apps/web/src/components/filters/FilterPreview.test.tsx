@@ -37,8 +37,8 @@ describe('FilterPreview decommissioned status rendering', () => {
     expect(screen.queryByText('decommissioned')).not.toBeInTheDocument();
 
     // Muted grey classes, not the destructive/red palette.
-    expect(badge.className).toContain('bg-gray-100');
-    expect(badge.className).toContain('text-gray-700');
+    expect(badge.className).toContain('bg-muted');
+    expect(badge.className).toContain('text-foreground/70');
     expect(badge.className).not.toContain('red');
     expect(badge.className).not.toContain('destructive');
 
@@ -46,7 +46,7 @@ describe('FilterPreview decommissioned status rendering', () => {
     // color is the muted grey shared with offline, not a red/error color.
     const dot = document.querySelector('[title="Removed"]');
     expect(dot).not.toBeNull();
-    expect(dot!.className).toContain('bg-gray-400');
+    expect(dot!.className).toContain('bg-chart-neutral');
     expect(dot!.className).not.toContain('red');
   });
 });

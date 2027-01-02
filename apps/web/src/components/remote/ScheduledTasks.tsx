@@ -29,6 +29,7 @@ import { UnverifiedOperationError } from './fileOperations';
 import { keepFocus, useBusyRows, useDeviceQuestion } from './useDeviceQuestion';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { CHIP_TONE } from '../shared/chipTones';
 
 // Types
 export type TaskStatus = 'ready' | 'running' | 'disabled' | 'queued' | 'unknown';
@@ -112,11 +113,11 @@ export type ScheduledTasksProps = {
 
 // Status badge configuration
 const statusConfig: Record<TaskStatus, { labelKey: string; color: string; icon: typeof CheckCircle }> = {
-  ready: { labelKey: 'scheduledTasks.status.ready', color: 'bg-success/15 text-success border-success/30', icon: CheckCircle },
-  running: { labelKey: 'scheduledTasks.status.running', color: 'bg-primary/15 text-primary border-primary/30', icon: Loader2 },
-  disabled: { labelKey: 'scheduledTasks.status.disabled', color: 'bg-muted text-muted-foreground border-border', icon: Pause },
-  queued: { labelKey: 'scheduledTasks.status.queued', color: 'bg-warning/15 text-warning border-warning/30', icon: Clock },
-  unknown: { labelKey: 'scheduledTasks.status.unknown', color: 'bg-muted text-muted-foreground border-border', icon: AlertCircle }
+  ready: { labelKey: 'scheduledTasks.status.ready', color: CHIP_TONE.success, icon: CheckCircle },
+  running: { labelKey: 'scheduledTasks.status.running', color: CHIP_TONE.info, icon: Loader2 },
+  disabled: { labelKey: 'scheduledTasks.status.disabled', color: CHIP_TONE.neutral, icon: Pause },
+  queued: { labelKey: 'scheduledTasks.status.queued', color: CHIP_TONE.warning, icon: Clock },
+  unknown: { labelKey: 'scheduledTasks.status.unknown', color: CHIP_TONE.neutral, icon: AlertCircle }
 };
 
 // Last result interpretation
@@ -217,7 +218,7 @@ function FolderTree({
         className={cn(
           'w-full flex items-center gap-1.5 px-2 py-1.5 text-sm rounded-md transition-colors text-left',
           isSelected
-            ? 'bg-primary/10 text-primary'
+            ? 'bg-primary/10 text-primary-ink'
             : 'hover:bg-muted text-muted-foreground',
           paddingLeftPxClass(level * 12 + 8)
         )}
@@ -232,9 +233,9 @@ function FolderTree({
           <span className="w-3.5" />
         )}
         {expanded ? (
-          <FolderOpen className="h-4 w-4 shrink-0 text-yellow-600" />
+          <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
         ) : (
-          <Folder className="h-4 w-4 shrink-0 text-yellow-600" />
+          <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
         <span className="truncate">{node.name || t('scheduledTasks.rootFolder')}</span>
       </button>
@@ -368,7 +369,7 @@ function TaskDetailPanel({
             'inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors',
             task.status === 'running'
               ? 'bg-muted text-muted-foreground cursor-not-allowed'
-              : 'bg-green-600 text-white hover:bg-green-700'
+              : 'bg-primary text-primary-foreground hover:bg-primary/90'
           )}
         >
           <Play className="h-3.5 w-3.5" />
@@ -378,7 +379,7 @@ function TaskDetailPanel({
           <button
             onClick={onEnable}
             disabled={actionsBusy}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
           >
             <PlayCircle className="h-3.5 w-3.5" />
             {t('common:actions.enable')}
@@ -474,13 +475,13 @@ function TaskDetailPanel({
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
-                      <Zap className={cn('h-4 w-4', trigger.enabled ? 'text-blue-600' : 'text-muted-foreground')} />
+                      <Zap className={cn('h-4 w-4', trigger.enabled ? 'text-primary-ink' : 'text-muted-foreground')} />
                       <span className="text-sm font-medium text-foreground">{taskTriggerText(t, trigger)}</span>
                     </div>
                     <span
                       className={cn(
                         'text-xs px-2 py-0.5 rounded',
-                        trigger.enabled ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'
+                        trigger.enabled ? CHIP_TONE.success : CHIP_TONE.neutral
                       )}
                     >
                       {trigger.enabled ? t('common:states.enabled') : t('common:states.disabled')}
@@ -500,7 +501,7 @@ function TaskDetailPanel({
               task.actions.map((action, index) => (
                 <div key={index} className="p-3 rounded-lg border bg-card border-border">
                   <div className="flex items-center gap-2 mb-2">
-                    <FileCode className="h-4 w-4 text-purple-600" />
+                    <FileCode className="h-4 w-4 text-muted-foreground" />
                     <span className="text-sm font-medium text-foreground">
                       {action.type === 'execute' ? t('scheduledTasks.startProgram') : action.type || t('common:states.unknown')}
                     </span>
@@ -531,7 +532,7 @@ function TaskDetailPanel({
           <div className="space-y-2">
             {historyLoading ? (
               <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                <Loader2 className="h-6 w-6 animate-spin text-primary-ink" />
               </div>
             ) : historyError ? (
               <ErrorState size="sm" title={t('scheduledTasks.historyFailed')} message={historyError} onRetry={onRetryHistory} testId="task-history-error" />
@@ -553,11 +554,11 @@ function TaskDetailPanel({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       {entry.level === 'error' ? (
-                        <AlertCircle className="h-4 w-4 text-red-600" />
+                        <AlertCircle className="h-4 w-4 text-destructive-ink" />
                       ) : entry.level === 'warning' ? (
-                        <AlertCircle className="h-4 w-4 text-yellow-600" />
+                        <AlertCircle className="h-4 w-4 text-warning-ink" />
                       ) : (
-                        <Info className="h-4 w-4 text-blue-600" />
+                        <Info className="h-4 w-4 text-primary-ink" />
                       )}
                       <span className="text-sm text-foreground">{entry.message}</span>
                     </div>
@@ -873,7 +874,7 @@ export default function ScheduledTasks({
         <div ref={listRef} className={cn('@container flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
           {loading && tasks.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
-              <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+              <Loader2 className="h-8 w-8 animate-spin text-primary-ink" />
             </div>
           ) : loadError ? (
             // Checked BEFORE the empty state so a failed fetch (e.g. an
@@ -881,8 +882,8 @@ export default function ScheduledTasks({
             // scheduled tasks" (#4935-style regression, same fix as
             // ProcessManager).
             <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
-              <AlertCircle className="h-12 w-12 mb-3 text-red-500" />
-              <p className="text-sm text-red-500">{loadError}</p>
+              <AlertCircle className="h-12 w-12 mb-3 text-destructive-ink" />
+              <p className="text-sm text-destructive-ink">{loadError}</p>
               <button
                 type="button"
                 onClick={handleRefresh}

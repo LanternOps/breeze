@@ -515,7 +515,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
       </div>
 
       {registrationNotice && (
-        <div className="mb-6 rounded-md border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800 dark:border-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-200">
+        <div className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
           {registrationNotice}
         </div>
       )}
@@ -523,7 +523,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
         <div
           role="status"
           data-testid="login-session-expired-notice"
-          className="mb-6 rounded-md border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800 dark:border-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-200"
+          className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
         >
           {sessionExpiredNotice}
         </div>
@@ -531,7 +531,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
       {ssoLoginNotice && (
         <div
           role="alert"
-          className="mb-6 rounded-md border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800 dark:border-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-200"
+          className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
         >
           {ssoLoginNotice}
         </div>

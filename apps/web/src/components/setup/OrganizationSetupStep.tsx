@@ -346,14 +346,14 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
         </div>
 
         {error && (
-          <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             <p>{error}</p>
             {errorIsDeniedCompany && <p>{t('setup.organization.errors.companyDenied')}</p>}
           </div>
         )}
 
         {success && (
-          <div role="status" className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+          <div role="status" className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {success}
           </div>
         )}

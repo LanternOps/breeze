@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * The org-import preview table, shared by every import SOURCE (#3246).
@@ -74,11 +75,11 @@ export interface OrgImportSummary {
 }
 
 const BADGE_STYLES: Record<RowAnnotation, string> = {
-  'create': 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  'link-match': 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
-  'name-match': 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  'matched-soft-deleted': 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-400',
-  'conflict': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+  'create': CHIP_TONE.success,
+  'link-match': CHIP_TONE.info,
+  'name-match': CHIP_TONE.warning,
+  'matched-soft-deleted': CHIP_TONE.warning,
+  'conflict': CHIP_TONE.danger,
 };
 
 const BADGE_LABEL_KEYS: Record<RowAnnotation, string> = {
@@ -265,7 +266,7 @@ export default function OrgImportPreviewTable({
                   </span>
                 )}
                 {r.annotation === 'matched-soft-deleted' && !isMatchAlreadyLinked(r) && (
-                  <span className="ml-2 text-xs text-orange-700 dark:text-orange-400">
+                  <span className="ml-2 text-xs text-warning-ink">
                     {t('bulkOrgImport.preview.reactivateHint')}
                   </span>
                 )}
@@ -275,7 +276,7 @@ export default function OrgImportPreviewTable({
                 {isMatchAlreadyLinked(r) && (
                   <span
                     data-testid={`${testIdPrefix}-already-linked-${r.index}`}
-                    className="ml-2 text-xs text-red-700 dark:text-red-400"
+                    className="ml-2 text-xs text-destructive-ink"
                   >
                     {t('bulkOrgImport.preview.matchAlreadyLinked', {
                       name: r.matchedOrganizationName ?? r.organization,
@@ -283,7 +284,7 @@ export default function OrgImportPreviewTable({
                   </span>
                 )}
                 {r.annotation === 'conflict' && r.conflictReason && (
-                  <span className="ml-2 text-xs text-red-700 dark:text-red-400">{r.conflictReason}</span>
+                  <span className="ml-2 text-xs text-destructive-ink">{r.conflictReason}</span>
                 )}
               </td>
             </tr>

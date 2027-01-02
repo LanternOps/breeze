@@ -6,8 +6,8 @@ import type { WispState } from '@/stores/aiStore';
 import { spendMeterState } from './wispSpend';
 
 const STATUS_DOT: Record<string, string> = {
-  active: 'bg-emerald-500',
-  paused: 'bg-amber-500',
+  active: 'bg-success',
+  paused: 'bg-warning',
 };
 
 export default function WispIdentityCard({
@@ -36,7 +36,7 @@ export default function WispIdentityCard({
   return (
     <div data-testid="wisp-identity" className="space-y-3 p-4">
       <div className="flex items-center gap-3" data-testid="wisp-identity-title">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary-ink" aria-hidden="true">
           <Sparkles className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">

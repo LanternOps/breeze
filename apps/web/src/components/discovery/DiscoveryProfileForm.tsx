@@ -474,9 +474,9 @@ export default function DiscoveryProfileForm({
             {siteChanged && (
               <div
                 data-testid="discovery-profile-site-move-notice"
-                className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs"
+                className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs"
               >
-                <p className="text-muted-foreground">{t('discoveryProfileForm.siteMove.notice')}</p>
+                <p className="text-foreground/70 dark:text-muted-foreground">{t('discoveryProfileForm.siteMove.notice')}</p>
                 <label className="mt-2 flex items-start gap-2">
                   <input
                     type="checkbox"
@@ -844,7 +844,7 @@ export default function DiscoveryProfileForm({
                   testId="discovery-profile-community"
                 />
                 {isV3 && snmp.community === null && (
-                  <p className="mt-1 text-xs text-warning" data-testid="discovery-profile-communities-with-v3">
+                  <p className="mt-1 text-xs text-warning-ink" data-testid="discovery-profile-communities-with-v3">
                     {t('discoveryProfileForm.secret.communitiesWithV3')}
                   </p>
                 )}
@@ -992,7 +992,7 @@ export default function DiscoveryProfileForm({
 
       <div className="flex items-center justify-end gap-3">
         {error && (
-          <p className="mr-auto rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <p className="mr-auto rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
             {error}
           </p>
         )}

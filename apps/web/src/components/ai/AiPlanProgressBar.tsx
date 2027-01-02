@@ -24,19 +24,19 @@ export default function AiPlanProgressBar({
   const isFinished = status === "completed" || status === "aborted";
 
   return (
-    <div className="my-2 rounded-lg border border-blue-600/40 bg-blue-100/30 p-3 dark:bg-blue-950/20">
+    <div className="my-2 rounded-lg border border-primary/40 bg-primary/10 p-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           {status === "executing" && (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-ink" />
           )}
           {status === "completed" && (
-            <CheckCircle2 className="h-3.5 w-3.5 text-green-400" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-success-ink" />
           )}
           {status === "aborted" && (
-            <XCircle className="h-3.5 w-3.5 text-red-400" />
+            <XCircle className="h-3.5 w-3.5 text-destructive-ink" />
           )}
-          <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+          <span className="text-xs font-medium text-foreground">
             {isFinished
               ? status === "completed"
                 ? t("aiPlanProgressBar.completed", {
@@ -53,7 +53,7 @@ export default function AiPlanProgressBar({
         {!isFinished && onAbort && (
           <button
             onClick={onAbort}
-            className="flex items-center gap-1 rounded bg-red-700/80 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-red-600"
+            className="flex items-center gap-1 rounded bg-destructive px-2 py-1 text-xs font-medium text-destructive-foreground transition-colors hover:bg-destructive/90"
           >
             <Square className="h-3 w-3" />
             {t("aiPlanProgressBar.stop")}
@@ -62,15 +62,15 @@ export default function AiPlanProgressBar({
       </div>
 
       {/* Progress bar */}
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn(
             "h-full rounded-full transition-all duration-500",
             status === "aborted"
-              ? "bg-red-500/60"
+              ? "bg-destructive/60"
               : status === "completed"
-                ? "bg-green-500/60"
-                : "bg-blue-500/60",
+                ? "bg-success/60"
+                : "bg-primary/60",
             widthPercentClass(progressPct),
           )}
         />
@@ -78,10 +78,10 @@ export default function AiPlanProgressBar({
 
       {/* Current step name */}
       {!isFinished && currentStep && (
-        <p className="mt-1.5 text-xs text-gray-500 truncate dark:text-gray-400">
+        <p className="mt-1.5 text-xs text-foreground/70 dark:text-muted-foreground truncate">
           {formatToolName(currentStep.toolName)}
           {currentStep.reasoning && (
-            <span className="text-gray-400 dark:text-gray-600">
+            <span className="text-foreground/70 dark:text-muted-foreground">
               {" "}
               — {currentStep.reasoning}
             </span>
@@ -96,14 +96,14 @@ export default function AiPlanProgressBar({
             key={i}
             className={`h-1 flex-1 rounded-full ${
               step.status === "completed"
-                ? "bg-green-500"
+                ? "bg-success"
                 : step.status === "failed"
-                  ? "bg-red-500"
+                  ? "bg-destructive"
                   : step.status === "executing"
-                    ? "bg-blue-500 animate-pulse"
+                    ? "bg-primary animate-pulse"
                     : step.status === "skipped"
-                      ? "bg-gray-400 dark:bg-gray-600"
-                      : "bg-gray-300 dark:bg-gray-700"
+                      ? "bg-muted-foreground/70"
+                      : "bg-muted-foreground/30"
             }`}
             title={t("aiPlanProgressBar.stepTitle", {
               step: i + 1,

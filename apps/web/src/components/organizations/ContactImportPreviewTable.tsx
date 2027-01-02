@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * Preview table for the CONTACT importer (#3258 W04).
@@ -111,12 +112,12 @@ export interface ContactImportSummary {
 }
 
 const BADGE_STYLES: Record<ContactRowAnnotation, string> = {
-  'create': 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  'link-match': 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
-  'email-match': 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  'name-match': 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  'conflict': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
-  'org-not-found': 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+  'create': CHIP_TONE.success,
+  'link-match': CHIP_TONE.info,
+  'email-match': CHIP_TONE.warning,
+  'name-match': CHIP_TONE.warning,
+  'conflict': CHIP_TONE.danger,
+  'org-not-found': CHIP_TONE.danger,
 };
 
 const BADGE_LABEL_KEYS: Record<ContactRowAnnotation, string> = {
@@ -308,7 +309,7 @@ export default function ContactImportPreviewTable({
                 {r.warning && (
                   <span
                     data-testid={`${testIdPrefix}-warning-${r.index}`}
-                    className="ml-2 text-xs text-amber-700 dark:text-amber-400"
+                    className="ml-2 text-xs text-warning-ink"
                   >
                     {r.warning}
                   </span>
@@ -316,7 +317,7 @@ export default function ContactImportPreviewTable({
                 {!isContactRowSelectable(r) && r.conflictReason && (
                   <span
                     data-testid={`${testIdPrefix}-conflict-${r.index}`}
-                    className="ml-2 text-xs text-red-700 dark:text-red-400"
+                    className="ml-2 text-xs text-destructive-ink"
                   >
                     {r.conflictReason}
                   </span>

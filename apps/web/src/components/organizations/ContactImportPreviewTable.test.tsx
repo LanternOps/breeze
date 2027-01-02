@@ -219,7 +219,7 @@ describe('ContactImportPreviewTable', () => {
     expect(screen.getByTestId('x-contacts-badge-6')).toHaveTextContent('New');
     expect(screen.queryByTestId('x-contacts-conflict-6')).not.toBeInTheDocument();
     // Amber, not the destructive red the conflict reason uses.
-    expect(warning.className).toContain('amber');
+    expect(warning.className).toContain('text-warning-ink');
   });
 
   it('attributes an org-level row to the organization rather than a site', () => {

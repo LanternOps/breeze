@@ -354,7 +354,7 @@ export default function CleanupPanel({ deviceId, volumeLabel, preview, onExecute
           {failures.length > 0 && (
             <div
               data-testid="cleanup-failures"
-              className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+              className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
             >
               <p className="flex items-center gap-1.5 font-medium">
                 <AlertTriangle className="h-3.5 w-3.5" />

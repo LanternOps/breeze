@@ -16,13 +16,13 @@ type StatusKey = Wisp['status'] | 'budgetReached';
 
 /** Active is the brand's green; paused or over budget amber; ended or partner-disabled gray. */
 const DOT: Record<'active' | 'paused' | 'off', string> = {
-  active: 'bg-emerald-500',
-  paused: 'bg-amber-500',
+  active: 'bg-success',
+  paused: 'bg-warning',
   off: 'bg-muted-foreground',
 };
 const STATUS_TEXT: Record<'active' | 'paused' | 'off', string> = {
-  active: 'text-emerald-700 dark:text-emerald-400',
-  paused: 'text-amber-700 dark:text-amber-400',
+  active: 'text-success-ink',
+  paused: 'text-warning-ink',
   off: 'text-muted-foreground',
 };
 

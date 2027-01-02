@@ -74,7 +74,7 @@ export default function WispNeedsYou({
             </span>
           )}
           {approvals > 0 && (
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300" data-testid="wisp-needs-you-approvals">
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning-ink" data-testid="wisp-needs-you-approvals">
               {t('wisp.home.needsYouApprovals', { count: approvals })}
             </span>
           )}

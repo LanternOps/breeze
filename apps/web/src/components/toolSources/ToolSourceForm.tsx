@@ -445,7 +445,7 @@ export function ToolSourceForm({
           {ownerScope === 'partner' && (
             <p
               data-testid="tool-source-partner-warning"
-              className="flex items-start gap-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400"
+              className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-xs text-warning-ink"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {t('form.partnerWideWarning', { vendor: name.trim() || t('form.kindMcp') })}

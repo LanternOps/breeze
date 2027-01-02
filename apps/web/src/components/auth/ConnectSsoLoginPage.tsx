@@ -341,7 +341,7 @@ export default function ConnectSsoLoginPage() {
           <div
             role="alert"
             data-testid="connect-sso-error"
-            className="mb-4 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-700 dark:bg-red-900/30 dark:text-red-200"
+            className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
           >
             {error}
           </div>

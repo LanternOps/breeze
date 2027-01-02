@@ -28,6 +28,7 @@ import { DeviceZoneNote, LAST_INPUT_MOMENT, isoToZoneInput, zoneInputToIso } fro
 import { useTranslation } from "react-i18next";
 import { canonicalizeTimezone } from "@breeze/shared";
 import "../../lib/i18n";
+import { CHIP_TONE } from "../shared/chipTones";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
 type LogCategory = "security" | "hardware" | "application" | "system";
@@ -66,34 +67,34 @@ const levelConfig: Record<
 > = {
   critical: {
     icon: ShieldAlert,
-    badge: "bg-red-600/20 text-red-800 border-red-600/40",
+    badge: CHIP_TONE.danger,
   },
   error: {
     icon: XCircle,
-    badge: "bg-red-500/20 text-red-700 border-red-500/40",
+    badge: CHIP_TONE.danger,
   },
   warning: {
     icon: AlertTriangle,
-    badge: "bg-yellow-500/20 text-yellow-700 border-yellow-500/40",
+    badge: CHIP_TONE.warning,
   },
   info: {
     icon: Info,
-    badge: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    badge: CHIP_TONE.info,
   },
 };
 
 const categoryConfig: Record<LogCategory, { color: string }> = {
   security: {
-    color: "bg-purple-500/20 text-purple-700 border-purple-500/40",
+    color: CHIP_TONE.neutral,
   },
   hardware: {
-    color: "bg-orange-500/20 text-orange-700 border-orange-500/40",
+    color: CHIP_TONE.neutral,
   },
   application: {
-    color: "bg-cyan-500/20 text-cyan-700 border-cyan-500/40",
+    color: CHIP_TONE.neutral,
   },
   system: {
-    color: "bg-gray-500/20 text-gray-700 border-gray-500/40",
+    color: CHIP_TONE.neutral,
   },
 };
 
@@ -372,7 +373,7 @@ export default function DeviceLogsTab({
                     onClick={() => edit({ logSource: preset.value })}
                     className={`rounded-full border px-2 py-0.5 text-xs transition ${
                       sourceKey === preset.value
-                        ? "border-primary bg-primary/10 text-primary"
+                        ? "border-primary bg-primary/10 text-primary-ink"
                         : "border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground"
                     }`}
                   >

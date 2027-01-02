@@ -118,12 +118,12 @@ export default function TestApprovalPage() {
         {state.kind === 'sent' && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300"
+            className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
             <div className="space-y-1">
               <p className="font-medium">{t('account.approval.sent')}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-foreground/70 dark:text-muted-foreground">
                 {t('account.approval.accepted', {
                   sent: state.response.pushSentToDeviceCount,
                   count: state.response.registeredDeviceCount,
@@ -137,7 +137,7 @@ export default function TestApprovalPage() {
         {(state.kind === 'no-devices' || state.kind === 'not-pushed') && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+            className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
             <p>
@@ -151,7 +151,7 @@ export default function TestApprovalPage() {
         {state.kind === 'error' && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
             <span>{state.message}</span>

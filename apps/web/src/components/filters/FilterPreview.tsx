@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { CHIP_TONE } from '../shared/chipTones';
 
 interface FilterPreviewProps {
   preview: FilterPreviewResult | null;
@@ -149,18 +150,18 @@ const STATUS_LABEL_OVERRIDE_KEYS: Record<string, string> = {
 function StatusIndicator({ status }: { status: string }) {
   const { t } = useTranslation('common');
   const colorMap: Record<string, string> = {
-    online: 'bg-green-500',
-    offline: 'bg-gray-400',
-    maintenance: 'bg-amber-500',
+    online: 'bg-success',
+    offline: 'bg-chart-neutral',
+    maintenance: 'bg-warning',
     // Removed is a terminal, non-error state — muted grey like offline, not red.
-    decommissioned: 'bg-gray-400'
+    decommissioned: 'bg-chart-neutral'
   };
   const overrideKey = STATUS_LABEL_OVERRIDE_KEYS[status];
   const label = overrideKey ? t(/* i18n-dynamic */ overrideKey) : status;
 
   return (
     <div
-      className={`h-2 w-2 rounded-full ${colorMap[status] || 'bg-gray-400'}`}
+      className={`h-2 w-2 rounded-full ${colorMap[status] || 'bg-chart-neutral'}`}
       title={label}
     />
   );
@@ -183,11 +184,11 @@ function OsBadge({ osType }: { osType: string }) {
 function StatusBadge({ status }: { status: string }) {
   const { t } = useTranslation('common');
   const statusColors: Record<string, string> = {
-    online: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-    offline: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400',
-    maintenance: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+    online: CHIP_TONE.success,
+    offline: CHIP_TONE.neutral,
+    maintenance: CHIP_TONE.warning,
     // Removed is a terminal, non-error state — muted grey like offline, not red.
-    decommissioned: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400'
+    decommissioned: CHIP_TONE.neutral
   };
   const overrideKey = STATUS_LABEL_OVERRIDE_KEYS[status];
   const label = overrideKey ? t(/* i18n-dynamic */ overrideKey) : status;
@@ -195,7 +196,7 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={`rounded px-1.5 py-0.5 text-[10px] font-medium capitalize ${
-        statusColors[status] || 'bg-gray-100 text-gray-700'
+        statusColors[status] || CHIP_TONE.neutral
       }`}
     >
       {label}

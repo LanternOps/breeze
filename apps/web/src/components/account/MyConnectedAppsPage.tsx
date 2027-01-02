@@ -135,11 +135,11 @@ export default function MyConnectedAppsPage() {
                           <Plug className="h-4 w-4 text-muted-foreground" aria-hidden />
                           <span className="font-medium">{client.displayName}</span>
                           {active ? (
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                               {t('states.active')}
                             </span>
                           ) : (
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                               {t('account.revoked')}
                             </span>
                           )}
@@ -292,7 +292,7 @@ function ConnectionToolListMode({
         disabled={saving}
       />
       {mode.kind === 'mixed' && (
-        <p className="text-xs text-amber-700 dark:text-amber-400">{t('longTail.mcpToolListMode.mixedHelp')}</p>
+        <p className="text-xs text-warning-ink">{t('longTail.mcpToolListMode.mixedHelp')}</p>
       )}
       <p className="text-xs text-muted-foreground">{t('longTail.mcpToolListMode.allConnections')}</p>
       <button

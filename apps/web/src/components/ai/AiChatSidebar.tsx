@@ -546,7 +546,7 @@ export default function AiChatSidebar() {
                 aria-disabled={flagAccess === "locked" || undefined}
                 className={`rounded p-1.5 transition-colors aria-disabled:cursor-not-allowed ${
                   isFlagged
-                    ? "text-amber-400 hover:bg-muted hover:text-amber-300"
+                    ? "text-warning-ink hover:bg-muted"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
                 title={flagLabel}
@@ -657,19 +657,19 @@ export default function AiChatSidebar() {
               onRetry={retry}
               onDismiss={dismissError}
               dismissLabel={t("aiChatSidebar.dismiss")}
-              className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 dark:border-red-800/50 dark:bg-red-900/20"
-              textClassName="text-xs text-red-700 dark:text-red-400"
-              buttonClassName="shrink-0 text-xs text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
+              className="flex items-center justify-between gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2"
+              textClassName="text-xs text-destructive-ink"
+              buttonClassName="shrink-0 text-xs text-destructive-ink hover:underline"
             >
               {errorCode === "credits_exhausted" && (
-                <BuyCreditsLink className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200" />
+                <BuyCreditsLink className="ml-2 shrink-0 text-xs font-medium text-destructive-ink underline underline-offset-2 hover:no-underline" />
               )}
               {errorCode === "session_closed" && !wisp && (
                 <button
                   type="button"
                   data-testid="ai-session-closed-new-session"
                   onClick={startNew}
-                  className="ml-2 shrink-0 text-xs font-medium text-red-800 underline underline-offset-2 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
+                  className="ml-2 shrink-0 text-xs font-medium text-destructive-ink underline underline-offset-2 hover:no-underline"
                 >
                   {t("sessionClosed.startNew")}
                 </button>

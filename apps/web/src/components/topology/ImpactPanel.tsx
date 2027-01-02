@@ -43,8 +43,8 @@ export default function ImpactPanel({ siteId, subject, graphRevision, onSelectNo
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {impact && <>
       <p data-testid="topology-impact-no-alerts" className="text-xs text-muted-foreground">{t('operations.impact.noAlerts')}</p>
-      {!impact.subject.measured && <p data-testid="topology-impact-hypothetical" role="note" className="rounded border border-amber-500/50 p-2">{t('operations.impact.hypothetical')}</p>}
-      {impact.coverage === 'partial' && <p data-testid="topology-impact-partial" role="note" className="rounded border border-amber-500/50 p-2">{t('operations.impact.partial', { reasons: impact.reasons.map(humanize).join(', ') })}</p>}
+      {!impact.subject.measured && <p data-testid="topology-impact-hypothetical" role="note" className="rounded border border-warning/40 p-2">{t('operations.impact.hypothetical')}</p>}
+      {impact.coverage === 'partial' && <p data-testid="topology-impact-partial" role="note" className="rounded border border-warning/40 p-2">{t('operations.impact.partial', { reasons: impact.reasons.map(humanize).join(', ') })}</p>}
       <div data-testid="topology-impact-measured"><p className="font-medium">{t('operations.impact.measured')}</p>
         {!impact.measuredFailures.length ? <p className="text-muted-foreground">{t('operations.impact.noMeasured', { minutes: impact.window.minutes })}</p>
           : <ul>{impact.measuredFailures.map((failure) => <li key={`${failure.kind}/${failure.id}`} data-testid="topology-impact-measured-item">

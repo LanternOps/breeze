@@ -20,13 +20,13 @@ export type WispSpendMeterProps = {
 
 const BAR: Record<SpendMeterState, string> = {
   ok: 'bg-primary',
-  warn: 'bg-amber-500',
+  warn: 'bg-warning',
   exhausted: 'bg-destructive',
 };
 
 const TEXT: Record<SpendMeterState, string> = {
   ok: 'text-muted-foreground',
-  warn: 'text-amber-700 dark:text-amber-400',
+  warn: 'text-warning-ink',
   exhausted: 'text-destructive',
 };
 

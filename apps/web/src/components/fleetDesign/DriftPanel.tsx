@@ -48,7 +48,7 @@ export default function DriftPanel({ drift, functionLabels = {} }: { drift: Flee
   return (
     <div className="space-y-2" data-testid="fleet-design-drift">
       <div
-        className="flex items-start gap-2 rounded-md border border-amber-400/50 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+        className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         data-testid="fleet-design-drift-banner"
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

@@ -56,7 +56,7 @@ export function FeatureLock({
         {children}
       </fieldset>
       <p
-        className="mt-1 flex items-center gap-1 text-xs italic text-amber-600 dark:text-amber-400"
+        className="mt-1 flex items-center gap-1 text-xs italic text-warning-ink"
         data-testid={`${testId}-why`}
       >
         <Lock size={12} aria-label={t('featureLock.lockedLabel')} />

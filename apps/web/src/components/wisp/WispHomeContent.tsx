@@ -268,7 +268,7 @@ export default function WispHomeContent() {
       banners={
         <>
           {stale && (
-            <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" data-testid="wisp-home-stale" role="status">
+            <div className="flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink" data-testid="wisp-home-stale" role="status">
               <span>{t('wisp.thread.stale')}</span>
               <button type="button" onClick={() => void load(true)} className="font-medium underline underline-offset-2">{t('wisp.thread.retry')}</button>
             </div>
@@ -354,9 +354,9 @@ function StartCard({ onStart }: { onStart: () => void }) {
 function DisabledCard() {
   const { t } = useTranslation('ai');
   return (
-    <section className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" data-testid="wisp-home-disabled" role="status">
+    <section className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm" data-testid="wisp-home-disabled" role="status">
       <h2 className="font-semibold">{t('wisp.home.disabledTitle')}</h2>
-      <p className="text-muted-foreground">{t('wisp.home.disabledBody')}</p>
+      <p className="text-foreground/70 dark:text-muted-foreground">{t('wisp.home.disabledBody')}</p>
       <a href={SETTINGS_HREF} className="text-xs font-medium underline underline-offset-2">{t('wisp.home.disabledSettings')}</a>
     </section>
   );

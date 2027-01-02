@@ -175,7 +175,7 @@ export default function CreateTicketFromChatModal({
                 className={INPUT}
               />
               {resolutionMissing && (
-                <span className="mt-1 block text-xs text-red-500">
+                <span className="mt-1 block text-xs text-destructive-ink">
                   {t("createTicketFromChatModal.resolutionRequired")}
                 </span>
               )}

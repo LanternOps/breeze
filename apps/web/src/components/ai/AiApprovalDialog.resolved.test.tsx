@@ -48,7 +48,7 @@ describe('AiApprovalDialog resolved elsewhere (#9431)', () => {
 
       const resolved = screen.getByTestId('ai-approval-resolved');
       expect(resolved).not.toHaveTextContent(/was approved/i);
-      expect(resolved.querySelector('.text-green-500')).toBeNull();
+      expect(resolved.querySelector('.text-success-ink')).toBeNull();
       expect(screen.getByRole('button', { name: /approve/i })).toBeDisabled();
     },
   );
@@ -84,7 +84,7 @@ describe('AiApprovalDialog resolved elsewhere (#9431)', () => {
   it('shows the check mark only on an approved card', () => {
     render(<AiApprovalDialog {...baseProps} resolution="approved" />);
 
-    expect(screen.getByTestId('ai-approval-resolved').querySelector('.text-green-500')).not.toBeNull();
+    expect(screen.getByTestId('ai-approval-resolved').querySelector('.text-success-ink')).not.toBeNull();
   });
 
   it('never auto-denies a card that was already decided', () => {

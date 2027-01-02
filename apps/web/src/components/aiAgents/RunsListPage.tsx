@@ -151,8 +151,8 @@ function LiveIndicator({ label, testId = 'run-live-indicator' }: { label: string
   return (
     <span className="ml-1.5 inline-flex items-center" data-testid={testId}>
       <span className="relative flex h-2 w-2" aria-hidden="true">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-500 opacity-75" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-500" />
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
       </span>
       <span className="sr-only">{label}</span>
     </span>
@@ -853,7 +853,7 @@ export default function RunsListPage() {
                 onClick={toggleShowCost}
                 className={`rounded-md border px-2 py-1 text-xs font-medium transition-colors max-sm:min-h-10 ${
                   showCost
-                    ? 'border-primary/50 bg-primary/10 text-primary'
+                    ? 'border-primary/50 bg-primary/10 text-primary-ink'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
               >

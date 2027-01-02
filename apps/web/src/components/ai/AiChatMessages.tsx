@@ -659,7 +659,7 @@ export default function AiChatMessages({
         <div className="sticky bottom-0 flex justify-center py-2">
           <button
             onClick={() => onPauseAi(true)}
-            className="rounded-full bg-red-600/90 px-4 py-1.5 text-xs font-medium text-white shadow-lg transition-colors hover:bg-red-500"
+            className="rounded-full bg-destructive px-4 py-1.5 text-xs font-medium text-destructive-foreground shadow-lg transition-colors hover:bg-destructive/90"
           >
             {t("aiChatMessages.pauseAi")}
           </button>

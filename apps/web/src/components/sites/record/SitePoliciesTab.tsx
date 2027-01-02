@@ -16,6 +16,7 @@ import { ErrorState, StateRegion, loadErrorFromThrown, type LoadError } from '@/
 import { useStableT } from '@/lib/i18n/useStableT';
 import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 type PolicyAssignment = {
   assignment: {
@@ -200,8 +201,8 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
             className={cn(
               'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
               a.policyStatus === 'active'
-                ? 'bg-success/15 text-success border-success/30'
-                : 'bg-muted text-muted-foreground border-border',
+                ? CHIP_TONE.success
+                : CHIP_TONE.neutral,
             )}
           >
             {a.policyStatus === 'active' ? t('common:states.active') : t('common:states.inactive')}
@@ -254,7 +255,7 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
   return (
     <div className="space-y-6" onClickCapture={notePressed}>
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -263,7 +264,7 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
         // the rest of the record stays.
         <div
           data-testid="site-policies-load-error"
-          className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+          className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {assignmentsError}

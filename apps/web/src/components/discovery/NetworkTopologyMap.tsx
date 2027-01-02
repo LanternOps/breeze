@@ -140,9 +140,9 @@ type NetworkTopologyMapProps = {
 };
 
 const statusDotClass: Record<TopologyNodeStatus, string> = {
-  online: 'bg-green-500',
-  offline: 'bg-red-500',
-  warning: 'bg-yellow-500'
+  online: 'bg-success',
+  offline: 'bg-destructive',
+  warning: 'bg-warning'
 };
 
 const statusLabelKey: Record<TopologyNodeStatus, string> = {
@@ -1477,9 +1477,9 @@ export default function NetworkTopologyMap({
       {editMode && connectSource && (
         <div
           data-testid="topology-connect-hint"
-          className="animate-in pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-400/60 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md"
+          className="animate-in pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-warning/40 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md"
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 motion-safe:animate-pulse" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-warning motion-safe:animate-pulse" />
           {t('networkTopologyMap.connectHint')}
           <span className="text-muted-foreground">{t('networkTopologyMap.escToCancel')}</span>
         </div>
@@ -1741,7 +1741,7 @@ export default function NetworkTopologyMap({
       )}
 
       {error && nodes.length > 0 && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}

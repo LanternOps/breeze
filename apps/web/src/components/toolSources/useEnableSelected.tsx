@@ -231,7 +231,7 @@ export function useEnableSelected({ sourceId, tools, updateTools, onChanged }: {
             <p role="alert" className="text-destructive" data-testid="tools-enable-selected-unread">{t('tools.enableSelectedUnread')}</p>
           )}
           {question && question.changes.length > 0 && (
-            <div role="alert" className="rounded-md bg-amber-500/10 p-2 text-amber-700 dark:text-amber-400" data-testid="tools-enable-selected-changed">
+            <div role="alert" className="rounded-md bg-warning/10 p-2 text-warning-ink" data-testid="tools-enable-selected-changed">
               <p className="font-medium">{t('tools.enableSelectedChanged')}</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
                 {question.changes.map((change) => (
@@ -247,7 +247,7 @@ export function useEnableSelected({ sourceId, tools, updateTools, onChanged }: {
                 {acts.map((tool) => (
                   <li key={tool.id}>
                     {nameOf(tool)}{' '}
-                    <span className="text-muted-foreground">{tierName(tool)}</span>
+                    <span className="text-foreground/70 dark:text-muted-foreground">{tierName(tool)}</span>
                   </li>
                 ))}
               </ul>

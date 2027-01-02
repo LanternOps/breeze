@@ -84,7 +84,7 @@ export default function AuthPage({ next }: AuthPageProps) {
             <p className="text-sm font-medium text-muted-foreground">{t('authPage.registrationClosed.eyebrow', { defaultValue: 'Registration closed' })}</p>
             <h1 className="mt-1 text-2xl font-bold tracking-tight">{t('authPage.registrationClosed.title', { defaultValue: 'Sign-ups are disabled' })}</h1>
           </div>
-          <div className="mb-6 rounded-md border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800 dark:border-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-200">
+          <div className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
             {t('authPage.registrationClosed.description', {
               defaultValue:
                 'New registrations are currently disabled. Please contact your administrator for an invitation.',

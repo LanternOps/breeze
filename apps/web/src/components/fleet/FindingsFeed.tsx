@@ -245,7 +245,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision, ref
           <NoMatchState object={t('fleetFindingFilters.object')} onClearFilters={clearFilters} variant="plain" testId="findings-no-match" />
         ) : (
           <EmptyState
-            icon={<Sparkles className="h-7 w-7 text-green-600 dark:text-green-400" />}
+            icon={<Sparkles className="h-7 w-7 text-success-ink" />}
             title={cleanTitle}
             description={t('longTail.fleet.FindingsFeed.empty.bodyClean')}
             variant="plain"

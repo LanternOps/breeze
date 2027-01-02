@@ -78,7 +78,7 @@ export function EmptyState({
     // dark mode gets an explicit stronger override. `plain` skips the frame
     // entirely — it's for an empty state already nested inside another
     // card/panel, where a second dashed border would be a nested card.
-    variant === 'framed' ? 'border border-dashed border-border dark:border-zinc-600' : '',
+    variant === 'framed' ? 'border border-dashed border-border dark:border-muted-foreground/50' : '',
     SIZE_CONTAINER_CLASSES[size],
     className,
   ]

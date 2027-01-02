@@ -118,7 +118,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-gray-200/50 px-4 py-1.5 dark:border-gray-700/50">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-1.5">
         {/* On a phone the names have the first line, and the buttons the next. */}
         <div className="mr-auto flex min-w-0 items-center gap-2 max-sm:basis-full max-sm:empty:hidden">
           {/* #10142: say which assistant this tab is — Wisp only when its
@@ -129,7 +129,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
               data-testid="workspace-chat-mode"
               data-mode={tab.wisp.kind}
               className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
-                tab.wisp.kind === "wisp" ? "text-primary" : "text-gray-600 dark:text-gray-300"
+                tab.wisp.kind === "wisp" ? "text-primary" : "text-muted-foreground"
               }`}
             >
               {tab.wisp.kind === "wisp" && <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -148,7 +148,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
             type="button"
             onClick={onContinueInPanel}
             data-testid="workspace-continue-in-panel"
-            className="rounded px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
           >
             {t("aiConversationMove.continueInPanel")}
           </button>
@@ -159,7 +159,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
             type="button"
             onClick={openTicketModal}
             disabled={!canCreateTicket}
-            className="rounded px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-40 dark:text-blue-400 dark:hover:bg-blue-950/40"
+            className="rounded px-2 py-1 text-xs font-medium text-primary-ink hover:bg-primary/10 disabled:opacity-40"
           >
             {t("workspaceChatPanel.createTicket")}
           </button>
@@ -171,7 +171,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
       {/* Context badge */}
       {tab.pageContext && (
-        <div className="border-b border-gray-200/50 px-4 py-2 dark:border-gray-700/50">
+        <div className="border-b border-border px-4 py-2">
           <AiContextBadge context={tab.pageContext} />
         </div>
       )}
@@ -186,16 +186,16 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           onRetry={() => void retryLastTurn(tab.id)}
           onDismiss={() => clearError(tab.id)}
           dismissLabel={t("workspaceChatPanel.dismiss")}
-          className="flex items-center justify-between gap-2 border-b border-red-300/50 bg-red-100/50 px-4 py-2 dark:border-red-800/50 dark:bg-red-900/20"
-          textClassName="text-xs text-red-400"
-          buttonClassName="text-xs text-red-400 hover:text-red-300"
+          className="flex items-center justify-between gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2"
+          textClassName="text-xs text-destructive-ink"
+          buttonClassName="text-xs text-destructive-ink hover:underline"
         >
           {tab.errorAction === "continue_in_panel" && onContinueInPanel && (
             <button
               type="button"
               onClick={onContinueInPanel}
               data-testid="workspace-error-continue-in-panel"
-              className="ml-auto shrink-0 text-xs font-medium text-red-400 underline underline-offset-2 hover:text-red-300"
+              className="ml-auto shrink-0 text-xs font-medium text-destructive-ink underline underline-offset-2 hover:no-underline"
             >
               {t("aiConversationMove.continueInPanel")}
             </button>
@@ -206,7 +206,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
       {/* #9427: attached to a running turn whose replay was too large to send. */}
       {tab.joinedMidResponse && (
         <div
-          className="border-b border-gray-200/50 px-4 py-1.5 text-xs text-gray-500 dark:border-gray-700/50 dark:text-gray-400"
+          className="border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
           data-testid="workspace-joined-mid-response"
         >
           {t("aiConversationMove.joinedMidResponse")}

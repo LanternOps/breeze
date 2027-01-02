@@ -41,8 +41,8 @@ describe('AiToolCallCard', () => {
       );
       expect(container.textContent).toContain('aiToolCallCard.approvedRunning');
       // The status icon must not be the failure one.
-      expect(container.querySelector('.text-red-400')).toBeNull();
-      expect(container.querySelector('.text-amber-400')).not.toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).toBeNull();
+      expect(container.querySelector('.text-warning-ink')).not.toBeNull();
     });
 
     it('honours the server marker even when isError is set', () => {
@@ -52,7 +52,7 @@ describe('AiToolCallCard', () => {
         <AiToolCallCard toolName="manage_services" handoff="approved_executing" isError />,
       );
       expect(container.textContent).toContain('aiToolCallCard.approvedRunning');
-      expect(container.querySelector('.text-amber-400')).not.toBeNull();
+      expect(container.querySelector('.text-warning-ink')).not.toBeNull();
     });
 
     it('accepts the payload shape as a history-replay fallback', () => {
@@ -76,8 +76,8 @@ describe('AiToolCallCard', () => {
         />,
       );
       expect(container.textContent).not.toContain('aiToolCallCard.approvedRunning');
-      expect(container.querySelector('.text-amber-400')).toBeNull();
-      expect(container.querySelector('.text-red-400')).not.toBeNull();
+      expect(container.querySelector('.text-warning-ink')).toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).not.toBeNull();
     });
 
     it('does not re-colour a tool that merely mentions the phrase', () => {
@@ -86,16 +86,16 @@ describe('AiToolCallCard', () => {
         <AiToolCallCard toolName="search_logs" output={{ line: 'approved_executing' }} />,
       );
       expect(container.textContent).not.toContain('aiToolCallCard.approvedRunning');
-      expect(container.querySelector('.text-amber-400')).toBeNull();
-      expect(container.querySelector('.text-green-400')).not.toBeNull();
+      expect(container.querySelector('.text-warning-ink')).toBeNull();
+      expect(container.querySelector('.text-success-ink')).not.toBeNull();
     });
 
     it('still paints a genuine failure red', () => {
       const { container } = render(
         <AiToolCallCard toolName="manage_services" output={{ error: 'boom' }} isError />,
       );
-      expect(container.querySelector('.text-red-400')).not.toBeNull();
-      expect(container.querySelector('.text-amber-400')).toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).not.toBeNull();
+      expect(container.querySelector('.text-warning-ink')).toBeNull();
     });
   });
 
@@ -121,8 +121,8 @@ describe('AiToolCallCard', () => {
       expect(getByTestId('ai-tool-approved-failed')).toBeTruthy();
       expect(container.textContent).toContain('aiToolCallCard.approvedFailed');
       expect(container.textContent).not.toContain('aiToolCallCard.approvedRunning');
-      expect(container.querySelector('.text-amber-400')).toBeNull();
-      expect(container.querySelector('.text-red-400')).not.toBeNull();
+      expect(container.querySelector('.text-warning-ink')).toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).not.toBeNull();
     });
 
     it('shows the refusal reason WITHOUT expanding the card', () => {
@@ -152,7 +152,7 @@ describe('AiToolCallCard', () => {
       );
       expect(getByTestId('ai-tool-approved-completed')).toBeTruthy();
       expect(container.textContent).not.toContain('aiToolCallCard.approvedRunning');
-      expect(container.querySelector('.text-green-400')).not.toBeNull();
+      expect(container.querySelector('.text-success-ink')).not.toBeNull();
     });
 
     it('does not let a tool forge a FAILURE on a non-error result either', () => {
@@ -166,7 +166,7 @@ describe('AiToolCallCard', () => {
         />,
       );
       expect(container.textContent).not.toContain('aiToolCallCard.approvedFailed');
-      expect(container.querySelector('.text-green-400')).not.toBeNull();
+      expect(container.querySelector('.text-success-ink')).not.toBeNull();
     });
 
     it('accepts a replayed failure payload when it agrees with isError', () => {
@@ -217,7 +217,7 @@ describe('AiToolCallCard', () => {
       );
       expect(getByTestId('ai-tool-failed')).toBeTruthy();
       expect(container.textContent).toContain('aiToolCallCard.failed');
-      expect(container.querySelector('.text-red-400')).not.toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).not.toBeNull();
     });
 
     it('does not show a reason line for a plain successful result', () => {
@@ -281,7 +281,7 @@ describe('AiToolCallCard', () => {
       expect(container.textContent).not.toContain('Listed processes');
       expect(queryByTestId('ai-tool-failed')).toBeNull();
       expect(queryByTestId('ai-tool-failed-reason')).toBeNull();
-      expect(container.querySelector('.text-red-400, .text-red-500')).toBeNull();
+      expect(container.querySelector('.text-destructive-ink')).toBeNull();
     });
 
     it('keeps the CLI error reachable on expand', () => {
