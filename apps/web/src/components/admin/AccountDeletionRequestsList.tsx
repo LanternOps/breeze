@@ -14,6 +14,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { ObjectList, type ListColumn, type ListQueryState } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { EmptyState, MissingValue, readBody } from '../shared/states';
+import { MailAddress } from '@/components/shared/MailAddress';
 import { readOffsetPage } from './offsetPage';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -88,7 +89,7 @@ function columnsOf(t: T, severalOrgs: boolean): ListColumn<AdminDeletionRequest>
           {request.user?.name
             ? <a href={requestHref(request)} className={cn(ENTITY_LINK_CLASS, 'break-words font-medium')}>{request.user.name}</a>
             : <MissingValue reason="unknown" />}
-          {request.user?.email && <span className="mt-0.5 block break-all text-xs font-normal text-muted-foreground">{request.user.email}</span>}
+          {request.user?.email && <span className="mt-0.5 block break-words text-xs font-normal text-muted-foreground"><MailAddress email={request.user.email} /></span>}
         </span>
       ),
     },
