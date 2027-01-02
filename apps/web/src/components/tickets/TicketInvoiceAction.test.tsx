@@ -162,6 +162,15 @@ describe('the invoices of the ticket', () => {
     expect(screen.getByTestId('ticket-invoice-link-inv-d1')).toHaveAttribute('href', '/billing/invoices/inv-d1');
   });
 
+  it('have their day in the form of the time rows beside them', async () => {
+    list = () => ok(rows);
+    show();
+    await screen.findByTestId('ticket-invoice-link-inv-7');
+    const invoices = screen.getByTestId('ticket-invoices');
+    expect(invoices).toHaveTextContent('Paid · May 1, 2026');
+    expect(invoices).toHaveTextContent('Draft · Jun 3, 2026');
+  });
+
   it('are not read for a person who may not read invoices', async () => {
     rights.may = (r, a) => !(r === 'invoices' && a === 'read');
     show();
