@@ -55,6 +55,43 @@ beforeEach(() => {
   fetchMock.mockImplementation(async () => json({ data: {} }));
 });
 
+describe('InvoiceActions: the head of a draft keeps the room for why Issue is held', () => {
+  const head = (held: { savePending?: boolean; unsavedFieldLabel?: string | null } = {}, of = detail([visibleLine]), variant: 'header' | 'rail' = 'header') =>
+    <InvoiceActions detail={of} variant={variant} {...held} />;
+  const room = () => screen.queryByTestId('invoice-issue-hint-room');
+
+  it('has the same words in the same place before, during and after', () => {
+    const { rerender } = render(head());
+    const before = room();
+    expect(before).not.toBeNull();
+    expect(before!.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    const kept = before!.firstElementChild!.textContent;
+    expect(kept).toMatch(/has an unsaved change/);
+    // Nothing is said while nothing is held.
+    expect(before!.children).toHaveLength(1);
+    rerender(head({ savePending: true }));
+    expect(room()).toContainElement(screen.getByTestId('invoice-issue-saving-hint'));
+    rerender(head({ unsavedFieldLabel: 'Notes' }));
+    expect(room()).toBe(before);
+    expect(room()).toContainElement(screen.getByTestId('invoice-issue-unsaved-hint'));
+    expect(room()!.firstElementChild!.textContent).toBe(kept);
+    expect(screen.getByTestId('invoice-issue')).toHaveAccessibleDescription(/^“Notes” has an unsaved change/);
+  });
+
+  it('takes no room beside another reason, outside the head, on an issued invoice, or for a person who cannot issue', () => {
+    const { rerender } = render(head({}, detail([])));
+    expect(screen.getByTestId('invoice-no-visible-hint')).toBeInTheDocument();
+    expect(room()).toBeNull();
+    rerender(head({}, detail([visibleLine]), 'rail'));
+    expect(room()).toBeNull();
+    rerender(head({}, detail([visibleLine], { status: 'sent' })));
+    expect(room()).toBeNull();
+    state.permissions = [{ resource: 'invoices', action: 'write' }];
+    rerender(head());
+    expect(room()).toBeNull();
+  });
+});
+
 describe('InvoiceActions — issue flows', () => {
   it('disables Issue / Issue & Send when there are no customer-visible lines, with a visible hint', () => {
     render(<InvoiceActions detail={detail([])} variant="header" />);

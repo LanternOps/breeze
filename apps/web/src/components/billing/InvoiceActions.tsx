@@ -520,6 +520,24 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // 'stale' comes first: nothing here is offered before a successful read.
   const heldReason: 'stale' | 'saving' | 'unsaved' | null = stale ? 'stale' : savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
   const heldHintId = `invoice-issue-held-hint-${variant}`;
+  const unsavedHint = (field: string | null) => t('invoiceActions.unsavedHint', { field });
+  const keepsHintRoom = header && canIssue && hasVisibleLines;
+  const heldHint = (stale ? canIssue || canResend : canIssue && hasVisibleLines && heldReason) && (
+    // Same placement rules as the no-visible-lines hint below: the user must
+    // be able to SEE why the money-buttons are held, not just hover for it.
+    // The two reasons get different copy and different testids — telling a
+    // user "Saving changes…" about a field that already failed to save is
+    // advice they can follow forever without getting anywhere.
+    <p
+      id={heldHintId}
+      data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
+      className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
+    >
+      {heldReason === 'stale' ? t('invoiceActions.staleHint')
+        : heldReason === 'saving' ? t('invoiceActions.savingHint')
+        : unsavedHint(unsavedFieldLabel)}
+    </p>
+  );
 
   return (
     <>
@@ -664,22 +682,19 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             {t('invoiceActions.noVisibleLineHint')}
           </p>
         )}
-        {(stale ? canIssue || canResend : canIssue && hasVisibleLines && heldReason) && (
-          // Same placement rules as the no-visible-lines hint above: the user must
-          // be able to SEE why the money-buttons are held, not just hover for it.
-          // The two reasons get different copy and different testids — telling a
-          // user "Saving changes…" about a field that already failed to save is
-          // advice they can follow forever without getting anywhere.
-          <p
-            id={heldHintId}
-            data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
-          >
-            {heldReason === 'stale' ? t('invoiceActions.staleHint')
-              : heldReason === 'saving' ? t('invoiceActions.savingHint')
-              : t('invoiceActions.unsavedHint', { field: unsavedFieldLabel })}
-          </p>
-        )}
+        {keepsHintRoom ? (
+          // The line comes and goes with every save, and the document under this
+          // head must not jump with it: the sentence about a line with a short name
+          // holds the place, unseen. A longer name can still need a line more.
+          // `w-0 min-w-full -mr-2`: a row of its own that does not make the buttons' box
+          // wider, as in QuoteActions.
+          <div className="-mr-2 grid w-0 min-w-full text-xs text-muted-foreground" data-testid="invoice-issue-hint-room">
+            <span className="invisible [grid-area:1/1]" aria-hidden="true">
+              {unsavedHint(t('invoiceEditor.unsavedField.line', { line: t('invoiceEditor.unsavedField.lines'), field: t('invoiceEditor.fields.unitPrice') }))}
+            </span>
+            {heldHint}
+          </div>
+        ) : heldHint}
       </div>
 
       {timeChangesDialog}
