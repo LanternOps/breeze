@@ -209,7 +209,11 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       });
       if (mounted.current) {
         // The source is gone, and what was not saved for its tools with it: nothing to ask about.
-        flushSync(() => setTools([]));
+        // A read that is still on its way does not bring the tools back, and "0 tools found" is no news.
+        flushSync(() => {
+          setFound(false);
+          updateTools(() => []);
+        });
         void navigateTo(HOME_HREF);
       }
     } catch (err) {

@@ -251,6 +251,35 @@ describe('ToolSourceDetail', () => {
     render(<ToolSourceDetail sourceId="s-1" />);
     expect((await screen.findByTestId('tool-row-t-1-test')).getAttribute('aria-disabled')).toBe(off ? 'true' : null);
   });
+  it('deleting a source that was just discovered says nothing about its tools, and a late answer does not bring them back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const TOOL = {
+      id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+      enabled: true, reviewNeeded: false, revision: 'rev-1', removedAt: null, lastError: null,
+    };
+    api.getToolSource.mockResolvedValue(source({ lastDiscoveredAt: null, updatedAt: new Date().toISOString() }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tools-looking');
+    api.getToolSource.mockResolvedValue(source());
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    await act(() => vi.advanceTimersByTimeAsync(2_100));
+    const region = screen.getByTestId('tools-announcement');
+    expect(region).toHaveTextContent('1 tool found.');
+
+    // A switch is saved, and the list that is read after it is still on its way when the source is deleted.
+    let late: (tools: unknown[]) => void = () => {};
+    api.patchSourceTool.mockResolvedValue({ ...TOOL, enabled: false });
+    api.listSourceTools.mockImplementation(() => new Promise((resolve) => { late = resolve; }));
+    fireEvent.click(screen.getByTestId('tool-row-t-1-enabled'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByTestId('tool-source-more'));
+    fireEvent.click(screen.getByTestId('tool-source-delete'));
+    fireEvent.click(screen.getByTestId('tool-source-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    expect(region).toBeEmptyDOMElement();
+    await act(async () => late([TOOL]));
+    expect(screen.queryByTestId('tool-row-t-1')).toBeNull();
+  });
   it('a delete that fails stays on the page', async () => {
     api.deleteToolSource.mockRejectedValue(new ActionError('boom', 500));
     const user = userEvent.setup();
