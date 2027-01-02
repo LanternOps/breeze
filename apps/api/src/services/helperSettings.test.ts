@@ -66,7 +66,7 @@ vi.mock('./configPolicyOwnership', () => ({
 const revoke = vi.hoisted(() => vi.fn());
 vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: revoke }));
 
-const redis = { get: vi.fn(), set: vi.fn() };
+const redis = { get: vi.fn(), set: vi.fn(), eval: vi.fn() };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redis) }));
 
 // The real resolver by default; a test can make it throw once.
@@ -142,6 +142,17 @@ describe('buildHelperConfigUpdate', () => {
 
     expect(settings.enabled).toBe(true);
     expect(redis.set).toHaveBeenCalledWith('helper:settings:v2:device:dev-1', expect.any(String), 'EX', 120);
+  });
+
+  it('caches a disabled answer only through the write that gives way to an invalidation (#14574)', async () => {
+    queueNoPolicyMatch();
+    queue.push({ rows: [{ settings: { helper: { enabled: false } } }] }, { rows: [{ id: 'dev-1' }] });
+
+    expect((await buildHelperConfigUpdate('dev-1', 'org-1')).enabled).toBe(false);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String), 2, 'helper:settings:v2:device:dev-1', 'policy-cache:invalidated:device:dev-1', expect.any(String), '120',
+    );
   });
 
   it('skipCacheWrite: resolves the same value but never writes the device cache (#8616)', async () => {

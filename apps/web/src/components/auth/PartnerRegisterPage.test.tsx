@@ -205,7 +205,7 @@ describe('PartnerRegisterPage — SR2-21 email-first signup', () => {
       mockRestoreAccessTokenFromCookieDetailed.mockResolvedValue('restored');
       render(<PartnerRegisterPage />);
 
-      await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/dashboard', { replace: true }));
+      await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/', { replace: true }));
       expect(mockNavigateTo).not.toHaveBeenCalledWith(expect.stringContaining('/login'));
       expect(screen.queryByLabelText(/company name/i)).toBeNull();
     });
