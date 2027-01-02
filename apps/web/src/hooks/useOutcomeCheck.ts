@@ -177,7 +177,7 @@ export function useOutcomeCheck() {
   }, [seek]);
 
   const leave = useCallback((how: 'gone' | 'stopped') => {
-    // While `saved` the newest was found: an older one is still not known.
+    // While `saved` one of them was found: the others are still not known.
     const unknown = isWaiting(shown.current) || shown.current === 'open' || shown.current === 'saved' ? looks.current.at(-1) : undefined;
     looks.current = [];
     stop(how);
