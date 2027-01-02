@@ -106,4 +106,13 @@ describe('Start scan', () => {
     expect(messages[0]).toHaveTextContent('This device is not trusted yet');
     expect(screen.queryByText(/Scan request failed|Failed to fetch/)).toBeNull();
   });
+
+  it('tells each reason once when the devices are refused for different ones', async () => {
+    const reasons: Record<string, string> = { 'pc-1': 'The device is being moved', 'pc-2': 'A scan is running already' };
+    const { user } = await ready((url) => answer({ error: reasons[url.split('/').at(-1)!] }, 409));
+    await user.keyboard('{Enter}');
+    const region = screen.getByTestId('scan-start-error');
+    await waitFor(() => expect(region).toHaveTextContent('All 2 scan requests failed'));
+    for (const reason of Object.values(reasons)) expect(region.textContent!.split(reason)).toHaveLength(2);
+  });
 });
