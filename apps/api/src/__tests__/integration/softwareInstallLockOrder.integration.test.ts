@@ -467,10 +467,14 @@ describe('the reaper beside the cancel of all commands of a tenant', () => {
     await getTestDb().update(deploymentResults).set({ deviceCommandId: low }).where(eq(deploymentResults.id, install.resultId));
     await silentCommand(install.deviceId, { id: high, type: 'script', payload: { executionId: execution!.id, timeoutSeconds: 300 } });
     const ids = [low!, high!];
-    const cancelAll = () => withSystemDbAccessContext(() => cancelDeviceCommands({
-      where: sql`${inArray(deviceCommands.id, ids)} AND ${inArray(deviceCommands.status, ['pending', 'sent'])}`,
-      result: { status: 'cancelled', reason: 'test' },
-    }));
+    const cancelAll = () => withSystemDbAccessContext(async () => {
+      // The cancel locks in whatever order Postgres reads the rows, so its transaction takes the install here.
+      await db.execute(sql`${commandOf(low!)} FOR UPDATE`);
+      return cancelDeviceCommands({
+        where: sql`${inArray(deviceCommands.id, ids)} AND ${inArray(deviceCommands.status, ['pending', 'sent'])}`,
+        result: { status: 'cancelled', reason: 'test' },
+      });
+    });
     return { install: { ...install, commandId: low! }, scriptCommandId: high!, executionId: execution!.id, cancelAll };
   }
 
