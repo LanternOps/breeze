@@ -93,7 +93,7 @@ Findings count toward the top-of-screen issue total and the "N issues across M o
 
 ### What Counts as an Issue
 
-An **issue** is an active alert of severity critical, high or medium that nobody has acknowledged yet. Low and informational alerts are listed only under **Recent (24h)**, for one day, and are not counted as issues. Systems, the fleet strip on Home, and the fleet and alert cards in a conversation use the same rule; Systems and the strip also add open Fleet Hygiene findings to the number. When nothing counts as an issue but a low or info alert is open, the top of Systems says **lower-severity alerts open** and not **all healthy**.
+An **issue** is an active alert of severity critical, high or medium that nobody has acknowledged yet. Low and informational alerts are listed only under **Recent (24h)**, for one day, and are not counted as issues. Systems, the fleet strip on Home, and the fleet and alert cards in a conversation use the same rule; Systems and the strip also add open Fleet Hygiene findings to the number. When nothing counts as an issue and every device is online, but a low or info alert is open, the top of Systems says **lower-severity alerts open** and not **all healthy**.
 
 In the bar at the top of Systems, in the strip and on the alert card, critical is red, and high and medium are amber. A low or info alert has a grey dot on its card.
 
@@ -259,7 +259,7 @@ The app uses Expo Notifications (`expo-notifications`) with platform-specific pu
 1. After you sign in, `registerForPushNotifications()` is called automatically.
 2. The service checks that the app is running on a physical device (push notifications are not supported on simulators).
 3. Notification permissions are requested from the OS if not already granted.
-4. An Expo push token is obtained and registered with the backend via `POST /notifications/register`.
+4. The phone's own push token (APNs or FCM) is obtained and registered with the backend via `POST /notifications/register`.
 5. On Android, five notification channels are configured: **Alerts** and **Approvals** (highest importance), **Tickets** (high), **Wisp** and **Default** (default importance).
 </Steps>
 
@@ -753,4 +753,4 @@ One of the fleet queries behind the Systems tab failed while the others succeede
 - The `run_script` action requires the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while the app has not read its current state. **Shut down** also needs a device that is connected.
 - If a restart is already waiting for the device, the app shows the server's message and sends nothing new.
 - For `run_script`, the script must be compatible with the target device's OS type. The API validates `script.osTypes` against `device.osType` and returns a 400 error if they do not match.
-- Decommissioned devices cannot receive actions, and their screen offers none. The API returns `"Device is decommissioned"` with status 400.
+- Decommissioned devices cannot receive actions, and their screen offers none. The core commands endpoint answers `"Cannot send commands to a decommissioned device"`, the mobile actions endpoint `"Device is decommissioned"`, both with status 400.

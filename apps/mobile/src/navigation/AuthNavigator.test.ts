@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   serverUrl: null as string | null,
-  auth: { mfaChallenge: null as unknown, signInEmail: null as string | null },
+  auth: { mfaChallenge: null } as { mfaChallenge: unknown; signInEmail?: string | null },
 }));
 vi.mock('react', async (original) => ({
   ...(await original<object>()),
@@ -32,7 +32,7 @@ const firstPage = () => all().find((n) => n.type === 'Navigator')?.props.initial
 
 beforeEach(() => {
   h.serverUrl = null;
-  h.auth = { mfaChallenge: null, signInEmail: null };
+  h.auth = { mfaChallenge: null };
 });
 afterEach(unmount);
 
@@ -49,16 +49,24 @@ describe('AuthNavigator', () => {
     expect(firstPage()).toBe('Login');
   });
 
-  it('goes back to the sign-in page when the second factor of the very first sign-in timed out', async () => {
+  it.each([
+    ['the second factor timed out', 'tech@example.com'],
+    ['the person wants another account', null],
+  ])('goes back to the sign-in page when %s during the very first sign-in', async (_why, signInEmail) => {
     // No server was stored when the navigator was mounted.
     mount(AuthNavigator);
     await settle();
+    const page = all().find((n) => n.props.name === 'ServerSelect')!;
+    const replace = vi.fn();
+    page.props.children({ navigation: { replace }, route: {} }).props.onSelected();
+    draw();
+    expect(replace).toHaveBeenCalledWith('Login');
 
-    h.auth = { mfaChallenge: { tempToken: 't' }, signInEmail: null };
+    h.auth = { mfaChallenge: { tempToken: 't' } };
     draw();
     expect(firstPage()).toBeUndefined();
 
-    h.auth = { mfaChallenge: null, signInEmail: 'tech@example.com' };
+    h.auth = { mfaChallenge: null, signInEmail };
     draw();
     expect(firstPage()).toBe('Login');
   });

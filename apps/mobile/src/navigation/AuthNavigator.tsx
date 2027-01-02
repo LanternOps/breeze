@@ -20,7 +20,6 @@ const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export function AuthNavigator() {
   const mfaChallenge = useAppSelector((state) => state.auth.mfaChallenge);
-  const signInEmail = useAppSelector((state) => state.auth.signInEmail);
   const [initialRoute, setInitialRoute] = useState<keyof AuthStackParamList | null>(null);
   const [initialUrl, setInitialUrl] = useState<string | null>(null);
 
@@ -62,9 +61,7 @@ export function AuthNavigator() {
 
   return (
     <Stack.Navigator
-      // `initialRoute` is read once, before the very first sign-in chose a server.
-      // A kept address means that somebody was signing in, so a server is known.
-      initialRouteName={signInEmail ? 'Login' : initialRoute}
+      initialRouteName={initialRoute}
       screenOptions={{
         headerStyle: { backgroundColor: palette.dark.bg0 },
         headerShadowVisible: false,
@@ -85,7 +82,12 @@ export function AuthNavigator() {
         {({ navigation, route }) => (
           <ServerSelectScreen
             initialUrl={route.params?.initialUrl ?? initialUrl}
-            onSelected={() => navigation.replace('Login')}
+            onSelected={() => {
+              navigation.replace('Login');
+              // The stored server is read once. From here on one is known, so
+              // leaving the second factor must not ask for it again.
+              setInitialRoute('Login');
+            }}
           />
         )}
       </Stack.Screen>
