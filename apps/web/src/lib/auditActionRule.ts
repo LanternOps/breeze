@@ -64,7 +64,8 @@ const SAME_AS: Readonly<Record<string, string>> = {
 
 /** Names that are the same in every language. */
 const PROPER_NAMES: Readonly<Record<string, string>> = {
-  google: 'Google', hyperv: 'Hyper-V', m365: 'Microsoft 365', mssql: 'SQL Server', oauth: 'OAuth', pax8: 'Pax8', unifi: 'UniFi', wisp: 'Wisp',
+  gmail: 'Gmail', google: 'Google', http_sse: 'HTTP/SSE', huntress: 'Huntress', hyperv: 'Hyper-V', m365: 'Microsoft 365', mssql: 'SQL Server', oauth: 'OAuth',
+  pax8: 'Pax8', s1: 'SentinelOne', scim: 'SCIM', td_synnex_sftp: 'TD SYNNEX SFTP', unifi: 'UniFi', wake_on_lan: 'Wake-on-LAN', wisp: 'Wisp',
 };
 
 const ACRONYMS: ReadonlySet<string> = new Set(['ai', 'api', 'mcp', 'sso', 'dns', 'edr', 'psa', 'pam', 'sla', 'mfa', 'ip', 'url', 'cis', 'snmp', 'sms', 'id', 'oidc', 'dr', 'pdf', 'tpm', 'vm', 'imap', 'sftp']);

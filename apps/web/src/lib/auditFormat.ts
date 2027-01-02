@@ -216,6 +216,13 @@ const ACTION_DISPLAY: Record<string, string> = {
   'mcp.tools.list': 'MCP: list tools',
   'mcp.tools.call': 'MCP: call tool',
   'mcp.resources.list': 'MCP: list resources',
+  'mcp.resources.templates.list': 'MCP: list resource templates',
+  'mcp.resources.read': 'MCP: read resource',
+  'mcp.prompts.list': 'MCP: list prompts',
+  'mcp.prompts.get': 'MCP: get prompt',
+  'mcp.tasks.get': 'MCP: get task',
+  'mcp.tasks.update': 'MCP: update task',
+  'mcp.tasks.cancel': 'MCP: cancel task',
 
   // Backup restores (#9630)
   'backup.restore.create': 'Started a restore',
@@ -321,6 +328,21 @@ const ACTION_DISPLAY: Record<string, string> = {
   'vulnerability.manual_sync': 'Queued a vulnerability source sync',
   'webhook.retry': 'Queued a webhook delivery again',
   'webhook.test': 'Queued a webhook test',
+
+  // Codes of one word, which the rule (`auditActionRule.ts`) cannot read
+  'file_mkdir': 'File: folder created',
+  'install_plugin': 'Plugin: installed',
+  'uninstall_plugin': 'Plugin: uninstalled',
+  'kill_process': 'Process: ended',
+  'restart_service': 'Service: restarted',
+  'remediation_deferred': 'Remediation: postponed',
+  'remediation_manual_override': 'Remediation: started by hand',
+  'remediation_order_ended': 'Remediation: order ended',
+  'remediation_scheduled': 'Remediation: scheduled',
+  'remediation_skipped_unarmed': 'Remediation: skipped, not armed',
+  'software_uninstalled': 'Software: uninstalled',
+  'support_session_ended': 'Support session: ended',
+  'violation_detected': 'Violation: detected',
 };
 
 // Every AI tool call is audited as `ai.tool.<toolName>` (aiAgentSdk.ts), one
