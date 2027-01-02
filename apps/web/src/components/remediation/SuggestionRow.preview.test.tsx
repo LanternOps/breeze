@@ -101,3 +101,14 @@ describe('SuggestionRow — the execution preview names what it is about', () =>
     expect(preview({ targetType: 'script', builtinAction: null })('Will run')).toHaveTextContent('Script: script without a script ID');
   });
 });
+
+describe('SuggestionRow — the button that runs a built-in action', () => {
+  it.each([
+    ['disk_cleanup', 'Run Disk cleanup'],
+    ['restart_service', 'Run Restart a service'],
+    ['new_action', 'Run new_action'],
+  ])('%s: "%s", by the name that the preview shows', (builtinAction, name) => {
+    preview({ builtinAction });
+    expect(screen.getByRole('button', { name })).toBeEnabled();
+  });
+});

@@ -763,7 +763,7 @@ describe('RemediationSuggestionsPanel', () => {
   it('runs a built-in action through the same accept → Run flow', async () => {
     serveW2({ list: [{ ...suggestion, id: 'b', origin: 'ai_research', targetType: 'builtin_action', builtinAction: 'restart_service', scriptId: null, status: 'accepted', outcome: null }] });
     render(<RemediationSuggestionsPanel sourceType="anomaly" sourceId="anomaly-1" />);
-    expect(await screen.findByRole('button', { name: 'Run restart_service' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Run Restart a service' })).toBeTruthy();
   });
 
   it('attached proven rows show the track record and when it was last verified', async () => {

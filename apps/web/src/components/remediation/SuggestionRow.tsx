@@ -65,6 +65,13 @@ export type SuggestionRowProps = {
 const PREVIEW_ACTIONS = new Set(['reboot', 'restart_service', 'kill_process', 'disk_cleanup']);
 const PREVIEW_SOURCES = new Set(['alert', 'anomaly', 'correlation', 'rca']);
 
+/** The name of a built-in action; one without a name yet stays as it came. */
+function builtinActionName(action: string, t: (key: string) => string): string {
+  return PREVIEW_ACTIONS.has(action)
+    ? t(/* i18n-dynamic */ `longTail.remediation.RemediationSuggestionsPanel.builtinActions.${action}`)
+    : action;
+}
+
 /** Will run, where and for what: by name, or in words. An id says nothing to the person who decides. */
 function previewNames(
   { suggestion, device, sourceTitle }: Pick<SuggestionRowProps, 'suggestion' | 'device' | 'sourceTitle'>,
@@ -76,9 +83,7 @@ function previewNames(
   const recordId = targetType === 'script' ? scriptId : targetType === 'script_template' ? suggestion.scriptTemplateId : suggestion.playbookId;
   let willRun: ReactNode = label;
   if (targetType === 'builtin_action' && builtinAction) {
-    willRun = `${label}: ${PREVIEW_ACTIONS.has(builtinAction)
-      ? t(/* i18n-dynamic */ `longTail.remediation.RemediationSuggestionsPanel.builtinActions.${builtinAction}`)
-      : builtinAction}`;
+    willRun = `${label}: ${builtinActionName(builtinAction, t)}`;
   } else if (targetType === 'script' && scriptId) {
     willRun = <EntityLink kind="script" id={can('scripts', 'read') ? scriptId : ''} name={label} />;
   } else if (!recordId && (targetType === 'script' || targetType === 'script_template' || targetType === 'playbook')) {
@@ -336,7 +341,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
               >
                 <PlayCircle className="h-4 w-4" />
                 {suggestion.targetType === 'builtin_action'
-                  ? t('longTail.remediation.RemediationSuggestionsPanel.runBuiltin', { action: suggestion.builtinAction ?? '' })
+                  ? t('longTail.remediation.RemediationSuggestionsPanel.runBuiltin', { action: builtinActionName(suggestion.builtinAction ?? '', t) })
                   : t('longTail.remediation.RemediationSuggestionsPanel.execute')}
               </button>
             )}

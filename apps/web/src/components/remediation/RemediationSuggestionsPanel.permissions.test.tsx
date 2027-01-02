@@ -90,13 +90,13 @@ describe('RemediationSuggestionsPanel offers what the routes grant', () => {
     signIn(['devices:read', 'scripts:execute']);
     const without = show();
     await waitFor(() => expect(button(/^Accept$/).length).toBeGreaterThan(0));
-    expect(button(/restart_service/)).toHaveLength(0);
+    expect(button(/Restart a service/)).toHaveLength(0);
     expect(button(/^Request approval$/i)).toHaveLength(0);
     without.unmount();
 
     signIn(['devices:read', 'devices:execute', 'scripts:execute']);
     show();
-    await waitFor(() => expect(button(/restart_service/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(button(/Restart a service/).length).toBeGreaterThan(0));
     expect(button(/^Request approval$/i).length).toBeGreaterThan(0);
   });
 
