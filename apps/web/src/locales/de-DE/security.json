@@ -339,7 +339,6 @@
     "iocScansLink": "Suchen Sie die IOC-Scans von Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Weitere EDR",
     "statusError": "Andere EDR-Anbieter konnten nicht geprüft werden.",
     "title": "Erkennungen weiterer EDR-Anbieter",
     "loadFailed": "Die Erkennungen konnten nicht geladen werden",

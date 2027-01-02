@@ -339,7 +339,6 @@
     "iocScansLink": "Procurando as varreduras de IOC do Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Outro EDR",
     "statusError": "Não foi possível verificar outros provedores de EDR.",
     "title": "Detecções de outros EDR",
     "loadFailed": "Não foi possível carregar as detecções",

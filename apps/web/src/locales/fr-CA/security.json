@@ -339,7 +339,6 @@
     "iocScansLink": "Vous cherchez les balayages IOC de Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Autre EDR",
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
     "loadFailed": "Impossible de charger les détections",

@@ -339,7 +339,6 @@
     "iocScansLink": "Looking for Breeze IOC scans? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Other EDR",
     "statusError": "Couldn't check for other EDR providers.",
     "title": "Other EDR detections",
     "loadFailed": "The detections could not be loaded",
