@@ -361,6 +361,24 @@ describe('Schedule… for groups', () => {
     expect(stored().target).toEqual({ type: 'groups', items: [{ id: 'g-1', name: 'Reception' }] });
   });
 
+  it('a partner-wide group that is gone does not switch the button off while the rest is read', async () => {
+    groups = [...groups, { id: 'g-q', name: 'Every laptop', type: 'static', orgId: null, ownerScope: 'partner', deviceCount: 1 }];
+    useAuthStore.setState({ tokens: null });
+    render(modal());
+    await chooseGroups('g-p', 'g-q');
+    await screen.findByTestId('group-summary');
+    groups = groups.slice(0, 4);
+    let members: (response: Response) => void = () => {};
+    override = (url) => (url === '/device-groups/g-p/devices' ? new Promise((resolve) => { members = resolve; }) : undefined);
+    fireEvent.click(scheduleButton());
+    await waitFor(() => expect(screen.queryByTestId('group-checkbox-g-q')).toBeNull());
+    await settle();
+    expect(scheduleButton().disabled).toBe(false);
+    expect(notices()).toBe('');
+    await act(async () => members(respond({ data: [] })));
+    await waitFor(() => expect(notices()).toContain('access to it: Every laptop.'));
+  });
+
   it('the groups are read again on the press, and the button waits for it', async () => {
     render(modal());
     await chooseGroups('g-1');

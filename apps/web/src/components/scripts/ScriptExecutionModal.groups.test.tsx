@@ -115,7 +115,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     // d-2 sits in both groups: 3 unique devices, never 4.
     expect(confirm.textContent).toContain('3 unique devices');
 
-    fireEvent.click(screen.getByText('Confirm Execute'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
     expect(onExecute).toHaveBeenCalledWith(
       'sc-1',
@@ -185,20 +185,41 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(onExecute).not.toHaveBeenCalled();
   });
 
-  it('after a long read the question takes no press at once: one made out of impatience must not answer it', async () => {
+  it('the question takes no press at once: one made out of impatience must not answer it', async () => {
     const onExecute = renderModal();
     await chosen('g-1');
     vi.useFakeTimers();
     try {
-      nowThere(groups, (url) => (url === '/device-groups' ? new Promise((resolve) => { setTimeout(() => resolve(respond({ data: groups })), 2000); }) : undefined));
+      nowThere(groups, (url) => (url === '/device-groups' ? new Promise((resolve) => { setTimeout(() => resolve(respond({ data: groups })), 300); }) : undefined));
       fireEvent.click(executeButton());
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(310); });
       expect(screen.getByTestId('group-confirm-text')).toBeInTheDocument();
       fireEvent.click(executeButton());
       expect(onExecute).not.toHaveBeenCalled();
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
       expect(onExecute).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['the list', '/device-groups'],
+    ['the members', '/device-groups/g-1/devices'],
+  ])('the button does not wait without end when %s never answers', async (_what, silent) => {
+    renderModal();
+    await chosen('g-1');
+    vi.useFakeTimers();
+    try {
+      nowThere(groups, (url) => (url === silent ? new Promise(() => {}) : undefined));
+      fireEvent.click(executeButton());
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+      expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByTestId('group-confirm-text')).toHaveTextContent('could not be read again');
+      expect(screen.getByRole('button', { name: 'Confirm Execute' })).not.toHaveAttribute('aria-disabled');
     } finally {
       vi.useRealTimers();
     }
@@ -233,7 +254,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(screen.getByTestId('group-confirm-names')).toHaveTextContent('Front desk');
     // What was read before stays to choose from.
     expect(ticked('g-1')).toBe(true);
-    fireEvent.click(screen.getByText('Confirm Execute'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
     await waitFor(() => expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['g-1'] }, expect.anything(), 'system'));
   });
 
@@ -252,7 +273,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(button);
     expect(await screen.findByTestId('group-confirm-text')).toHaveTextContent('on 1 device group');
     expect(screen.queryByTestId('script-execute-error')).toBeNull();
-    fireEvent.click(screen.getByText('Confirm Execute'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
     await waitFor(() => expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['g-1'] }, expect.anything(), 'system'));
   });
 
@@ -281,6 +302,19 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
   });
 
+  it('what was chosen while the run was sent stays when the server refuses another group', async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    renderModal(vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = reject; })) as never);
+    await chosen('g-1', 'g-2');
+    fireEvent.click(executeButton());
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    fireEvent.click(screen.getByTestId('group-checkbox-g-1'));
+    nowThere(groups.slice(0, 1));
+    await act(async () => refuse(new ActionError('x', 404, 'GROUP_NOT_FOUND', { groupIds: ['g-2'] })));
+    expect(screen.getByTestId('script-execute-error').textContent).toBe(goneText('Servers'));
+    expect(ticked('g-1')).toBe(false);
+  });
+
   it('a refusal that names no group says so without a button that is not there', async () => {
     renderModal(vi.fn().mockRejectedValueOnce(new ActionError('x', 404, 'GROUP_NOT_FOUND', {})));
     await chosen('g-1');
@@ -307,7 +341,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(screen.getByTestId('group-list-retry'));
     await screen.findByTestId('group-checkbox-g-1');
     await act(async () => {});
-    fireEvent.click(screen.getByText('Confirm Execute'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
     expect(screen.getByTestId('script-execute-error').textContent).toBe(goneText('Servers'));
     expect(screen.queryByTestId('group-confirm-text')).toBeNull();
     expect(onExecute).not.toHaveBeenCalled();

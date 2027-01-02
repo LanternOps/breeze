@@ -168,8 +168,8 @@ describe('the groups of a run say whose they are', () => {
     const question = await ask('k-contoso');
     expect(question).toHaveTextContent('Run “Rotate token” on 1 device group as System.');
     expect(names()).toEqual(['Kiosks · Contoso']);
-    expect(screen.getByRole('button', { name: 'Confirm Execute' })).toHaveAccessibleDescription(expect.stringContaining('Kiosks · Contoso'));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    expect(await screen.findByRole('button', { name: 'Confirm Execute' })).toHaveAccessibleDescription(expect.stringContaining('Kiosks · Contoso'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Execute' }));
     expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['k-contoso'] }, {}, 'system');
   });
 
@@ -179,7 +179,7 @@ describe('the groups of a run say whose they are', () => {
       count: 612, perGroupCounts: [{ id: 'k-acme', memberCount: 3 }, { id: 'k-contoso', memberCount: 400 }, { id: 'desk', memberCount: 300 }],
     }) as never);
     await ask('k-acme', 'k-contoso', 'desk');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Execute' }));
     expect(await screen.findByTestId('script-execute-error'))
       .toHaveTextContent('Devices per group: Kiosks · Acme (3), Kiosks · Contoso (400), Front desk (300).');
   });
@@ -210,7 +210,7 @@ describe('the groups of a run say whose they are', () => {
     expect(names().at(-1)).toBe('Group 7 · Acme');
     expect(more).toHaveAttribute('aria-expanded', 'true');
     expect(more).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Confirm Execute' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Confirm Execute' })).toBeInTheDocument();
   });
 
   it('a name that arrives late is filled in, also in the open question', async () => {

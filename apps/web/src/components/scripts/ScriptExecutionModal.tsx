@@ -83,10 +83,10 @@ type ScriptExecutionModalProps = {
   orgId?: string;
 };
 
-/** A read that lasted longer than this was waited for, maybe with another press that lands on the question. */
-const LONG_READ_MS = 500;
-/** How long a question after such a read takes no press. */
-const QUESTION_HOLD_MS = 1000;
+/** How long a question that opens after a read takes no press: one made out of impatience must not answer it. */
+const QUESTION_HOLD_MS = 500;
+/** How long a press waits for the groups. Then it goes on with what is known, and the question says so. */
+const GROUP_READ_LIMIT_MS = 10_000;
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
 
@@ -180,13 +180,15 @@ export default function ScriptExecutionModal({
   /** Presses on Execute: the same reason twice is a new text, which is read again. */
   const [presses, setPresses] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
-  /** The open question takes no press yet. */
-  const [holding, setHolding] = useState(false);
+  /** Counts the questions that opened after a read: each takes no press at first. */
+  const [held, setHeld] = useState(0);
+  const [released, setReleased] = useState(0);
+  const holding = showConfirm && held !== released;
   useEffect(() => {
-    if (!holding) return;
-    const timer = setTimeout(() => setHolding(false), QUESTION_HOLD_MS);
+    if (held === released) return;
+    const timer = setTimeout(() => setReleased(held), QUESTION_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [holding]);
+  }, [held, released]);
   const [showAdvancedFilter, setShowAdvancedFilter] = useState(false);
   const [advancedFilter, setAdvancedFilter] = useState<FilterConditionGroup>({
     operator: 'AND',
@@ -601,11 +603,11 @@ export default function ScriptExecutionModal({
    * there now. It belongs to the choice on screen: with another one it is over.
    */
   const [groupReading, setGroupReading] = useState(0);
-  const [waiting, setWaiting] = useState<{ reading: number; choice: string; then: 'ask' | 'schedule'; since: number } | null>(null);
+  const [waiting, setWaiting] = useState<{ reading: number; choice: string; then: 'ask' | 'schedule' } | null>(null);
   if (waiting && waiting.choice !== choice) setWaiting(null);
   const readGroupsThen = (then: 'ask' | 'schedule') => {
     setGroupReading(groupReading + 1);
-    setWaiting({ reading: groupReading + 1, choice, then, since: Date.now() });
+    setWaiting({ reading: groupReading + 1, choice, then });
   };
   /** `ended`: the press is over and the page was not left. */
   const [pressed, setPressed] = useState<{ choice: string; refusal: string | null; ended?: boolean } | null>(null);
@@ -643,11 +645,15 @@ export default function ScriptExecutionModal({
   // Before a run, and again after one that was clearly refused.
   const offersSchedule = scheduler.available && executionState === 'idle';
 
+  /** Of the chosen groups, as far as is known. */
+  const goneGroups = groupMode ? selectedGroupIds.filter((id) => groupSummary?.goneIds.includes(id)) : [];
   const scheduleTarget = (): ScheduleTarget => {
     if (groupMode) {
       const known = new Map((groupSummary?.groups ?? []).map((group) => [group.id, group]));
-      // One that the list does not hold stays in the choice, without an owner: then nothing is handed over.
-      return { type: 'groups', groups: selectedGroupIds.map((id) => known.get(id) ?? { id, name: id, partnerWide: false }) };
+      // One that is gone is taken out when the groups are read again. One that the list does not name
+      // for another reason stays in the choice, without an owner: then nothing is handed over.
+      const there = selectedGroupIds.filter((id) => !goneGroups.includes(id));
+      return { type: 'groups', groups: there.map((id) => known.get(id) ?? { id, name: id, partnerWide: false }) };
     }
     // The server's settled list for the pinned organization holds only its devices.
     // For any other device the organization is read on the press, never taken from the header.
@@ -669,16 +675,13 @@ export default function ScriptExecutionModal({
   };
   const scheduleBlock = offersSchedule ? scheduler.blockFor(script, scheduleTarget()) : null;
 
-  /** Takes groups that are gone out of the choice. What is left, and the text that names them. */
-  const takeOut = (gone: readonly string[]): { rest: string[]; text: string } => {
+  /** Takes groups that are gone out of the choice, as it is by now. Returns the text that names them. */
+  const takeOut = (gone: readonly string[]): string => {
     const names = chosenGroups.filter(({ id }) => gone.includes(id)).map(({ name, ownerLabel }) =>
       (ownerLabel !== null && chosenGroups.filter((group) => group.name === name).length > 1 ? `${name} · ${ownerLabel}` : name));
-    const rest = selectedGroupIds.filter((id) => !gone.includes(id));
-    setSelectedGroupIds(rest);
-    return { rest, text: t('scriptExecutionModal.groups.errors.takenOut', { count: names.length, groups: names.join(', ') }) };
+    setSelectedGroupIds((now) => now.filter((id) => !gone.includes(id)));
+    return t('scriptExecutionModal.groups.errors.takenOut', { count: names.length, groups: names.join(', ') });
   };
-  /** Of the chosen groups, as far as is known. */
-  const goneGroups = groupMode ? selectedGroupIds.filter((id) => groupSummary?.goneIds.includes(id)) : [];
 
   /**
    * What a run would refuse too, except the limit for groups, which counts for
@@ -705,10 +708,12 @@ export default function ScriptExecutionModal({
     } else startSchedule();
   };
 
+  /** The last read failed, or something of it has not answered within the limit. */
+  const groupsNotRead = groupSummary?.readFailed === true || groupSummary?.settledReading == null;
+
   const startSchedule = () => {
     if (goneGroups.length > 0) {
-      const { rest, text } = takeOut(goneGroups);
-      setPressed({ choice: choiceWith(rest), refusal: text });
+      setPressed({ choice: choiceWith(selectedGroupIds.filter((id) => !goneGroups.includes(id))), refusal: takeOut(goneGroups) });
       return;
     }
     const press = { choice, refusal: scheduleRefusal() };
@@ -716,7 +721,7 @@ export default function ScriptExecutionModal({
     setPressed(press);
     if (press.refusal !== null) return;
     // The page is left, so this stays above the next one.
-    if (groupMode && groupSummary?.readFailed) showToast({ type: 'warning', message: t('scriptExecutionModal.groups.notReadAgain') });
+    if (groupMode && groupsNotRead) showToast({ type: 'warning', message: t('scriptExecutionModal.groups.notReadAgain') });
     setLeaving(false);
     // Back shows the list, not this dialog again without the choice.
     if (linksToDialog(script.id)) {
@@ -760,12 +765,12 @@ export default function ScriptExecutionModal({
 
   /** The groups have been read again after a press: what it was for goes on with what is there now. */
   const goOn = useRef<(after: NonNullable<typeof waiting>) => void>(() => {});
-  goOn.current = ({ then, since }) => {
+  goOn.current = ({ then }) => {
     if (then === 'schedule') startSchedule();
-    else if (goneGroups.length > 0) setErrorMessage(takeOut(goneGroups).text);
+    else if (goneGroups.length > 0) setErrorMessage(takeOut(goneGroups));
     // Else the reason appears beside the groups, and the button is off.
     else if (!overGroupCap && !noGroupDevice && !groupSummary?.allSkipped) {
-      setHolding(Date.now() - since > LONG_READ_MS);
+      setHeld((count) => count + 1);
       setShowConfirm(true);
     }
   };
@@ -774,6 +779,14 @@ export default function ScriptExecutionModal({
     setWaiting(null);
     goOn.current(waiting);
   }, [waiting, groupSummary]);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setWaiting(null);
+      goOn.current(waiting);
+    }, GROUP_READ_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
 
   const handleExecute = async (event: ReactMouseEvent) => {
     if (executeOff) return;
@@ -783,7 +796,7 @@ export default function ScriptExecutionModal({
     // Also at the answer to the question: the list can have been read since it was asked.
     if (showConfirm && goneGroups.length > 0) {
       setShowConfirm(false);
-      setErrorMessage(takeOut(goneGroups).text);
+      setErrorMessage(takeOut(goneGroups));
       return;
     }
     if (!showConfirm) {
@@ -865,7 +878,7 @@ export default function ScriptExecutionModal({
       setExecutionState(refused ? 'idle' : 'transport_error');
       const gone = groupMode ? goneGroupIds(err).filter((id) => selectedGroupIds.includes(id)) : [];
       if (gone.length > 0) {
-        setErrorMessage(takeOut(gone).text);
+        setErrorMessage(takeOut(gone));
         setShowConfirm(false);
         // So that the list does not offer them any more.
         setGroupReading((count) => count + 1);
@@ -1237,7 +1250,7 @@ export default function ScriptExecutionModal({
                         ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
                         : t('scriptExecutionModal.groups.confirmMembersUnknown')}
                     </p>
-                    {groupSummary?.readFailed && <p>{t('scriptExecutionModal.groups.notReadAgain')}</p>}
+                    {groupsNotRead && <p>{t('scriptExecutionModal.groups.notReadAgain')}</p>}
                   </div>
                 ) : (
                   <p data-testid="device-confirm-text" className="text-sm text-warning-ink mt-1">
