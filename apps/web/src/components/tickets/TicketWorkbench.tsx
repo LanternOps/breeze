@@ -1157,6 +1157,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         onClose={() => setMoveOrgOpen(false)}
         ticket={ticket}
         orgs={orgs}
+        draftCount={ai.aiDrafts.length}
         onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (

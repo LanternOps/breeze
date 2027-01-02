@@ -61,3 +61,23 @@ describe('TicketMoveOrgDialog (F9)', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('what a move takes from the ticket', () => {
+  const show = (draftCount?: number) => render(
+    <TicketMoveOrgDialog open onClose={onClose} ticket={{ ...makeTicketDetail(), deviceId: null, requesterContactId: null } as never} orgs={orgs as never} draftCount={draftCount} onMoved={onMoved} />,
+  );
+
+  it('names drafts of the assistant that were not sent, also when nothing else is lost', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: [] }));
+    show(2);
+    await waitFor(() => expect(screen.queryByTestId('ticket-move-loses-links')).toBeNull());
+    expect(screen.getByTestId('ticket-move-loses-drafts')).toHaveTextContent('Drafts discarded: 2');
+    expect(screen.getByTestId('ticket-workbench-move-org-select')).toHaveAccessibleDescription(/Drafts discarded: 2/);
+  });
+
+  it('says nothing when there is nothing to lose', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: [] }));
+    show(0);
+    await waitFor(() => expect(screen.queryByTestId('ticket-move-loses')).toBeNull());
+  });
+});
