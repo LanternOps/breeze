@@ -72,7 +72,7 @@ interface RemediationProps {
 type PartProps = { rem: Remediation; testId: string };
 
 /** For a part that cuts a name with `truncate`. */
-const WHOLE_NAME = '[&_.truncate]:whitespace-normal [&_.truncate]:wrap-anywhere';
+const WHOLE_NAME = '[&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word';
 
 function Device({ rem, orgName }: { rem: Remediation; orgName: string | undefined }) {
   // With all organizations in view the cell names the device's own.
@@ -80,7 +80,7 @@ function Device({ rem, orgName }: { rem: Remediation; orgName: string | undefine
     <DeviceCell
       device={{ id: rem.deviceId, name: deviceLabel(rem), hostname: rem.deviceHostname, orgId: rem.orgId, orgName }}
       // Two names can differ in their last letters only, so a long one goes on in the next line.
-      className={cn('sm:max-w-64', WHOLE_NAME)}
+      className={cn('sm:min-w-40 sm:max-w-64', WHOLE_NAME)}
     />
   );
 }
