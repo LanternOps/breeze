@@ -8,7 +8,7 @@ import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { CHIP_TONE } from "../shared/chipTones";
 import { Dialog } from "../shared/Dialog";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
-import { SearchBox } from "../shared/filter/SearchBox";
+import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ReadFailed from "../shared/ReadFailed";
@@ -165,7 +165,7 @@ export default function TemplatesTab() {
     const res = await fetchWithAuth("/client-ai/admin/templates");
     if (res.status === 401) void navigateTo("/login", { replace: true });
     return (await readBody<{ data?: TemplateRow[] }>(res)).data ?? [];
-  }, "ai-office-templates");
+  });
   const { rows } = list.source;
   const { isBusy } = list;
 
@@ -278,7 +278,6 @@ export default function TemplatesTab() {
           </button>
         )}
       </div>
-      {list.staleNotice}
       <ObjectList<TemplateRow, never>
         listId="ai-office-templates"
         hashPrefix="templates"
@@ -293,9 +292,7 @@ export default function TemplatesTab() {
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t("templatesTab.search")} wait={false} testId="ai-office-templates-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t("templatesTab.search"), wait: false }} testId="ai-office-templates-filter" />
         )}
         states={{
           empty: (

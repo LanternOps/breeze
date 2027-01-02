@@ -94,20 +94,43 @@ export async function createMissingComplianceRows(limit: number): Promise<number
 /** Devices to judge, with the change number each had when it was claimed. */
 export type ClaimedDevices = Map<string, number>;
 
+const isDue = (row: 'c' | 'd') => {
+  const [dirtyAt, nextAt] = [sql.raw(`${row}.dirty_at`), sql.raw(`${row}.next_evaluation_at`)];
+  return sql`(${dirtyAt} <= now() - ${seconds(PATCH_COMPLIANCE_DEBOUNCE_MS)} OR (${dirtyAt} IS NULL AND ${nextAt} <= now()))`;
+};
+
 /**
  * Takes up to `limit` devices that have a change waiting or whose time has come, and
  * leaves them alone for `PATCH_COMPLIANCE_CLAIM_MS`. A result clears that; a failure
  * or a crash does not, so the device is tried again after it.
+ *
+ * Changes come before devices whose time has come. Partners take turns, and so do the
+ * organizations of one partner, each with its oldest first: a change that reaches
+ * 30,000 devices must not hold up everybody else's.
+ *
+ * The turns are given before the rows are locked, so `isDue` is asked again of the
+ * locked row: another worker can have taken it in between. An organization brings twice
+ * `limit` candidates, which leaves enough when that worker has just locked the first.
  */
 export async function claimDueDevices(limit: number): Promise<ClaimedDevices> {
   const rows = await db.execute<{ device_id: string; dirty_seq: string | number }>(sql`
-    WITH due AS (
-      SELECT device_id FROM device_patch_compliance
-       WHERE (dirty_at IS NOT NULL AND dirty_at <= now() - ${seconds(PATCH_COMPLIANCE_DEBOUNCE_MS)})
-          OR (dirty_at IS NULL AND next_evaluation_at <= now())
-       ORDER BY dirty_at NULLS LAST, next_evaluation_at
+    WITH waiting AS (
+      SELECT d.device_id, d.org_id, d.dirty_at IS NULL AS timed, COALESCE(d.dirty_at, d.next_evaluation_at) AS since
+        FROM device_patch_compliance d WHERE ${isDue('d')}
+    ), of_org AS (
+      SELECT w.*, row_number() OVER (PARTITION BY w.timed, w.org_id ORDER BY w.since, w.device_id) AS place
+        FROM waiting w
+    ), of_partner AS (
+      SELECT q.device_id, q.timed, q.since,
+             row_number() OVER (PARTITION BY q.timed, o.partner_id ORDER BY q.place, q.since, q.device_id) AS turn
+        FROM of_org q JOIN organizations o ON o.id = q.org_id
+       WHERE q.place <= ${2 * limit}
+    ), due AS (
+      SELECT c.device_id FROM device_patch_compliance c JOIN of_partner t ON t.device_id = c.device_id
+       WHERE ${isDue('c')}
+       ORDER BY t.timed, t.turn, t.since, c.device_id
        LIMIT ${limit}
-       FOR NO KEY UPDATE SKIP LOCKED)
+       FOR NO KEY UPDATE OF c SKIP LOCKED)
     UPDATE device_patch_compliance c
        SET dirty_at = now() + ${seconds(PATCH_COMPLIANCE_CLAIM_MS)}
       FROM due WHERE c.device_id = due.device_id

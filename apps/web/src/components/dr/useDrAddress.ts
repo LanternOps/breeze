@@ -23,11 +23,7 @@ export type DrAddress = {
   search: string;
   status: string;
   planId: string;
-  /** Another number when the address brought another filter: a link, Back. Not when one is chosen in the page. */
-  arrival: number;
 };
-
-const filtersOf = ({ tab, search, status, planId }: DrAddress): string => JSON.stringify([tab, search, status, planId]);
 
 export function parseAddress(hash: string): DrAddress {
   const { tab, selection, params } = parseHashGrammar(hash, TABS);
@@ -39,7 +35,6 @@ export function parseAddress(hash: string): DrAddress {
     search: onExecutions ? '' : readText(params, 'q', SEARCH_MAX) ?? '',
     status: readChoice<string>(params, 'status', onExecutions ? EXECUTION_STATUSES : PLAN_STATUSES) ?? '',
     planId: readId(params, 'plan') ?? '',
-    arrival: 0,
   };
 }
 
@@ -57,15 +52,7 @@ const filterOf = (hash: string): string => {
  * filters it was opened with. Tab and execution are steps for Back; a filter is not.
  */
 export function useDrAddress() {
-  const shown = useRef<DrAddress | null>(null);
-  const arrive = useCallback((hash: string): DrAddress => {
-    const next = parseAddress(hash);
-    const before = shown.current;
-    const arrival = before ? before.arrival + (filtersOf(before) === filtersOf(next) ? 0 : 1) : 0;
-    return { ...next, arrival };
-  }, []);
-  const [address, setAddress] = useHashState<DrAddress | null>(null, arrive);
-  shown.current = address;
+  const [address, setAddress] = useHashState<DrAddress | null>(null, parseAddress);
 
   // An answer that comes after the page was left must not write the next page's address.
   const mounted = useRef(false);
@@ -77,8 +64,8 @@ export function useDrAddress() {
   const step = useCallback((hash: string) => {
     if (!mounted.current) return;
     window.location.hash = hash;
-    setAddress(arrive(hash));
-  }, [arrive, setAddress]);
+    setAddress(parseAddress(hash));
+  }, [setAddress]);
 
   const openTab = useCallback((tab: DrTab) => step(tab === 'plans' ? '' : tab), [step]);
   const openPlanExecutions = useCallback((planId: string) => step(`executions&plan=${planId}`), [step]);
@@ -92,7 +79,7 @@ export function useDrAddress() {
     for (const prefix of [PLANS_HASH_PREFIX, EXECUTIONS_HASH_PREFIX]) owned[`${prefix}.page`] = null;
     const { pathname, search, hash } = window.location;
     replaceUrl(`${pathname}${search}${writeHashKeys(hash, owned, TABS)}`);
-    setAddress((before) => ({ ...parseAddress(window.location.hash), arrival: before?.arrival ?? 0 }));
+    setAddress(parseAddress(window.location.hash));
   }, [setAddress]);
 
   return { address, openTab, openPlanExecutions, openExecution, setFilter };

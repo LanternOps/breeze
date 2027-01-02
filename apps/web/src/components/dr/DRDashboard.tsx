@@ -156,7 +156,6 @@ function DRDashboardInner() {
             )}
             {!!plans?.length && (
               <DRPlansTable
-                key={address?.arrival}
                 plans={shownPlans}
                 sizes={planSizes}
                 toolbar={(
@@ -195,8 +194,6 @@ function DRDashboardInner() {
               />
             )}
             <DRExecutionsTable
-              // A list goes to its first page when its filter changes; one that a link brought opens at the page of the link.
-              key={address?.arrival}
               list={executions}
               failed={!!executionRead.error}
               more={more}

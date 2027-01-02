@@ -60,6 +60,8 @@ vi.mock('./updateRingLinkedPolicies', () => ({
   getRingLinkedPolicies: vi.fn().mockResolvedValue([]),
   linkedPolicyPayload: (l: unknown[]) => ({ linkedPolicies: l, linkedPolicyCount: l.length }),
 }));
+vi.mock('../services/deviceStats', () => ({ techFacingDeviceConditions: () => [] }));
+vi.mock('../services/patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
 vi.mock('../services/updateRingQueuedWork', () => ({
   cancelQueuedRingPatchWork: vi.fn().mockResolvedValue({ cancelledJobIds: [], cancelledInstallCount: 0 }),
 }));

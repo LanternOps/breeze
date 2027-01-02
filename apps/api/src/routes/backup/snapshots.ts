@@ -2,7 +2,7 @@ import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSe
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, and, desc, inArray, sql } from 'drizzle-orm';
+import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupConfigs, backupSnapshots, organizations } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
@@ -318,7 +318,11 @@ snapshotsRoutes.get(
     }
 
     const rows = await db
-      .select()
+      .select({
+        ...getTableColumns(backupSnapshots),
+        // Its file list can hold thousands of entries; the list reads only the platform.
+        systemStateManifest: sql<unknown>`jsonb_build_object('platform', ${backupSnapshots.systemStateManifest} -> 'platform')`,
+      })
       .from(backupSnapshots)
       .where(and(...conditions))
       .orderBy(desc(backupSnapshots.timestamp));
