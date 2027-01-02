@@ -1072,6 +1072,7 @@
         "message": "{{name}} vuelve al estado «{{state}}». Los objetos de facturación que causaron esta restricción no lo restringirán de nuevo. Los pagos cerrados por la restricción no se vuelven a abrir."
       }
     },
+    "platformAdminOnly": "Solo los administradores de la plataforma pueden abrir esta página.",
     "secondFactorNeeded": "Esto requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
     "signInAgain": "Iniciar sesión de nuevo",
     "trustAct": {
@@ -1098,7 +1099,6 @@
       "object": "dominios de envío",
       "search": "Buscar por dominio o partner",
       "empty": "Ningún partner ha añadido todavía un dominio de envío.",
-      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
       "columns": {
         "partner": "Partner",
         "domain": "Dominio",

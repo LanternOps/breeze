@@ -1072,6 +1072,7 @@
         "message": "{{name}} erhält wieder den Status „{{state}}“. Die Abrechnungsobjekte hinter dieser Einschränkung schränken den Partner nicht erneut ein. Bezahlvorgänge, die durch die Einschränkung geschlossen wurden, werden nicht wieder geöffnet."
       }
     },
+    "platformAdminOnly": "Nur Plattformadministratoren können diese Seite öffnen.",
     "secondFactorNeeded": "Dafür ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
     "signInAgain": "Erneut anmelden",
     "trustAct": {
@@ -1098,7 +1099,6 @@
       "object": "Versanddomains",
       "search": "Nach Domain oder Partner suchen",
       "empty": "Noch kein Partner hat eine Versanddomain hinzugefügt.",
-      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
       "columns": {
         "partner": "Partner",
         "domain": "Domain",

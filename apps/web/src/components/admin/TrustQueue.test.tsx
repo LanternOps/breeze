@@ -322,7 +322,7 @@ describe('TrustQueue', () => {
       expect(showToast).not.toHaveBeenCalled();
       await act(async () => refuse(jsonResponse({ error: 'forbidden' }, 403)));
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.getByRole('alert')).toHaveTextContent('Sign in as a platform admin');
+      expect(screen.getByRole('alert')).toHaveTextContent('Only platform administrators can open this page.');
       expect(showToast.mock.calls).toEqual([[{ message: 'It did not work', type: 'error' }]]);
     });
 
@@ -379,7 +379,7 @@ describe('TrustQueue', () => {
 
     render(<TrustQueue />);
 
-    expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(await screen.findByText('Only platform administrators can open this page.')).toBeTruthy();
   });
 
   it.each([
@@ -553,7 +553,7 @@ describe('TrustQueue', () => {
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     await send(action, 'Valid reason of sufficient length', action === 'Suspend' ? 'operator@example.com' : undefined);
-    expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(await screen.findByText(status === 401 ? 'Sign in as a platform admin' : 'Only platform administrators can open this page.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(showToast.mock.calls).toEqual(status === 403 ? [[{ message: 'platform admin access required', type: 'error' }]] : []);
   });

@@ -1072,6 +1072,7 @@
         "message": "{{name}} goes back to {{state}}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened."
       }
     },
+    "platformAdminOnly": "Only platform administrators can open this page.",
     "secondFactorNeeded": "This requires a session signed in with two-factor authentication. Sign in again with your second factor.",
     "signInAgain": "Sign in again",
     "trustAct": {
@@ -1098,7 +1099,6 @@
       "object": "sending domains",
       "search": "Search by domain or partner",
       "empty": "No partner has added a sending domain yet.",
-      "requiresPlatformAdmin": "Sign in as a platform admin",
       "columns": {
         "partner": "Partner",
         "domain": "Domain",

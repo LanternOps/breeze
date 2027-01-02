@@ -1072,6 +1072,7 @@
         "message": "{{name}} torna allo stato «{{state}}». Gli oggetti di fatturazione all’origine di questa limitazione non lo limiteranno di nuovo. I pagamenti chiusi dalla limitazione non vengono riaperti."
       }
     },
+    "platformAdminOnly": "Solo gli amministratori della piattaforma possono aprire questa pagina.",
     "secondFactorNeeded": "Questa operazione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
     "signInAgain": "Accedi di nuovo",
     "trustAct": {
@@ -1098,7 +1099,6 @@
       "object": "domini di invio",
       "search": "Cerca per dominio o partner",
       "empty": "Nessun partner ha ancora aggiunto un dominio di invio.",
-      "requiresPlatformAdmin": "Accedi come amministratore della piattaforma",
       "columns": {
         "partner": "Partner",
         "domain": "Dominio",

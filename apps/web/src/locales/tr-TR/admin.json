@@ -1072,6 +1072,7 @@
         "message": "{{name}} yeniden “{{state}}” durumuna döner. Bu kısıtlamaya yol açan faturalandırma nesneleri onu yeniden kısıtlamaz. Kısıtlamanın kapattığı ödeme işlemleri yeniden açılmaz."
       }
     },
+    "platformAdminOnly": "Bu sayfayı yalnızca platform yöneticileri açabilir.",
     "secondFactorNeeded": "Bunun için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
     "signInAgain": "Yeniden oturum aç",
     "trustAct": {
@@ -1098,7 +1099,6 @@
       "object": "gönderim alan adları",
       "search": "Alan adı veya iş ortağına göre ara",
       "empty": "Henüz hiçbir iş ortağı gönderim alan adı eklemedi.",
-      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
       "columns": {
         "partner": "İş ortağı",
         "domain": "Alan adı",
