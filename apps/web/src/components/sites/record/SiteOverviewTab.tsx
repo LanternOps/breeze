@@ -7,6 +7,7 @@ import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { formatAddress } from '@/lib/formatAddress';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import {
   discoveredAssets,
   networkChanges,
@@ -33,9 +34,9 @@ type SummaryState = { status: 'loading' } | { status: 'failed' } | { status: 're
 
 /**
  * The site record's landing tab: the site's facts, read-only (Details owns the
- * editor), and the jump-off strip: the Devices and Policies tabs, the
- * organization's tickets and custom fields, and (#14519) the site's network map,
- * network assets and network changes in Discovery.
+ * editor), the jump-off strip of what the site has a number of (Devices, Policies,
+ * tickets, alerts, network, software), and under it plain links to what has none:
+ * the organization's tickets and custom fields, and the site's network map.
  */
 export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
   const { t } = useTranslation(['settings', 'discovery']);
@@ -102,12 +103,6 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       parts.filter((p) => typeof p.count === 'number' && p.count > 0);
     const devices = summaryState.status === 'ready' ? summaryState.summary.devices : undefined;
     const alerts = summaryState.status === 'ready' ? summaryState.summary.alerts : undefined;
-    // Until the token's scope resolves the tickets destination is unknown; omit
-    // it rather than guess a link the user's scope cannot open.
-    const ticketsHref =
-      claims.status === 'resolved' && claims.claims.scope
-        ? orgTickets(site.orgId, claims.claims.scope as 'partner' | 'organization' | 'system')
-        : null;
     return [
       {
         id: 'devices',
@@ -141,13 +136,6 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         ...numberOf('siteDeviceTickets', t('siteRecord.overview.noOpenTickets')),
       },
       {
-        id: 'tickets',
-        label: orgName ? t('siteRecord.overview.ticketsFor', { orgName }) : t('siteRecord.overview.ticketsForOrg'),
-        href: ticketsHref,
-        icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
-        permission: { resource: 'tickets', action: 'read' },
-      },
-      {
         id: 'alerts',
         label: t('common:longTail.partner.PartnerDashboard.openAlerts'),
         href: siteAlerts(site.id),
@@ -158,13 +146,6 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
           { id: 'critical', label: t('siteRecord.overview.subCritical'), href: siteAlertsBySeverity(site.id, 'critical'), count: alerts?.critical },
           { id: 'high', label: t('siteRecord.overview.subHigh'), href: siteAlertsBySeverity(site.id, 'high'), count: alerts?.high },
         ]),
-      },
-      {
-        id: 'networkMap',
-        label: t('discovery:discoveryPage.siteJumpOffs.networkMap'),
-        href: canReadTopology ? networkMap(site.id) : null,
-        icon: <Network className="h-4 w-4" aria-hidden="true" />,
-        permission: { resource: 'devices', action: 'read' },
       },
       {
         id: 'networkAssets',
@@ -217,6 +198,32 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         permission: { resource: 'devices', action: 'read' },
         ...numberOf('software', t('siteRecord.overview.noSoftware')),
       },
+    ];
+  }, [site, t, summaryState, loadSummary, numbers, failed, retry]);
+
+  // Destinations that never have a number here: plain links, not tiles that look as if theirs were missing.
+  const links = useMemo<JumpOff[]>(() => {
+    // Until the token's scope resolves the tickets destination is unknown; omit
+    // it rather than guess a link the user's scope cannot open.
+    const ticketsHref =
+      claims.status === 'resolved' && claims.claims.scope
+        ? orgTickets(site.orgId, claims.claims.scope as 'partner' | 'organization' | 'system')
+        : null;
+    return [
+      {
+        id: 'tickets',
+        label: orgName ? t('siteRecord.overview.ticketsFor', { orgName }) : t('siteRecord.overview.ticketsForOrg'),
+        href: ticketsHref,
+        icon: <Ticket className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'tickets', action: 'read' },
+      },
+      {
+        id: 'networkMap',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkMap'),
+        href: canReadTopology ? networkMap(site.id) : null,
+        icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
       {
         // A site has no fields of its own. The page lists every field in reach; its import works on the header's organization.
         id: 'customFields',
@@ -227,11 +234,31 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         permission: { resource: 'devices', action: 'read' },
       },
     ];
-  }, [claims, site, orgName, canReadTopology, t, summaryState, loadSummary, numbers, failed, retry, switchToOrgFirst]);
+  }, [claims, site, orgName, canReadTopology, t, switchToOrgFirst]);
+  const shownLinks = links.filter((l) => l.href && (!l.permission || can(l.permission.resource, l.permission.action)));
 
   return (
     <div className="space-y-6">
       <RecordJumpOffs entries={entries} couldNotLoadLabel={t('siteRecord.overview.couldNotLoad')} />
+      {shownLinks.length > 0 && (
+        <div data-testid="site-overview-links" className="flex flex-wrap gap-x-5 gap-y-1">
+          {shownLinks.map((link) => (
+            <a
+              key={link.id}
+              href={link.href ?? undefined}
+              data-testid={`record-jump-off-${link.id}`}
+              onClick={(event) => {
+                link.onClick?.(event);
+                claimSamePageHashClick(event);
+              }}
+              className="inline-flex items-center gap-2 py-1 text-sm font-medium text-primary hover:underline"
+            >
+              {link.icon}
+              {link.label}
+            </a>
+          ))}
+        </div>
+      )}
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('siteRecord.overview.factsTitle')}</h2>
         <div className="mt-4">

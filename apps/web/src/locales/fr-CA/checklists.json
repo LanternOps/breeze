@@ -56,7 +56,7 @@
   "templates": {
     "title": "Modèles de liste de vérification",
     "subtitle": "Des procédures réutilisables que vos techniciens peuvent appliquer à n'importe quel billet.",
-    "allOrganizations": "Toutes les orgs",
+    "allOrganizations": "Toutes les organisations",
     "partnerWideHint": "S'applique à chaque organisation que vous gérez, maintenant et à l'avenir.",
     "thisOrganizationOnly": "Cette organisation uniquement",
     "scope": "Qui peut utiliser ce modèle",

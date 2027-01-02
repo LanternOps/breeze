@@ -143,7 +143,7 @@ describe('DeliverableTemplatesPage', () => {
     expect(empty.textContent?.trim().split('. ').length).toBeGreaterThan(1);
   });
 
-  it('renders the All orgs badge for a partner-wide set and not for an org-owned one', async () => {
+  it('renders the All organizations badge for a partner-wide set and not for an org-owned one', async () => {
     render(<DeliverableTemplatesPage />);
     const badges = await screen.findAllByTestId('deliverable-template-all-orgs-badge');
     expect(badges).toHaveLength(1);
@@ -380,7 +380,7 @@ describe('DeliverableTemplatesPage item checklist fields (#5808 W03)', () => {
     await waitFor(() => expect(select.options.length).toBe(3)); // None + org-owned + partner-wide
     const labels = Array.from(select.options).map((o) => o.textContent);
     expect(labels).toContain('Org onboarding');
-    expect(labels.some((l) => l?.includes('Partner-wide checklist') && l?.includes('All orgs'))).toBe(true);
+    expect(labels.some((l) => l?.includes('Partner-wide checklist') && l?.includes('All organizations'))).toBe(true);
   });
 
   it('lists ONLY partner-wide checklist templates for a partner-wide set — an org-owned one would 404', async () => {

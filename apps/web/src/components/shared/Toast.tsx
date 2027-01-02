@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { focusMain } from '../../lib/mainFocus';
 import { startUndoClock, UNDO_MS, type UndoClock } from '../../lib/undoClock';
+import { useToastPhonePlace } from './useToastPhonePlace';
 
 interface ToastData {
   id: string;
@@ -338,6 +339,7 @@ export default function ToastContainer() {
   }, [addToast]);
 
   const stack = useRef<HTMLDivElement>(null);
+  const phonePlace = useToastPhonePlace(stack, toasts.length > 0);
   /** Where the focus was before it came to the messages; undefined while it is not on one. */
   const cameFrom = useRef<Element | null | undefined>(undefined);
   const goBack = useCallback(() => {
@@ -396,9 +398,9 @@ export default function ToastContainer() {
       // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
       className={`fixed z-70 [body:has([role=menu])_&]:z-10 focus-within:z-70! flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
       style={{
-        bottom: 'var(--breeze-toast-bottom, 1.5rem)',
+        bottom: phonePlace?.bottom ?? 'var(--breeze-toast-bottom, 1.5rem)',
         right: 'var(--breeze-toast-right, 1.5rem)',
-        top: 'var(--breeze-toast-top, auto)',
+        top: phonePlace?.top ?? 'var(--breeze-toast-top, auto)',
         left: 'var(--breeze-toast-left, auto)',
       }}
       data-testid="toast-container"

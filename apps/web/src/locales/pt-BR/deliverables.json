@@ -90,7 +90,7 @@
     "instructionsHint": "Interno — nunca exibido ao cliente.",
     "checklistTemplate": "Modelo de checklist",
     "checklistTemplateNone": "Nenhum",
-    "checklistTemplateAllOrgs": "Todas as orgs",
+    "checklistTemplateAllOrgs": "Todas as organizações",
     "checklistTemplateManage": "Gerenciar modelos de checklist",
     "ownerNone": "Sem responsável",
     "ownerHelp": "O chamado de cada ocorrência é atribuído a esta pessoa, se ela tiver acesso a esta organização.",
@@ -221,9 +221,9 @@
   },
   "templates": {
     "pageTitle": "Modelos de entregas",
-    "pageDescription": "Defina um nível de serviço uma vez e aplique-o a qualquer cliente. Conjuntos válidos para todo o parceiro ficam disponíveis para cada organização que você gerencia.",
+    "pageDescription": "Defina um nível de serviço uma vez e aplique-o a qualquer cliente. Conjuntos para todas as organizações ficam disponíveis para cada organização que você gerencia.",
     "empty": "Ainda não há conjuntos de modelos. Crie um para definir um nível de serviço reutilizável para seus clientes.",
-    "allOrganizations": "Todas as orgs",
+    "allOrganizations": "Todas as organizações",
     "actions": {
       "newSet": "Novo conjunto de modelos",
       "addItem": "Adicionar entrega",
@@ -256,7 +256,7 @@
     },
     "ownerScope": {
       "legend": "Para quem é este conjunto?",
-      "allOrganizations": "Todas as organizações (válido para todo o parceiro)",
+      "allOrganizations": "Todas as organizações",
       "thisOrganizationOnly": "Somente esta organização"
     },
     "apply": {
@@ -282,7 +282,7 @@
       "duplicateSetName": "Já existe um conjunto de modelos com este nome.",
       "duplicateItemName": "Já existe um item com este nome no conjunto.",
       "daysRange": "Informe um número inteiro de dias de 0 a 365.",
-      "partnerWideDenied": "Gerenciar modelos válidos para todo o parceiro exige acesso completo à organização do parceiro.",
+      "partnerWideDenied": "Gerenciar modelos para todas as organizações exige acesso completo à organização do parceiro.",
       "loadFailed": "Não foi possível carregar os conjuntos de modelos.",
       "saveFailed": "Não foi possível salvar o conjunto de modelos.",
       "deleteFailed": "Não foi possível excluir o conjunto de modelos.",

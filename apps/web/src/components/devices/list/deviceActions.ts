@@ -488,8 +488,12 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
   };
 }
 
-/** Destructive confirm: the commands that fire at once on the whole selection, plus the removals. */
+/**
+ * Destructive confirm: the commands that fire at once on the whole selection, plus the removals.
+ * Wake fires at once too, and DevicesPage asks first, but it takes nothing away: not drawn red.
+ */
 function confirmFor(id: DeviceStandardBulkActionId): DeviceAction['confirm'] {
+  if (id === 'wake') return 'none';
   if (CONFIRM_REQUIRED_BULK_COMMANDS.has(gatingActionId(id))) return 'destructive';
   return id === 'decommission' || id === 'permanent-delete' ? 'destructive' : 'none';
 }

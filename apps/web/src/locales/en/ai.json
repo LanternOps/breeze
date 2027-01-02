@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "All apps",
-    "allOrgs": "Partner-wide",
+    "allOrgs": "All organizations",
     "org": "Org",
     "errors": {
       "delete": "Failed to delete template",
@@ -528,7 +528,7 @@
       "created": "Template created"
     },
     "title": "Prompt templates",
-    "description": "Shown in the add-in's empty-chat picker. \"All orgs\" templates reach every client org; org templates only theirs.",
+    "description": "Shown in the add-in's empty-chat picker. \"All organizations\" templates reach every client org; org templates only theirs.",
     "newTemplate": "New template",
     "object": "templates",
     "search": "Search by name, description, category or organization",
@@ -549,7 +549,7 @@
     "linkFailed": "The template in this link could not be opened. It may be gone, or you may not have access to it.",
     "categoryPlaceholder": "e.g. finance",
     "promptBody": "Prompt body",
-    "partnerWide": "All organizations (partner-wide)",
+    "partnerWide": "All organizations",
     "scopeImmutable": "Scope can't change after creation — delete and recreate to move it.",
     "appsHint": "Leave all unchecked to show this template in every app.",
     "saveChanges": "Save changes",

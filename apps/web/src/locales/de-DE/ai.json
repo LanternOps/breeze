@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Alle Apps",
-    "allOrgs": "Partnerweit",
+    "allOrgs": "Alle Organisationen",
     "org": "Organisation",
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
@@ -549,7 +549,7 @@
     "linkFailed": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise gibt es sie nicht mehr oder Sie haben keinen Zugriff darauf.",
     "categoryPlaceholder": "z. B. Finanzen",
     "promptBody": "Prompt-Inhalt",
-    "partnerWide": "Alle Organisationen (partnerweit)",
+    "partnerWide": "Alle Organisationen",
     "scopeImmutable": "Der Geltungsbereich kann nach der Erstellung nicht geändert werden – zum Verschieben löschen und neu erstellen.",
     "appsHint": "Alle Optionen deaktiviert lassen, um diese Vorlage in jeder App anzuzeigen.",
     "saveChanges": "Änderungen speichern",

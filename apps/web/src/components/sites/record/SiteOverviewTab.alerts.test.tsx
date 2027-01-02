@@ -39,14 +39,14 @@ describe('SiteOverviewTab: open alerts jump-off (#14520)', () => {
     expect(screen.queryByTestId('record-jump-off-alerts')).toBeNull();
   });
 
-  it('sits after the tickets entry and before the network map', () => {
+  it('sits after the tickets of the site and before the network assets', () => {
     for (const p of ['alerts:read', 'tickets:read', 'devices:read', 'topology:read']) granted.add(p);
     render(<SiteOverviewTab site={site} />);
     const ids = Array.from(document.querySelectorAll('[data-testid^="record-jump-off-"]')).map((el) =>
       el.getAttribute('data-testid'),
     );
     const at = (id: string) => ids.indexOf(`record-jump-off-${id}`);
-    expect(at('alerts')).toBe(at('tickets') + 1);
-    expect(at('networkMap')).toBe(at('alerts') + 1);
+    expect(at('alerts')).toBe(at('siteDeviceTickets') + 1);
+    expect(at('networkAssets')).toBe(at('alerts') + 1);
   });
 });

@@ -106,10 +106,10 @@ describe('TemplatesTab', () => {
     grants.canManagePartnerWide = undefined;
   });
 
-  it('renders scope badges: Partner-wide for partner-owned, org name for org-scoped', async () => {
+  it('renders scope badges: All organizations for partner-owned, org name for org-scoped', async () => {
     mockApi();
     render(<TemplatesTab />);
-    expect(within(await tableRow(PARTNER_ROW.name)).getByTestId('ai-office-template-scope-partner').textContent).toBe('Partner-wide');
+    expect(within(await tableRow(PARTNER_ROW.name)).getByTestId('ai-office-template-scope-partner').textContent).toBe('All organizations');
     expect(within(await tableRow(ORG_ROW.name)).getByTestId('ai-office-template-scope-org').textContent).toBe('Contoso Accounting');
   });
 

@@ -13,6 +13,7 @@ import { useListFilterHash, type ListFilterHashState } from '@/components/shared
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction, type Page } from '@/components/shared/list';
 import { lastPage } from '@/components/shared/list/ListPager';
 import { EmptyState, MissingValue } from '@/components/shared/states';
+import { MailAddress } from '@/components/shared/MailAddress';
 import { loadErrorFromThrown } from '@/components/shared/states/loadError';
 import { formatDate } from '@/lib/dateTimeFormat';
 import {
@@ -86,7 +87,7 @@ function requestColumns(t: TFunction): ListColumn<TrustAccessRequestItem>[] {
       cell: (r) => (
         <div className="min-w-0">
           <div className="break-words font-medium">{r.requesterName}</div>
-          <div className="break-all text-xs font-normal text-muted-foreground">{r.requesterEmail}</div>
+          <div className="break-words text-xs font-normal text-muted-foreground"><MailAddress email={r.requesterEmail} /></div>
           {r.ndaAccepted && <div className="text-xs font-normal text-muted-foreground">{t('orgRecord.trust.access.ndaAccepted')}</div>}
         </div>
       ),

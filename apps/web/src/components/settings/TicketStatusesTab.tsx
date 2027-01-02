@@ -290,7 +290,7 @@ export default function TicketStatusesTab() {
 
   return (
     <div ref={root} className="max-w-3xl" data-testid="ticket-statuses-tab">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('ticketStatusesTab.ticketStatuses')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -300,7 +300,7 @@ export default function TicketStatusesTab() {
           ref={addToggle}
           type="button"
           onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          className="shrink-0 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="status-add-toggle"
         >
           {addOpen ? t('ticketStatusesTab.cancel') : t('ticketStatusesTab.addStatus')}

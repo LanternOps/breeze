@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Tüm uygulamalar",
-    "allOrgs": "İş ortağı çapında",
+    "allOrgs": "Tüm kuruluşlar",
     "org": "Kuruluş",
     "errors": {
       "delete": "Şablon silinemedi",
@@ -549,7 +549,7 @@
     "linkFailed": "Bu bağlantıdaki şablon açılamadı. Şablon artık mevcut olmayabilir veya erişiminiz olmayabilir.",
     "categoryPlaceholder": "ör. finans",
     "promptBody": "Hızlı yanıt",
-    "partnerWide": "Tüm kuruluşlar (iş ortağı çapında)",
+    "partnerWide": "Tüm kuruluşlar",
     "scopeImmutable": "Kapsam oluşturulduktan sonra değiştirilemez; taşımak için silin ve yeniden oluşturun.",
     "appsHint": "Bu şablonun her uygulamada gösterilmesi için tümünü işaretlemeden bırakın.",
     "saveChanges": "Değişiklikleri kaydet",

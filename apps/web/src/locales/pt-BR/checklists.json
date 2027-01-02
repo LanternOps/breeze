@@ -56,7 +56,7 @@
   "templates": {
     "title": "Modelos de checklist",
     "subtitle": "Procedimentos reutilizáveis que seus técnicos podem aplicar a qualquer chamado.",
-    "allOrganizations": "Todas as orgs",
+    "allOrganizations": "Todas as organizações",
     "partnerWideHint": "Aplica-se a todas as organizações que você gerencia, agora e no futuro.",
     "thisOrganizationOnly": "Somente esta organização",
     "scope": "Quem pode usar este modelo",

@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 
 describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
-  it('renders the All orgs badge on a partner-wide template', async () => {
+  it('renders the All organizations badge on a partner-wide template', async () => {
     render(<TicketChecklistTemplatesPage />);
     expect(await screen.findByTestId('checklist-template-all-orgs-badge')).toBeTruthy();
   });

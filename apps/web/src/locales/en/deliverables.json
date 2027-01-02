@@ -90,7 +90,7 @@
     "instructionsHint": "Internal — never shown to the customer.",
     "checklistTemplate": "Checklist template",
     "checklistTemplateNone": "None",
-    "checklistTemplateAllOrgs": "All orgs",
+    "checklistTemplateAllOrgs": "All organizations",
     "checklistTemplateManage": "Manage checklist templates",
     "ownerNone": "No owner",
     "ownerHelp": "The ticket of each occurrence is assigned to this person, if they have access to this organization.",
@@ -221,9 +221,9 @@
   },
   "templates": {
     "pageTitle": "Deliverable templates",
-    "pageDescription": "Define a service tier once and apply it to any customer. Partner-wide sets are available to every organization you manage.",
+    "pageDescription": "Define a service tier once and apply it to any customer. Sets for all organizations are available to every organization you manage.",
     "empty": "No template sets yet. Create one to define a reusable service tier for your customers.",
-    "allOrganizations": "All orgs",
+    "allOrganizations": "All organizations",
     "actions": {
       "newSet": "New template set",
       "addItem": "Add deliverable",
@@ -256,7 +256,7 @@
     },
     "ownerScope": {
       "legend": "Who is this set for?",
-      "allOrganizations": "All organizations (partner-wide)",
+      "allOrganizations": "All organizations",
       "thisOrganizationOnly": "This organization only"
     },
     "apply": {
@@ -282,7 +282,7 @@
       "duplicateSetName": "A template set with this name already exists.",
       "duplicateItemName": "An item with this name already exists in the set.",
       "daysRange": "Enter a whole number of days from 0 to 365.",
-      "partnerWideDenied": "Managing partner-wide templates requires full partner organization access.",
+      "partnerWideDenied": "Managing templates for all organizations requires full partner organization access.",
       "loadFailed": "Could not load template sets.",
       "saveFailed": "Could not save the template set.",
       "deleteFailed": "Could not delete the template set.",

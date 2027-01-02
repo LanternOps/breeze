@@ -90,7 +90,7 @@
     "instructionsHint": "Intern — wird dem Kunden nie angezeigt.",
     "checklistTemplate": "Checklisten-Vorlage",
     "checklistTemplateNone": "Keine",
-    "checklistTemplateAllOrgs": "Alle Orgs",
+    "checklistTemplateAllOrgs": "Alle Organisationen",
     "checklistTemplateManage": "Checklisten-Vorlagen verwalten",
     "ownerNone": "Niemand verantwortlich",
     "ownerHelp": "Das Ticket jedes Vorkommens wird dieser Person zugewiesen, wenn sie Zugriff auf diese Organisation hat.",
@@ -221,9 +221,9 @@
   },
   "templates": {
     "pageTitle": "Leistungsvorlagen",
-    "pageDescription": "Definieren Sie eine Servicestufe einmal und wenden Sie sie auf jeden Kunden an. Partnerweite Sets stehen jeder von Ihnen verwalteten Organisation zur Verfügung.",
+    "pageDescription": "Definieren Sie eine Servicestufe einmal und wenden Sie sie auf jeden Kunden an. Sets für alle Organisationen stehen jeder von Ihnen verwalteten Organisation zur Verfügung.",
     "empty": "Noch keine Vorlagensets. Erstellen Sie eines, um eine wiederverwendbare Servicestufe für Ihre Kunden zu definieren.",
-    "allOrganizations": "Alle Orgs",
+    "allOrganizations": "Alle Organisationen",
     "actions": {
       "newSet": "Neues Vorlagenset",
       "addItem": "Leistung hinzufügen",
@@ -256,7 +256,7 @@
     },
     "ownerScope": {
       "legend": "Für wen ist dieses Set?",
-      "allOrganizations": "Alle Organisationen (partnerweit)",
+      "allOrganizations": "Alle Organisationen",
       "thisOrganizationOnly": "Nur diese Organisation"
     },
     "apply": {
@@ -282,7 +282,7 @@
       "duplicateSetName": "Ein Vorlagenset mit diesem Namen existiert bereits.",
       "duplicateItemName": "Ein Eintrag mit diesem Namen existiert bereits in diesem Set.",
       "daysRange": "Geben Sie eine ganze Zahl von Tagen von 0 bis 365 ein.",
-      "partnerWideDenied": "Zum Verwalten partnerweiter Vorlagen ist vollständiger Zugriff auf die Partnerorganisation erforderlich.",
+      "partnerWideDenied": "Zum Verwalten von Vorlagen für alle Organisationen ist vollständiger Zugriff auf die Partnerorganisation erforderlich.",
       "loadFailed": "Vorlagensets konnten nicht geladen werden.",
       "saveFailed": "Vorlagenset konnte nicht gespeichert werden.",
       "deleteFailed": "Vorlagenset konnte nicht gelöscht werden.",

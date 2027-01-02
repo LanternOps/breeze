@@ -66,6 +66,14 @@ describe('PortalAccessRequestsList', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('a mail address breaks at the @ before it breaks inside a word', async () => {
+    mockApi([[req('a', { email: 'firstname.lastname@example.com' })]]);
+    render(<PortalAccessRequestsList orgId={ORG} />);
+    const mail = await screen.findByText('firstname.lastname@example.com');
+    expect(mail.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(mail).toHaveClass('break-words');
+  });
+
   describe('sorting and pages', () => {
     const people = () => screen.getAllByTestId(/^portal-access-requests-list-table-row-/).map((row) => row.getAttribute('data-testid')!.replace('portal-access-requests-list-table-row-', ''));
     const sixty = () => Array.from({ length: 60 }, (_, i) => req(`r${String(i).padStart(2, '0')}`));

@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Todos os aplicativos",
-    "allOrgs": "Todo o parceiro",
+    "allOrgs": "Todas as organizações",
     "org": "Organização",
     "errors": {
       "delete": "Falha ao excluir o modelo",
@@ -549,7 +549,7 @@
     "linkFailed": "Não foi possível abrir o modelo deste link. Ele pode não existir mais ou você pode não ter acesso a ele.",
     "categoryPlaceholder": "ex.: finanças",
     "promptBody": "Corpo do prompt",
-    "partnerWide": "Todas as organizações (todo o parceiro)",
+    "partnerWide": "Todas as organizações",
     "scopeImmutable": "O escopo não pode mudar após a criação — exclua e recrie para movê-lo.",
     "appsHint": "Deixe todos desmarcados para exibir este modelo em todos os aplicativos.",
     "saveChanges": "Salvar alterações",
