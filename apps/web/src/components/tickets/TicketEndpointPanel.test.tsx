@@ -38,6 +38,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const READ = { resource: 'devices', action: 'read' };
+const ALERTS = { resource: 'alerts', action: 'read' };
 const REMOTE = { resource: 'remote', action: 'access' };
 
 const twoHoursAgo = () => new Date(Date.now() - 2 * 60 * 60_000).toISOString();
@@ -82,7 +83,7 @@ const baseProps = {
 beforeEach(() => {
   vi.clearAllMocks();
   remoteProps.last = null;
-  authState.permissions = [READ, REMOTE];
+  authState.permissions = [READ, REMOTE, ALERTS];
 });
 
 describe('TicketEndpointPanel', () => {
@@ -181,7 +182,7 @@ describe('TicketEndpointPanel', () => {
     authState.permissions = [];
     mockDevice(ONLINE);
     render(<TicketEndpointPanel {...baseProps} />);
-    expect(screen.getByTestId('ticket-workbench-device-link')).toHaveTextContent('e2e-windows.local');
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-endpoint-loading')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -295,6 +296,12 @@ describe('TicketEndpointPanel for a person who may not read devices (#14905)', (
     expect(baseProps.onUnlinkDevice).toHaveBeenCalledTimes(1);
   });
 
+  it('names the device as text, without a link to a refused page', () => {
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('offers nothing on a merged ticket', () => {
     render(<TicketEndpointPanel {...baseProps} readOnly />);
     expect(screen.queryByTestId('ticket-workbench-device-unlink')).toBeNull();
@@ -306,4 +313,15 @@ describe('TicketEndpointPanel for a person who may not read devices (#14905)', (
     render(<TicketEndpointPanel {...baseProps} />);
     expect(screen.getByTestId('ticket-workbench-device-edit')).toBeInTheDocument();
   });
+});
+
+it('TicketEndpointPanel names an alert as text for a person who may not read alerts (#14905)', async () => {
+  authState.permissions = [READ];
+  mockDevice(ONLINE, { alerts: [{ id: 'al-1', title: 'Disk C: below 5%', severity: 'critical' }] });
+  render(<TicketEndpointPanel {...baseProps} />);
+  const row = await screen.findByTestId('ticket-endpoint-alert-al-1');
+  expect(row).toHaveTextContent('Disk C: below 5%');
+  expect(row.querySelector('a')).toBeNull();
+  // The device, which they may read, stays a link.
+  expect(screen.getByTestId('ticket-workbench-device-link')).toHaveAttribute('href', '/devices/dev-1');
 });

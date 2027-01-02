@@ -30,6 +30,7 @@ import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { onTimerChanged, deleteTimeEntryAction } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { watchOutcome } from '../../lib/billingWrite';
 import { isTrustDenial } from '../../lib/trustProbation';
@@ -216,6 +217,7 @@ export default function TimesheetPage() {
 function WeekTimesheet({ active }: { active: boolean }) {
   const { t, i18n } = useTranslation('common');
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   const canManageBilling = can('time_entries', 'manage_billing');
   // #8133: Delete is offered to anyone who can write time entries; the server
   // still decides per entry (own + unapproved, or a manage-all admin) and its
@@ -1058,7 +1060,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 <EntityLink kind="ticket" id={entry.ticketId} name={[entry.ticketNumber, entry.ticketSubject].filter(Boolean).join(' ')} className="text-sm font-medium" />
                               )}
                               {entry.orgId && entry.orgName && (
-                                <EntityLink kind="org" id={entry.orgId} name={entry.orgName} tone="muted" className="text-xs" />
+                                <EntityLink kind="org" id={opens.org ? entry.orgId : ''} name={entry.orgName} tone="muted" className="text-xs" />
                               )}
                               {entry.description ? (
                                 <span className="min-w-0 break-words text-sm">{entry.description}</span>

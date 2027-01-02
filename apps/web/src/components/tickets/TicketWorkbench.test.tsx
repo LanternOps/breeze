@@ -222,6 +222,7 @@ describe('TicketWorkbench — organization record link', () => {
   // The device moved from the header meta line to the situation column's
   // endpoint panel (focus layout); the hostname still links to the device.
   it('links the endpoint panel hostname to /devices/:id (ui-flow W03)', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
@@ -2899,6 +2900,7 @@ describe('TicketWorkbench requester editing + device link', () => {
   }
 
   it('renders the device hostname as a link to the device page', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 

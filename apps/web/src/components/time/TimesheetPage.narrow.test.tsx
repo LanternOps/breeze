@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: null };
+  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),

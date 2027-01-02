@@ -6,15 +6,16 @@ import { applyLocale } from '../../lib/i18n';
 let canManageBilling = true;
 // #8133: time_entries:write gates the Delete action separately from billing.
 let canWriteTime = true;
+let canReadOrgs = true;
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : action === 'write' ? canWriteTime : canManageBilling) }),
+  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : r === 'organizations' ? canReadOrgs : action === 'write' ? canWriteTime : canManageBilling) }),
 }));
 // The API's rule for approving and for changing approved entries.
 let canApprove = true;
-beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; });
+beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; canReadOrgs = true; });
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: null };
+  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -1177,6 +1178,15 @@ describe('the timesheet for an approver', () => {
     const solo = screen.getByTestId('timesheet-entry-solo');
     expect(within(solo).queryByTestId('ticket-record-link')).toBeNull();
     expect(within(solo).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('names the organization as text for a person who may not read organizations (#14905)', async () => {
+    canReadOrgs = false;
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('timesheet-entry-a');
+    expect(within(row).getByText('Contoso')).toBeInTheDocument();
+    expect(within(row).queryByTestId('org-record-link')).toBeNull();
+    expect(within(row).getByTestId('ticket-record-link')).toHaveAttribute('href', '/tickets/tk-1');
   });
 
   it('Select all of a day and of the week take only what can be approved (F5)', async () => {
