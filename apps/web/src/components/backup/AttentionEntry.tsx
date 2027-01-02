@@ -59,7 +59,7 @@ export function AttentionEntry({ item }: { item: AttentionItem }) {
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <Icon
           className={cn(
-            'h-4 w-4',
+            'h-4 w-4 shrink-0',
             severity === 'critical' && 'text-destructive',
             severity === 'warning' && 'text-warning-ink',
             severity === 'info' && 'text-muted-foreground',

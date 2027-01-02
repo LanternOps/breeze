@@ -215,3 +215,13 @@ describe('an entry about a storage', () => {
     expect(within(box).queryAllByTestId('backup-destination-attention-link')).toHaveLength(links);
   });
 });
+
+describe('the sign of an entry', () => {
+  it('keeps its size beside a title that wraps', async () => {
+    render(<BackupDashboard />);
+    const box = await screen.findByTestId('backup-attention-list');
+    const signs = [...box.querySelectorAll('[data-attention-title]')].map((title) => title.previousElementSibling);
+    expect(signs.length).toBeGreaterThan(1);
+    for (const sign of signs) expect(sign).toHaveClass('h-4', 'w-4', 'shrink-0');
+  });
+});
