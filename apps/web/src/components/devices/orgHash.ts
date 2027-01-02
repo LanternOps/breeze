@@ -29,10 +29,8 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 /**
  * Adopt `#orgId=<uuid>` into the org store. A LAYOUT effect, and that is
  * load-bearing: React runs every layout effect in a commit before any passive
- * effect, and useAdvancedFilterIds' preview fetch is a passive effect keyed on
- * the FILTER alone (useAdvancedFilterIds.ts:40) — it never re-runs when the org
- * changes, so a preview that fired first would be computed against the wrong org
- * and never corrected. Pinned by DevicesPage.deepLink.test.tsx.
+ * effect, so the first read of the list, a passive effect, already has the
+ * organization of the address. Pinned by DevicesPage.deepLink.test.tsx.
  *
  * Safety: the hash cannot widen access. /filters/preview validates the pinned
  * org with ensureOrgAccess and 403s otherwise (routes/filters.ts:142-148), the

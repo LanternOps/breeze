@@ -611,10 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
-    "deviceNotFoundTitle": "Cihaz bulunamadı",
-    "errorTitle": "Terminal açılamadı",
-    "title": "Başlık"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",

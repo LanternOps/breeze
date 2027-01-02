@@ -1012,8 +1012,7 @@ export default function RemoteTerminal({
         // flex-1 min-h-0 (#4510): lets the pane grow to fill a flex-column
         // parent's available height (RemoteToolsPage's terminal tab panel)
         // instead of shrinking to the header + the inner 400px floor below.
-        // Inert when the parent isn't a flex container (e.g. RemoteTerminalPage,
-        // which sizes this via the `className` prop instead).
+        // Inert when the parent isn't a flex container.
         'flex flex-1 min-h-0 flex-col rounded-lg border bg-card shadow-xs overflow-hidden',
         isFullscreen && 'fixed inset-4 z-50',
         className

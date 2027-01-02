@@ -498,6 +498,9 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the retired-noun guard, and
-   the local date formatter part of the rule 4 line.
+   the local date formatter part of the rule 4 line. Beside them,
+   `no-unreachable-files.test.ts` fails for a file under `apps/web/src` that no
+   page reaches: delete such a file with its tests and texts, or use it on a
+   page. Do not write an `index.ts` that nothing imports.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. The review of existing pages, registered as a feature (D8).

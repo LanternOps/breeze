@@ -184,11 +184,12 @@ export default function MonitoringPage() {
                 {addReason && <span id={addReasonId} hidden>{addReason}</span>}
               </button>
             )}
-            {activeTab === 'results' && mayCreateCheck && (
+            {/* With one asset shown, the list's own button takes the asset with it. */}
+            {activeTab === 'results' && mayCreateCheck && !initialAssetId && (
               <button
                 type="button"
                 data-testid="monitoring-page-new-check"
-                onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check${initialAssetId ? `&assetId=${encodeURIComponent(initialAssetId)}` : ''}`)}
+                onClick={() => void navigateTo('/alerts/monitors/new#kind=network_check')}
                 className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 <Plus className="h-4 w-4" />

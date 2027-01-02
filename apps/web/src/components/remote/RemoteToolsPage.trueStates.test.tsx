@@ -544,12 +544,19 @@ describe('RemoteToolsPage while a list is read', () => {
 
   it.each([
     ['processes', '/processes', () => screen.getByTestId('processes-tiles')],
-    ['services', '/services', () => screen.getByText(/services on host-1/)],
   ])('%s: shows no zeros', async (tab, path, counts) => {
     on((url) => (url.pathname.endsWith(path) ? never() : undefined));
     open(tab);
     await screen.findByTestId('remote-device-line');
     expect(counts()).not.toHaveTextContent('0');
+    expect(screen.queryByText(/Showing 0/)).toBeNull();
+  });
+
+  it('services: no count at all', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? never() : undefined));
+    open('services');
+    await screen.findByTestId('remote-device-line');
+    expect(screen.queryByText(/services on host-1/)).toBeNull();
     expect(screen.queryByText(/Showing 0/)).toBeNull();
   });
 

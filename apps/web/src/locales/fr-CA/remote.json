@@ -611,10 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
-    "deviceNotFoundTitle": "Appareil introuvable",
-    "errorTitle": "Impossible d’ouvrir le terminal",
-    "title": "Titre"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "L’agent Breeze redémarre. L’appareil se reconnectera automatiquement...",

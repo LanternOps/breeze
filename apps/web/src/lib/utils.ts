@@ -158,55 +158,6 @@ export function sanitizeHexColor(value: string, fallback: string): string {
   return normalized.toLowerCase();
 }
 
-export type UiColorToken = {
-  hex: string;
-  bgClass: string;
-  borderClass: string;
-  textOnClass: string;
-};
-
-const UI_COLOR_TOKENS: UiColorToken[] = [
-  { hex: '#1d4ed8', bgClass: 'bg-blue-700', borderClass: 'border-blue-700', textOnClass: 'text-white' },
-  { hex: '#2563eb', bgClass: 'bg-blue-600', borderClass: 'border-blue-600', textOnClass: 'text-white' },
-  { hex: '#0ea5e9', bgClass: 'bg-sky-500', borderClass: 'border-sky-500', textOnClass: 'text-white' },
-  { hex: '#14b8a6', bgClass: 'bg-teal-500', borderClass: 'border-teal-500', textOnClass: 'text-slate-950' },
-  { hex: '#22c55e', bgClass: 'bg-green-500', borderClass: 'border-green-500', textOnClass: 'text-slate-950' },
-  { hex: '#f97316', bgClass: 'bg-orange-500', borderClass: 'border-orange-500', textOnClass: 'text-slate-950' },
-  { hex: '#f59e0b', bgClass: 'bg-amber-500', borderClass: 'border-amber-500', textOnClass: 'text-slate-950' },
-  { hex: '#e11d48', bgClass: 'bg-rose-600', borderClass: 'border-rose-600', textOnClass: 'text-white' },
-  { hex: '#7c3aed', bgClass: 'bg-violet-600', borderClass: 'border-violet-600', textOnClass: 'text-white' },
-  { hex: '#64748b', bgClass: 'bg-slate-500', borderClass: 'border-slate-500', textOnClass: 'text-white' },
-];
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const value = sanitizeHexColor(hex, '#64748b');
-  return {
-    r: Number.parseInt(value.slice(1, 3), 16),
-    g: Number.parseInt(value.slice(3, 5), 16),
-    b: Number.parseInt(value.slice(5, 7), 16),
-  };
-}
-
-export function resolveUiColorToken(value: string, fallback = '#64748b'): UiColorToken {
-  const target = hexToRgb(sanitizeHexColor(value, fallback));
-  let bestToken = UI_COLOR_TOKENS[0];
-  let bestDistance = Number.POSITIVE_INFINITY;
-
-  for (const token of UI_COLOR_TOKENS) {
-    const candidate = hexToRgb(token.hex);
-    const distance =
-      (target.r - candidate.r) ** 2 +
-      (target.g - candidate.g) ** 2 +
-      (target.b - candidate.b) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestToken = token;
-    }
-  }
-
-  return bestToken;
-}
-
 export function widthPercentClass(percent: number): string {
   const clamped = clamp(Math.round(toFiniteNumber(percent)), 0, 100);
   return `u-w-pct-${clamped}`;

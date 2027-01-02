@@ -611,9 +611,6 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
-    "deviceNotFoundTitle": "Dispositivo não encontrado",
-    "errorTitle": "Não foi possível abrir o terminal",
     "title": "Terminal remoto"
   },
   "remoteToolsPage": {
