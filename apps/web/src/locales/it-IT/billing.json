@@ -1342,6 +1342,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Nel frattempo qualcun altro ha modificato i termini. Il salvataggio sostituisce quel testo.",
         "placeholder": "Termini di pagamento, note di consegna, ecc.",
         "title": "Termini e condizioni (testo semplice)",
         "helper": "Per condizioni legali riutilizzabili aggiungi una sezione Accordo / condizioni: il cliente la firma insieme alla proposta."
@@ -1468,6 +1469,9 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Non si sa se il preventivo sia stato inviato.",
+      "cancelNotKnownAway": "Non si sa se l'invio sia stato annullato.",
+      "openQuote": "Apri il preventivo",
       "cancelNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia stato annullato. Il preventivo viene riletto.",
       "sendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia avvenuto. L'invio resta in attesa finché il preventivo non viene riletto.",
       "sendNotSent": "Non è arrivata alcuna risposta. Il preventivo è stato riletto: non è stato inviato e nessun invio è in attesa.",
@@ -2220,6 +2224,7 @@
     "removeNamed": "Rimuovi: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Non è arrivata alcuna risposta. La fattura non mostra ancora un'e-mail, ma una potrebbe essere in arrivo.",
     "resendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se questa copia sia stata inviata, e la fattura non lo mostra. Chieda al cliente prima di inviarne un'altra.",
     "composer": {
       "toLabel": "A",

@@ -1371,6 +1371,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Quelqu'un d'autre a modifié les conditions entre-temps. L'enregistrement remplace son texte.",
         "placeholder": "Conditions de paiement, notes de livraison, etc.",
         "title": "Conditions générales (texte brut)",
         "helper": "Pour des conditions juridiques réutilisables, ajoutez une section Convention / conditions : le client la signe avec la proposition."
@@ -1468,6 +1469,9 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "On ne sait pas si le devis a été envoyé.",
+      "cancelNotKnownAway": "On ne sait pas si l'envoi a été annulé.",
+      "openQuote": "Ouvrir le devis",
       "cancelNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a été annulé. Le devis est en cours de relecture.",
       "sendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a eu lieu. L'envoi attend que le devis ait été relu.",
       "sendNotSent": "Aucune réponse n'est revenue. Le devis a été relu : il n'a pas été envoyé et aucun envoi n'est en attente.",
@@ -2220,6 +2224,7 @@
     "removeNamed": "Supprimer : {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Aucune réponse n'est revenue. La facture n'indique pas encore d'e-mail, mais il se peut qu'un soit en route.",
     "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et la facture ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
     "composer": {
       "toLabel": "À",

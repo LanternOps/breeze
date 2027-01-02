@@ -130,6 +130,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   const [resending, setResending] = useState(false);
   /** The invoice was issued, and the mail server refused the e-mail: the reason, in the window that stays. */
   const [mailRefused, setMailRefused] = useState<string | null>(null);
+  /** A first e-mail had no answer: a slow mail server may still send it. Said until the invoice shows one. */
+  const [mailLost, setMailLost] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
   // Null until read, and when it could not be read: the composer says so.
   const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
@@ -189,6 +191,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     const answer = sourceAnswer.current;
     setIssuing(true);
     setMailRefused(null);
+    setMailLost(false);
     setResendOpen(false);
     let done = false;
     let askAgain = false;
@@ -257,6 +260,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
       if (unknown) await lookAgain();
+      if (unknown && alsoSend) setMailLost(true);
       setIssuing(false);
     }
     // Something changed after the question: it is asked once more, with what is so now.
@@ -431,7 +435,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       // offered again.
       if (elsewhere || unknown || mayHaveHappened(err)) await refresh();
       // A first e-mail is shown by the invoice; a copy is not.
-      if (unknown && neverEmailed) await lookAgain();
+      if (unknown && neverEmailed) { await lookAgain(); setMailLost(true); }
     } finally {
       setResending(false);
     }
@@ -769,9 +773,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       />
 
       <InvoiceSendComposer
-        open={isDraft ? issueSendOpen : resendOpen}
+        open={isDraft ? issueSendOpen : resendOpen && canResend}
         onClose={() => { setMailRefused(null); setIssueSendOpen(false); setResendOpen(false); }}
-        problem={mailRefused}
+        problem={mailRefused ?? (mailLost && !isDraft && neverEmailed ? t('invoiceActions.mailMayBeOnWay') : null)}
         sending={isDraft ? issuing : resending}
         onSend={(opts) => isDraft ? void issue(true, opts) : void resend(opts)}
         orgId={invoice.orgId}

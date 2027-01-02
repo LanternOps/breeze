@@ -4,12 +4,12 @@ import { AlertTriangle, Loader2, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, mayHaveHappened, ActionError } from '../../../lib/runAction';
-import { reportActionError } from '../../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { SECOND_LOOK_MS } from '../shared/secondLook';
 import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { isDraftOf, readNewestDrafts } from './draftOf';
+import { sayAway, sayFateAway } from './sendFateAway';
 import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
@@ -554,7 +554,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // The options of the last scheduled send, kept so "Send now" can cancel the
   // delayed job and dispatch the SAME composed email immediately. null after a
   // reload — the composed fields live only in this session, so the button
-  // simply isn't offered and the window plays out normally.
+  // simply isn't offered and the window plays out normally. Cleared once that
+  // send is canceled or refused: a schedule that comes later is someone else's.
   const [lastSendOpts, setLastSendOpts] = useState<SendQuoteOptions | null>(null);
   const [sendingNow, setSendingNow] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -564,27 +565,44 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
    * A cancellation that the answer does not settle: none came (`lost`), or the
    * server had no schedule to cancel, which is also so after a cancellation
    * whose answer was lost. The next read of the quote says what became of it.
+   * `by: 'send'`: the cancellation went through, and the send after it had no answer.
    * `retry`: nobody pressed it, so one that is still counting is asked once more.
    * `read`: one read was tried, and Undo may be pressed again: a second cancellation harms nothing.
-   * `settled`: the server had its time, and "still counting" can be believed.
+   * `settled`: the server had its time. Before that "still counting" is not believed after a
+   * lost answer, nor a draft without a schedule: "Send now" makes one for a moment before it sends.
    */
-  const [cancelDoubt, setCancelDoubt] = useState<{ by: 'undo' | 'now'; lost: boolean; retry: boolean; read: boolean; settled: boolean } | null>(null);
+  const [cancelDoubt, setCancelDoubt] = useState<{ by: 'undo' | 'now' | 'send'; lost: boolean; retry: boolean; read: boolean; settled: boolean } | null>(null);
   const cancelDoubtRef = useRef(cancelDoubt);
   cancelDoubtRef.current = cancelDoubt;
-  const askTheQuote = useCallback(async (by: 'undo' | 'now', lost: boolean, retry = false) => {
-    const asked = { by, lost, retry, read: false, settled: !lost };
+  /** False once the page was left: what is not said then is said by a message of its own. */
+  const onPage = useRef(true);
+  /** An Undo that has no answer yet: it says itself what came of it. */
+  const undoAsked = useRef(false);
+  const notDelivered = useRef((reason: string) => reason);
+  notDelivered.current = (reason) => sendEmailWarningMessage(t, reason, orgName);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+      const open = cancelDoubtRef.current;
+      cancelDoubtRef.current = null;
+      if (open && !undoAsked.current) void sayFateAway(quote.id, open.by, open.lost, notDelivered.current);
+    };
+  }, [quote.id]);
+  const askTheQuote = useCallback(async (by: 'undo' | 'now' | 'send', lost: boolean, retry = false) => {
+    if (!onPage.current) { await sayFateAway(quote.id, by, lost, notDelivered.current); return; }
+    const asked = { by, lost, retry, read: false, settled: false };
     const read = { ...asked, read: true };
     setCancelDoubt(asked);
     await refresh();
     // A failed read leaves the page `stale`; the one that works later decides then.
     setCancelDoubt((cur) => (cur === asked ? read : cur));
-    if (!lost) return;
     void new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); }).then(async () => {
       if (cancelDoubtRef.current !== read) return;
       await refresh();
       setCancelDoubt((cur) => (cur === read ? { ...read, settled: true } : cur));
     });
-  }, [refresh]);
+  }, [quote.id, refresh]);
   const sendNow = useCallback(async () => {
     if (sendingNow || undoing || stale || cancelDoubt || !lastSendOpts) return;
     setSendingNow(true);
@@ -620,7 +638,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         await askTheQuote('now', false);
         return;
       }
-      const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
+      const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[]; emailed?: boolean; emailReason?: string } }>({
         request: () => sendQuote(quote.id, lastSendOpts),
         errorFallback: t('quotes.actions.sendError'),
         suppressErrorToast: isUnknownOutcome,
@@ -628,6 +646,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         onUnauthorized: UNAUTHORIZED,
       });
       showDeviceSetDriftWarning(t, result?.data?.deviceSetDrift, 'send');
+      if (!onPage.current) {
+        sayAway(quote.id, result?.data?.emailed === false
+          ? { type: 'warning', message: notDelivered.current(result.data.emailReason ?? 'send_failed') }
+          : { type: 'success', message: t('quotes.actions.sendSuccess', { orgName }) });
+        return;
+      }
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
@@ -636,12 +660,17 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
       // draft — refresh restores the plain Send button for a retry.
-      reportActionError(err, t('quotes.actions.sendError'));
-      await refresh();
+      if (gotNoAnswer(err)) {
+        await askTheQuote('send', true);
+      } else {
+        handleActionError(err, t('quotes.actions.sendError'));
+        if (!mayHaveHappened(err)) setLastSendOpts(null);
+        await refresh();
+      }
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, undoing, stale, cancelDoubt, lastSendOpts, sendRemovals, quote.id, refresh, askTheQuote, onDocumentDone, t]);
+  }, [sendingNow, undoing, stale, cancelDoubt, lastSendOpts, sendRemovals, quote.id, orgName, refresh, askTheQuote, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -669,7 +698,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const toInputRef = useRef<HTMLInputElement>(null);
 
   const send = useCallback(async () => {
-    if (sending || stale) return;
+    if (sending || sendingNow || stale || cancelDoubtRef.current?.by === 'send') return;
     // The prerequisite IS the click's job: no valid recipients → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!composerValid) {
@@ -753,7 +782,10 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } catch (err) {
       // Said in the open message, where it stays until the quote was read.
       if (gotNoAnswer(err)) setLostSend(true);
-      else handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+      else {
+        handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+        if (!resendMode && !mayHaveHappened(err)) setLastSendOpts(null);
+      }
       // Read first whether it was sent after all, before the same button is
       // offered again.
       if (gotNoAnswer(err) || mayHaveHappened(err)) await refresh();
@@ -765,7 +797,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } finally {
       setSending(false);
     }
-  }, [sending, stale, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
+  }, [sending, sendingNow, stale, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
 
   // Copy the customer-facing accept link without emailing anything — for
   // pasting into a chat/SMS/reply by hand.
@@ -829,6 +861,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      setCancelDoubt(null); // nothing is left to say about its send
       onDocumentDone?.();
       void navigateTo('/billing/quotes');
     } catch (err) {
@@ -1105,8 +1138,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
 
   /** False when it was refused or not asked: the send may still go out. `retry`: nobody pressed it. */
   const undoSend = useCallback(async (retry = false): Promise<boolean> => {
-    if (undoing || sendingNow || (cancelDoubtRef.current && !cancelDoubtRef.current.read)) return false;
+    if (undoing || sendingNow || (cancelDoubtRef.current && (!cancelDoubtRef.current.read || cancelDoubtRef.current.by === 'send'))) return false;
     setUndoing(true);
+    undoAsked.current = true;
     try {
       const result = await runAction<{ data?: { canceled?: boolean } }>({
         request: () => cancelScheduledSend(quote.id),
@@ -1115,9 +1149,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
+      undoAsked.current = false;
       undoNotice.current?.finish();
-      if (result?.data?.canceled) {
+      if (result?.data?.canceled && !onPage.current) {
+        sayAway(quote.id, { type: 'success', message: t('quotes.actions.undoSuccess') });
+      } else if (result?.data?.canceled) {
         setCancelDoubt(null);
+        setLastSendOpts(null);
         showToast({ message: t('quotes.actions.undoSuccess'), type: 'success' });
         refresh('done');
       } else {
@@ -1125,6 +1163,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       }
       return true;
     } catch (err) {
+      undoAsked.current = false;
       if (gotNoAnswer(err)) {
         undoNotice.current?.finish();
         await askTheQuote('undo', true, retry);
@@ -1141,15 +1180,29 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   useEffect(() => {
     if (!cancelDoubt?.read || stale || undoing) return;
     const { by, lost, retry, settled } = cancelDoubt;
+    if (by === 'send') {
+      if (isDraft && !settled) return; // it may still be sending
+      setCancelDoubt(null);
+      cancelDoubtRef.current = null;
+      if (isDraft) setLastSendOpts(null); // ours was canceled: a schedule is someone else's
+      if (isDraft && scheduledAtMs == null) {
+        showToast({ message: stableT('quotes.actions.sendNotSent'), type: 'warning' });
+      // "Sent" is said by the message about the draft that became it.
+      } else if (!isDraft && quote.status !== 'sent') showToast({ message: stableT('quotes.actions.sendNowAlready'), type: 'success' });
+      return;
+    }
+    // Someone else's "Send now" may stand between its cancellation and its send.
+    if (isDraft && scheduledAtMs == null && !settled && quote.sendEmailReason !== 'schedule_failed') return;
     // Its time is over and the worker has it: the reads that follow show the end.
     // "Send now" answered by the server is such a case, and the press gets its word at once.
     const withWorker = isDraft && scheduledAtMs != null && !scheduleLive;
     if (withWorker && (by === 'undo' || lost)) return;
     // The server may still be at the cancellation: another look before this is called a failure.
-    if (scheduleLive && !settled && !retry) return;
+    if (scheduleLive && lost && !settled && !retry) return;
     setCancelDoubt(null);
     cancelDoubtRef.current = null;
     if (isDraft && scheduledAtMs == null) {
+      setLastSendOpts(null);
       // A scheduled send that failed has its banner; anything else was canceled.
       if (quote.sendEmailReason !== 'schedule_failed') showToast({ message: stableT('quotes.actions.undoSuccess'), type: 'success' });
     } else if (isDraft && !withWorker) {
@@ -1203,6 +1256,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
 
   const canSend = can('quotes', 'send') && isDraft;
+  /** "Send now" is at work or lost its answer: the same quote is not offered for sending until that is known. */
+  const nowOnWay = sendingNow || cancelDoubt?.by === 'send';
   // Accepting on a customer's behalf is offered for exactly the statuses the
   // server will accept (services/quoteAcceptService.ts): a draft is claimed to
   // sent inline, an expired or declined quote needs Revise instead. Hidden —
@@ -1239,7 +1294,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       data-testid="quote-cancel-not-known"
       className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
     >
-      {t('quotes.actions.cancelNotKnown')}
+      {cancelDoubt.by === 'send' ? t('quotes.actions.sendNotKnown') : t('quotes.actions.cancelNotKnown')}
     </p>
   ) : (stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (heldReason === 'saving' ? canSend : (canSend || canAcceptOnBehalf) && heldReason) && !isEmpty) && (
     // Same placement rules as the empty-quote hint below: the user must be
@@ -1298,7 +1353,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               type="button"
               onClick={() => void undoSend()}
               // Not `disabled` while it waits: the keyboard stays on it, and it says why it waits.
-              aria-disabled={undoing || sendingNow || (cancelDoubt !== null && !cancelDoubt.read) || undefined}
+              aria-disabled={undoing || sendingNow || (cancelDoubt !== null && (!cancelDoubt.read || cancelDoubt.by === 'send')) || undefined}
               aria-describedby={cancelDoubt?.lost ? `quote-send-held-hint-${variant}` : undefined}
               data-testid="quote-send-undo"
               className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
@@ -1317,7 +1372,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           <button
             type="button"
             onClick={() => {
-              if (stale) return;
+              if (stale || nowOnWay) return;
               // During savePending the click's job is the prerequisite: the
               // click itself blurs the dirty field (starting its save); queue
               // the composer to open the moment the editor goes quiescent —
@@ -1331,16 +1386,18 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             }}
             disabled={sending || isEmpty}
             // Not `disabled` on an old page: the keyboard reaches it and hears why it waits.
-            aria-disabled={stale || undefined}
+            aria-disabled={stale || nowOnWay || undefined}
             // Tie the disabled button to the visible hint below (rendered in both
             // variants) so AT announces the reason when the button takes focus.
             aria-describedby={
               isEmpty ? `quote-send-empty-hint-${variant}`
-                : heldReason ? `quote-send-held-hint-${variant}`
+                : heldReason || nowOnWay ? `quote-send-held-hint-${variant}`
                 : undefined
             }
             title={
               isEmpty ? t('quotes.actions.emptyHint')
+                : sendingNow ? t('quotes.actions.sending')
+                : nowOnWay ? t('quotes.actions.sendNotKnown')
                 : heldReason === 'stale' ? t('quotes.actions.staleHint')
                 : heldReason === 'saving' ? t('quotes.actions.savingTitle')
                 : heldReason === 'unsaved' ? t('quotes.actions.unsavedTitle', { field: unsavedFieldLabel })
@@ -1357,8 +1414,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
                 while something WILL complete: an in-flight send or a queued
                 click awaiting quiescence. Spinning on bare `savePending` meant a
                 field left dirty by a failed save spun forever. */}
-            {(sending || queued?.action === 'send') && <QueuedSpinner />}
-            <span className={sending || queued?.action === 'send' ? 'opacity-30' : ''}>
+            {(sending || sendingNow || queued?.action === 'send') && <QueuedSpinner />}
+            <span className={sending || sendingNow || queued?.action === 'send' ? 'opacity-30' : ''}>
               {t('quotes.actions.sendProposal')}
             </span>
           </button>

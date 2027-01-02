@@ -216,6 +216,18 @@ describe('"Issue & send", and the mail server refuses: the invoice is issued, th
     expect(screen.queryByTestId('invoice-send-problem')).toBeNull();
   });
 
+  it('a colleague voids the invoice meanwhile: the window closes, for there is nothing to send', async () => {
+    send = () => { doc = issued(); unread = true; return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-send-problem')).toBeInTheDocument());
+    await act(async () => {});
+    unread = false;
+    doc = invoice({ status: 'void', invoiceNumber: 'INV-1', issueDate: '2026-06-02' });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+    expect(posts()).toHaveLength(1);
+  });
+
   it('closed while the page could not read: the read that works later opens nothing', async () => {
     send = () => { unread = true; doc = issued(); return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
     await press();
@@ -266,5 +278,53 @@ describe('the server is still at the e-mail when the gateway gives up', () => {
     fireEvent.click(screen.getByTestId('invoice-send-confirm'));
     await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
     expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('a first e-mail without an answer that the invoice does not show', () => {
+  const LINE = 'No answer came back. The invoice does not show an e-mail yet, but one may still be on its way.';
+  const line = () => screen.queryByTestId('invoice-send-problem');
+
+  it('"Send invoice": the window says that one may be on its way, keeps the text, and its button is free', async () => {
+    doc = issued();
+    send = () => json(null, 504);
+    render(<InvoiceWorkspace id="inv-1" />);
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+    fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(line()).toHaveTextContent(LINE));
+    expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+    expect(posts()).toHaveLength(1);
+
+    // The same window later still says so; a copy of an invoice that shows its e-mail does not.
+    send = () => { doc = emailed(); return json({ data: { emailed: true } }); };
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Re-send'));
+    fireEvent.click(screen.getByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toBeNull();
+  });
+
+  it('"Issue & send": the window of "Send invoice" that is opened after it says so too', async () => {
+    send = () => { doc = issued(); return lost(); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(screen.getByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toHaveTextContent(LINE);
+  });
+
+  it('"Issue & send" without an answer, then an Issue that is answered: no e-mail is on its way', async () => {
+    send = lost;
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-issue')).toBeEnabled(), { timeout: 5_000 });
+    send = () => { doc = issued(); return json({ data: {} }); };
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toBeNull();
   });
 });

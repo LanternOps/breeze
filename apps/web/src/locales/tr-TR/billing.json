@@ -1379,6 +1379,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Bu arada başka biri şartları değiştirdi. Kaydetmek o metnin yerine geçer.",
         "placeholder": "Ödeme koşulları, teslimat notları vb.",
         "title": "Şartlar ve Koşullar (düz metin)",
         "helper": "Yeniden kullanılabilir hukuki metinler için bir Anlaşma / koşullar bölümü ekleyin; müşteri bunu teklifle birlikte imzalar."
@@ -1468,6 +1469,9 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Teklifin gönderilip gönderilmediği bilinmiyor.",
+      "cancelNotKnownAway": "Gönderimin iptal edilip edilmediği bilinmiyor.",
+      "openQuote": "Teklifi aç",
       "cancelNotKnown": "Yanıt gelmediği için gönderimin iptal edilip edilmediği bilinmiyor. Teklif yeniden okunuyor.",
       "sendNotKnown": "Yanıt gelmediği için bunun gönderilip gönderilmediği bilinmiyor. Teklif yeniden okunana kadar gönderme bekletilir.",
       "sendNotSent": "Yanıt gelmedi. Teklif yeniden okundu: gönderilmedi ve bekleyen bir gönderim yok.",
@@ -2220,6 +2224,7 @@
     "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "Yanıt gelmedi. Fatura henüz bir e-posta göstermiyor, ancak yolda olan bir e-posta olabilir.",
     "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve fatura bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
     "composer": {
       "toLabel": "Kime",

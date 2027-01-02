@@ -61,9 +61,9 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     const beganAt = Date.now();
     try {
       const res = await current.read();
+      ahead = serverAhead(res);
       const body = res.ok ? ((await res.json()) as { data?: Row[] } | null) : null;
       if (Array.isArray(body?.data)) rows = body.data;
-      ahead = serverAhead(res);
     } catch { /* not read */ }
     if (search.current !== current) return;
     // The page was left or the window closed, and the notice with it: a message says what is known.

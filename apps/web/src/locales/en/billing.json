@@ -1371,6 +1371,7 @@
         "counter": "{{count}} / {{max}}"
       },
       "terms": {
+        "changedMeanwhile": "Someone else changed the terms meanwhile. Saving replaces their text.",
         "placeholder": "Payment terms, delivery notes, etc.",
         "title": "Terms & Conditions (plain text)",
         "helper": "For reusable legal terms, add an Agreement / terms section — the customer signs it with the proposal."
@@ -1468,6 +1469,9 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "It is not known whether the quote was sent.",
+      "cancelNotKnownAway": "It is not known whether the send was canceled.",
+      "openQuote": "Open the quote",
       "cancelNotKnown": "No answer came back, so it is not known whether the send was canceled. The quote is being read again.",
       "sendNotKnown": "No answer came back, so it is not known whether this was sent. Sending waits until the quote has been read again.",
       "sendNotSent": "No answer came back. The quote was read again: it was not sent, and no send is waiting.",
@@ -2220,6 +2224,7 @@
     "removeNamed": "Remove: {{item}}"
   },
   "invoiceActions": {
+    "mailMayBeOnWay": "No answer came back. The invoice does not show an e-mail yet, but one may still be on its way.",
     "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the invoice does not show it. Ask the customer before you send another one.",
     "composer": {
       "toLabel": "To",
