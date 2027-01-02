@@ -139,22 +139,46 @@ describe('CommandPalette: more of a kind than it shows', () => {
     expect(tickets).toHaveAccessibleDescription('Showing the first 2');
   });
 
-  it('does not say it under the names when only the devices found later by an address are cut', async () => {
+  it('ends the devices found later by an address with such a row, and says nothing under the names', async () => {
     const late = { type: 'devices', id: 's1', title: 'PC-1', orgId: ORG_A, orgName: NORTH, match: { field: 'ipAddress', value: '10.0.0.5' } };
     fetchWithAuthMock.mockImplementation(async (url: string) => ({
       ok: true, status: 200,
       json: async () => (url.includes('deviceFields') ? { results: [...DEVICES, late], more: ['identifiers'] } : { results: DEVICES }),
     }));
     searchFor('10.0.0');
-    expect(within(await section('devices-by-identifier')).getByText('Showing the first 1')).toBeInTheDocument();
+    const found = await section('devices-by-identifier');
+    expect(titles(found)).toEqual(['PC-1', 'All devices matching "10.0.0"']);
+    expect(found).not.toHaveAccessibleDescription();
+    expect(screen.getByTestId('palette-lookup-status')).toHaveTextContent(/: 1$/);
+    expect(titles(await section('devices'))).toEqual(['FRONTDESK-01', 'FRONTDESK-01']);
     expect(within(await section('devices')).queryByText(/Showing the first/)).toBeNull();
+    fireEvent.click(within(found).getByText('All devices matching "10.0.0"'));
+    expect(navigateToMock).toHaveBeenCalledWith('/devices#removed=1&q=10.0.0');
   });
 
-  it('says the same under the devices found by a serial number', async () => {
-    const hit = (n: number) => ({ type: 'devices', id: `s${n}`, title: `PC-${n}`, orgId: ORG_A, orgName: NORTH, match: { field: 'serialNumber', value: `C02XK${n}` } });
-    answer({ results: [hit(1), hit(2)], more: ['identifiers'] });
+  const hit = (n: number, field: string, value: string) => ({ type: 'devices', id: `s${n}`, title: `PC-${n}`, orgId: ORG_A, orgName: NORTH, match: { field, value } });
+
+  it('opens the devices found by a serial number, which their list searches too', async () => {
+    answer({ results: [hit(1, 'serialNumber', 'C02XK1'), hit(2, 'serialNumber', 'C02XK2')], more: ['identifiers'] });
     searchFor('C02XK');
-    expect(within(await section('devices')).getByText('Showing the first 2')).toBeInTheDocument();
+    const devices = await section('devices');
+    expect(titles(devices)).toEqual(['PC-1', 'PC-2', 'All devices matching "C02XK"']);
+    expect(devices).not.toHaveAccessibleDescription();
+  });
+
+  it('has one such row when there are more by the name and by the serial number', async () => {
+    answer({ results: [DEVICES[0], hit(1, 'serialNumber', 'C02XK1')], more: ['devices', 'identifiers'] });
+    searchFor('C02XK');
+    expect(titles(await section('devices'))).toEqual(['FRONTDESK-01', 'PC-1', 'All devices matching "C02XK"']);
+  });
+
+  // The list does not search MAC addresses.
+  it('says how many are shown when one was found by its MAC address', async () => {
+    answer({ results: [hit(1, 'ipAddress', 'fe80::1a:2b3c'), hit(2, 'macAddress', '00:1a:2b:3c:00:02')], more: ['identifiers'] });
+    searchFor('1a:2b');
+    const devices = await section('devices');
+    expect(titles(devices)).toEqual(['PC-1', 'PC-2']);
+    expect(devices).toHaveAccessibleDescription('Showing the first 2');
   });
 });
 

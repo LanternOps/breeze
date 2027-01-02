@@ -19,6 +19,7 @@ describe('listWithSearch', () => {
   // Read back with the parser of the page itself, so that the two cannot drift.
   it.each([
     ['devices', '/devices'],
+    ['identifiers', '/devices'],
     ['scripts', '/scripts'],
     ['sites', '/sites'],
     ['organizations', '/organizations'],
@@ -55,7 +56,7 @@ describe('listWithSearch', () => {
     expect(parseQueueHash(hashOf(href))).toMatchObject({ queue: 'open', search: TEXT, selection: null });
   });
 
-  it.each(['flows', 'identifiers', 'something-new'])('has no such list for %s', (kind) => {
+  it.each(['flows', 'something-new'])('has no such list for %s', (kind) => {
     expect(listWithSearch(kind, TEXT)).toBeNull();
   });
 });

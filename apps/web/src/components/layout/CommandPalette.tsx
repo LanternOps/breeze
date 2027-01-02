@@ -961,15 +961,21 @@ export default function CommandPalette() {
       }
     });
 
+    const late = lateDevices.map(toItem);
+    const foundByMac = [...results, ...lateDevices].some((result) => result.match?.field === 'macAddress');
     // The last row of a kind of which there is more: its list, with this search.
     more.forEach((kind) => {
       const href = listWithSearch(kind, trimmedQuery);
       if (!href || (kind === 'tickets' && !showTickets)) return;
+      // Found later, they have a section of their own; found with the names, one row is for both.
+      const byIdentifier = kind === 'identifiers';
+      if (byIdentifier && (foundByMac || (late.length === 0 && more.includes('devices')))) return;
+      const rows = !byIdentifier ? grouped[kind as SearchCategory] : late.length > 0 ? late : grouped.devices;
       // A list shows the header's customer; this search covered all of them.
       const inAll = canNarrow && !narrowed && kind !== 'organizations';
-      grouped[kind as SearchCategory].push({
+      rows.push({
         key: `more:${kind}`,
-        title: t(/* i18n-dynamic */ `layout.search.more.${kind}`, { text: trimmedQuery }),
+        title: t(/* i18n-dynamic */ `layout.search.more.${byIdentifier ? 'devices' : kind}`, { text: trimmedQuery }),
         description: inAll ? t('layout.org.allOrganizations') : undefined,
         href,
         onSelect: inAll ? () => void openInAllOrganizations(href, t('layout.org.toast.showingAll')) : undefined,
@@ -980,7 +986,7 @@ export default function CommandPalette() {
 
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
-    return { resultItemsByCategory: grouped, lateDeviceItems: lateDevices.map(toItem) };
+    return { resultItemsByCategory: grouped, lateDeviceItems: late };
   }, [results, lateDevices, more, trimmedQuery, canNarrow, offersFlows, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
@@ -1056,7 +1062,7 @@ export default function CommandPalette() {
         label: 'Devices by address or serial number',
         icon: Monitor,
         items: lateDeviceItems,
-        cut: more.includes('identifiers')
+        cut: more.includes('identifiers') && !lateDeviceItems.some(isMoreRow)
       });
     }
 
@@ -1356,8 +1362,8 @@ export default function CommandPalette() {
                 <div role="status" data-testid="palette-lookup-status" className="sr-only">
                   {lookupState === 'pending'
                     ? t('layout.search.searchingIdentifiers')
-                    : lateDeviceItems.length > 0
-                      ? `${t('layout.search.sections.devices-by-identifier')}: ${lateDeviceItems.length}`
+                    : lateDevices.length > 0
+                      ? `${t('layout.search.sections.devices-by-identifier')}: ${lateDevices.length}`
                       : null}
                 </div>
               )}
