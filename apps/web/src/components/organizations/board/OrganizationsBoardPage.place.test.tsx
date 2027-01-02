@@ -339,7 +339,7 @@ describe('organizations list: rows', () => {
     mockBoardApi(fetchMock, { orgs: [{ ...ALPHA, name }] });
     await open();
     const link = desktop().getByTestId(`org-board-name-${ALPHA.id}`);
-    expect(link).toHaveClass('sm:max-w-36', 'xl:max-w-xs');
+    expect(link).toHaveClass('sm:max-w-36', 'xl:max-w-56', '2xl:max-w-xs');
     expect(link.closest('[title]')).toHaveAttribute('title', name);
   });
 
