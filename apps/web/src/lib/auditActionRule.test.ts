@@ -91,6 +91,9 @@ describe('the rule for an action without a text of its own', () => {
       ['api.post.configuration-policies.:id.copy', 'Configuration policy: copied'],
       ['api.post.software.deployment-requests.preview', 'Software deployment request: previewed'],
       ['api.post.users.resend-invite', 'User: invited'],
+      // A word of one code is not taken for two parts of a route.
+      ['api.put.admin.partners.:id.entitlements', 'Administration › Partner entitlement: updated'],
+      ['api.post.admin.partners.:id.trust', 'Administration › Partner › Trust: submitted'],
       // And the plain ones.
       ['api.post.software-policies', 'Software policy: submitted'],
       ['api.patch.software-policies.:id', 'Software policy: updated'],

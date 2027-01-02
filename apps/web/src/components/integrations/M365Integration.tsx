@@ -323,7 +323,7 @@ function M365ConnectionCard({
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="break-words text-lg font-semibold [&_a_span]:line-clamp-none [&_a_span]:whitespace-normal [&_a_span]:[word-break:normal]">
+            <h2 className="min-w-0 break-words text-lg font-semibold [&_a_span]:line-clamp-none [&_a_span]:whitespace-normal [&_a_span]:[word-break:normal]">
               {orgName
                 ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365Integration.legacyHeadingForOrg", { orgName: org })}</OrgInText>
                 : t("m365Integration.legacyHeading")}

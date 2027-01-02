@@ -1140,6 +1140,8 @@
   "audit": {
     "actions": {
       "audit.entry.corrected": "Correzione di una voce precedente",
+      "monitor_conversion.admin_partner_convert": "Monitor di un partner convertiti da un amministratore",
+      "partner_sending_domain.admin_unsuspend": "Sospensione di un dominio di invio revocata da un amministratore",
       "script.execute_group_target": "Richiesta l’esecuzione di uno script su gruppi di dispositivi",
       "automation.run.cancel": "Richiesta l’interruzione di un’esecuzione dell’automazione",
       "flow.run.cancel": "Richiesta l’interruzione di un’esecuzione del flusso",
@@ -1673,8 +1675,6 @@
         "admin_block_org": "Organizzazione bloccata da amministratore",
         "admin_unblock_org": "Organizzazione sbloccata da amministratore",
         "admin_force": "Forzato da amministratore",
-        "admin_partner": "Partner da amministratore",
-        "admin_unsuspend": "Sospensione revocata da amministratore",
         "admission": "Ammissione",
         "admitted": "Ammesso",
         "adopt": "Adozione",

@@ -765,11 +765,11 @@ export default function ApprovalsInbox() {
       if (version !== listVersionRef.current) return;
       const loaded = inPages();
       linkedExtraIdRef.current = extraId;
-      // This read brings no number, but other requests than before: the menu reads its own.
+      // This read brings no number, but other requests than before: it is read for the line below the list, and for the menu.
       const has = (list: readonly PendingApproval[], row: PendingApproval) => list.some((other) => other.id === row.id);
       const othersWait = rows.some((row) => row.id !== extraId && !has(loaded, row))
         || (loaded.length <= refreshLimit && loaded.some((row) => !has(rows, row)));
-      if (!withCount && othersWait) announceApprovalsChanged();
+      if (!withCount && othersWait) void refreshCount();
       if (loaded.length > refreshLimit) {
         // More is loaded than this fetch asked for: past the server's page
         // maximum (`refreshLimit` was clamped), or by a "Load more" that

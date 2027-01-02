@@ -48,6 +48,8 @@ export const DEFAULT_DASHBOARD_EXCLUDE_ACTIONS: readonly string[] = [
 const ACTION_DISPLAY: Record<string, string> = {
   // Written by the API when a request did not save its changes
   'audit.entry.corrected': 'Correction of an earlier entry',
+  'monitor_conversion.admin_partner_convert': 'Converted the monitors of a partner as administrator',
+  'partner_sending_domain.admin_unsuspend': 'Lifted the suspension of a sending domain as administrator',
 
   // Agent telemetry submissions (high volume)
   'agent.sessions.submit': 'Reported sessions',

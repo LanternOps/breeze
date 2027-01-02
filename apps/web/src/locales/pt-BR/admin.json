@@ -1140,6 +1140,8 @@
   "audit": {
     "actions": {
       "audit.entry.corrected": "Correção de uma entrada anterior",
+      "monitor_conversion.admin_partner_convert": "Monitores de um parceiro convertidos por um administrador",
+      "partner_sending_domain.admin_unsuspend": "Suspensão de um domínio de envio removida por um administrador",
       "script.execute_group_target": "Execução de script em grupos de dispositivos solicitada",
       "automation.run.cancel": "Interrupção de uma execução de automação solicitada",
       "flow.run.cancel": "Interrupção de uma execução de fluxo solicitada",
@@ -1673,8 +1675,6 @@
         "admin_block_org": "Organização bloqueada pelo administrador",
         "admin_unblock_org": "Organização desbloqueada pelo administrador",
         "admin_force": "Forçado pelo administrador",
-        "admin_partner": "Parceiro pelo administrador",
-        "admin_unsuspend": "Suspensão removida pelo administrador",
         "admission": "Admissão",
         "admitted": "Admitido",
         "adopt": "Adoção",
@@ -1911,8 +1911,8 @@
         "release_token_requirement_not_enforced": "Exigência do token de liberação não aplicada",
         "remediate": "Correção",
         "remediation_command": "Comando de correção",
-        "registry_key": "Chave do Registro",
-        "registry_value": "Valor do Registro",
+        "registry_key": "Chave do Registro do Windows",
+        "registry_value": "Valor do Registro do Windows",
         "scheduled_task": "Tarefa agendada",
         "automation_schedule": "Agendamento da automação",
         "reminded": "Lembrete enviado",

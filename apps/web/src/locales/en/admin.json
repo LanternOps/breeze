@@ -1140,6 +1140,8 @@
   "audit": {
     "actions": {
       "audit.entry.corrected": "Correction of an earlier entry",
+      "monitor_conversion.admin_partner_convert": "Converted the monitors of a partner as administrator",
+      "partner_sending_domain.admin_unsuspend": "Lifted the suspension of a sending domain as administrator",
       "script.execute_group_target": "Requested a script run on device groups",
       "automation.run.cancel": "Requested to stop an automation run",
       "flow.run.cancel": "Requested to stop a flow run",
@@ -1673,8 +1675,6 @@
         "admin_block_org": "Organization blocked by administrator",
         "admin_unblock_org": "Organization unblocked by administrator",
         "admin_force": "Admin force",
-        "admin_partner": "Admin partner",
-        "admin_unsuspend": "Suspension lifted by administrator",
         "admission": "Admission",
         "admitted": "Admitted",
         "adopt": "Adopt",

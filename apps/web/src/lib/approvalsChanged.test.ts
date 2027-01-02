@@ -9,7 +9,7 @@ vi.mock('../stores/authenticator', async (orig) => ({
 }));
 
 import { fetchWithAuth } from '../stores/auth';
-import { getApprovalAssertion, getBatchApprovalAssertion } from '../stores/authenticator';
+import { AssertionChallengeError, getApprovalAssertion, getBatchApprovalAssertion } from '../stores/authenticator';
 import { onApprovalsChanged } from './approvalsChanged';
 import { decideChatPlan, decideChatToolExecution } from './chatToolApproval';
 import { decideIntentApproval, decideIntentApprovalBatch } from './intentApprovals';
@@ -58,4 +58,12 @@ it('a cancelled verification is no decision', async () => {
   await decideIntentApproval('a1', 'approve').catch(() => {});
   await decideIntentApprovalBatch(['a1'], 'approve').catch(() => {});
   expect(told).not.toHaveBeenCalled();
+});
+
+it('tells the menu when the question for the passkey finds the request decided already', async () => {
+  const refusal = { error: 'Already denied', finalStatus: 'denied' };
+  vi.mocked(getApprovalAssertion).mockRejectedValueOnce(new AssertionChallengeError('Already denied', 409, 'Already denied', undefined, undefined, refusal));
+  await expect(decideIntentApproval('a1', 'approve')).rejects.toMatchObject({ status: 409 });
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(told).toHaveBeenCalledTimes(1);
 });
