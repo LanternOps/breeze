@@ -45,13 +45,13 @@ export function useMayChangeTicketSetup(): boolean {
   return granted && (everything || platformAdmin);
 }
 
-/** Says above a form why nothing in it can be changed. */
-export function ReadOnlyNote({ allowed, className = 'mb-4' }: { allowed: boolean; className?: string }) {
+/** Says above a form why nothing in it can be changed. `text` takes the place of the sentence about settings. */
+export function ReadOnlyNote({ allowed, text, className = 'mb-4' }: { allowed: boolean; text?: string; className?: string }) {
   const { t } = useTranslation('settings');
   if (allowed) return null;
   return (
-    <p className={`rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground ${className}`} data-testid="settings-read-only">
-      {t('permissionFieldset.readOnly')}
+    <p role="note" className={`rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground ${className}`} data-testid="settings-read-only">
+      {text ?? t('permissionFieldset.readOnly')}
     </p>
   );
 }

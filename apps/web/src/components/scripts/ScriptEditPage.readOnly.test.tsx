@@ -51,7 +51,7 @@ const show = async (scriptId: string | null = 's1') => {
   await screen.findByTestId('editor');
   return view;
 };
-const note = () => screen.queryByTestId('script-read-only');
+const note = () => screen.queryByTestId('settings-read-only');
 const save = () => screen.queryByRole('button', { name: /^(Save Changes|Create Script)$/i });
 const assistant = () => screen.queryByRole('button', { name: 'Breeze AI' });
 const press = (init: KeyboardEventInit) => {
@@ -195,6 +195,7 @@ describe('a script that belongs to somebody else', () => {
     script = { ...stored, ...owner };
     await show();
     expect(note()).toHaveTextContent(text);
+    expect(note()).toHaveAttribute('role', 'note');
     expect(screen.getAllByText(text)).toHaveLength(1);
     expect(save()).toBeNull();
     expect(assistant()).toBeNull();

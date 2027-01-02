@@ -35,7 +35,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
-import PermissionFieldset from '../settings/PermissionFieldset';
+import PermissionFieldset, { ReadOnlyNote } from '../settings/PermissionFieldset';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
@@ -788,12 +788,7 @@ export default function ScriptForm({
       }}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"
     >
-      {/* The look of `ReadOnlyNote`, whose text is about settings. */}
-      {locked && (
-        <p role="note" data-testid="script-read-only" className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
-          {readOnly}
-        </p>
-      )}
+      <ReadOnlyNote allowed={!locked} text={readOnly} className="" />
       <PermissionFieldset allowed={!locked} note={false} className="space-y-8">
       {/* Availability picker — partner-scope users with >1 org. On create it
           sets the initial scope; on edit it re-scopes the script (move org→org
