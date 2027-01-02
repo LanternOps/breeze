@@ -443,12 +443,49 @@ describe('ScriptBundleExportModal: the scripts that are exported', () => {
     expect(all().indeterminate).toBe(true);
     expect(box(201)).toBeDisabled();
     expect(box(201)).toHaveAttribute('title', 'You can export up to 200 scripts per bundle.');
-    expect(screen.getByText('You can export up to 200 scripts per bundle.')).toBeInTheDocument();
     const ids = (await exportTicked())!;
     expect(ids).toHaveLength(200);
     expect(ids).toContain('s203');
     fireEvent.click(all());
     expect(submit()).toBeDisabled();
+  });
+
+  it('says how many are chosen of how many, and how many a bundle holds', async () => {
+    await open(203);
+    const chosen = () => screen.getByTestId('bundle-export-chosen');
+    expect(chosen()).toHaveTextContent('0 of 203 chosen. A bundle holds 200 scripts at most.');
+    fireEvent.click(all());
+    expect(chosen()).toHaveTextContent('200 of 203 chosen. A bundle holds 200 scripts at most.');
+  });
+
+  it('"Select all" takes what the search shows, and keeps what was chosen before', async () => {
+    await open(203);
+    fireEvent.click(box(5));
+    const search = screen.getByTestId('bundle-export-search');
+    fireEvent.change(search, { target: { value: 'SCRIPT 20' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getAllByTestId(/^bundle-export-check-/)).toHaveLength(5); // 20, 200 to 203
+    expect(all()).not.toBeChecked();
+    fireEvent.click(all());
+    expect(all()).toBeChecked();
+    expect(screen.getByTestId('bundle-export-chosen')).toHaveTextContent('6 of 203 chosen.');
+    expect(await exportTicked()).toEqual(['s5', 's20', 's200', 's201', 's202', 's203']);
+  });
+
+  it('a full bundle stays full under a search, and a search without a match says so', async () => {
+    await open(203);
+    fireEvent.click(all());
+    const search = screen.getByTestId('bundle-export-search');
+    fireEvent.change(search, { target: { value: 'Script 203' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(box(203)).toBeDisabled();
+    fireEvent.click(all());
+    expect(screen.getByTestId('bundle-export-chosen')).toHaveTextContent('200 of 203 chosen.');
+    fireEvent.change(search, { target: { value: 'nothing like it' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.queryByTestId(/^bundle-export-check-/)).toBeNull();
+    expect(screen.getByTestId('bundle-export-no-match')).toBeInTheDocument();
+    expect(submit()).toBeEnabled();
   });
 
   it('a range with Shift stops there too', async () => {
