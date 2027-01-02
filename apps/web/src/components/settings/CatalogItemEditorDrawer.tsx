@@ -94,7 +94,7 @@ const sameAmounts = (rows: PriceDraft[], base: PriceBookEntry[]) =>
 
 const samePriceBook = (stored: PriceBookEntry[], sent: Array<{ currencyCode: string; unitPrice: number }>) =>
   stored.length === sent.length && sent.every((s) =>
-    stored.some((p) => p.currencyCode === s.currencyCode && Number(p.unitPrice).toFixed(2) === s.unitPrice.toFixed(2)));
+    stored.some((p) => p.currencyCode === s.currencyCode && Math.round(Number(p.unitPrice) * 100) === Math.round(s.unitPrice * 100)));
 
 const sameComponents = (a: ComponentDraft[], b: ComponentDraft[]) =>
   a.length === b.length && a.every((c, i) => c.componentItemId === b[i]?.componentItemId
