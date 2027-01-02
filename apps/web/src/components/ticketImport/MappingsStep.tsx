@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -158,12 +158,6 @@ export function mappingsBody(source: ImportSourceDetail, preflight: Preflight, f
   }
   return { orgs, categories, options };
 }
-
-/** The list of a row opens below it, inside the box that scrolls: the row goes to the top of the box, so that the list has room. */
-const showWholeList = (event: FocusEvent<HTMLDivElement>) => {
-  const row = event.currentTarget, box = row.parentElement;
-  if (event.target instanceof HTMLInputElement && box) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top;
-};
 
 export default function MappingsStep({ source, preflight, onPreflight, onSaved, onContinue }: Props) {
   const { t } = useTranslation('ticketImport');
@@ -327,7 +321,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     // A saved one that may not be chosen (any more): an inactive one still has its name.
     if (!options.some((o) => o.id === value)) options.push({ id: value, name: orgNameOf(value) === value ? t('mappings.unknownOrg') : orgNameOf(value) });
     return (
-      <div key={key} onFocus={showWholeList} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
+      <div key={key} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
         <span className="min-w-0 wrap-anywhere">{name}</span>
         <OrgCombobox options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
           label={`${name}: ${options.find((o) => o.id === value)!.name}`} testId={`ticket-import-mappings-org-${key}`} />
@@ -363,8 +357,8 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           {shownOrgs.length === 0 && foundOrgs !== null && (
             <p role="status" className="text-sm text-muted-foreground">{orgSearch.trim() === '' ? t('mappings.allMapped') : t('mappings.noOrgMatch')}</p>
           )}
-          {/* An open list needs room inside the box that scrolls, also when that holds one row, and is no wider than it. */}
-          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:min-h-96 [&_[data-testid$=-popover]]:max-w-full" data-testid="ticket-import-mappings-org-rows">
+          {/* An open list needs room inside the box that scrolls, so that grows by the height of the list, and no row moves under the pointer. The list is no wider than the box. */}
+          <div className="max-h-96 space-y-1 overflow-y-auto p-0.5 pr-1 has-[[aria-expanded=true]]:max-h-[46rem] has-[[aria-expanded=true]]:min-h-96 [&_[data-testid$=-popover]]:max-w-full" data-testid="ticket-import-mappings-org-rows">
             {shownOrgs.map((entry) => orgRow(entry.key, `${entry.name}${entry.active === false ? ` (${t('mappings.inactive')})` : ''}`, t('mappings.skip')))}
           </div>
           {Object.keys(form.goneOrgs).length > 0 && (
