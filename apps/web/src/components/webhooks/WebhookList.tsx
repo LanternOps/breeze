@@ -74,10 +74,10 @@ const statusStyles: Record<DisplayStatus, string> = {
   disabled: CHIP_TONE.neutral
 };
 
-const NONE_BUSY: ReadonlySet<string> = new Set();
+export const NONE_BUSY: ReadonlySet<string> = new Set();
 
 /** Runs `act` with `id` in the busy set, however it ends. */
-async function whileBusy(id: string, setBusy: Dispatch<SetStateAction<ReadonlySet<string>>>, act: () => unknown) {
+export async function whileBusy(id: string, setBusy: Dispatch<SetStateAction<ReadonlySet<string>>>, act: () => unknown) {
   setBusy(prev => new Set(prev).add(id));
   try {
     await act();
