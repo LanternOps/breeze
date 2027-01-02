@@ -568,6 +568,7 @@ export default function LlmProviderCatalog() {
             disabled={!canList || statusChangingEntryId === entry.entryId}
             aria-label={named(t('admin.llmProviderCatalog.actions.list'), entry.name)}
             title={canList ? undefined : t('admin.llmProviderCatalog.revision.listBlocked')}
+            aria-describedby={surface === 'card' && !canList ? `${entry.entryId}-list-blocked` : undefined}
             className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t('admin.llmProviderCatalog.actions.list')}
@@ -587,6 +588,12 @@ export default function LlmProviderCatalog() {
           >
             {t('admin.llmProviderCatalog.actions.delist')}
           </button>
+        )}
+        {/* A phone has no title to point at: a card says in words why List is off. */}
+        {surface === 'card' && entry.status !== 'listed' && !canList && (
+          <p id={`${entry.entryId}-list-blocked`} className="basis-full text-right text-xs text-muted-foreground">
+            {t('admin.llmProviderCatalog.revision.listBlocked')}
+          </p>
         )}
       </>
     );
@@ -632,11 +639,17 @@ export default function LlmProviderCatalog() {
                       inRevision(entry, revision, revision.baseUrl, (other) => other.baseUrl === revision.baseUrl),
                     )}
                     title={allVerified ? undefined : t('admin.llmProviderCatalog.revision.activateBlocked')}
-                    className="px-2 py-1 text-xs bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                    aria-describedby={surface === 'card' && !allVerified ? `${revision.revisionId}-activate-blocked` : undefined}
+                    className="max-sm:min-h-11 px-2 py-1 text-xs bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {t('admin.llmProviderCatalog.actions.activate')}
                   </button>
                 </div>
+                {surface === 'card' && !allVerified && (
+                  <p id={`${revision.revisionId}-activate-blocked`} className="text-xs text-muted-foreground">
+                    {t('admin.llmProviderCatalog.revision.activateBlocked')}
+                  </p>
+                )}
                 <div className="text-xs text-muted-foreground">
                   {t('admin.llmProviderCatalog.revision.authMode')}: {t(/* i18n-dynamic */ `admin.llmProviderCatalog.authModeOptions.${revision.authMode}`)}
                 </div>
@@ -665,7 +678,7 @@ export default function LlmProviderCatalog() {
                             <button
                               data-testid={`llm-catalog-${on}revision-${revision.revisionId}-${modelId}-verify`}
                               onClick={() => openVerifyForm(entry, revision, modelId)}
-                              className="p-1 rounded hover:bg-muted"
+                              className={surface === 'card' ? 'inline-flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-muted' : 'p-1 rounded hover:bg-muted'}
                               aria-label={named(
                                 t('admin.llmProviderCatalog.actions.verify'),
                                 inRevision(entry, revision, modelId, (other) => modelId in other.modelMap),

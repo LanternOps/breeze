@@ -49,7 +49,7 @@ function guardrailBlock(): SecurityEvent {
 const EXECUTIONS = [execution({ id: 'e-denied' }), execution({ id: 'e-failed', status: 'failed' })];
 
 describe('RejectionDenialLog search by tool', () => {
-  it.each(['Run a script', 'run a script', 'run_script'])('finds the row that shows "Run a script" by %s', (words) => {
+  it.each(['Run a script', 'run a script', 'run_script', 'run script'])('finds the row that shows "Run a script" by %s', (words) => {
     render(
       <RejectionDenialLog
         executions={[execution({ id: 'e1' }), execution({ id: 'e2', toolName: 'query_devices' })]}

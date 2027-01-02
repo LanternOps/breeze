@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useState, useMemo } from "react";
 import { XCircle, AlertTriangle } from "lucide-react";
-import { formatRelativeTime } from "../../lib/utils";
+import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { CHIP_TONE } from "../shared/chipTones";
 import { SearchBox } from "../shared/filter/SearchBox";
 import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
@@ -130,6 +130,8 @@ export function RejectionDenialLog({
           e.tool.toLowerCase().includes(q) ||
           // The row shows the name in words.
           toolName(e.tool).toLowerCase().includes(q) ||
+          // The name in words of the code, which the other tabs show.
+          formatToolName(e.tool).toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
           (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
           e.sessionId?.toLowerCase().includes(q) ||

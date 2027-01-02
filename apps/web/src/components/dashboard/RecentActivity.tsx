@@ -135,7 +135,7 @@ export default function RecentActivity({
       targetLink: (
         <>
           <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate">{target}</span>}
+          {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate max-sm:whitespace-normal">{target}</span>}
         </>
       ),
       organization: saysWhose ? <AuditOrganization orgId={entry.orgId} scope={entry.scope} /> : null,

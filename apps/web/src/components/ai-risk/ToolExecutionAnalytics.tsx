@@ -28,6 +28,9 @@ const STATUS_COLORS: Record<string, string> = {
   approved: "#3b82f6",
   executing: "#8b5cf6",
 };
+/** On an axis a long name is cut and stays in one line (no-break spaces); the tooltip has it whole. */
+export const shortName = (name: string) =>
+  (name.length > 24 ? `${name.slice(0, 23).trimEnd()}…` : name).replace(/ /g, '\u00a0');
 export function ToolExecutionAnalytics({ data, loading }: Props) {
   const { t } = useTranslation("security");
   const toolName = useToolName();
@@ -156,7 +159,10 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                   <YAxis
                     type="category"
                     dataKey="name"
-                    width={120}
+                    width={140}
+                    // Each bar has its name: one that wraps would push out the next.
+                    interval={0}
+                    tickFormatter={shortName}
                     tick={{ fontSize: 10 }}
                     className="text-muted-foreground"
                   />
@@ -224,6 +230,7 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                     <XAxis
                       dataKey="name"
                       tick={{ fontSize: 9 }}
+                      tickFormatter={shortName}
                       className="text-muted-foreground"
                       interval={0}
                       angle={-20}

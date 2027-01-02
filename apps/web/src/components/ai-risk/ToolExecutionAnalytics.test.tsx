@@ -30,7 +30,7 @@ vi.mock('recharts', () => {
 });
 
 import { i18n, loadLocale } from '@/lib/i18n';
-import { ToolExecutionAnalytics } from './ToolExecutionAnalytics';
+import { shortName, ToolExecutionAnalytics } from './ToolExecutionAnalytics';
 import type { ToolExecData } from './AiRiskDashboard';
 
 const DATA: ToolExecData = {
@@ -75,5 +75,12 @@ describe('ToolExecutionAnalytics decision vocabulary (#10198)', () => {
     expect(screen.getAllByTestId('category').map((el) => el.textContent)).toEqual(['2026-10-25', 'Skript ausführen', 'Skript ausführen']);
     expect(words()[0]).toContain('Gestoppt');
     await act(async () => { await i18n.changeLanguage('en'); });
+  });
+});
+
+describe('the name of a tool on an axis', () => {
+  it('stays in one line: a long one is cut, a short one is whole', () => {
+    expect(shortName('Run a script')).toBe('Run\u00a0a\u00a0script');
+    expect(shortName('Zuweisung einer Konfigurationsrichtlinie entfernen')).toBe('Zuweisung\u00a0einer\u00a0Konfigu…');
   });
 });

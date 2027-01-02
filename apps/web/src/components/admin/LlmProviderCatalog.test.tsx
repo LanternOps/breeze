@@ -91,6 +91,19 @@ describe('LlmProviderCatalog', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('OpenRouter');
   });
 
+  it('says in words on a card why List and Activate are off', async () => {
+    mockApi([draftEntry]);
+    render(<LlmProviderCatalog />);
+    fireEvent.click(await screen.findByTestId('llm-catalog-card-entry-1-toggle'));
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const id of ['llm-catalog-card-entry-1-list', 'llm-catalog-card-revision-rev-1-activate']) {
+      const button = screen.getByTestId(id);
+      expect(button).toBeDisabled();
+      expect(cards.getByText(button.getAttribute('title')!)).toBeVisible();
+      expect(button).toHaveAttribute('aria-describedby', cards.getByText(button.getAttribute('title')!).id);
+    }
+  });
+
   // A fixed blue is another blue than every other main button in the dark theme.
   it('paints its main button as the other pages do', async () => {
     mockApi([]);
