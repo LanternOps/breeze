@@ -1,13 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import ReadFailed from '../../shared/ReadFailed';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
 import type { ChannelChoice } from './useDeliveryResource';
+import type { UnlistedChannel } from './useUnlistedChannels';
 import { isPartnerRail, type EscalationPolicy, type EditableRoutingRule } from './deliveryActions';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
@@ -17,7 +19,7 @@ export type RoutingDrawerValues = {
   channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; ownerScope: 'organization' | 'partner';
 };
 
-export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, needsSite = false, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
+export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, needsSite = false, orgId, channels, unlisted = () => 'unknown', policies, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** 'default' edits only channels + escalation of the Everything else row. */
   mode: 'rule' | 'default';
@@ -30,6 +32,8 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   needsSite?: boolean;
   orgId: string | null;
   channels: ChannelChoice[];
+  /** What a channel of the rule is that `channels` does not hold. */
+  unlisted?: (id: string) => UnlistedChannel;
   policies: EscalationPolicy[];
   saving: boolean;
   onSave: (values: RoutingDrawerValues) => void;
@@ -71,6 +75,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
     ...(needsSite && values.siteIds.length === 0 ? [t('deliveryPage.routing.siteMissing')] : []),
   ];
   const missingId = useId();
+  const escalationRef = useRef<HTMLSelectElement>(null);
   const title = mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
 
   return (
@@ -138,18 +143,35 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.sendTo')}</p>
           {mode === 'default' && <p className="mb-2 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
-          <div className="mt-2 space-y-1">
+          <div className="mt-2 space-y-1" data-channels="">
             {channels.map((ch) => (
               <label key={ch.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
                 <input type="checkbox" aria-label={ch.name} data-testid={`routing-rule-channel-${ch.id}`} checked={values.channelIds.includes(ch.id)} onChange={() => toggle('channelIds', ch.id)} className="h-4 w-4 rounded border-muted" />
                 <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
               </label>
             ))}
+            {values.channelIds.filter((id) => !channels.some((ch) => ch.id === id)).map((id) => {
+              const channel = unlisted(id);
+              // It stays ticked until the person takes it out: the rule is saved as they see it.
+              return <label key={id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
+                <input type="checkbox" data-testid="routing-rule-unlisted-channel" checked className="h-4 w-4 rounded border-muted"
+                  onChange={(e) => {
+                    // The box goes with the channel, so the focus moves on before.
+                    const box = e.currentTarget;
+                    const boxes = [...box.closest('[data-channels]')?.querySelectorAll('input') ?? []];
+                    (boxes.find((other) => other !== box) ?? escalationRef.current)?.focus();
+                    toggle('channelIds', id);
+                  }} />
+                {channel === 'deleted'
+                  ? <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
+                  : <span className="text-sm">{channel === 'unknown' ? <MissingValue reason="unknown" /> : channel.name}</span>}
+              </label>;
+            })}
             {channels.length === 0 && <p className="text-xs text-muted-foreground">{t('notificationChannelsPage.noChannelsConfiguredYet')}</p>}
           </div>
         </div>
         <label className="block text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.escalateVia')}
-          <select value={values.escalationPolicyId ?? ''} onChange={(e) => setValues((v) => ({ ...v, escalationPolicyId: e.target.value || null }))} data-testid="routing-rule-escalation"
+          <select ref={escalationRef} value={values.escalationPolicyId ?? ''} onChange={(e) => setValues((v) => ({ ...v, escalationPolicyId: e.target.value || null }))} data-testid="routing-rule-escalation"
             className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm">
             <option value="">{t('deliveryPage.routing.noEscalation')}</option>
             {compatiblePolicies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

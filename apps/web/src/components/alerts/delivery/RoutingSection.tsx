@@ -76,6 +76,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const isDeleted = (rule: RoutingRule, id: string) => rule.missingChannelIds?.includes(id) === true;
   const allDeleted = (rule: RoutingRule) => rule.channelIds.length > 0 && rule.channelIds.every((id) => isDeleted(rule, id));
   const unlistedName = useUnlistedChannels(rules.flatMap((rule) => rule.channelIds.filter((id) => !isDeleted(rule, id) && !channels.some((c) => c.id === id))));
+  const drawerRule = drawer.kind === 'rule' ? drawer.rule : drawer.kind === 'default' ? drawer.row ?? drawer.prefillFrom : null;
   /** The name of a live channel; null when it cannot be known. */
   const liveName = (id: string) => {
     const listed = channels.find((c) => c.id === id);
@@ -242,6 +243,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
           needsSite={siteLimited}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
+          unlisted={(id) => (drawerRule && isDeleted(drawerRule, id) ? 'deleted' : unlistedName(id))}
           onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
         />
       )}
