@@ -203,6 +203,19 @@ describe('QuickSupportPage', () => {
     expect(screen.getByText(/stays here until the person uses it/i)).toBeInTheDocument();
   });
 
+  it('keeps the new code when the page writes its address while the label is still in the window', async () => {
+    installFetch();
+    render(<QuickSupportPage />);
+    fireEvent.click(screen.getByTestId('quick-support-new'));
+    fireEvent.change(screen.getByLabelText('Reference label (optional)'), { target: { value: 'Reception PC' } });
+    fireEvent.click(screen.getByTestId('quick-support-create'));
+    await screen.findByTestId('quick-support-code');
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(window.location.hash).toBe(`#${SESSION_ID}`);
+    expect(screen.getByTestId('quick-support-code')).toHaveTextContent('ABC-DEF-GHI');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
   it('copies the landing URL from the copy-link button', async () => {
     installFetch();
     render(<QuickSupportPage />);

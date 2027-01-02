@@ -154,3 +154,29 @@ it("a drawer's own step back is not asked about for the text in another window",
   await historySettled();
   expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
 });
+
+it('hears its own step to an entry that has no state, as a plain link to a tab makes one', async () => {
+  cleanup();
+  await historySettled();
+  window.history.pushState(null, '', '/fleet#plain');
+  function Row() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => { setOpen(true); openRecord(); }}>plain</button>
+        <Drawer open={open} title="plain" dataTestId="plain" onClose={() => { setOpen(false); replaceUrl('/fleet#plain'); }}><p>text</p></Drawer>
+      </>
+    );
+  }
+  render(<Row />);
+  act(() => screen.getByText('plain').click());
+  await historySettled();
+  const popped = vi.fn();
+  window.addEventListener('popstate', popped);
+  fireEvent.click(screen.getByTestId('plain-close'));
+  await historySettled();
+  window.removeEventListener('popstate', popped);
+  // The router does not hear of it, and would load the page again.
+  expect(popped).not.toHaveBeenCalled();
+  expect(window.location.hash).toBe('#plain');
+});

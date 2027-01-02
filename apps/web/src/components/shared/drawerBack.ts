@@ -59,6 +59,8 @@ function addEntry(under: string[], href = location.href): void {
 
 /** A step of our own is under way: what happens at its end. */
 let stepping: (() => void) | null = null;
+/** Where it began, if that entry has no state: a hash that the page has just written plainly. */
+let plainFrom: string | null = null;
 let arrival = Promise.resolve();
 /** The next page loads; the entries are gone already and stay so. */
 let leaving = false;
@@ -74,6 +76,7 @@ function stepBack(steps: number, then = () => {}): void {
       done();
     }, STEP_MS);
     stepping = arrived;
+    plainFrom = history.state ? null : location.href;
     ownStepStarts();
     history.go(-steps);
   });
@@ -121,13 +124,14 @@ function settleAtLoad(): void {
  * True: it was a step between the page and its drawers, and no one else hears of it.
  */
 function onStep({ state }: PopStateEvent): boolean {
-  if (!state) return false;
-  if (stepping) {
+  // The entry under the drawer may have no state either, if a plain link made it. What is told of the hash that the page
+  // wrote before the step is no arrival: that entry has got its state by now, or is the one that the step began on.
+  if (stepping && (state || (!history.state && location.href !== plainFrom))) {
     const arrived = stepping;
     stepping = null;
     arrived();
     announce();
-  } else if (address() !== known.page || onEntry() === open.length) {
+  } else if (!state || address() !== known.page || onEntry() === open.length) {
     return false;
   } else if (onEntry() > open.length) {
     // Forward to a drawer that is closed, or Back to one from an entry that the page added.

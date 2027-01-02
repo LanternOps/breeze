@@ -215,6 +215,8 @@ function QuickSupportSessions() {
   const { requestClose: closeForm, discardDialog } = useDiscardGuard({
     dirty: dialogOpen && attributionLabel.trim() !== '',
     busy: creating,
+    // The address names the session beside the list; the window stays over each of them.
+    closesOnHash: false,
     onClose: () => {
       setDialogOpen(false);
       setAttributionLabel('');
