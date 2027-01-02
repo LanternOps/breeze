@@ -1377,7 +1377,6 @@ export default function HuntressIntegration() {
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
                         <select
-                          aria-label={`${t("huntressIntegration.selectOrganization")}: ${row.huntressOrgName || row.huntressOrgId}`}
                           value={row.mappedOrgId ?? ""}
                           onChange={(event) =>
                             mappingMove.ask(asThing(row), event.target.value || null)
