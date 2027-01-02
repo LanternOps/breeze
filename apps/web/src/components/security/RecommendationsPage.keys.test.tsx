@@ -101,6 +101,36 @@ describe('RecommendationsPage by keyboard', () => {
     expect(button('Next page')).toHaveFocus();
   });
 
+  it('the rows stay, marked busy, while another page is read, and not while another organization is', async () => {
+    const slow = held<Response>();
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (!isList(url)) return Promise.resolve(answer({ data: [] }));
+      return pageAsked(url) === 2 ? slow.promise : Promise.resolve(pageOf(pageAsked(url)));
+    });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    const list = () => screen.queryByTestId('recommendations-list');
+    await screen.findByText('Recommendation 1');
+    button('Next page').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(reads(2)).toBe(1));
+    expect(screen.getByText('Recommendation 1')).toBeInTheDocument();
+    expect(screen.queryByTestId('recommendations-loading')).toBeNull();
+    expect(list()).toHaveAttribute('aria-busy', 'true');
+    expectWaiting(button('Next page'));
+    await act(async () => slow.answer(pageOf(2)));
+    await screen.findByText('Recommendation 51');
+    expect(screen.queryByText('Recommendation 1')).toBeNull();
+    expect(list()).not.toHaveAttribute('aria-busy');
+    expectReady(button('Next page'));
+
+    // Those are the rows of another question.
+    fetchWithAuth.mockImplementation((url: string) => (isList(url) ? new Promise(() => {}) : Promise.resolve(answer({ data: [] }))));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a' } as never));
+    await screen.findByTestId('recommendations-loading');
+    expect(list()).toBeNull();
+  });
+
   it('a page that cannot be read leaves the focus and the way back, and claims no range', async () => {
     fetchWithAuth.mockImplementation(async (url: string) =>
       (!isList(url) ? answer({ data: [] }) : pageAsked(url) === 2 ? answer({}, 500) : pageOf(pageAsked(url))));

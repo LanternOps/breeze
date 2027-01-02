@@ -22,6 +22,9 @@ vi.mock('../../stores/auth', () => ({
     select({ user: { permissions: session.permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }),
 }));
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<(el: HTMLElement) => boolean>());
+vi.mock('../../lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const okJson = (payload: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(payload) }) as Response;
 const failed = (status: number) => ({ ok: false, status, json: () => Promise.resolve({ error: 'x' }) }) as Response;
 
@@ -455,6 +458,55 @@ describe('StorageRunway', () => {
       await turnByKey(Promise.resolve(okJson(pageOf(2, 30))), 30);
       await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
       expectWaiting(next());
+    });
+
+    describe('a page with fewer rows', () => {
+      /** The frame is 800 px high; the button stands at `top`, which follows the rows. */
+      function stage(topOf: (rows: string[]) => number) {
+        const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top }) as DOMRect;
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+          return this === next() ? rect(topOf(shownRows()), 36) : rect(0, 800);
+        });
+        scrollWithinNearest.mockClear();
+      }
+      afterEach(() => vi.restoreAllMocks());
+
+      it('brings the pressed button back once its rows are drawn', async () => {
+        const slow = held<Response>();
+        stage((shown) => (shown[0] === 'vol-p2' ? -250 : 700));
+        await turnByKey(slow.promise, 30);
+        expect(scrollWithinNearest).not.toHaveBeenCalled();
+        await act(async () => slow.answer(okJson(pageOf(2, 30))));
+        expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+        expect(scrollWithinNearest.mock.calls[0]![0]).toBe(next());
+      });
+
+      it('moves nothing while the button can be seen', async () => {
+        stage(() => 700);
+        await turnByKey(Promise.resolve(okJson(pageOf(2, 30))), 30);
+        await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+        expect(scrollWithinNearest).not.toHaveBeenCalled();
+      });
+
+      it('leaves who scrolled away or went on meanwhile where they are', async () => {
+        const slow = held<Response>();
+        let scrolledTo = 700;
+        stage((shown) => (shown[0] === 'vol-p2' ? -250 : scrolledTo));
+        const { view } = await turnByKey(slow.promise, 30);
+        scrolledTo = 1900;
+        await act(async () => slow.answer(okJson(pageOf(2, 30))));
+        expect(scrollWithinNearest).not.toHaveBeenCalled();
+        view.unmount();
+
+        window.history.replaceState(null, '', '/analytics');
+        const other = held<Response>();
+        scrolledTo = 700;
+        await turnByKey(other.promise, 30);
+        screen.getByTestId('storage-runway-window-30').focus();
+        await act(async () => other.answer(okJson(pageOf(2, 30))));
+        expect(shownRows()).toEqual(['vol-p2']);
+        expect(scrollWithinNearest).not.toHaveBeenCalled();
+      });
     });
 
     it('a failed page is said above the rows, and Next asks for it again', async () => {
