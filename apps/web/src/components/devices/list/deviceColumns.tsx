@@ -18,7 +18,7 @@ import {
 import type { ListColumn } from '../../shared/list/types';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
 import { shownDeviceStatus } from '../../../lib/maintenanceResource';
-import { COLUMN_LABELS, DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
+import { DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
 import { displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
 import type { AttentionLookup } from '../deviceAttentionCounts';
 import {
@@ -88,7 +88,7 @@ export interface DeviceColumnOptions {
 }
 
 type ColumnSpec = Pick<ListColumn<DeviceRow>, 'cell' | 'card' | 'align' | 'exportValue'> & {
-  label?: string; // defaults to the old list's catalog label
+  label: string;
 };
 
 const str = (v: string | null | undefined) => v ?? null;
@@ -115,14 +115,14 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     },
     site: { label: t('devices:deviceList.tableColumns.site'), cell: (r) => siteCell(env, r), card: 'field', exportValue: (r) => str(r.siteName) },
     os: { label: t('devices:deviceList.tableColumns.os'), cell: (r) => osCell(env, r), card: 'field', exportValue: (r) => str(r.os) },
-    osVersion: { cell: (r) => osVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.osVersion) },
-    osBuild: { cell: (r) => plainTextCell(r, r.osBuild), card: 'hidden', exportValue: (r) => str(r.osBuild) },
-    architecture: { cell: (r) => plainTextCell(r, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
+    osVersion: { label: t('devices:deviceList.tableColumns.osVersion'), cell: (r) => osVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.osVersion) },
+    osBuild: { label: t('devices:deviceList.tableColumns.osBuild'), cell: (r) => plainTextCell(r, r.osBuild), card: 'hidden', exportValue: (r) => str(r.osBuild) },
+    architecture: { label: t('devices:deviceList.tableColumns.architecture'), cell: (r) => plainTextCell(r, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
     role: { label: t('devices:deviceList.tableColumns.role'), cell: (r) => roleCell(env, r), card: 'hidden', exportValue: (r) => str(r.deviceRole) },
-    isHeadless: { cell: (r) => headlessCell(env, r), card: 'hidden', exportValue: (r) => bool(r.isHeadless) },
+    isHeadless: { label: t('devices:deviceList.tableColumns.isHeadless'), cell: (r) => headlessCell(env, r), card: 'hidden', exportValue: (r) => bool(r.isHeadless) },
     status: { label: t('devices:deviceList.tableColumns.status'), cell: (r) => statusCell(env, r), card: 'subtitle', exportValue: (r) => shownDeviceStatus(r) },
     attention: { label: t('devices:deviceList.tableColumns.attention'), cell: (r) => attentionCell(env, r), card: 'field' },
-    pendingReboot: { cell: (r) => pendingRebootCell(env, r), card: 'hidden', exportValue: (r) => bool(r.pendingReboot) },
+    pendingReboot: { label: t('devices:deviceList.tableColumns.pendingReboot'), cell: (r) => pendingRebootCell(env, r), card: 'hidden', exportValue: (r) => bool(r.pendingReboot) },
     cpu: {
       label: t('devices:deviceList.tableColumns.cpu'),
       cell: (r) => metricCell(r, r.cpuPercent),
@@ -136,6 +136,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => liveMetric(r, r.ramPercent),
     },
     power: {
+      label: t('devices:deviceList.tableColumns.power'),
       cell: (r) => powerCell(env, r),
       card: 'hidden',
       exportValue: (r) => {
@@ -143,15 +144,17 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
         return typeof pct === 'number' ? Math.round(pct) : null;
       },
     },
-    cpuModel: { cell: (r) => truncatedCell(r, r.cpuModel), card: 'hidden', exportValue: (r) => str(r.cpuModel) },
-    cores: { cell: (r) => numberCell(r, r.cpuCores, String), align: 'right', card: 'hidden', exportValue: (r) => r.cpuCores },
+    cpuModel: { label: t('devices:deviceList.tableColumns.cpuModel'), cell: (r) => truncatedCell(r, r.cpuModel), card: 'hidden', exportValue: (r) => str(r.cpuModel) },
+    cores: { label: t('devices:deviceList.tableColumns.cores'), cell: (r) => numberCell(r, r.cpuCores, String), align: 'right', card: 'hidden', exportValue: (r) => r.cpuCores },
     ramTotal: {
+      label: t('devices:deviceList.tableColumns.ramTotal'),
       cell: (r) => numberCell(r, r.ramTotalMb, formatRamGb),
       align: 'right',
       card: 'hidden',
       exportValue: (r) => r.ramTotalMb,
     },
     diskTotal: {
+      label: t('devices:deviceList.tableColumns.diskTotal'),
       cell: (r) => numberCell(r, r.diskTotalGb, formatDiskGb),
       align: 'right',
       card: 'hidden',
@@ -173,30 +176,34 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       card: 'field',
       exportValue: (r) => str(r.lastSeenAt),
     },
-    agentVersion: { cell: (r) => agentVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentVersion) },
+    agentVersion: { label: t('devices:deviceList.tableColumns.agentVersion'), cell: (r) => agentVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentVersion) },
     watchdogVersion: {
+      label: t('devices:deviceList.tableColumns.watchdogVersion'),
       cell: (r) => optionalVersionCell(r, r.watchdogVersion),
       card: 'hidden',
       exportValue: (r) => str(r.watchdogVersion),
     },
     helperVersion: {
+      label: t('devices:deviceList.tableColumns.helperVersion'),
       cell: (r) => helperVersionCell(env, r),
       card: 'hidden',
       exportValue: (r) => str(r.helperVersion),
     },
     serverUrl: { label: t('devices:deviceList.roles.server'), cell: (r) => serverUrlCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentServerUrl) },
-    wanIp: { cell: (r) => ipCell(env, r, r.wanIp, 'wan-ip', true), card: 'hidden', exportValue: (r) => str(r.wanIp) },
-    lanIp: { cell: (r) => ipCell(env, r, r.lanIp, 'lan-ip', false), card: 'hidden', exportValue: (r) => str(r.lanIp) },
-    tags: { cell: (r) => tagsCell(env, r), card: 'hidden', exportValue: (r) => (r.tags.length > 0 ? r.tags.join('; ') : null) },
-    lastUser: { cell: (r) => truncatedCell(r, r.lastUser), card: 'hidden', exportValue: (r) => str(r.lastUser) },
-    uptime: { cell: (r) => uptimeCell(env, r), card: 'hidden', exportValue: (r) => r.uptimeSeconds },
-    enrolled: { cell: (r) => enrolledCell(env, r), card: 'hidden', exportValue: (r) => str(r.enrolledAt) },
+    wanIp: { label: t('devices:deviceList.tableColumns.wanIp'), cell: (r) => ipCell(env, r, r.wanIp, 'wan-ip', true), card: 'hidden', exportValue: (r) => str(r.wanIp) },
+    lanIp: { label: t('devices:deviceList.tableColumns.lanIp'), cell: (r) => ipCell(env, r, r.lanIp, 'lan-ip', false), card: 'hidden', exportValue: (r) => str(r.lanIp) },
+    tags: { label: t('devices:deviceList.tableColumns.tags'), cell: (r) => tagsCell(env, r), card: 'hidden', exportValue: (r) => (r.tags.length > 0 ? r.tags.join('; ') : null) },
+    lastUser: { label: t('devices:deviceList.tableColumns.lastUser'), cell: (r) => truncatedCell(r, r.lastUser), card: 'hidden', exportValue: (r) => str(r.lastUser) },
+    uptime: { label: t('devices:deviceList.tableColumns.uptime'), cell: (r) => uptimeCell(env, r), card: 'hidden', exportValue: (r) => r.uptimeSeconds },
+    enrolled: { label: t('devices:deviceList.tableColumns.enrolled'), cell: (r) => enrolledCell(env, r), card: 'hidden', exportValue: (r) => str(r.enrolledAt) },
     desktopAccess: {
+      label: t('devices:deviceList.tableColumns.desktopAccess'),
       cell: (r) => desktopAccessCell(env, r),
       card: 'hidden',
       exportValue: (r) => (r.desktopAccess as { mode?: string } | null)?.mode ?? null,
     },
     reliability: {
+      label: t('devices:deviceList.tableColumns.reliability'),
       cell: (r) => reliabilityCell(env, r),
       align: 'right',
       card: 'hidden',
@@ -209,6 +216,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => str(r.hardwareHealth),
     },
     vpn: {
+      label: t('devices:deviceList.tableColumns.vpn'),
       cell: (r) => vpnCell(env, r),
       card: 'hidden',
       exportValue: (r) => {
@@ -235,7 +243,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => (isAgent(r) ? str(r.hardwareModel) : null),
     },
     warranty: {
-      label: COLUMN_LABELS.warranty,
+      label: t('devices:deviceList.tableColumns.warranty'),
       cell: (r) => warrantyCell(env, r),
       card: 'hidden',
       exportValue: (r) => str(r.warrantyEndDate),
@@ -287,7 +295,7 @@ export function buildDeviceColumns(opts: DeviceColumnOptions): ListColumn<Device
     const rule = DEVICE_LIST_SORT[id];
     return {
       id,
-      label: spec.label ?? COLUMN_LABELS[id],
+      label: spec.label,
       cell: spec.cell,
       sortKey: 'key' in rule ? rule.key : undefined,
       defaultVisible: defaultVisible.has(id),
