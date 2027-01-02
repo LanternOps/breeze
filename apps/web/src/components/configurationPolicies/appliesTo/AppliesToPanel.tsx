@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } 
 import { AlertTriangle, Info, Lock, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useOutcomeCheck, type OutcomeChecker } from '@/hooks/useOutcomeCheck';
 import { ActionError } from '@/lib/runAction';
+import OutcomeNotice, { heldBy } from '../../shared/OutcomeNotice';
 import { showToast } from '../../shared/Toast';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
 import TargetPicker, { type PickerOwner } from './TargetPicker';
@@ -19,9 +21,6 @@ import {
   type DraftRow,
 } from './appliesToDraft';
 import { reachPhrase } from '../page/ReachLine';
-import LostAnswerNotice from '../page/LostAnswerNotice';
-import { useLostAnswer } from '../page/useLostAnswer';
-import type { ReadUntilKnown } from '../page/usePolicyActivation';
 import {
   applyAssignments,
   dryRunAssignments,
@@ -71,8 +70,8 @@ type AppliesToPanelProps = {
    * no answer, the panel repeats the check until the result is known.
    */
   activation?: {
-    onActivate: (payload: ApplyPayload, readUntilKnown: ReadUntilKnown) => Promise<string | null>;
-    onDontApply: (readUntilKnown: ReadUntilKnown) => Promise<string | null>;
+    onActivate: (payload: ApplyPayload, check: OutcomeChecker['check']) => Promise<string | null>;
+    onDontApply: (check: OutcomeChecker['check']) => Promise<string | null>;
   };
   /** The org switcher's organization: offered first in the picker, never pre-selected. */
   suggestedOrg?: { id: string; name: string } | null;
@@ -109,22 +108,11 @@ export default function AppliesToPanel({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [activating, setActivating] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
-  const lost = useLostAnswer();
-  const waiting = lost.state !== null;
-  const waitingId = useId();
-  const left = useRef(false);
-  useEffect(() => {
-    left.current = false;
-    return () => {
-      left.current = true;
-    };
-  }, []);
   // Closing the drawer is Cancel, also while a check is on its way.
-  const readUntilKnown: ReadUntilKnown = async (read, opts) => {
-    const known = await lost.readUntilKnown(read, opts);
-    return left.current ? null : known;
-  };
-  // Retry goes with the notice: the keyboard goes on at the button that was pressed.
+  const lost = useOutcomeCheck();
+  const { waiting } = lost;
+  const waitingId = useId();
+  // The keyboard goes on at the button that was pressed, which was off for a moment.
   const pressed = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (activating || !pressed.current) return;
@@ -467,7 +455,17 @@ export default function AppliesToPanel({
         </div>
         {activation ? (
           <div className="space-y-2" data-testid="config-policy-activation">
-            <LostAnswerNotice id={waitingId} lost={lost} about="policy" />
+            {lost.state && (
+              <OutcomeNotice
+                id={waitingId}
+                state={lost.state}
+                message={t('configurationPolicies.lostAnswer.policyUnknown')}
+                onRetry={lost.retry}
+                returnFocus={() => pressed.current?.focus()}
+                testId="config-policy-not-known"
+                retryTestId="config-policy-not-known-retry"
+              />
+            )}
             {activationError && (
               <p data-testid="config-policy-activation-error" role="alert" className="text-sm text-destructive">
                 {activationError}
@@ -484,9 +482,8 @@ export default function AppliesToPanel({
                 data-testid="config-policy-activation-dont-apply"
                 title={t('configurationPolicies.activation.dontApplyHint')}
                 disabled={activating && !waiting}
-                aria-disabled={waiting || undefined}
-                aria-describedby={waiting ? waitingId : undefined}
-                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onDontApply(readUntilKnown))}
+                {...heldBy(lost, waitingId)}
+                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onDontApply(lost.check))}
                 className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('configurationPolicies.activation.dontApplyYet')}
@@ -495,9 +492,8 @@ export default function AppliesToPanel({
                 type="button"
                 data-testid="config-policy-activation-activate"
                 disabled={!canActivate && !waiting}
-                aria-disabled={waiting || undefined}
-                aria-describedby={waiting ? waitingId : undefined}
-                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onActivate(payload, readUntilKnown))}
+                {...heldBy(lost, waitingId)}
+                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onActivate(payload, lost.check))}
                 className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {activateLabel}

@@ -4,11 +4,11 @@ import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { applyAssignments } from '../appliesTo/appliesToApi';
 import type { ApplyPayload } from '../appliesTo/appliesToDraft';
-import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
+import type { OutcomeChecker } from '@/hooks/useOutcomeCheck';
+import { settled, type EnsurePolicyResult } from '../featureTabs/policyCreateContext';
 import type { AllowlistQuestion } from '../../software/useAllowlistConfirm';
 import { readAddedImpact, readDirectImpact, readPolicySoftwareLink } from '../../software/allowlistReach';
 import { changePolicyStatus } from './policyStatusApi';
-import type { LostAnswer } from './useLostAnswer';
 
 type Options = {
   /** The policy's id, creating it (inactive) when it does not exist yet. */
@@ -26,19 +26,6 @@ type Options = {
 const errorText = (err: unknown): string =>
   err instanceof Error && err.message ? err.message : i18n.t('policies:configurationPolicies.policyStateActions.changeFailed');
 
-/** Repeats a read until it has an answer. Null: the person closed the drawer before. */
-export type ReadUntilKnown = LostAnswer['readUntilKnown'];
-
-/** The policy to go on with. After a create without an answer it is looked for until that is known. */
-async function settled(ensured: EnsurePolicyResult, readUntilKnown: ReadUntilKnown): Promise<EnsurePolicyResult> {
-  if (ensured.ok || !ensured.settle) return ensured;
-  try {
-    return (await readUntilKnown(ensured.settle)) ?? { ok: false, message: null };
-  } finally {
-    ensured.release?.();
-  }
-}
-
 /**
  * Activate with an explicit applies-to decision (plan W03d C3; spec "Create:
  * inactive until activated"). Activate runs, in this order: create (if the
@@ -53,8 +40,8 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
   // the same targets again would be refused as already assigned.
   const applied = useRef<{ policyId: string; change: string } | null>(null);
   const onActivate = useCallback(
-    async (payload: ApplyPayload, readUntilKnown: ReadUntilKnown): Promise<string | null> => {
-      const ensured = await settled(await ensurePolicy(), readUntilKnown);
+    async (payload: ApplyPayload, check: OutcomeChecker['check']): Promise<string | null> => {
+      const ensured = await settled(await ensurePolicy(), check);
       if (!ensured.ok) return ensured.message ?? '';
       const policyId = ensured.id;
       const change = JSON.stringify(payload);
@@ -94,10 +81,10 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
     [ensurePolicy, onActivated, onAppliedOnly, confirmAllowlist],
   );
 
-  const onDontApply = useCallback(async (readUntilKnown: ReadUntilKnown): Promise<string | null> => {
+  const onDontApply = useCallback(async (check: OutcomeChecker['check']): Promise<string | null> => {
     const ensured = await settled(
       await ensurePolicy({ successMessage: i18n.t('policies:configurationPolicies.policyCreate.savedInactiveToast') }),
-      readUntilKnown,
+      check,
     );
     if (!ensured.ok) return ensured.message ?? '';
     onLeftInactive(ensured.id, ensured.created);

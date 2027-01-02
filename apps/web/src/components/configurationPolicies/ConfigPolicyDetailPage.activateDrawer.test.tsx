@@ -19,6 +19,7 @@ vi.mock('../../lib/authScope', () => {
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { createPolicyServer, type PolicyServer } from './lostAnswerTestUtils';
@@ -107,17 +108,15 @@ describe('the Activate drawer, when the create got no answer', () => {
 
   it('the check fails too: both buttons wait with the reason, and the browser back online goes on', async () => {
     await openDrawer();
-    const region = within(screen.getByTestId('config-policy-activation')).getByRole('status');
-    expect(region).toBeEmptyDOMElement();
     server.writeFaults = ['lostAfter'];
     server.readsDown = true;
     fireEvent.click(activate());
     await retry();
-    expect(await notice()).toContainElement(region);
+    await waitFor(async () => expect(await notice()).toHaveTextContent('The check got no answer either'));
     for (const button of [activate(), dontApply()]) {
       expect(button).not.toBeDisabled();
       expect(button).toHaveAttribute('aria-disabled', 'true');
-      expect(button).toHaveAccessibleDescription(/it is not known whether the policy was created.*The buttons here wait/);
+      expect(button).toHaveAccessibleDescription(/it is not known whether the policy was created/);
       fireEvent.click(button);
     }
     expect(creates()).toHaveLength(1);

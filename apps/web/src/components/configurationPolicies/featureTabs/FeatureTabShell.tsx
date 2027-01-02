@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } from "./featureEditing";
 import { featureStateLabel } from "../page/featureState";
 import { FeatureSaveViewContext } from "../page/featureSaveContext";
-import LostAnswerNotice from "../page/LostAnswerNotice";
+import OutcomeNotice from "@/components/shared/OutcomeNotice";
 import { formatNumber } from "@/lib/i18n/format";
 import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach, type ReachContext, type SaveReach } from "../page/ReachLine";
 import { GroupExecutionNotice } from "@/components/filters/GroupExecutionNotice";
@@ -173,8 +173,8 @@ export default function FeatureTabShell({
   const executionNoticeId = useId();
   // No answer came to the save: the button waits until a read shows what is stored.
   const saveView = useContext(FeatureSaveViewContext);
-  const waiting = !!saveView?.lost.state;
-  const working = saving && saveView?.lost.state !== "failed";
+  const waiting = !!saveView?.lost.waiting;
+  const working = saving && saveView?.lost.state !== "unread";
   const waitingId = useId();
   const saveRef = useRef<HTMLButtonElement>(null);
   const nothingSent = !!saveView?.nothingSent;
@@ -467,7 +467,17 @@ export default function FeatureTabShell({
           </div>
         )}
 
-        {saveView && <LostAnswerNotice id={waitingId} lost={saveView.lost} className="mt-6" />}
+        {saveView?.lost.state && (
+          <OutcomeNotice
+            id={waitingId}
+            state={saveView.lost.state}
+            message={i18n.t("common:lostAnswer.notKnown")}
+            onRetry={saveView.lost.retry}
+            returnFocus={() => saveRef.current?.focus()}
+            testId="config-policy-not-known"
+            retryTestId="config-policy-not-known-retry"
+          />
+        )}
 
         {/* Footer */}
         {!readOnly && (

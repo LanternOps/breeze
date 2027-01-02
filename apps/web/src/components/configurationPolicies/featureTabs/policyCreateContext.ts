@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { valueOf, type OutcomeChecker } from '@/hooks/useOutcomeCheck';
 import type { FeatureType } from './types';
 
 /**
@@ -14,14 +15,29 @@ export type EnsurePolicyResult =
   | {
       ok: false;
       message: string | null;
+      /** An answer of `settle`: it was looked for, and the policy is not there yet. */
+      absent?: boolean;
       /**
        * No answer came, and whether the policy exists is not known. Looks for
        * it; rejects while that read gets no answer either.
        */
       settle?: () => Promise<EnsurePolicyResult>;
-      /** With `settle`: the caller looks no longer. The create page then offers the check itself. */
-      release?: () => void;
+      /** With `settle`: the caller looks no longer, and this is what it found. While that is nothing, the create page looks itself. */
+      release?: (found: EnsurePolicyResult | null) => void;
     };
+
+/** The policy to go on with. After a create without an answer it is looked for until that is known. */
+export async function settled(ensured: EnsurePolicyResult, check?: OutcomeChecker['check']): Promise<EnsurePolicyResult> {
+  if (ensured.ok || !ensured.settle) return ensured;
+  let found: EnsurePolicyResult | null = null;
+  try {
+    if (check) found = valueOf(await check(ensured.settle, (policy) => policy.ok || !policy.absent));
+  } finally {
+    ensured.release?.(found);
+  }
+  // With a `check`: the person left before it was known.
+  return found ?? { ok: false, message: check ? null : ensured.message };
+}
 
 export type PolicyCreateApi = {
   /**

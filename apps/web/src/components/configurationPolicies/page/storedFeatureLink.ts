@@ -1,18 +1,17 @@
 import { CONTAINMENT_POLICY_DEFAULTS, maintenanceInlineSettingsSchema } from '@breeze/shared';
+import { assertRead } from '@/lib/outcomeCheck';
 import { fetchWithAuth } from '../../../stores/auth';
 import type { FeatureLink, FeatureType } from '../featureTabs/types';
 
-/** `refused`: the server answered, and this person may not read it. */
-export type StoredLink = { kind: 'known'; link: FeatureLink | null } | { kind: 'refused' };
+export type StoredLink = { link: FeatureLink | null };
 
-/** The stored link of one feature. Rejects while the read gets no answer. */
+/** The stored link of one feature, for `readUntilAnswered`: rejects when it was not told. */
 export async function readStoredLink(policyId: string, featureType: FeatureType): Promise<StoredLink> {
   const response = await fetchWithAuth(`/configuration-policies/${policyId}/features`);
-  if (response.status >= 400 && response.status < 500) return { kind: 'refused' };
-  if (!response.ok) throw new Error(`${response.status}`);
+  assertRead(response);
   const body = (await response.json()) as { data?: unknown } | null;
   if (!Array.isArray(body?.data)) throw new Error('not an API answer');
-  return { kind: 'known', link: (body.data as FeatureLink[]).find((link) => link.featureType === featureType) ?? null };
+  return { link: (body.data as FeatureLink[]).find((link) => link.featureType === featureType) ?? null };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

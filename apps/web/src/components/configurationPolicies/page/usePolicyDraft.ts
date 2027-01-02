@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useOutcomeCheck } from '@/hooks/useOutcomeCheck';
 import { useJwtClaims } from '@/lib/authScope';
 import { i18n } from '@/lib/i18n';
 import { ActionError, runAction } from '@/lib/runAction';
+import { ReadRefusedError } from '@/lib/outcomeCheck';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -9,7 +11,6 @@ import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { showToast } from '../../shared/Toast';
 import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
 import { findLostPolicy, type LostPolicy } from './findLostPolicy';
-import { useLostAnswer } from './useLostAnswer';
 import {
   createOwnerBody,
   creatorKind,
@@ -88,7 +89,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   const [unsure, setUnsure] = useState(false);
   /** How many saves look for the policy now. While there is none, the page offers the check itself. */
   const [looking, setLooking] = useState(0);
-  const { readUntilKnown, retry: checkAgain, state: checkState } = useLostAnswer();
+  const { check, stop, retry: checkAgain, state: checkState } = useOutcomeCheck();
   const [checkResult, setCheckResult] = useState<string | null>(null);
   /** Counts the saves: a check from before one says nothing any more, the save does. */
   const saves = useRef(0);
@@ -161,7 +162,6 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
     async (policy: LostPolicy, successMessage?: string): Promise<EnsurePolicyResult | 'absent' | 'refused'> => {
       if (createdRef.current) return { ok: true, id: createdRef.current, created: false };
       const search = await findLostPolicy(policy);
-      if (search.kind === 'absent') setUnsure(false);
       if (search.kind !== 'found') return search.kind;
       const adopted = adopt(parseCreated(search.row), latest.current.draft);
       if (adopted.ok && adopted.created && successMessage) showToast({ type: 'success', message: successMessage });
@@ -174,25 +174,29 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   // the drawer, or the check was refused. The fields must not stay locked.
   useEffect(() => {
     if (!unsure || looking > 0) return;
-    let stopped = false;
+    const policy = unanswered.current?.policy;
+    if (!policy) return;
     const save = saves.current;
-    void readUntilKnown(
+    void check(
       async () => {
-        const policy = unanswered.current?.policy;
-        if (stopped || !policy) return null;
         const found = await look(policy, i18n.t('policies:configurationPolicies.policyCreate.savedInactiveToast'));
-        if (found === 'refused') throw new Error('refused');
+        if (found === 'refused') throw new ReadRefusedError('the policies may not be read');
         return found;
       },
+      (found) => found !== 'absent',
       { afterFailure: true },
-    ).then((found) => {
-      if (found === 'absent' && saves.current === save) setCheckResult(i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated'));
+    ).then((answer) => {
+      if (answer === 'gone' || answer === 'stopped' || (answer && answer.value !== 'absent')) return;
+      setUnsure(false);
+      if (saves.current !== save) return;
+      setCheckResult(
+        answer
+          ? i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated')
+          : i18n.t('policies:configurationPolicies.lostAnswer.policyNotKnown'),
+      );
     });
-    return () => {
-      stopped = true;
-      checkAgain();
-    };
-  }, [unsure, looking, look, readUntilKnown, checkAgain]);
+    return () => stop();
+  }, [unsure, looking, look, check, stop]);
 
   const ensurePolicy = useCallback(
     async (opts: { successMessage?: string } = {}): Promise<EnsurePolicyResult> => {
@@ -228,7 +232,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
           const found = await look(policy, opts.successMessage);
           if (found === 'refused') return { ok: false, message: notKnown };
           if (found === 'absent') {
-            return { ok: false, message: i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated') };
+            return { ok: false, absent: true, message: i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated') };
           }
           return found;
         } finally {
@@ -238,9 +242,11 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
       const lookedFor = (policy: LostPolicy): EnsurePolicyResult => {
         setLooking((n) => n + 1);
         let released = false;
-        const release = () => {
-          if (!released) setLooking((n) => n - 1);
+        const release = (found: EnsurePolicyResult | null) => {
+          if (released) return;
           released = true;
+          if (found && !found.ok && found.absent) setUnsure(false);
+          setLooking((n) => n - 1);
         };
         return { ok: false, message: notKnown, settle: settle(policy), release };
       };
@@ -258,6 +264,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
               const found = await look(before, opts.successMessage);
               if (found === 'refused') return { ok: false, message: notKnown };
               if (found !== 'absent') return found;
+              setUnsure(false);
             } catch {
               return lookedFor(before);
             }

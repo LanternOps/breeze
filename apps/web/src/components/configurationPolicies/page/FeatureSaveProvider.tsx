@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useOutcomeCheck } from '@/hooks/useOutcomeCheck';
 import type { FeatureLink, FeatureTabProps, FeatureType } from '../featureTabs/types';
 import { FeatureSaveContext, FeatureSaveViewContext, type FeatureSaveActions, type SaveAnswer, type SaveQuestion } from './featureSaveContext';
 import SaveQuestionDialog from './SaveQuestionDialog';
 import { withKept, type SentLink } from './storedFeatureLink';
-import { useLostAnswer } from './useLostAnswer';
 
 type FeatureSaveProviderProps = {
   featureType: FeatureType;
@@ -18,7 +18,7 @@ type FeatureSaveProviderProps = {
 
 /** What a feature tab's save needs of the page. One per open feature. */
 export default function FeatureSaveProvider({ featureType, link, parentLink, onLinkChanged, children }: FeatureSaveProviderProps) {
-  const lost = useLostAnswer();
+  const lost = useOutcomeCheck();
   const [saidOnce, sayOnce] = useState<string | null>(null);
   // Tabs fill their form from the link they get. After a save that turned out
   // not to be what is stored, they get the stored link with the person's own
@@ -52,10 +52,10 @@ export default function FeatureSaveProvider({ featureType, link, parentLink, onL
   const latest = useRef({ link, formLink, parentLink, onLinkChanged });
   latest.current = { link, formLink, parentLink, onLinkChanged };
 
-  const { readUntilKnown } = lost;
+  const { check } = lost;
   const actions = useMemo<FeatureSaveActions>(
     () => ({
-      readUntilKnown,
+      check,
       sayOnce: (message) => {
         setNothingSent(false);
         sayOnce(message);
@@ -80,7 +80,7 @@ export default function FeatureSaveProvider({ featureType, link, parentLink, onL
         latest.current.onLinkChanged(next, featureType);
       },
     }),
-    [readUntilKnown, featureType],
+    [check, featureType],
   );
   const handleLinkChanged = useCallback<FeatureTabProps['onLinkChanged']>(
     (next, type) => {

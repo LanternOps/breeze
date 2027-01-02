@@ -12,7 +12,8 @@ vi.mock('../../software/allowlistReach', () => ({
   readDirectImpact: vi.fn(),
 }));
 
-import { usePolicyActivation, type ReadUntilKnown } from './usePolicyActivation';
+import type { OutcomeChecker } from '@/hooks/useOutcomeCheck';
+import { usePolicyActivation } from './usePolicyActivation';
 import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
 
 const payload = { add: [], update: [], remove: [] } as never;
@@ -46,7 +47,7 @@ describe('usePolicyActivation: default-deny allowlist (#3381)', () => {
 
 describe('usePolicyActivation: a create without an answer', () => {
   beforeEach(() => vi.clearAllMocks());
-  const once: ReadUntilKnown = (read) => read();
+  const once: OutcomeChecker['check'] = async (read) => ({ value: await read() });
   const withSettle = (settle: () => Promise<EnsurePolicyResult>) => {
     const onLeftInactive = vi.fn();
     const release = vi.fn();
@@ -77,7 +78,7 @@ describe('usePolicyActivation: a create without an answer', () => {
 
   it("does nothing more when the drawer was closed, for Activate and for Don't apply yet", async () => {
     const { api, onLeftInactive, release } = withSettle(async () => ({ ok: true, id: 'pol-9', created: true }));
-    const closed: ReadUntilKnown = async () => null;
+    const closed: OutcomeChecker['check'] = async () => 'gone';
     await expect(api.onActivate(payload, closed)).resolves.toBe('');
     await expect(api.onDontApply(closed)).resolves.toBe('');
     expect(applyAssignments).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 import { createContext } from 'react';
+import type { OutcomeChecker } from '@/hooks/useOutcomeCheck';
 import type { FeatureLink } from '../featureTabs/types';
 import type { SentLink } from './storedFeatureLink';
-import type { LostAnswer } from './useLostAnswer';
 
 /** Before a later save: the stored settings are not the ones the form was filled from, or could not be read. */
 export type SaveQuestion = { kind: 'changed'; names: string[] } | { kind: 'removed' } | { kind: 'unread' };
@@ -13,7 +13,7 @@ export type SaveAnswer = 'mine' | 'load' | 'retry' | 'cancel';
  * provider (a tab on its own) a save works as it did.
  */
 export type FeatureSaveActions = {
-  readUntilKnown: LostAnswer['readUntilKnown'];
+  check: OutcomeChecker['check'];
   /** This message stands in the tab's banner only; the line by Save does not repeat it. */
   sayOnce: (message: string | null) => void;
   /** This feature's own link as it is stored, as far as the page knows. */
@@ -36,7 +36,7 @@ export const FeatureSaveContext = createContext<FeatureSaveActions | null>(null)
 
 /** What FeatureTabShell shows of it. */
 export type FeatureSaveView = {
-  lost: LostAnswer;
+  lost: OutcomeChecker;
   saidOnce: string | null;
   /** The last Save ended without a request: the form is still unsaved. */
   nothingSent: boolean;

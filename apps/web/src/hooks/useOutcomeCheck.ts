@@ -8,6 +8,10 @@ import { registerLogoutHook } from '../stores/logoutHooks';
  */
 export type CheckAnswer<T> = { value: T } | null | 'gone' | 'stopped';
 
+/** What was read, or null where nothing was: for a page to which the reason makes no difference. */
+export const valueOf = <T,>(answer: CheckAnswer<T>): T | null =>
+  (answer !== null && typeof answer === 'object' ? answer.value : null);
+
 /**
  * `open`: the check is over and nobody knows; the notice stays until the next
  * press, and the button works. `absent`: it was read, and what was made is not
@@ -157,3 +161,5 @@ export function useOutcomeCheck() {
 
   return { state, waiting: isWaiting(state), check, retry, stop, leaveOpen, begin, press, lookAgain, clear };
 }
+
+export type OutcomeChecker = ReturnType<typeof useOutcomeCheck>;

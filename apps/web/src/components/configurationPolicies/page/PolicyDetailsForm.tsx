@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
+import { useOutcomeCheck, valueOf } from '@/hooks/useOutcomeCheck';
+import { assertRead } from '@/lib/outcomeCheck';
 import { ActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
-import LostAnswerNotice from './LostAnswerNotice';
-import { useLostAnswer } from './useLostAnswer';
+import OutcomeNotice, { HELD_BUTTON, heldBy } from '../../shared/OutcomeNotice';
 
 export type PolicyDetails = { name: string; description: string };
 
@@ -23,11 +24,10 @@ type PolicyDetailsFormProps = {
 const inputClass =
   'mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
 
-/** The stored name and description. Null: the server refuses to tell. Rejects while there is no answer. */
-async function readStoredDetails(policyId: string): Promise<PolicyDetails | null> {
+/** The stored name and description, for `readUntilAnswered`. */
+async function readStoredDetails(policyId: string): Promise<PolicyDetails> {
   const response = await fetchWithAuth(`/configuration-policies/${policyId}`);
-  if (response.status >= 400 && response.status < 500) return null;
-  if (!response.ok) throw new Error(`${response.status}`);
+  assertRead(response);
   const body = (await response.json()) as { name?: unknown; description?: unknown } | null;
   if (typeof body?.name !== 'string') throw new Error('not an API answer');
   return { name: body.name, description: typeof body.description === 'string' ? body.description : '' };
@@ -44,8 +44,8 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
   const [description, setDescription] = useState(initial.description);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lost = useLostAnswer();
-  const waiting = lost.state !== null;
+  const lost = useOutcomeCheck();
+  const { waiting } = lost;
   const waitingId = useId();
   const left = useRef(false);
   useEffect(() => {
@@ -113,16 +113,17 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (unknown) {
-        const now = await lost.readUntilKnown(() => readStoredDetails(policyId));
+        const isThere = (stored: PolicyDetails) => Object.entries(sent).every(([key, value]) => stored[key as keyof PolicyDetails] === value);
+        const now = valueOf(await lost.check(() => readStoredDetails(policyId), isThere));
         if (left.current) return;
-        if (now && Object.entries(sent).every(([key, value]) => now[key as keyof PolicyDetails] === value)) {
+        if (now && isThere(now)) {
           showToast({ type: 'success', message: successMessage });
           saved = true;
         } else {
           setError(
             now
               ? i18n.t('policies:configurationPolicies.lostAnswer.notSaved')
-              : i18n.t('policies:configurationPolicies.lostAnswer.notKnown'),
+              : i18n.t('common:lostAnswer.notKnown'),
           );
         }
       } else if (!(err instanceof ActionError)) {
@@ -139,7 +140,7 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
     if (saved) finish(next);
   };
 
-  // Retry went with the notice: the keyboard goes on at Save.
+  // The keyboard goes on at Save, which was off for a moment.
   const saveRef = useRef<HTMLButtonElement>(null);
   const waited = useRef(false);
   useEffect(() => {
@@ -188,7 +189,17 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
           />
         </div>
       </div>
-      <LostAnswerNotice id={waitingId} lost={lost} className="mt-4" />
+      {lost.state && (
+        <OutcomeNotice
+          id={waitingId}
+          state={lost.state}
+          message={i18n.t('common:lostAnswer.notKnown')}
+          onRetry={lost.retry}
+          returnFocus={() => saveRef.current?.focus()}
+          testId="config-policy-not-known"
+          retryTestId="config-policy-not-known-retry"
+        />
+      )}
       {error && (
         <p role="alert" data-testid="config-policy-details-error" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
@@ -208,12 +219,11 @@ export default function PolicyDetailsForm({ policyId, initial, onSaved, onCancel
           ref={saveRef}
           type="submit"
           disabled={!waiting && (saving || name.trim() === '')}
-          aria-disabled={waiting || undefined}
-          aria-describedby={waiting ? waitingId : undefined}
+          {...heldBy(lost, waitingId)}
           data-testid="config-policy-details-save"
-          className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className={`h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 ${HELD_BUTTON}`}
         >
-          {saving && lost.state !== 'failed'
+          {saving && lost.state !== 'unread'
             ? i18n.t('policies:configurationPolicies.configPolicyDetailPage.saving')
             : i18n.t('policies:configurationPolicies.configPolicyDetailPage.saveChanges')}
         </button>

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: showToastMock }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 
 import PolicyDetailsForm from './PolicyDetailsForm';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -142,7 +143,7 @@ describe('PolicyDetailsForm (#12469)', () => {
 
   it('lost before the server: says once that it was not saved, and keeps what was typed', async () => {
     const onSaved = vi.fn();
-    fetchMock.mockImplementationOnce(lostAnswer).mockResolvedValueOnce(json({ id: 'pol-1', ...initial }));
+    fetchMock.mockImplementationOnce(lostAnswer).mockResolvedValue(json({ id: 'pol-1', ...initial }));
     render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
     typeName('Desks');
     fireEvent.click(save());
@@ -153,6 +154,31 @@ describe('PolicyDetailsForm (#12469)', () => {
     expect(save()).toBeEnabled();
   });
 
+  it('a slow server: what the first read does not show yet, the second one does', async () => {
+    const onSaved = vi.fn();
+    fetchMock
+      .mockImplementationOnce(lostAnswer)
+      .mockResolvedValueOnce(json({ id: 'pol-1', ...initial }))
+      .mockResolvedValueOnce(json({ id: 'pol-1', name: 'Desks', description: 'All desks' }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('a read that says "too many requests" is no refusal: it is repeated', async () => {
+    const onSaved = vi.fn();
+    fetchMock.mockImplementationOnce(lostAnswer).mockImplementation(async () => new Response('{}', { status: 429 }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    await waitFor(() => expect(screen.getByTestId('config-policy-not-known')).toHaveTextContent('The check got no answer either'));
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    fetchMock.mockResolvedValue(json({ id: 'pol-1', name: 'Desks', description: 'All desks' }));
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
   it('the read fails too: Save waits with the reason, Cancel stays open, and Retry goes on', async () => {
     const onSaved = vi.fn();
     fetchMock.mockImplementation(lostAnswer);
@@ -160,6 +186,7 @@ describe('PolicyDetailsForm (#12469)', () => {
     typeName('Desks');
     fireEvent.click(save());
     const retry = await screen.findByTestId('config-policy-not-known-retry');
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled'));
     expect(save()).toHaveAttribute('aria-disabled', 'true');
     expect(save()).not.toBeDisabled();
     expect(save()).toHaveAccessibleDescription(/it is not known whether this was saved/);
@@ -200,7 +227,7 @@ describe('PolicyDetailsForm (#12469)', () => {
   });
 
   it('a page of a gateway with status 200 is no answer', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValueOnce(json({ id: 'pol-1', ...initial }));
+    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValue(json({ id: 'pol-1', ...initial }));
     render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
     typeName('Desks');
     fireEvent.click(save());

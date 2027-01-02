@@ -2,11 +2,12 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
 import { useState, useCallback, useContext, useRef } from 'react';
+import { valueOf } from '@/hooks/useOutcomeCheck';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { FeatureSaveContext, type FeatureSaveActions } from '../page/featureSaveContext';
 import { changedSettingNames } from '../page/settingNames';
-import { changedSince, readStoredLink, sameValue, wasStored, type SentLink } from '../page/storedFeatureLink';
-import { usePolicyCreate } from './policyCreateContext';
+import { changedSince, readStoredLink, sameValue, wasStored, type SentLink, type StoredLink } from '../page/storedFeatureLink';
+import { settled, usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
@@ -37,8 +38,7 @@ async function beforeLaterSave(
   whenGone?: () => void,
 ): Promise<{ current?: FeatureLink | null } | null> {
   for (;;) {
-    const now = await readStoredLink(policyId, opened.featureType).catch(() => null);
-    const read = now?.kind === 'known' ? now : null;
+    const read = await readStoredLink(policyId, opened.featureType).catch(() => null);
     if (page.left()) return null;
     if (read && !changedSince(opened, read.link)) return { current: read.link };
     // The person's own last save, which arrived after the page had looked for it.
@@ -128,12 +128,7 @@ export function useFeatureLink(policyId: string) {
       let createdNow = false;
       if (!targetId) {
         // Never a request to `/configuration-policies//features`.
-        let ensured = create ? await create.ensurePolicy() : null;
-        if (ensured && !ensured.ok && ensured.settle) {
-          const known = page ? await page.readUntilKnown(ensured.settle) : null;
-          ensured.release?.();
-          ensured = known ?? { ok: false, message: ensured.message };
-        }
+        const ensured = create ? await settled(await create.ensurePolicy(), page?.check) : null;
         if (!ensured || !ensured.ok) {
           if (ensured?.message) failOnce(ensured.message);
           else if (!ensured) setError(i18n.t('common:states.error'));
@@ -231,13 +226,15 @@ export function useFeatureLink(policyId: string) {
           const refused = err instanceof ActionError && err.status === 409;
           if (!refused) unsure.current = sent;
           const read = () => readStoredLink(targetId, payload.featureType);
-          const now = page ? await page.readUntilKnown(read) : await read().catch(() => null);
-          if (now?.kind !== 'known') {
+          // After a refusal the link is there already: what it holds needs no second look.
+          const isThere = ({ link }: StoredLink) => refused || (link ? wasStored(link, sent, before) : !!opts.removing);
+          const now = page ? valueOf(await page.check(read, isThere)) : await read().catch(() => null);
+          if (!now) {
             known = false;
             failOnce(
               opts.removing
                 ? i18n.t('policies:configurationPolicies.lostAnswer.removeNotKnown')
-                : i18n.t('policies:configurationPolicies.lostAnswer.notKnown'),
+                : i18n.t('common:lostAnswer.notKnown'),
             );
             return null;
           }

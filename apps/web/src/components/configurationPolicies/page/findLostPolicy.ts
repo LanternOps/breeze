@@ -1,3 +1,4 @@
+import { assertRead, notBefore, ReadRefusedError } from '@/lib/outcomeCheck';
 import { fetchWithAuth } from '../../../stores/auth';
 import type { OwnerChoice } from './policyOwner';
 
@@ -14,12 +15,14 @@ export type LostPolicy = {
 /** `refused`: the server answered, but not with what is stored. */
 export type LostPolicySearch = { kind: 'found'; row: Record<string, unknown> } | { kind: 'absent' } | { kind: 'refused' };
 
-/** The `Date` header counts in whole seconds. */
-const CLOCK_SLACK_MS = 2_000;
-
+/** Null: refused. */
 async function readJson(response: Response): Promise<Record<string, unknown> | null> {
-  if (response.status >= 400 && response.status < 500) return null;
-  if (!response.ok) throw new Error(`${response.status}`);
+  try {
+    assertRead(response);
+  } catch (err) {
+    if (err instanceof ReadRefusedError) return null;
+    throw err;
+  }
   const body: unknown = await response.json();
   if (!body || typeof body !== 'object') throw new Error('not an API answer');
   return body as Record<string, unknown>;
@@ -36,9 +39,6 @@ export async function findLostPolicy(lost: LostPolicy): Promise<LostPolicySearch
   const listed = await fetchWithAuth(`/configuration-policies?${query}`, { orgIdOverride: ownerOrgId });
   const list = await readJson(listed);
   if (!list) return { kind: 'refused' };
-  // Only the server's clock dates a policy: move our time over to it.
-  const serverNow = Date.parse(listed.headers?.get('date') ?? '');
-  const since = lost.sentAt + (Number.isNaN(serverNow) ? 0 : serverNow - Date.now()) - CLOCK_SLACK_MS;
   const rows = (Array.isArray(list.data) ? list.data : []) as Record<string, unknown>[];
   const candidates = rows.filter(
     (row) =>
@@ -48,7 +48,7 @@ export async function findLostPolicy(lost: LostPolicy): Promise<LostPolicySearch
       row.status === 'inactive' &&
       (row.parentPolicyId ?? null) === lost.parentPolicyId &&
       (!lost.userId || !row.createdBy || row.createdBy === lost.userId) &&
-      Date.parse(String(row.createdAt)) >= since,
+      notBefore(row.createdAt as string | null, lost.sentAt, listed),
   );
   let refused = false;
   for (const row of candidates) {

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Lock, Play } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import StartFrom, { eligibleParentsUrl } from '../ConfigPolicyCreatePage';
+import OutcomeNotice from '../../shared/OutcomeNotice';
 import { PageHeader } from '../../shared/PageHeader';
 import { offersMspOwner, offersOrgChoice } from './policyOwner';
 import type { PolicyDraftApi } from './usePolicyDraft';
@@ -21,55 +22,28 @@ const LOCKED_ID = 'config-policy-draft-locked';
 
 /**
  * Why the fields are locked, with a Retry while no save looks for the policy;
- * then, once, that there is none. The region stays, so that its text is announced.
+ * then, once, what was found.
  */
 function DraftLockedLine({ draft, focusFields }: { draft: PolicyDraftApi; focusFields: () => void }) {
   const { unsure, check, checkResult } = draft;
-  const checking = check?.state === 'checking';
-  const [failed, setFailed] = useState(false);
-  const pressed = useRef(false);
+  const fromRetry = useRef(false);
   useEffect(() => {
-    // Retry goes with the lock: the keyboard goes on at the fields.
-    if (!unsure && pressed.current && (document.activeElement === document.body || !document.activeElement)) focusFields();
-    if (!unsure) {
-      pressed.current = false;
-      setFailed(false);
-    }
+    // The fields take the focus only once they are open again.
+    if (!unsure && fromRetry.current && document.activeElement === document.body) focusFields();
+    fromRetry.current = false;
   }, [unsure, focusFields]);
-  const text = !unsure
-    ? checkResult
-    : [
-        i18n.t('policies:configurationPolicies.lostAnswer.draftLocked'),
-        checking
-          ? i18n.t('policies:configurationPolicies.lostAnswer.policyChecking')
-          : failed && i18n.t('policies:configurationPolicies.lostAnswer.policyCheckFailed'),
-      ]
-        .filter(Boolean)
-        .join(' ');
+  if (!unsure) return checkResult && <p role="alert" data-testid={LOCKED_ID} className="max-w-2xl text-sm text-muted-foreground">{checkResult}</p>;
   return (
-    <div className={text ? 'flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2' : 'sr-only'}>
-      <p id={LOCKED_ID} role="status" data-testid="config-policy-draft-locked" className="min-w-0 flex-1 text-sm text-muted-foreground">
-        {text}
-      </p>
-      {check && (
-        <button
-          type="button"
-          onClick={
-            checking
-              ? undefined
-              : () => {
-                  pressed.current = true;
-                  setFailed(true);
-                  check.retry();
-                }
-          }
-          aria-disabled={checking || undefined}
-          data-testid="config-policy-draft-locked-retry"
-          className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        >
-          {i18n.t('common:actions.retry')}
-        </button>
-      )}
+    <div className="max-w-2xl">
+      <OutcomeNotice
+        id={LOCKED_ID}
+        state={check?.state ?? 'open'}
+        message={i18n.t('policies:configurationPolicies.lostAnswer.draftLocked')}
+        onRetry={() => check?.retry()}
+        returnFocus={() => { fromRetry.current = true; }}
+        testId={LOCKED_ID}
+        retryTestId={`${LOCKED_ID}-retry`}
+      />
     </div>
   );
 }

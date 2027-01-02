@@ -19,6 +19,7 @@ vi.mock('../../lib/authScope', () => {
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { createPolicyServer, EVENT_LOG, type PolicyServer } from './lostAnswerTestUtils';
@@ -34,6 +35,11 @@ const serve = (next: PolicyServer) => {
 };
 const toasts = (type: string) => vi.mocked(showToast).mock.calls.map(([t]) => t).filter((t) => t.type === type).map((t) => t.message);
 const posts = (url: RegExp) => server.writes().filter((c) => c.method === 'POST' && url.test(c.url));
+/** Retry, once the check has failed: while it reads, the button waits. */
+const retryWorks = async (testId: string) => {
+  await waitFor(() => expect(screen.getByTestId(testId)).not.toHaveAttribute('aria-disabled'));
+  return screen.getByTestId(testId);
+};
 const saveButton = () => within(screen.getByTestId('feature-tab-footer')).getByRole('button', { name: /^(Save|Saving)/ });
 const retention = () => screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
 /** How often a text stands on the screen. */
@@ -114,7 +120,7 @@ describe('creating a policy without an answer', () => {
     await openNew();
     server.readsDown = true;
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('config-policy-not-known-retry')).toBeInTheDocument();
+    await retryWorks('config-policy-not-known-retry');
     const waiting = saveButton();
     expect(waiting).not.toBeDisabled();
     expect(waiting).toHaveAttribute('aria-disabled', 'true');
@@ -149,7 +155,7 @@ describe('it is still not known whether the policy exists', () => {
   it('the check is refused: no second policy is made, however often Save is pressed', async () => {
     server.writeFaults = ['lostAfter'];
     await openNew();
-    server.readsRefused = 429;
+    server.readsRefused = 403;
     fireEvent.click(saveButton());
     expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('it is not known whether the policy was created');
     for (const _ of [1, 2]) {
@@ -174,7 +180,7 @@ describe('it is still not known whether the policy exists', () => {
     await openNew();
     server.readsDown = true;
     fireEvent.click(saveButton());
-    await screen.findByTestId('config-policy-not-known-retry');
+    await retryWorks('config-policy-not-known-retry');
     // One Retry at a time: while the feature checks, the header only says why.
     expect(screen.queryByTestId('config-policy-draft-locked-retry')).toBeNull();
     act(() => {
@@ -192,7 +198,7 @@ describe('it is still not known whether the policy exists', () => {
     expect(button).toBeEnabled();
     expect(name()).toBeDisabled();
     fireEvent.click(button);
-    await waitFor(() => expect(locked()).toHaveTextContent('The check did not succeed'));
+    await waitFor(() => expect(locked()).toHaveTextContent('The check got no answer either'));
     expect(screen.getByTestId('config-policy-draft-locked-retry')).toBe(button);
     server.readsDown = false;
     fireEvent.click(button);
@@ -224,7 +230,7 @@ describe('it is still not known whether the policy exists', () => {
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
     expect(button).toHaveFocus();
-    expect(locked()).toHaveTextContent('Looking for the policy');
+    expect(locked()).toHaveTextContent('The check got no answer either');
     await act(async () => release());
     await waitFor(() => expect(name()).toHaveFocus());
   });
@@ -331,8 +337,8 @@ describe('saving a feature without an answer', () => {
     server.readsDown = true;
     fireEvent.change(retention(), { target: { value: '60' } });
     fireEvent.click(saveButton());
-    fireEvent.click(await screen.findByTestId('config-policy-not-known-retry'));
-    expect(await screen.findByTestId('config-policy-not-known-retry')).toBeInTheDocument();
+    fireEvent.click(await retryWorks('config-policy-not-known-retry'));
+    await retryWorks('config-policy-not-known-retry');
     expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     server.readsDown = false;
     act(() => void window.dispatchEvent(new Event('focus')));
@@ -492,15 +498,13 @@ describe('somebody else changed the settings before a later save', () => {
 });
 
 describe('leaving, and the keyboard', () => {
-  it('the region that says it stands there before its text', async () => {
+  it('what is not known is read out at once', async () => {
     await openPolicy();
-    const panel = within(screen.getByTestId('config-policy-feature-panel'));
-    const empty = panel.getAllByRole('status').filter((region) => region.textContent === '');
     server.writeFaults = ['lostAfter'];
     server.readsDown = true;
     fireEvent.click(saveButton());
     const notice = await screen.findByTestId('config-policy-not-known');
-    expect(empty).toContain(within(notice).getByRole('status'));
+    expect(within(notice).getAllByRole('alert')[0]).toHaveTextContent('it is not known whether this was saved');
   });
 
   it('nothing is sent any more when the person left while the page was reading', async () => {
@@ -536,7 +540,7 @@ describe('leaving, and the keyboard', () => {
     server.writeFaults = ['lostAfter'];
     server.readsDown = true;
     fireEvent.click(saveButton());
-    const retry = await screen.findByTestId('config-policy-not-known-retry');
+    const retry = await retryWorks('config-policy-not-known-retry');
     retry.focus();
     let release!: () => void;
     server.readGate = new Promise<void>((resolve) => { release = resolve; });
@@ -549,14 +553,14 @@ describe('leaving, and the keyboard', () => {
     await waitFor(() => expect(saveButton()).toHaveFocus());
   });
 
-  it('the line over the locked fields stands there before its text', async () => {
+  it('the line over the locked fields is read out', async () => {
     server.writeFaults = ['lostAfter'];
     await openNew();
-    const region = screen.getByTestId('config-policy-draft-locked');
-    expect(region).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('config-policy-draft-locked')).toBeNull();
     server.readsDown = true;
     fireEvent.click(saveButton());
-    await waitFor(() => expect(region).toHaveTextContent('locked until it is known'));
+    const line = await screen.findByTestId('config-policy-draft-locked');
+    expect(within(line).getByRole('alert')).toHaveTextContent('locked until it is known');
   });
 
   it('what a policy was created with is locked while that is not known', async () => {
@@ -564,7 +568,7 @@ describe('leaving, and the keyboard', () => {
     await openNew();
     server.readsDown = true;
     fireEvent.click(saveButton());
-    await screen.findByTestId('config-policy-not-known-retry');
+    await retryWorks('config-policy-not-known-retry');
     expect(screen.getByTestId('config-policy-create-name')).toBeDisabled();
     expect(screen.getByTestId('config-policy-draft-locked')).toHaveTextContent('locked until it is known');
     server.readsDown = false;

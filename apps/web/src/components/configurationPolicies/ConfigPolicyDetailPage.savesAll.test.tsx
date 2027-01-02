@@ -19,6 +19,7 @@ vi.mock('../../lib/authScope', () => {
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { createPolicyServer, type PolicyServer } from './lostAnswerTestUtils';
@@ -232,7 +233,7 @@ describe('Monitors: a Remove that was not done', () => {
     await remove();
     await waitFor(() => expect(server.writes()).toHaveLength(1));
     // The read before the Remove was answered, the one after it is refused.
-    server.featuresRefused = 429;
+    server.featuresRefused = 403;
     await act(async () => release());
     expect(await error()).toHaveTextContent('it is not known whether the settings were removed');
   });
