@@ -3059,7 +3059,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Scheduled sweeps",
+      "title": "Schedules",
       "description": "Cron schedules that run this agent's fleet sweep. Partners set the baseline; organizations can only tighten it.",
       "partnerOnly": "Sweep schedules can only be attached to a partner-wide agent.",
       "loading": "Loading schedules…",

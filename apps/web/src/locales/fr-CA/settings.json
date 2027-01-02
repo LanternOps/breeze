@@ -3059,7 +3059,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Balayages planifiés",
+      "title": "Horaires",
       "description": "Horaires cron qui exécutent le balayage du parc de cet agent. Les partenaires définissent la référence; les organisations peuvent seulement la restreindre.",
       "partnerOnly": "Les horaires de balayage ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
       "loading": "Chargement des horaires…",

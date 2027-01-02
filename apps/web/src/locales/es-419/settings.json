@@ -3059,7 +3059,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Barridos programados",
+      "title": "Programaciones",
       "description": "Programaciones cron que ejecutan el barrido de flota de este agente. Los partners definen la línea base; las organizaciones solo pueden restringirla.",
       "partnerOnly": "Las programaciones de barrido solo se pueden adjuntar a un agente de todo el partner.",
       "loading": "Cargando programaciones…",

@@ -3059,7 +3059,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Geplante Sweeps",
+      "title": "Zeitpläne",
       "description": "Cron-Zeitpläne, die den Flotten-Sweep dieses Agenten ausführen. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
       "partnerOnly": "Sweep-Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
       "loading": "Zeitpläne werden geladen …",

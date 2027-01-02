@@ -3059,7 +3059,7 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Varreduras agendadas",
+      "title": "Agendamentos",
       "description": "Agendamentos cron que executam a varredura de frota deste agente. Os parceiros definem a linha de base; as organizações só podem restringi-la.",
       "partnerOnly": "Agendamentos de varredura só podem ser vinculados a um agente de todo o parceiro.",
       "loading": "Carregando agendamentos…",
