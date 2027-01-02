@@ -196,7 +196,7 @@ const MAX_REISSUE_HOPS = 10;
  * The invoice of the query around it and those it was reissued from, which hold
  * its period (`claimsPeriod` in invoiceSource.ts). Another organization ends the chain.
  */
-const reissuedFrom = sql`(
+const reissuedFrom = () => sql`(
   WITH RECURSIVE chain (id, replaces, hops) AS (
     SELECT ${invoices.id}, ${invoices.replacesInvoiceId}, 0
     UNION ALL
@@ -220,8 +220,8 @@ export async function draftsOfContracts(ids: readonly string[], actor: InvoiceAc
     inArray(invoices.id, [...ids]), eq(invoices.status, 'draft'), ...invoiceAccessConditions({}, actor),
     or(
       exists(db.select({ one: sql`1` }).from(invoiceLines).where(and(eq(invoiceLines.invoiceId, invoices.id), eq(invoiceLines.sourceType, 'contract')))),
-      exists(db.select({ one: sql`1` }).from(contractBillingPeriods).where(and(eq(contractBillingPeriods.orgId, invoices.orgId), sql`${contractBillingPeriods.invoiceId} IN ${reissuedFrom}`))),
-      exists(db.select({ one: sql`1` }).from(contractHourPeriods).where(and(eq(contractHourPeriods.orgId, invoices.orgId), sql`${contractHourPeriods.overageInvoiceId} IN ${reissuedFrom}`))),
+      exists(db.select({ one: sql`1` }).from(contractBillingPeriods).where(and(eq(contractBillingPeriods.orgId, invoices.orgId), sql`${contractBillingPeriods.invoiceId} IN ${reissuedFrom()}`))),
+      exists(db.select({ one: sql`1` }).from(contractHourPeriods).where(and(eq(contractHourPeriods.orgId, invoices.orgId), sql`${contractHourPeriods.overageInvoiceId} IN ${reissuedFrom()}`))),
     ),
   )).orderBy(asc(invoices.id));
   return rows.map((r) => r.id);

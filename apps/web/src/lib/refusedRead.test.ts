@@ -23,12 +23,29 @@ describe('isRefused', () => {
     expect(store.read).not.toHaveBeenCalled();
   });
 
-  it('has a stored "no" confirmed, once for all', async () => {
+  it('has a stored "no" confirmed, once for all who ask at the same time', async () => {
     store.state.user = { permissions: [DEVICES] };
     serverSays([DEVICES]);
     expect(await Promise.all([isRefused('sites', 'read'), isRefused('organizations', 'read')])).toEqual([true, true]);
-    expect(await isRefused('sites', 'read')).toBe(true);
     expect(store.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again later, so that a right given in the meantime counts without a reload', async () => {
+    store.state.user = { permissions: [DEVICES] };
+    serverSays([DEVICES]);
+    expect(await isRefused('sites', 'read')).toBe(true);
+    serverSays([DEVICES, SITES]);
+    expect(await isRefused('sites', 'read')).toBe(false);
+  });
+
+  it('leaves it to the server when the answer does not come', async () => {
+    vi.useFakeTimers();
+    store.state.user = { permissions: [DEVICES] };
+    store.read.mockReturnValue(new Promise(() => {}));
+    const refused = isRefused('sites', 'read');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await refused).toBe(false);
+    vi.useRealTimers();
   });
 
   it('takes the newer list when the role was changed since the sign-in', async () => {

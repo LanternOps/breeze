@@ -1306,8 +1306,6 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             </div>
             {pager}
           </div>
-          {/* On a phone the bar of the selection is over the bottom of the window: the pager can be scrolled above it. */}
-          {mayWrite && bulkSelectedIds.size > 0 && <div aria-hidden="true" className="h-36 shrink-0 sm:hidden" />}
           </>
         )}
         </SortedByDueDate.Provider>

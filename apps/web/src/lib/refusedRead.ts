@@ -9,12 +9,19 @@ const lacks = (resource: PermissionResource, action: PermissionAction): boolean 
 
 let confirmation: { generation: number; answered: Promise<boolean> } | null = null;
 
-/** Reads the rights of the person again, once for each page and sign-in. False: there was no answer. */
+/** After this time the rights count as not confirmed, so that nothing waits for them without end. */
+const ANSWER_LIMIT_MS = 5_000;
+
+/** Reads the rights of the person again; who asks while that read is under way waits for it too. False: there was no answer. */
 function confirmRights(): Promise<boolean> {
   const { sessionGeneration: generation, user } = useAuthStore.getState();
   if (confirmation?.generation !== generation) {
-    const answered = fetchAndApplyPreferences().then(() => useAuthStore.getState().user?.permissions !== user?.permissions);
-    confirmation = { generation, answered };
+    const read = fetchAndApplyPreferences().then(() => useAuthStore.getState().user?.permissions !== user?.permissions);
+    const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ANSWER_LIMIT_MS));
+    const asked = { generation, answered: Promise.race([read, late]) };
+    // A right can be given while the page stays open: the next question is asked again.
+    void asked.answered.finally(() => { if (confirmation === asked) confirmation = null; });
+    confirmation = asked;
   }
   return confirmation.answered;
 }
