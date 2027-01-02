@@ -10,6 +10,11 @@ const { fetchMock, toastMock, capability } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../services/deviceActions', () => ({

@@ -10,6 +10,11 @@ import { showToast } from '../shared/Toast';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 
 // runAction surfaces outcome through showToast; mock it so the assertions can
 // prove feedback reached the user without rendering a real toast.

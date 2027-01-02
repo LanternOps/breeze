@@ -26,7 +26,8 @@ export default function DeviceTimeSection({
 }) {
   const { t } = useTranslation('devices');
   // Every action here is a command to the device (devices.execute on the API).
-  const canRunCommands = usePermissions().can('devices', 'execute');
+  const { permissions, can } = usePermissions();
+  const canRunCommands = can('devices', 'execute');
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -225,7 +226,7 @@ export default function DeviceTimeSection({
             <TimeSyncActions
               targets={[{ deviceId: data.deviceId, name: deviceName ?? deviceId }]}
             />
-          ) : (
+          ) : permissions !== undefined && (
             <p data-testid="time-needs-permission" className="text-sm text-muted-foreground">
               {t('timeSync.actions.needsPermission')}
             </p>
