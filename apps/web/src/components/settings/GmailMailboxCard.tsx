@@ -274,6 +274,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
+  // The newest list, for an answer that arrives later than the click it belongs to.
+  const shownRef = useRef(connections);
+  shownRef.current = connections;
   // The organization in view when the list was read. Null without a list: then there is
   // nothing a quiet read could leave on screen.
   const listed = useRef<number | null>(null);
@@ -367,14 +370,14 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           connection.id === saved?.connectionId ? { ...connection, status: 'connected', verificationError: null } : connection)));
         showToast({ type: 'success', message: t('gmailMailbox.connected') });
         // Without a row to keep, the card loads: it would say that no mailbox is connected.
-        void refresh(connections.some((c) => c.status !== 'disabled' || c.id === saved?.connectionId));
+        void refresh(shownRef.current.some((c) => c.status !== 'disabled' || c.id === saved?.connectionId));
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.connectFailed'));
       } finally {
         setBusy(false);
       }
     },
-    [connections, onUnauthorized, refresh, t],
+    [onUnauthorized, refresh, t],
   );
 
   const handleConnect = useCallback(async () => {
