@@ -1335,8 +1335,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         )}
         {keepsHintRoom ? (
           // The line comes and goes with every save, and the document under this
-          // head must not jump with it: its tallest words hold the place, unseen.
-          <div className="grid basis-full text-xs text-muted-foreground" data-testid="quote-send-hint-room">
+          // head must not jump with it: a usual sentence holds the place, unseen. A very
+          // long line name or the stale message can still need a line more.
+          // `w-0 min-w-full -mr-2`: a row of its own that does not make the buttons' box
+          // wider, neither by its words nor by the gap (`gap-2`) before it.
+          <div className="-mr-2 grid w-0 min-w-full text-xs text-muted-foreground" data-testid="quote-send-hint-room">
             <span className="invisible [grid-area:1/1]" aria-hidden="true">{unsavedHint(t('quotes.editor.terms.title'))}</span>
             {heldHint}
           </div>
