@@ -439,10 +439,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
             <ArrowRightLeft className="h-5 w-5 text-primary" />
             <h2 className="text-sm font-semibold">{t('flows:conversion.state.switched')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">{t('flows:conversion.panel.switchedNote')}</p>
+          <p className="mt-2 text-sm text-foreground/80">{t('flows:conversion.panel.switchedNote')}</p>
           <a
             href={`/flows/${movedToFlowId}`}
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-ink hover:underline"
             data-testid="automation-moved-flow-link"
           >
             {t('flows:conversion.panel.openFlow')}
@@ -479,7 +479,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
             <Bot className="h-5 w-5" />
             <h2 className="text-sm font-semibold">{t('automationEditPage.managed.title')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-foreground/80">
             {t('automationEditPage.managed.description')}
           </p>
         </div>

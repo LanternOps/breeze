@@ -234,7 +234,7 @@ export default function PolishButton({
                     <div className="mt-2 flex flex-col gap-1.5 text-xs">
                       {([
                         { tokens: preview.factChanges.added, label: t('longTail.catalog.PolishButton.preview.addedLabel'), k: 'a', chip: 'bg-warning/15' },
-                        { tokens: preview.factChanges.removed, label: t('longTail.catalog.PolishButton.preview.removedLabel'), k: 'r', chip: 'bg-warning/10 line-through opacity-80' },
+                        { tokens: preview.factChanges.removed, label: t('longTail.catalog.PolishButton.preview.removedLabel'), k: 'r', chip: 'bg-warning/10 line-through' },
                       ] as const).map(({ tokens, label, k, chip }) => tokens.length > 0 && (
                         <div key={k} className="flex flex-wrap items-center gap-1">
                           <span className="font-medium">{label}</span>

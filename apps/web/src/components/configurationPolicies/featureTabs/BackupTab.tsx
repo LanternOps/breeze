@@ -1729,7 +1729,7 @@ export default function BackupTab({
                       "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailed",
                     )}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 text-xs text-foreground/80">
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailedHint",
                     )}
@@ -2248,7 +2248,7 @@ export default function BackupTab({
                 type="button"
                 onClick={() => void fetchConfigs()}
                 data-feature-dirty-ignore
-                className="mt-2 text-xs text-primary hover:underline"
+                className="mt-2 text-xs text-primary-ink hover:underline"
               >
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.destinationsLoadRetry",

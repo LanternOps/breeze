@@ -264,7 +264,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{t(/* i18n-dynamic */ labelKey)}</span>
-                  <span className="block text-xs text-muted-foreground">{t(/* i18n-dynamic */ descriptionKey)}</span>
+                  <span className={`block text-xs ${fontPreference === value ? 'text-foreground/80' : 'text-muted-foreground'}`}>{t(/* i18n-dynamic */ descriptionKey)}</span>
                 </span>
                 {fontPreference === value && <Check className="h-4 w-4 shrink-0" />}
               </button>
@@ -289,7 +289,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 <Clock className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{t(/* i18n-dynamic */ labelKey)}</span>
-                  <span className="block text-xs text-muted-foreground">{option.descriptionKey ? t(/* i18n-dynamic */ option.descriptionKey) : option.description}</span>
+                  <span className={`block text-xs ${timeFormatPreference === value ? 'text-foreground/80' : 'text-muted-foreground'}`}>{option.descriptionKey ? t(/* i18n-dynamic */ option.descriptionKey) : option.description}</span>
                 </span>
                 {timeFormatPreference === value && <Check className="h-4 w-4 shrink-0" />}
               </button>
@@ -319,7 +319,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{t(/* i18n-dynamic */ labelKey)}</span>
-                  <span className="block text-xs text-muted-foreground">
+                  <span className={`block text-xs ${localePreference === value ? 'text-foreground/80' : 'text-muted-foreground'}`}>
                     {t(/* i18n-dynamic */ descriptionKey)}
                   </span>
                 </span>
