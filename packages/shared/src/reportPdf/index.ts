@@ -1,5 +1,6 @@
 export { buildReportPdf, parseHexColor, reportDeviceGroupLine } from './reportPdf';
 export type { ReportBranding, BuildOpts } from './reportPdf';
+export { loadReportFonts, needsFallbackFont } from './fallbackFont';
 export {
   REPORT_META_SEPARATOR,
   formatReportDate,

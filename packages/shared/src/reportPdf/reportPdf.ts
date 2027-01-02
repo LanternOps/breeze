@@ -60,6 +60,8 @@ import {
   type ReportTimeFormat,
 } from './reportLocale';
 
+import { fallbackFontAvailable, needsFallbackFont, useFallbackFont } from './fallbackFont';
+
 /**
  * Branded PDF design system for Breeze reports.
  *
@@ -1468,13 +1470,14 @@ const WINANSI_FOLDS: Record<string, string> = {
   '\u2212': '-', '\u2010': '-', '\u2011': '-', '\u2009': ' ', '\u202f': ' ',
 };
 
-/** Make free text (alert titles, hostnames) drawable in the standard font:
- * common symbols fold to ASCII, accented letters outside Latin-1 lose their
- * accent, anything else becomes "?". */
+/** Make free text (alert titles, hostnames) drawable: common symbols fold to
+ * ASCII and letters the bundled font has stay (fallbackFont.ts). Without that
+ * font an accented letter outside Latin-1 loses its accent; anything else
+ * becomes "?". */
 function toWinAnsi(text: string): string {
   let out = '';
   for (const ch of text.normalize('NFC')) {
-    if (ch.codePointAt(0)! <= 0xff || CP1252_EXTRA.has(ch)) {
+    if (ch.codePointAt(0)! <= 0xff || CP1252_EXTRA.has(ch) || (fallbackFontAvailable() && needsFallbackFont(ch))) {
       out += ch;
     } else if (WINANSI_FOLDS[ch]) {
       out += WINANSI_FOLDS[ch];
@@ -2686,6 +2689,7 @@ function generatedAtLabel(value: string | Date): string {
 
 function buildReportPdfWithPalette(rows: unknown[], opts: RenderOpts): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', format: L.pageSize, compress: true });
+  useFallbackFont(doc);
   const records = rows as Record<string, unknown>[];
   // Document metadata: the title a reader sees in their viewer tab and the
   // language a screen reader announces. Cheap, and the only structure jsPDF

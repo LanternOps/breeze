@@ -19,7 +19,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { explicitDocumentPageSize, resolvePartnerDocumentPageSize, type PartnerPageSizeInput } from '@breeze/shared/documents';
+import { hasBundledLetter, needsFallbackFont, setFallbackFont, warnFallbackFontMissing } from '@breeze/shared/reportPdf/fallbackFont';
+import { FALLBACK_FONT } from '@breeze/shared/reportPdf/fallbackFontData';
 import { breezeRegion } from '../config/env';
+
+// The report PDFs of this process (buildReportPdf) use the same font. The bundle
+// carries it, so there is no file for an image to miss.
+setFallbackFont(FALLBACK_FONT);
 
 export type DocumentThemeId = 'classic' | 'condensed';
 export type DocumentPageSize = 'letter' | 'a4';
@@ -154,12 +160,74 @@ export function pdfPageSize(size: DocumentPageSize): 'LETTER' | 'A4' {
   return size === 'letter' ? 'LETTER' : 'A4';
 }
 
+/** The parts of a pdfkit document the fallback font needs and its types leave out. */
+interface PdfkitFont {
+  name: string;
+  ascender: number;
+  descender: number;
+  lineGap: number;
+  /** Embedded fonts only: the built-in ones have no such method. */
+  font: { hasGlyphForCodePoint?: (code: number) => boolean };
+}
+interface FontState { _font: PdfkitFont; _fontSource: unknown; _fontFamily: unknown }
+type AnyMethod = (...args: unknown[]) => unknown;
+
+/** Does the font that is set lack a letter of `text` that the bundled font has? */
+function lacksLetters(current: PdfkitFont, text: string): boolean {
+  if (typeof current.font.hasGlyphForCodePoint !== 'function') return needsFallbackFont(text);
+  return hasBundledLetter(text) && [...text].some((ch) => hasBundledLetter(ch) && !current.font.hasGlyphForCodePoint!(ch.codePointAt(0)!));
+}
+
+/**
+ * Draw and measure a text whose letters the font in use does not have (Polish,
+ * Turkish, Cyrillic...) in the bundled font, in the same weight, and go back to
+ * the font in use. It takes over the line metrics of the font it stands in for,
+ * so lines keep their height and their baseline. A document without such a text
+ * never opens it and stays the same bytes.
+ */
+function useFallbackFont(doc: PDFKit.PDFDocument): void {
+  const state = doc as unknown as FontState;
+  const methods = doc as unknown as Record<string, AnyMethod>;
+  const registered = new Set<string>();
+  let usable = true;
+  for (const method of ['text', 'widthOfString', 'heightOfString']) {
+    const original = methods[method];
+    if (!original) continue;
+    methods[method] = (...args: unknown[]) => {
+      const text = args[0];
+      if (!usable || typeof text !== 'string' || !lacksLetters(state._font, text)) return original.apply(doc, args);
+      const { _font, _fontSource, _fontFamily } = state;
+      const bold = /bold/i.test(_font.name);
+      const name = bold ? 'Doc-Fallback-Bold' : 'Doc-Fallback';
+      try {
+        if (!registered.has(name)) doc.registerFont(name, Buffer.from(bold ? FALLBACK_FONT.bold : FALLBACK_FONT.regular, 'base64'));
+        registered.add(name);
+        doc.font(name);
+      } catch (err) {
+        usable = false;
+        warnFallbackFontMissing(err);
+        Object.assign(state, { _font, _fontSource, _fontFamily });
+        return original.apply(doc, args);
+      }
+      const { ascender, descender, lineGap } = _font;
+      Object.assign(state._font, { ascender, descender, lineGap });
+      try {
+        return original.apply(doc, [text.normalize('NFC'), ...args.slice(1)]);
+      } finally {
+        Object.assign(state, { _font, _fontSource, _fontFamily });
+      }
+    };
+  }
+}
+
 /**
  * Registers the theme's font files on `doc` (no-op for classic) and returns
  * the font-name table to draw with. THROWS if a font file is missing — a
- * silent Helvetica fallback would ship wrong documents (spec §3).
+ * silent Helvetica fallback would ship wrong documents (spec §3). Letters no
+ * theme font has come from the bundled fallback font (useFallbackFont).
  */
 export function registerThemeFonts(doc: PDFKit.PDFDocument, theme: DocumentThemeId): PdfThemeFonts {
+  useFallbackFont(doc);
   if (theme === 'classic') return CLASSIC_FONTS;
 
   for (const [fontName, fileName] of Object.entries(CONDENSED_FONT_FILES)) {
