@@ -64,7 +64,7 @@ describe('report export locale (#12048)', () => {
   it('has the letters of every name that the report prints before it makes the PDF', async () => {
     const rows = [{ hostname: 'Łódź-01' }];
     const branding = { name: 'Örnek Işık', logoDataUrl: null, logoAspect: null };
-    const deviceGroups = [{ id: 'g1', name: 'Сервери' }];
+    const deviceGroups = [{ name: 'Сервери', evaluationState: 'current' as const, evaluatedAt: null, static: false }];
     await exportReport(rows, { format: 'pdf', reportType: 'device_inventory', timezone: 'UTC', branding, deviceGroups });
     expect(state.order).toEqual([['fonts', rows, expect.objectContaining({ branding, deviceGroups })], 'pdf']);
   });
