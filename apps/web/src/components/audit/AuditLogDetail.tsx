@@ -170,7 +170,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
               <AuditResourceName entry={entry} />{' '}
               <span className="text-xs text-muted-foreground">({entry.resourceType})</span>
             </p>
-            <p>
+            <p className="wrap-anywhere">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.details')}</span> {entry.details}
             </p>
           </div>
@@ -184,7 +184,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
           {before || after ? (
             <div className={`mt-4 grid gap-4${before && after ? ' sm:grid-cols-2' : ''}`}>
               {before && (
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase text-muted-foreground">{t('audit.auditLogDetail.before')}</p>
                   <pre
                     data-testid="audit-detail-before"
@@ -195,7 +195,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
                 </div>
               )}
               {after && (
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase text-muted-foreground">{t('audit.auditLogDetail.after')}</p>
                   <pre
                     data-testid="audit-detail-after"
