@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Search devices",
     "linkSearchAssets": "Search network assets",
     "linkMoreMatches": "Shows {{shown}} of {{total}}. Search to narrow the list.",
-    "linkNoneFound": "No match in this organization.",
+    "linkNoneFound": "No match at this asset’s site.",
     "linkReadFailed": "The list could not be read.",
     "linkToDevice": "Link",
     "linkToAsset": "Link",

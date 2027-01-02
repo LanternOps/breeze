@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Geräte suchen",
     "linkSearchAssets": "Netzwerk-Assets suchen",
     "linkMoreMatches": "Es werden {{shown}} von {{total}} angezeigt. Mit der Suche lässt sich die Liste eingrenzen.",
-    "linkNoneFound": "Kein Treffer in dieser Organisation.",
+    "linkNoneFound": "Kein Treffer am Standort dieses Assets.",
     "linkReadFailed": "Die Liste konnte nicht gelesen werden.",
     "linkToDevice": "Verknüpfen",
     "linkToAsset": "Verknüpfen",

@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Buscar dispositivos",
     "linkSearchAssets": "Buscar activos de red",
     "linkMoreMatches": "Se muestran {{shown}} de {{total}}. Busque para acotar la lista.",
-    "linkNoneFound": "No hay coincidencias en esta organización.",
+    "linkNoneFound": "No hay coincidencias en el sitio de este activo.",
     "linkReadFailed": "No se pudo leer la lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",

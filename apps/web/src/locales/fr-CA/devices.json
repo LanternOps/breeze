@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Rechercher des appareils",
     "linkSearchAssets": "Rechercher des actifs réseau",
     "linkMoreMatches": "{{shown}} sur {{total}} affichés. Lancez une recherche pour réduire la liste.",
-    "linkNoneFound": "Aucun résultat dans cette organisation.",
+    "linkNoneFound": "Aucun résultat sur le site de cet actif.",
     "linkReadFailed": "Impossible de lire la liste.",
     "linkToDevice": "Lier",
     "linkToAsset": "Lier",

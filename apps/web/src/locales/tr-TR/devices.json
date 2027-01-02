@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Cihazlarda ara",
     "linkSearchAssets": "Ağ varlıklarında ara",
     "linkMoreMatches": "{{total}} sonuçtan {{shown}} tanesi gösteriliyor. Listeyi daraltmak için arama yapın.",
-    "linkNoneFound": "Bu kuruluşta eşleşme yok.",
+    "linkNoneFound": "Bu varlığın sitesinde eşleşme yok.",
     "linkReadFailed": "Liste okunamadı.",
     "linkToDevice": "Bağla",
     "linkToAsset": "Bağla",

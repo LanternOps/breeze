@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Cerca dispositivi",
     "linkSearchAssets": "Cerca asset di rete",
     "linkMoreMatches": "Mostrati {{shown}} di {{total}}. Cerca per restringere l'elenco.",
-    "linkNoneFound": "Nessun risultato in questa organizzazione.",
+    "linkNoneFound": "Nessun risultato nel sito di questa risorsa.",
     "linkReadFailed": "Impossibile leggere l'elenco.",
     "linkToDevice": "Collega",
     "linkToAsset": "Collega",

@@ -4551,7 +4551,7 @@
     "linkSearchDevices": "Pesquisar dispositivos",
     "linkSearchAssets": "Pesquisar ativos de rede",
     "linkMoreMatches": "Mostrando {{shown}} de {{total}}. Pesquise para reduzir a lista.",
-    "linkNoneFound": "Nenhum resultado nesta organização.",
+    "linkNoneFound": "Nenhum resultado no local deste ativo.",
     "linkReadFailed": "Não foi possível ler a lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",
