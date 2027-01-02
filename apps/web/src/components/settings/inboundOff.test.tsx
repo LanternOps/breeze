@@ -149,7 +149,7 @@ describe('email-to-ticket is off', () => {
     await inAddress();
     for (const button of screen.getAllByRole('button', turnOn)) { fireEvent.click(button); fireEvent.click(button); }
     await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(screen.getByTestId('inbound-autoresponder-toggle')).toBeDisabled();
+    expect(screen.getByTestId('inbound-autoresponder-toggle')).toHaveAttribute('aria-disabled', 'true');
     for (const button of screen.getAllByTestId('inbound-off-turn-on')) expect(button).toHaveAttribute('aria-disabled', 'true');
     await act(async () => answer(json({ id: 'p-1' })));
     await waitFor(() => expect(screen.queryByTestId('inbound-off')).toBeNull());
