@@ -1,9 +1,4 @@
-## State
-Working: the code is pushed; `pnpm pre-pr` is still running (type check of the tests), then the last test run.
-
 # HANDOFF: keyboard and screen reader in privileged access and DNS security
-
-Branch `fix/keys-pam-and-dns`, base `origin/fix/shared-parts-joined-38` (fast-forward from `-24`, no merge commit, no force push). No pull request.
 
 | Point | State | What |
 |---|---|---|
@@ -14,6 +9,8 @@ Branch `fix/keys-pam-and-dns`, base `origin/fix/shared-parts-joined-38` (fast-fo
 | S25 (`pam/ui.tsx`) | **fixed now** | "Previous" and "Next" keep the focus at the ends and do nothing there. The page is in a `role="status"`. Also counts for the Audit tab, which uses the same pager. |
 | S25 (`shared/list/ListPager.tsx`) | was fixed already | Not mine; seen on the new base. |
 
+Branch `fix/keys-pam-and-dns`, base `origin/fix/shared-parts-joined-38` (fast-forward from `-24`, no merge commit, no force push). No pull request.
+
 ## Deviations
 1. **Approve and Deny.** The rows of Requests have no such buttons: "Respond" opens the window that has them. The row buttons name the request. `PamRespondModal.tsx` is not in "Yours"; lines below, 2.
 2. **The title of an empty PAM list is a heading now** (`EmptyState` in `pam/ui.tsx`: `h2`, and `h3` under a section of the Overview). The focus needs it after the last row is deleted. It applies to Requests, Audit and Overview too.
@@ -22,10 +19,11 @@ Branch `fix/keys-pam-and-dns`, base `origin/fix/shared-parts-joined-38` (fast-fo
 5. **Save and Discard are always there** for a person who may change the verdict, off until something changed. So the focus stays on them after the press.
 
 ## Checks
-- Every web test that reads the source from disk: 226 of 226 files ran, 225 passed, 1 failed (5278 of 5279 tests passed, 1 todo). The failure comes from the base, see "Lines for files of others", 4.
-- `npx astro check` in `apps/web`: 0 errors, 0 warnings in 7173 files.
-- `pnpm pre-pr`: running, 70 steps passed so far, none failed.
-- All tests of `components/pam` and `components/dnsSecurity`: 37 of 37 files and 609 tests passed before the last commit; the run on the last commit follows.
+On the last commit, `07b6c14000`:
+- All tests of `components/pam` and `components/dnsSecurity`, with `siteLimitPages.test.tsx`: 38 of 38 files ran, 802 of 802 tests passed.
+- Every web test that reads the source from disk: 226 of 226 files ran, 225 passed, 1 failed (5278 tests passed, 1 failed, 1 todo). The failure is `keyUsage.test.ts` and comes from the base, see "Lines for files of others", 4. **CI will be red on it until that line is in.**
+- `npx astro check` in `apps/web`: 7173 files, 0 errors, 0 warnings.
+- `pnpm pre-pr`: 80 steps passed, 1 failed. The failure was `golangci-lint`, which did not find the system header `pcap.h`. With the library installed, the same lint command ran again on its own: 0 issues. `pnpm pre-pr` as a whole was not repeated. The branch has no Go change.
 
 
 **Seen red for the right reason:** 15 of the first 18 new tests before the code. They failed on the request sent at once, on names that did not exist and on the missing `role="status"`; the focus tests stopped at the missing names, so their focus part was not seen red on its own. The test for the error of the former organization was red with that fix taken out. `siteLimitPages` was red after the new names and is green with the corrected lines.
