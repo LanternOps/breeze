@@ -99,7 +99,7 @@ export function QuoteOrderTrackingDialog({
   const [pending, setPending] = useState(false);
   // What the dialog filled in itself (quantities, the shared distributor) is not lost: it is filled in again.
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: open && (rows.some((r) => qty[r.lineId] !== r.remainder)
+    dirty: open && (rows.some((r) => Number(qty[r.lineId]) !== Number(r.remainder))
       || vendorName !== openedVendor || orderRef !== '' || trackingNumber !== '' || eta !== '' || notes !== ''),
     busy: pending,
     onClose,
