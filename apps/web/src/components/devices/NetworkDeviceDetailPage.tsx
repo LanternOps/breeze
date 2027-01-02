@@ -329,7 +329,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
               <TopologyEntry siteId={extras.siteId!} assetId={asset.id} />
             </div>
           ),
-        }]
+        } satisfies RecordTab<DiscoveredAsset>]
       : []),
   ];
 
