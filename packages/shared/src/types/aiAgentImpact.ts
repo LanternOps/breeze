@@ -132,10 +132,20 @@ export interface AiAgentImpactDto {
   /** Last COMPLETE UTC day covered, `YYYY-MM-DD`. Never the current UTC day. */
   through: string;
   /**
-   * MIN(rebuilt_at) over the included buckets — the conservative freshness
-   * answer. ISO-8601, or null when the window holds no rows at all.
+   * MIN(rebuilt_at) over the included buckets. A manual rebuild covers every
+   * day, so this advances only when the whole rebuild is done: the page's
+   * "is it finished" check. ISO-8601, or null when the window holds no rows.
    */
   rebuiltAt: string | null;
+  /**
+   * The newest day that has figures, and when that day was rebuilt (the
+   * earliest over the organizations). This is what the page shows as its
+   * freshness: `rebuiltAt` is months old in a 90-day window by design, and
+   * `through` names yesterday before the nightly pass has built it (#16113).
+   * Null when the window holds no rows; absent from an older API.
+   */
+  dataThrough?: string | null;
+  dataRebuiltAt?: string | null;
   totals: AiAgentImpactTotalsDto;
   series: AiAgentImpactBucketDto[];
   /**

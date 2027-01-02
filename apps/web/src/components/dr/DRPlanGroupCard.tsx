@@ -82,6 +82,28 @@ export type DRGroupForm = {
   restorePayload?: Record<string, unknown>;
 };
 
+/** The fields of a step's `payload` that name what it restores from; mirrors
+ *  `resolveDrGroupAuthorizationRefs` on the API, which refuses to start a group
+ *  without one (`no_recovery_source`). */
+const RECOVERY_SOURCE_FIELDS = [
+  'snapshotId',
+  'sourceSnapshotId',
+  'restoreJobId',
+  'recoveryTokenId',
+  'mediaArtifactId',
+  'bootMediaArtifactId',
+] as const;
+
+/** True when the step can never start because it names no recovery source.
+ *  The rebuild step finds its own: each device's latest restorable snapshot. */
+export function lacksRecoverySource(group: Pick<DRGroupForm, 'stepType' | 'restorePayload'>): boolean {
+  if (!group.stepType || group.stepType === 'BARE_METAL_REBUILD') return false;
+  return !RECOVERY_SOURCE_FIELDS.some((field) => {
+    const value = group.restorePayload?.[field];
+    return typeof value === 'string' && value.trim() !== '';
+  });
+}
+
 type DRPlanGroupCardProps = {
   group: DRGroupForm;
   index: number;
@@ -123,6 +145,7 @@ export default function DRPlanGroupCard({
     includeIds: group.deviceIds,
   });
   const isRebuild = group.stepType === 'BARE_METAL_REBUILD';
+  const noSource = lacksRecoverySource(group);
   // Rebuild hosts (W06d): Linux or Windows — never macOS — one OS at a time,
   // filtered server-side and only loaded once the step needs one. The group's
   // devices' snapshot platform is not knowable here, so the operator picks the
@@ -231,6 +254,7 @@ export default function DRPlanGroupCard({
             <select
               id={`dr-group-step-type-${group.localId}`}
               data-testid="dr-group-step-type"
+              aria-describedby={noSource ? `dr-group-no-source-${group.localId}` : undefined}
               value={group.stepType}
               onChange={(event) => {
                 const value = event.target.value;
@@ -248,6 +272,15 @@ export default function DRPlanGroupCard({
                 </option>
               ))}
             </select>
+            {noSource && (
+              <p
+                id={`dr-group-no-source-${group.localId}`}
+                data-testid="dr-group-no-source"
+                className="mt-1 text-xs font-medium text-foreground"
+              >
+                {t('dRPlanGroupCard.noRecoverySource')}
+              </p>
+            )}
           </div>
         </div>
         <div>

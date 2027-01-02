@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { FocusEventHandler, JSX, KeyboardEventHandler, ReactNode, Ref } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import HelpTooltip from '../HelpTooltip';
@@ -8,6 +9,7 @@ import { SortableTh } from '../SortableTh';
 import type { ColumnChooserItem } from './ColumnChooser';
 import { CURRENT_ROW, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, ListContext, RowLayout } from './types';
+import { useRowRefresh } from './useRowRefresh';
 
 /** Splits the registry into what the table draws and what the chooser lists. */
 export function resolveColumns<Row>(
@@ -100,6 +102,123 @@ const checkboxClass = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed
  */
 const STICKY_END = 'sticky right-0 z-[1] bg-muted shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 
+interface TableRowProps<Row> extends Pick<ListTableProps<Row>, 'columns' | 'renderRowActions' | 'testId'> {
+  row: Row;
+  id: string;
+  index: number;
+  rowIndex: number;
+  /** The index of the line after the row, when it has one. */
+  afterIndex: number;
+  nameColumnId: string | undefined;
+  columnCount: number;
+  /** Absent: the list takes no selection. */
+  onToggleRow: ListRowSelection<Row>['onToggleRow'] | undefined;
+  /** The row's name, for its checkbox. */
+  name: string | undefined;
+  selected: boolean;
+  reason: string | null;
+  grouped: boolean | undefined;
+  /** The row's record is open. */
+  current: boolean;
+  lead: ReactNode;
+  after: ReactNode;
+  /** Not read: a new value draws the row again (`useRowRefresh`). */
+  refresh: string;
+  t: TFunction<'common'>;
+}
+
+/**
+ * One row and the line after it. Memoized: a tick or a live event draws only the
+ * rows it changed. A caller whose columns or actions are new on each render still
+ * draws every row then, as an unmemoized row would.
+ */
+const TableRow = memo(function TableRow<Row>({
+  row,
+  id,
+  index,
+  rowIndex,
+  afterIndex,
+  columns,
+  nameColumnId,
+  columnCount,
+  onToggleRow,
+  name,
+  selected,
+  reason,
+  grouped,
+  current,
+  lead,
+  after,
+  renderRowActions,
+  t,
+  testId,
+}: TableRowProps<Row>) {
+  return (
+    <>
+      <tr
+        aria-rowindex={rowIndex}
+        data-row-index={index}
+        data-focus-row={id}
+        data-testid={`${testId}-row-${id}`}
+        aria-current={current ? 'true' : undefined}
+        className={cn('hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
+      >
+        {onToggleRow && (
+          <td className="w-10 px-3 py-2 text-sm align-middle">
+            <input
+              type="checkbox"
+              checked={selected}
+              disabled={reason !== null}
+              title={reason ?? undefined}
+              // Controlled: the click handler owns the toggle so shiftKey is available.
+              onChange={() => {}}
+              onClick={(event) => onToggleRow(row, event.shiftKey)}
+              aria-label={t('list.selection.selectRow', { name })}
+              data-testid={`${testId}-select-${id}`}
+              className={checkboxClass}
+            />
+          </td>
+        )}
+        {columns.map((col) => (
+          <td
+            key={col.id}
+            data-name-cell={col.id === nameColumnId ? '' : undefined}
+            className={cn('px-3 py-2 text-sm tabular-nums align-middle', col.align === 'right' && 'text-right')}
+          >
+            {lead !== null && col.id === nameColumnId ? (
+              <div className="flex items-center gap-1.5">
+                {/* Marked so the row's keyboard focus lands on the name, not the lead. */}
+                <span data-row-lead="" className="inline-flex shrink-0 items-center">
+                  {lead}
+                </span>
+                <div className="min-w-0">{col.cell(row)}</div>
+              </div>
+            ) : (
+              col.cell(row)
+            )}
+          </td>
+        ))}
+        {renderRowActions && (
+          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', current && CURRENT_ROW.opaque)}>
+            {renderRowActions(row, index)}
+          </td>
+        )}
+      </tr>
+      {after !== null && (
+        <tr
+          aria-rowindex={afterIndex}
+          data-testid={`${testId}-after-${id}`}
+          className={cn('bg-muted/30', grouped && GROUP_EDGE_ROW)}
+        >
+          <td colSpan={columnCount} className="px-3 py-1.5 text-xs text-muted-foreground">
+            {after}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}) as <Row>(props: TableRowProps<Row>) => JSX.Element;
+
 export function ListTable<Row>({
   label,
   columns,
@@ -123,6 +242,7 @@ export function ListTable<Row>({
   testId,
 }: ListTableProps<Row>): JSX.Element {
   const { t } = useTranslation('common');
+  const refresh = useRowRefresh();
   const pageBoxRef = useRef<HTMLInputElement>(null);
   const pageState = selection?.pageState;
   useEffect(() => {
@@ -220,77 +340,33 @@ export function ListTable<Row>({
       >
         {rows.map((row, i) => {
           const id = getRowId(row);
-          const reason = selection?.selectableReason(row) ?? null;
-          const selected = selection?.isSelected(id) ?? false;
-          const current = isCurrentRow?.(row) ?? false;
           const layout = rowLayout?.(row);
-          const lead = layout?.lead ?? null;
           const after = layout?.after ?? null;
           const rowIndex = offset + drawnRows++ + 2;
-          const afterIndex = after !== null ? offset + drawnRows++ + 2 : 0;
           return (
-            <Fragment key={id}>
-            <tr
-              aria-rowindex={rowIndex}
-              data-row-index={i}
-              data-focus-row={id}
-              data-testid={`${testId}-row-${id}`}
-              aria-current={current ? 'true' : undefined}
-              className={cn('hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], layout?.grouped && GROUP_EDGE_ROW)}
-            >
-              {selection && (
-                <td className="w-10 px-3 py-2 text-sm align-middle">
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    disabled={reason !== null}
-                    title={reason ?? undefined}
-                    // Controlled: the click handler owns the toggle so shiftKey is available.
-                    onChange={() => {}}
-                    onClick={(event) => selection.onToggleRow(row, event.shiftKey)}
-                    aria-label={t('list.selection.selectRow', { name: selection.rowLabel(row) })}
-                    data-testid={`${testId}-select-${id}`}
-                    className={checkboxClass}
-                  />
-                </td>
-              )}
-              {columns.map((col) => (
-                <td
-                  key={col.id}
-                  data-name-cell={col.id === nameColumnId ? '' : undefined}
-                  className={cn('px-3 py-2 text-sm tabular-nums align-middle', col.align === 'right' && 'text-right')}
-                >
-                  {lead !== null && col.id === nameColumnId ? (
-                    <div className="flex items-center gap-1.5">
-                      {/* Marked so the row's keyboard focus lands on the name, not the lead. */}
-                      <span data-row-lead="" className="inline-flex shrink-0 items-center">
-                        {lead}
-                      </span>
-                      <div className="min-w-0">{col.cell(row)}</div>
-                    </div>
-                  ) : (
-                    col.cell(row)
-                  )}
-                </td>
-              ))}
-              {renderRowActions && (
-                <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', current && CURRENT_ROW.opaque)}>
-                  {renderRowActions(row, i)}
-                </td>
-              )}
-            </tr>
-            {after !== null && (
-              <tr
-                aria-rowindex={afterIndex}
-                data-testid={`${testId}-after-${id}`}
-                className={cn('bg-muted/30', layout?.grouped && GROUP_EDGE_ROW)}
-              >
-                <td colSpan={columnCount} className="px-3 py-1.5 text-xs text-muted-foreground">
-                  {after}
-                </td>
-              </tr>
-            )}
-            </Fragment>
+            <TableRow
+              key={id}
+              row={row}
+              id={id}
+              index={i}
+              rowIndex={rowIndex}
+              afterIndex={after !== null ? offset + drawnRows++ + 2 : 0}
+              columns={columns}
+              nameColumnId={nameColumnId}
+              columnCount={columnCount}
+              onToggleRow={selection?.onToggleRow}
+              name={selection?.rowLabel(row)}
+              selected={selection?.isSelected(id) ?? false}
+              reason={selection?.selectableReason(row) ?? null}
+              grouped={layout?.grouped}
+              current={isCurrentRow?.(row) ?? false}
+              lead={layout?.lead ?? null}
+              after={after}
+              renderRowActions={renderRowActions}
+              refresh={refresh}
+              t={t}
+              testId={testId}
+            />
           );
         })}
       </tbody>
