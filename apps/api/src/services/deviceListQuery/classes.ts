@@ -54,7 +54,7 @@ import {
   organizations,
   sites,
 } from '../../db/schema';
-import { applyOperator, escapeLikePattern, tagsContainsSQL } from '../filterEngine';
+import { applyOperator, dayCountSql, escapeLikePattern, tagsContainsSQL } from '../filterEngine';
 import { candidateKeysCtes, LIST_KEYS, listKeyId, listKeyValue } from './candidates';
 import { invalidListQuery } from './errors';
 import { projectionColumns, type CompiledDeviceListProjections, type CompiledProjectionSortKey } from './projections/compile';
@@ -149,7 +149,7 @@ function compileLeaf(condition: FilterCondition, fields: Record<string, SQL>): S
   if (condition.field === 'tags' && condition.operator === 'contains') {
     return tagsContainsSQL(fields.tags!, condition.value);
   }
-  return sql`coalesce(${applyOperator(fields[condition.field]!, condition.operator, condition.value)}, false)`;
+  return sql`coalesce(${applyOperator(dayCountSql(condition.field, condition.operator, fields[condition.field]!), condition.operator, condition.value)}, false)`;
 }
 
 // ---------------------------------------------------------------------------

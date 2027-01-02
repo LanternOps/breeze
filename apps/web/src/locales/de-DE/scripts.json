@@ -531,7 +531,6 @@
       "runAgain": "Erneut ausführen"
     },
     "title": "Ausführungsdetails",
-    "partial": "Einige Details dieser Ausführung konnten nicht geladen werden.",
     "statusDescription": {
       "running": "Das Skript wird gerade ausgeführt...",
       "completed": "Skript erfolgreich abgeschlossen",
