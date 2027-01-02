@@ -242,6 +242,24 @@ describe("GoogleWorkspaceIntegration", () => {
   });
 });
 
+describe("GoogleWorkspaceIntegration: the key field", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("blurs a key, and not the hint of the empty field", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    const field = await screen.findByPlaceholderText("Paste the full service-account JSON key file here");
+    expect(field).not.toHaveClass("blur-[3px]");
+    fireEvent.change(field, { target: { value: "{}" } });
+    expect(field).toHaveClass("blur-[3px]");
+    fireEvent.click(screen.getByRole("button", { name: "Show key" }));
+    expect(field).not.toHaveClass("blur-[3px]");
+  });
+});
+
 describe("GoogleWorkspaceIntegration in another language", () => {
   beforeEach(async () => {
     await loadLocale("de-DE");
