@@ -70,7 +70,7 @@ describe('the card of an anomaly by permission', () => {
 
   it.each([['alerts', true], ['devices', false]])('leads to its alert with %s:read: %s', (resource, opens) => {
     signIn(['devices', 'read'], [resource, 'read']);
-    draw({ status: 'promoted', promoted: true, linkedAlertId: 'alert-1' });
+    draw({ status: 'open', promoted: true, linkedAlertId: 'alert-1' });
     expect(screen.queryByRole('link', { name: /Open alert/ }) !== null).toBe(opens);
   });
 });
