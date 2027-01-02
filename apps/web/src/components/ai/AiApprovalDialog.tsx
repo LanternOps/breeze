@@ -381,6 +381,22 @@ export default function AiApprovalDialog({
     // `forgetReauth` is a fresh closure each render; the closed state is the input.
   }, [approveClosed, selfApprovalRequestId]);
 
+  // An answer that asks for the password or a code takes the person to its field
+  // once it is drawn, unless they went on to another control meanwhile. As on the
+  // card of a run (`AiRunCard`). Approve is disabled while it waits, which drops
+  // its focus to the page.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const fieldWantedFrom = useRef<Element | null>(null);
+  const focusReauthField = (from: Element | null) => {
+    if (document.activeElement !== from && document.activeElement !== document.body) return;
+    cardRef.current?.querySelector<HTMLElement>(`[id="approval-reauth-input-${selfApprovalRequestId}"]`)?.focus();
+  };
+  useEffect(() => {
+    if (intentDecideState !== "idle" || !fieldWantedFrom.current) return;
+    focusReauthField(fieldWantedFrom.current);
+    fieldWantedFrom.current = null;
+  }, [intentDecideState]);
+
   const handleIntentDecision = async (
     decision: "approve" | "deny",
     opts?: { acknowledgedPatterns?: string[] },
@@ -402,9 +418,11 @@ export default function AiApprovalDialog({
     // waits for it (the proposal card's own Approve cannot be disabled).
     if (decision === "approve" && !reauth.ready(approvalId)) {
       setIntentError(reauth.message("reauthRequired"));
+      focusReauthField(document.activeElement);
       return;
     }
     const priorState = intentDecideState;
+    const pressed = document.activeElement;
     setIntentDecideState("deciding");
     setIntentError(null);
     // Taken (and cleared) for this one approve; a deny never carries it.
@@ -503,6 +521,7 @@ export default function AiApprovalDialog({
       const reauthKind = reauth.failure(approvalId, err, secret, secretSent);
       if (reauthKind) {
         setIntentError(reauth.message(reauthKind));
+        fieldWantedFrom.current = pressed;
         setIntentDecideState("idle");
         return;
       }
@@ -602,6 +621,7 @@ export default function AiApprovalDialog({
 
   return (
     <div
+      ref={cardRef}
       role="alertdialog"
       aria-label={t("aiApprovalDialog.ariaLabel", { toolName })}
       className="my-2 rounded-lg border border-amber-600/50 bg-amber-100/30 p-3 dark:bg-amber-950/30"
