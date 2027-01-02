@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Nota de resolução (visível para o solicitante)",
       "submit": "Resolver chamado",
-      "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe."
+      "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe.",
+      "alertsOpen_one": "{{count}} alerta vinculado ainda está aberto. Resolver o chamado não o fecha.",
+      "alertsOpen_other": "{{count}} alertas vinculados ainda estão abertos. Resolver o chamado não os fecha.",
+      "showAlerts": "Mostrar alertas vinculados"
     },
     "pending": {
       "reasonLabel": "O que você está aguardando? (opcional)",

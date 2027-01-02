@@ -5,7 +5,9 @@ import CreateTicketFromAlertDialog, { SEVERITY_TO_PRIORITY } from './CreateTicke
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign(() => undefined, { getState: () => ({}), subscribe: () => () => {} })
 }));
 let mayReadTickets = true;
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => mayReadTickets }) }));

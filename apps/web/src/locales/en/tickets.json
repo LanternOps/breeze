@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Resolution note (visible to requester)",
       "submit": "Resolve ticket",
-      "timerRunning": "Your timer is still running on this ticket. Resolving does not stop it."
+      "timerRunning": "Your timer is still running on this ticket. Resolving does not stop it.",
+      "alertsOpen_one": "{{count}} linked alert is still open. Resolving the ticket does not close it.",
+      "alertsOpen_other": "{{count}} linked alerts are still open. Resolving the ticket does not close them.",
+      "showAlerts": "Show linked alerts"
     },
     "pending": {
       "reasonLabel": "What are you waiting on? (optional)",

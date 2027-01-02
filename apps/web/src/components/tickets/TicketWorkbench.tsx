@@ -15,6 +15,7 @@ import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
@@ -491,6 +492,25 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   useEffect(() => {
     if (resolveOpen) resolveNoteRef.current?.focus();
   }, [resolveOpen, resolveRequestToken, loadedId]);
+
+  // From the resolve form to a linked alert: its row is in the Details column,
+  // which below 1024px is the other tab. The form stays as it is.
+  const railRef = useRef<HTMLElement>(null);
+  const [alertToShow, setAlertToShow] = useState<string | null>(null);
+  const showAlert = useCallback((alertId: string) => {
+    setFocusTab('details');
+    setAlertToShow(alertId);
+  }, [setFocusTab]);
+  useEffect(() => {
+    if (!alertToShow || (!wide && focusTab !== 'details')) return;
+    setAlertToShow(null);
+    const row = railRef.current?.querySelector<HTMLElement>(`[data-testid="ticket-alert-${CSS.escape(alertToShow)}"]`);
+    if (!row) return;
+    const target = row.querySelector('a') ?? row;
+    if (target === row) row.tabIndex = -1; // a person who may not open alerts has no link in it
+    target.focus({ preventScroll: true });
+    scrollWithinNearest(row, { block: 'center' });
+  }, [alertToShow, wide, focusTab]);
 
   // Page-level `r` / `n`: the composer, in that mode, from either tab. As with
   // `e`, the token a workbench mounts with is an old press. While a resolve or
@@ -1064,6 +1084,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               noteRef: resolveNoteRef,
               onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
+              onShowAlert: showAlert,
             }}
             pending={{
               open: pendingOpen,
@@ -1087,6 +1108,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           />
         </div>
         <aside
+          ref={railRef}
           id={overflowPanelId('details', TAB_ID_PREFIX)}
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? overflowTabId('details', TAB_ID_PREFIX) : undefined}

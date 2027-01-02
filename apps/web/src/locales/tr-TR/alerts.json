@@ -845,7 +845,18 @@
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur"
+    "createTicket": "Bilet oluştur",
+    "target": "İşin gideceği yer",
+    "targetNew": "Yeni bilet oluştur",
+    "targetExisting": "Mevcut bir bilete ekle",
+    "ticketsLoading": "Uyarının kuruluşu yükleniyor…",
+    "ticketsFailed": "Uyarının kuruluşu yüklenemedi, bu yüzden biletleri aranamıyor.",
+    "addToTicket": "Bilete ekle",
+    "adding": "Ekleniyor…",
+    "added": "Uyarı {{ticket}} biletine eklendi",
+    "addFailed": "Uyarı bilete eklenemedi.",
+    "alreadyLinked": "Uyarı zaten bu bilette.",
+    "chooseTicket": "Uyarının ekleneceği bilet"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",

@@ -804,3 +804,28 @@ describe('moving the ticket to another organization', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('from the resolve form to the linked alerts', () => {
+  const withAlert = makeTicket({ alertLinks: [{ id: 'l-1', alertId: 'al-1', linkType: 'attached', alertTitle: 'Disk full', alertSeverity: 'high', alertStatus: 'active' } as never] });
+
+  it.each([['beside each other', true], ['on two tabs', false]])('%s: the alert has the focus, and the note stays', async (_name, wide) => {
+    setViewport(wide);
+    authState.permissions = [...TECHNICIAN, { resource: 'alerts', action: 'read' }];
+    api((url, init) => (reads(url, init) ? json({ data: withAlert }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-resolve-note'), { target: { value: 'Half' } });
+    fireEvent.click(screen.getByTestId('ticket-resolve-show-alerts'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-link-al-1')).toHaveFocus());
+    expect(screen.getByTestId('ticket-workbench-rail')).toBeVisible();
+    expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveValue('Half');
+  });
+
+  it('without the right to open alerts the row itself has it', async () => {
+    api((url, init) => (reads(url, init) ? json({ data: withAlert }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    fireEvent.click(screen.getByTestId('ticket-resolve-show-alerts'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-al-1')).toHaveFocus());
+  });
+});

@@ -24,6 +24,8 @@ export interface ResolveFormState {
   noteRef: RefObject<HTMLTextAreaElement | null>;
   onCancel: () => void;
   onSubmit: () => void;
+  /** Shows a linked alert where it can be worked on, beside or behind the form. */
+  onShowAlert: (alertId: string) => void;
 }
 
 export interface PendingFormState {
@@ -61,12 +63,16 @@ interface Props {
 }
 
 const OPEN_WORK_ID = 'resolve-open-work';
+/** In these an alert still waits for somebody; a suppressed one was silenced on purpose. */
+const OPEN_ALERT = new Set(['active', 'acknowledged']);
 
-function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit }: ResolveFormState & { ticket: TicketDetail }) {
+function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const value = useStore(note);
   const timerHere = useRunningTimer()?.ticketId === ticket.id;
+  const openAlerts = ticket.alertLinks.filter((link) => link.alertStatus && OPEN_ALERT.has(link.alertStatus));
+  const firstAlert = openAlerts[0];
   return (
     <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
       <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
@@ -76,7 +82,7 @@ function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit }: ResolveFormS
         value={value}
         onChange={(e) => note.setState(e.target.value)}
         rows={3}
-        aria-describedby={timerHere ? OPEN_WORK_ID : undefined}
+        aria-describedby={timerHere || firstAlert ? OPEN_WORK_ID : undefined}
         className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
         data-testid="ticket-workbench-resolve-note"
       />
@@ -97,6 +103,19 @@ function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit }: ResolveFormS
                 {t('ticketTimeBilling.stopTimer')}
               </button>
             )}
+          </div>
+        )}
+        {firstAlert && (
+          <div className="flex flex-wrap items-center gap-x-2" data-testid="ticket-resolve-alerts">
+            <p>{t('ticketWorkbench.resolve.alertsOpen', { count: openAlerts.length })}</p>
+            <button
+              type="button"
+              onClick={() => onShowAlert(firstAlert.alertId)}
+              className="rounded px-1 py-0.5 font-medium text-primary-ink hover:underline"
+              data-testid="ticket-resolve-show-alerts"
+            >
+              {t('ticketWorkbench.resolve.showAlerts')}
+            </button>
           </div>
         )}
       </div>

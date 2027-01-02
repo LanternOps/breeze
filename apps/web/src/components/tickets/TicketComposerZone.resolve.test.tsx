@@ -20,15 +20,17 @@ vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: 
 vi.mock('./TicketComposer', () => ({ default: () => null }));
 
 const timerOn = (ticketId: string | null) => ({ id: 'te-1', ticketId, startedAt: '2026-06-01T10:00:00.000Z' }) as RunningTimer;
+const link = (n: number, alertStatus: string | null) => ({ id: `l-${n}`, alertId: `al-${n}`, linkType: 'attached', alertTitle: `Alert ${n}`, alertSeverity: 'high', alertStatus }) as unknown as TicketDetail['alertLinks'][number];
 
 const onSubmit = vi.fn();
+const onShowAlert = vi.fn();
 function zone(ticket: TicketDetail) {
   const noteRef = createRef<HTMLTextAreaElement>();
   const note = createStore(() => 'Done');
   return (
     <TicketComposerZone
       ticket={ticket} merged={false} canWrite
-      resolve={{ open: true, note, noteRef, onCancel: vi.fn(), onSubmit }}
+      resolve={{ open: true, note, noteRef, onCancel: vi.fn(), onSubmit, onShowAlert }}
       pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null} checklistCounts={null} onChecklistConfirmCancel={vi.fn()} onChecklistConfirmAccept={vi.fn()}
       onSend={vi.fn()} onUploadAttachment={vi.fn()} templates={[]} templateVars={{}}
@@ -75,5 +77,25 @@ describe('the timer of this person on this ticket', () => {
     state.denied.add('time_entries:write');
     render(zone(makeTicket()));
     expect(screen.queryByTestId('ticket-resolve-stop-timer')).toBeNull();
+  });
+});
+
+describe('the linked alerts that are still open', () => {
+  it('are counted, active and acknowledged ones, with a way to the first', () => {
+    render(zone(makeTicket({ alertLinks: [link(1, 'resolved'), link(2, 'acknowledged'), link(3, 'active'), link(4, 'dismissed'), link(5, 'suppressed'), link(6, null)] })));
+    expect(screen.getByTestId('ticket-resolve-alerts')).toHaveTextContent('2 linked alerts are still open. Resolving the ticket does not close them.');
+    expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveAccessibleDescription(/2 linked alerts/);
+    fireEvent.click(screen.getByTestId('ticket-resolve-show-alerts'));
+    expect(onShowAlert).toHaveBeenCalledWith('al-2');
+  });
+
+  it('one is one', () => {
+    render(zone(makeTicket({ alertLinks: [link(3, 'active')] })));
+    expect(screen.getByTestId('ticket-resolve-alerts')).toHaveTextContent('1 linked alert is still open. Resolving the ticket does not close it.');
+  });
+
+  it('none: no line', () => {
+    render(zone(makeTicket({ alertLinks: [link(1, 'resolved')] })));
+    expect(screen.queryByTestId('ticket-resolve-alerts')).toBeNull();
   });
 });

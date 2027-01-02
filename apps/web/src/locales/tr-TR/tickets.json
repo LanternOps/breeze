@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Çözüm notu (talep sahibi tarafından görülebilir)",
       "submit": "Bileti çözümle",
-      "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz."
+      "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz.",
+      "alertsOpen_one": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onu kapatmaz.",
+      "alertsOpen_other": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onları kapatmaz.",
+      "showAlerts": "Bağlantılı uyarıları göster"
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",

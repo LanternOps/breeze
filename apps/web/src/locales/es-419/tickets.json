@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Nota de resolución (visible para el solicitante)",
       "submit": "Resolver ticket",
-      "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene."
+      "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene.",
+      "alertsOpen_one": "{{count}} alerta vinculada sigue abierta. Resolver el ticket no la cierra.",
+      "alertsOpen_other": "{{count}} alertas vinculadas siguen abiertas. Resolver el ticket no las cierra.",
+      "showAlerts": "Mostrar alertas vinculadas"
     },
     "pending": {
       "reasonLabel": "¿A qué está esperando? (opcional)",

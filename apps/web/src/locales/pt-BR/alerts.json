@@ -845,7 +845,18 @@
     "ticketCreated": "Chamado criado",
     "openTicketWarning": "Este alerta já tem o chamado aberto {{ticket}}. Criar outro é permitido, mas pode duplicar trabalho.",
     "creating": "Criando…",
-    "createTicket": "Criar chamado"
+    "createTicket": "Criar chamado",
+    "target": "Para onde vai o trabalho",
+    "targetNew": "Criar um novo chamado",
+    "targetExisting": "Adicionar a um chamado existente",
+    "ticketsLoading": "Carregando a organização do alerta…",
+    "ticketsFailed": "Não foi possível carregar a organização do alerta, por isso não é possível pesquisar os chamados dela.",
+    "addToTicket": "Adicionar ao chamado",
+    "adding": "Adicionando…",
+    "added": "Alerta adicionado ao chamado {{ticket}}",
+    "addFailed": "Não foi possível adicionar o alerta ao chamado.",
+    "alreadyLinked": "O alerta já está neste chamado.",
+    "chooseTicket": "Chamado ao qual o alerta é adicionado"
   },
   "notificationChannelForm": {
     "channelName": "Nome do canal",

@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Nota di risoluzione (visibile al richiedente)",
       "submit": "Risolvi ticket",
-      "timerRunning": "Il tuo timer è ancora in corso su questo ticket. La risoluzione non lo arresta."
+      "timerRunning": "Il tuo timer è ancora in corso su questo ticket. La risoluzione non lo arresta.",
+      "alertsOpen_one": "{{count}} avviso collegato è ancora aperto. Risolvere il ticket non lo chiude.",
+      "alertsOpen_other": "{{count}} avvisi collegati sono ancora aperti. Risolvere il ticket non li chiude.",
+      "showAlerts": "Mostra gli avvisi collegati"
     },
     "pending": {
       "reasonLabel": "Che cosa stai aspettando? (facoltativo)",

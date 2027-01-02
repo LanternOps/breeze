@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Note de résolution (visible pour le demandeur)",
       "submit": "Résoudre le ticket",
-      "timerRunning": "Votre minuteur est toujours en cours sur ce ticket. La résolution ne l’arrête pas."
+      "timerRunning": "Votre minuteur est toujours en cours sur ce ticket. La résolution ne l’arrête pas.",
+      "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du ticket ne la ferme pas.",
+      "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du ticket ne les ferme pas.",
+      "showAlerts": "Afficher les alertes liées"
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",

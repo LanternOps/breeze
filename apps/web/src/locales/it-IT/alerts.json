@@ -845,7 +845,18 @@
     "ticketCreated": "Ticket creato",
     "openTicketWarning": "Questo avviso ha già il ticket aperto {{ticket}}. È consentito crearne un altro, ma potrebbe duplicare il lavoro.",
     "creating": "Creazione...",
-    "createTicket": "Crea ticket"
+    "createTicket": "Crea ticket",
+    "target": "Dove va il lavoro",
+    "targetNew": "Crea un nuovo ticket",
+    "targetExisting": "Aggiungi a un ticket esistente",
+    "ticketsLoading": "Caricamento dell’organizzazione dell’avviso…",
+    "ticketsFailed": "Impossibile caricare l’organizzazione dell’avviso, quindi non è possibile cercare i suoi ticket.",
+    "addToTicket": "Aggiungi al ticket",
+    "adding": "Aggiunta in corso…",
+    "added": "Avviso aggiunto al ticket {{ticket}}",
+    "addFailed": "Impossibile aggiungere l’avviso al ticket.",
+    "alreadyLinked": "L’avviso è già collegato a questo ticket.",
+    "chooseTicket": "Ticket a cui viene aggiunto l’avviso"
   },
   "notificationChannelForm": {
     "channelName": "Nome canale",

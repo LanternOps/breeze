@@ -845,7 +845,18 @@
     "ticketCreated": "Ticket créé",
     "openTicketWarning": "Cette alerte a déjà ouvert le ticket {{ticket}}. En créer un autre est autorisé mais peut dupliquer le travail.",
     "creating": "Création…",
-    "createTicket": "Créer un ticket"
+    "createTicket": "Créer un ticket",
+    "target": "Où va le travail",
+    "targetNew": "Créer un nouveau billet",
+    "targetExisting": "Ajouter à un billet existant",
+    "ticketsLoading": "Chargement de l’organisation de l’alerte…",
+    "ticketsFailed": "Impossible de charger l’organisation de l’alerte; ses billets ne peuvent donc pas être recherchés.",
+    "addToTicket": "Ajouter au billet",
+    "adding": "Ajout…",
+    "added": "Alerte ajoutée au billet {{ticket}}",
+    "addFailed": "Impossible d’ajouter l’alerte au billet.",
+    "alreadyLinked": "L’alerte est déjà liée à ce billet.",
+    "chooseTicket": "Billet auquel l’alerte est ajoutée"
   },
   "notificationChannelForm": {
     "channelName": "Nom du canal",

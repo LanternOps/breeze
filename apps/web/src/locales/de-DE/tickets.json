@@ -891,7 +891,10 @@
     "resolve": {
       "noteLabel": "Lösungsvermerk (sichtbar für den Antragsteller)",
       "submit": "Ticket lösen",
-      "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht."
+      "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht.",
+      "alertsOpen_one": "{{count}} verknüpfte Warnung ist noch offen. Das Lösen des Tickets schließt sie nicht.",
+      "alertsOpen_other": "{{count}} verknüpfte Warnungen sind noch offen. Das Lösen des Tickets schließt sie nicht.",
+      "showAlerts": "Verknüpfte Warnungen anzeigen"
     },
     "pending": {
       "reasonLabel": "Wartegrund (optional)",
