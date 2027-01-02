@@ -67,6 +67,8 @@ export type GroupSelectionSummary = {
   goneIds: readonly string[];
   /** The `reading` of which everything has answered: list, count and members. Null while one of them is read. */
   settledReading: number | null;
+  /** As {@link settledReading}, for the names and the count alone: the lists of the members may still be on their way. */
+  countedReading: number | null;
   /** The list or the count could not be read the last time: what is shown can be old. */
   readFailed: boolean;
 };
@@ -272,7 +274,8 @@ export default function GroupTargetPicker({
     const refused = goneGroupIds(previewError);
     return selectedIds.filter((id) => (listState === 'ready' && !groupNames.has(id)) || refused.includes(id));
   }, [groupNames, listState, previewError, selectedIds]);
-  const settled = listAnswer?.reading === reading && previewStatus !== 'loading' && selectedIds.every((id) => members[id] !== undefined);
+  const counted = listAnswer?.reading === reading && previewStatus !== 'loading';
+  const settled = counted && selectedIds.every((id) => members[id] !== undefined);
 
   const summary = useMemo<GroupSelectionSummary>(() => ({
     status: previewStatus,
@@ -287,8 +290,9 @@ export default function GroupTargetPicker({
     groupNames,
     goneIds,
     settledReading: settled ? reading : null,
+    countedReading: counted ? reading : null,
     readFailed: listAnswer?.failed === true || previewStatus === 'error',
-  }), [chosenGroups, details, deviceLabels, goneIds, groupNames, listAnswer, preview, previewStatus, reading, settled]);
+  }), [chosenGroups, details, deviceLabels, counted, goneIds, groupNames, listAnswer, preview, previewStatus, reading, settled]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;

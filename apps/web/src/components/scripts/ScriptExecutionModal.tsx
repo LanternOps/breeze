@@ -708,8 +708,8 @@ export default function ScriptExecutionModal({
     } else startSchedule();
   };
 
-  /** The last read failed, or something of it has not answered within the limit. */
-  const groupsNotRead = groupSummary?.readFailed === true || groupSummary?.settledReading == null;
+  /** The names or the count: the last read failed, or has not answered within the limit. */
+  const groupsNotRead = groupSummary?.readFailed === true || groupSummary?.countedReading == null;
 
   const startSchedule = () => {
     if (goneGroups.length > 0) {

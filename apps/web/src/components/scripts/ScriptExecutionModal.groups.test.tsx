@@ -205,9 +205,11 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
   });
 
   it.each([
-    ['the list', '/device-groups'],
-    ['the members', '/device-groups/g-1/devices'],
-  ])('the button does not wait without end when %s never answers', async (_what, silent) => {
+    ['the list', '/device-groups', true],
+    ['the count', '/scripts/group-target/preview', true],
+    // The names and the count are of now, so the question says nothing else.
+    ['the members', '/device-groups/g-1/devices', false],
+  ])('the button does not wait without end when %s never answers', async (_what, silent, said) => {
     renderModal();
     await chosen('g-1');
     vi.useFakeTimers();
@@ -218,7 +220,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
       expect(screen.queryByTestId('group-confirm-text')).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-      expect(screen.getByTestId('group-confirm-text')).toHaveTextContent('could not be read again');
+      expect(screen.getByTestId('group-confirm-text').textContent?.includes('could not be read again')).toBe(said);
       expect(screen.getByRole('button', { name: 'Confirm Execute' })).not.toHaveAttribute('aria-disabled');
     } finally {
       vi.useRealTimers();
