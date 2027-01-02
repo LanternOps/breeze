@@ -97,10 +97,11 @@ function nameBulkCommandFailures(failed: BulkCommandFailed[], nameOf: (deviceId:
     const reason = bulkCommandFailureLabel(failure.code) ?? errorCodeText(failure.code) ?? i18n.t('devices:devicesPage.bulkFailureReasons.other');
     byReason.set(reason, [...(byReason.get(reason) ?? []), failure]);
   }
-  return [...byReason].map(([reason, of]) => {
+  return namedRefusals([...byReason].map(([reason, of]) => {
     const names = of.flatMap(({ deviceId }) => nameOf(deviceId) ?? []);
-    return names.length === of.length ? namedRefusals([{ names, sentence: (devices) => `${devices} (${reason})` }]) : summarizeBulkCommandFailures(of);
-  }).join('; ');
+    // A device without a name here: the number, as before.
+    return names.length === of.length ? { names, sentence: (devices) => `${devices} (${reason})` } : { names: [], sentence: () => summarizeBulkCommandFailures(of) };
+  }));
 }
 
 /**

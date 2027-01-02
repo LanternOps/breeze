@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { summarizeBulkCommandFailures } from '@/services/deviceActions';
 import { namedRefusals } from './refusedDevices';
 
 const names = (n: number, of: (i: number) => string) => Array.from({ length: n }, (_, i) => of(i + 1));
@@ -20,5 +21,12 @@ describe('namedRefusals', () => {
 
   it('names one even when that one is longer than the room', () => {
     expect(namedRefusals([group('removed', ['x'.repeat(300), 'y'])])).toBe(`${'x'.repeat(300)} and 1 more (removed)`);
+  });
+
+  it('counts the names of all reasons of a command together', () => {
+    const codes = ['TARGET_NOT_FOUND', 'SITE_ACCESS_DENIED', 'DECOMMISSIONED'];
+    const failed = codes.flatMap((code) => names(7, (i) => `${code}-${i}`).map((deviceId) => ({ deviceId, code })));
+    const said = summarizeBulkCommandFailures(failed as never, (id) => `FRONTDESK-01 (${id.slice(0, 5)}${id.slice(-2)} with a name)`);
+    expect(said.match(/and \d more/g)).toEqual(['and 5 more', 'and 5 more', 'and 5 more']);
   });
 });
