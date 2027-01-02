@@ -74,7 +74,7 @@ curl -s -X POST http://localhost/api/v1/auth/login -H 'Content-Type: application
 
 Login is rate-limited (5 / 5 min per ip+email). Clear it:
 ```bash
-docker exec breeze-redis redis-cli -a "$(grep '^REDIS_PASSWORD=' .env | cut -d= -f2)" --no-auth-warning \
+docker exec breeze-redis valkey-cli -a "$(grep '^REDIS_PASSWORD=' .env | cut -d= -f2)" --no-auth-warning \
   EVAL "local k=redis.call('KEYS','login:*'); for _,v in ipairs(k) do redis.call('DEL',v) end; return #k" 0
 ```
 

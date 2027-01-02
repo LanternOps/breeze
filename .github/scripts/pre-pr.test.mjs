@@ -29,7 +29,7 @@ const otherSuites = new Map([
 // scripts). Only their reviewed bodies are leaves. Changes go through the resolver.
 const reviewedShell = new Map([
   ['scripts/check-guided-setup-compose-files.sh', '2b40ada873c1c09aa6e294a3bd9327aeaa2369a06a374525db2ad28827c517a6'],
-  ['scripts/check-guided-setup-compose-rewrites.sh', '9185b3c04de96b0f483c5064b091cfadb9ef85f91bbe1b62736517e1a42a3150'],
+  ['scripts/check-guided-setup-compose-rewrites.sh', 'a298e82402fb3b8b7f22da91188c91a0927c8e51c9dd4be20ba69c977f66fedb'],
   ['scripts/check-guided-setup-default-project.sh', '36a63f0adc109df95bffa058f6f4b7498a8e07f6617556be1e7a06cc4771c85c'],
   ['scripts/check-selfhost-db-urls.sh', 'eae5ca738bebc4a147186cba2a2935ce5273fce6a644ef3935d3136d2788049f'],
   ['scripts/check-guided-setup-env-roundtrip.sh', 'b8801548914f85af1e990ea5191c408c987be1442a7c04f44ae2138d9c1a76a5'],

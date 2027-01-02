@@ -265,7 +265,7 @@ Full checklist for stacks left behind by other worktrees: `.claude/skills/worktr
 `globalSetup` clears the per-email rate-limit window before it logs in, and now
 reports a 429 as a 429 instead of letting it look like a login hang.
 
-That clear talks to redis as `redis-cli -a $REDIS_PASSWORD`, so it **silently
+That clear talks to redis as `valkey-cli -a $REDIS_PASSWORD`, so it **silently
 no-ops when `REDIS_PASSWORD` is absent from the environment** and a stack whose
 redis requires auth rejects the `DEL` (#5266). `pnpm wt-stack test` now passes
 the value through from the stack's own env files; if you invoke `playwright

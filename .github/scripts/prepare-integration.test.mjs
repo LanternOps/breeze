@@ -70,7 +70,7 @@ case "$0" in
         record postgres
         if [[ "$FAIL" == postgres ]]; then exit 2; fi
         ;;
-      'exec breeze-redis-test redis-cli ping')
+      'exec breeze-redis-test valkey-cli ping')
         record redis
         if [[ "$FAIL" == redis ]]; then echo LOADING; else echo PONG; fi
         ;;

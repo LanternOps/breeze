@@ -41,7 +41,7 @@ second_pid=$!
 
 docker compose -f docker-compose.test.yml up -d
 timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -h 127.0.0.1 -U breeze_test -d breeze_test; do sleep 1; done'
-timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
+timeout 60 bash -c 'until docker exec breeze-redis-test valkey-cli ping | grep -q PONG; do sleep 1; done'
 
 # A bare wait would hide either child's failure.
 wait "$second_pid" || { echo "::error::Second test stack failed to start."; exit 1; }

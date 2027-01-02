@@ -71,7 +71,7 @@ function stackDescriptor(): { pgContainer?: string; redisContainer?: string } | 
  */
 function clearLoginRateLimit(): void {
   const container = process.env.E2E_REDIS_CONTAINER ?? stackDescriptor()?.redisContainer ?? 'breeze-redis';
-  const args = ['exec', container, 'redis-cli'];
+  const args = ['exec', container, 'valkey-cli'];
   if (process.env.REDIS_PASSWORD) args.push('-a', process.env.REDIS_PASSWORD, '--no-auth-warning');
   args.push('EVAL', "local k=redis.call('KEYS','login:*'); for _,v in ipairs(k) do redis.call('DEL',v) end; return #k", '0');
   try {
