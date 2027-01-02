@@ -82,7 +82,7 @@
         "suffix": "izni gerekiyor."
       },
       "empty": {
-        "title": "{{status}} istek yok",
+        "title": "“{{status}}” durumunda istek yok",
         "description": "Hepiniz hazırsınız."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "bilinmiyor"
       },
       "ipSources": {
-        "notRecorded": "kaydedilmedi",
+        "notRecorded": "kaynak kaydedilmemiş",
         "nothingFound": "çevrimdışı: sonuç yok",
         "baseline": "çevrimdışı temel veriler",
         "torOnly": "çevrimdışı: yalnızca Tor listesi",

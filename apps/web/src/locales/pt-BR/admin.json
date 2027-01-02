@@ -82,7 +82,7 @@
         "suffix": "necessária para revisar solicitações de exclusão de conta."
       },
       "empty": {
-        "title": "Nenhuma solicitação {{status}}",
+        "title": "Nenhuma solicitação com o status “{{status}}”",
         "description": "Tudo em dia."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "desconhecido"
       },
       "ipSources": {
-        "notRecorded": "não registrado",
+        "notRecorded": "nenhuma origem registrada",
         "nothingFound": "offline: nada encontrado",
         "baseline": "dados básicos offline",
         "torOnly": "offline: somente lista do Tor",

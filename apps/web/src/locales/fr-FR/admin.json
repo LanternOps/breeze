@@ -82,7 +82,7 @@
         "suffix": "Permission requise pour examiner les demandes de suppression de compte."
       },
       "empty": {
-        "title": "Aucune demande de {{status}}",
+        "title": "Aucune demande à l’état « {{status}} »",
         "description": "Vous êtes à jour."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "inconnue"
       },
       "ipSources": {
-        "notRecorded": "non enregistré",
+        "notRecorded": "aucune source enregistrée",
         "nothingFound": "hors ligne : rien trouvé",
         "baseline": "données de base hors ligne",
         "torOnly": "hors ligne : liste Tor seulement",

@@ -38,8 +38,8 @@ const QUEUES: Queue[] = [
     name: 'account deletion requests', Page: AccountDeletionRequestsList,
     reading: 'deletion-requests-state-loading',
     failed: ['deletion-requests-state-error', 'boom'],
-    empty: ['deletion-requests-empty', 'No Pending requests'], none: { requests: [], total: 0 },
-    search: { hash: '#class=completed', finds: { requests: [], total: 0 }, says: ['deletion-requests-empty', 'No Completed requests'] },
+    empty: ['deletion-requests-empty', 'No requests with the status “Pending”'], none: { requests: [], total: 0 },
+    search: { hash: '#class=completed', finds: { requests: [], total: 0 }, says: ['deletion-requests-empty', 'No requests with the status “Completed”'] },
     refused: 'Not allowed',
   },
   {

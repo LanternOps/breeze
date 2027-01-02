@@ -82,7 +82,7 @@
         "suffix": "permission required to review account deletion requests."
       },
       "empty": {
-        "title": "No {{status}} requests",
+        "title": "No requests with the status “{{status}}”",
         "description": "You're all caught up."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "unknown"
       },
       "ipSources": {
-        "notRecorded": "not recorded",
+        "notRecorded": "no source recorded",
         "nothingFound": "offline: nothing found",
         "baseline": "offline baseline",
         "torOnly": "offline: Tor list only",

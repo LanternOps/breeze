@@ -82,7 +82,7 @@
         "suffix": "l'autorizzazione richiesta per esaminare le richieste di eliminazione account."
       },
       "empty": {
-        "title": "Nessuna richiesta {{status}}",
+        "title": "Nessuna richiesta con stato «{{status}}»",
         "description": "Non ci sono richieste da gestire."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "sconosciuto"
       },
       "ipSources": {
-        "notRecorded": "non registrato",
+        "notRecorded": "nessuna origine registrata",
         "nothingFound": "offline: nessun risultato",
         "baseline": "dati di base offline",
         "torOnly": "offline: solo elenco Tor",

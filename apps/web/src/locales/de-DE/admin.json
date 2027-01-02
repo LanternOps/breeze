@@ -935,7 +935,7 @@
         "unknown": "unbekannt"
       },
       "ipSources": {
-        "notRecorded": "nicht erfasst",
+        "notRecorded": "keine Quelle erfasst",
         "nothingFound": "offline: nichts gefunden",
         "baseline": "Offline-Basisdaten",
         "torOnly": "offline: nur Tor-Liste",

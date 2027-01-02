@@ -94,7 +94,7 @@ describe('TrustActionPage', () => {
     expect(screen.getByText('Email domain, Billing card fingerprint')).toBeTruthy();
     expect(fetchWithAuth).toHaveBeenCalledWith('/admin/trust/act/preview?token=signed-token');
     // An older card without the source field still renders.
-    expect(screen.getByTestId('trust-action-ip-source').textContent).toBe('not recorded');
+    expect(screen.getByTestId('trust-action-ip-source').textContent).toBe('no source recorded');
   });
 
   it('shows which classifier produced the signup IP class (#11698)', async () => {

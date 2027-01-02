@@ -82,7 +82,7 @@
         "suffix": "Se requiere permiso para revisar las solicitudes de eliminación de cuentas."
       },
       "empty": {
-        "title": "No hay solicitudes {{status}}",
+        "title": "No hay solicitudes con el estado «{{status}}»",
         "description": "Estáis todos atrapados."
       },
       "table": {
@@ -935,7 +935,7 @@
         "unknown": "desconocida"
       },
       "ipSources": {
-        "notRecorded": "no registrado",
+        "notRecorded": "sin origen registrado",
         "nothingFound": "sin conexión: no se encontró nada",
         "baseline": "datos base sin conexión",
         "torOnly": "sin conexión: solo lista de Tor",

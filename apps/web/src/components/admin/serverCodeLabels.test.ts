@@ -38,7 +38,7 @@ describe('the words for what the server sends as a code', () => {
   });
 
   it.each([
-    [null, 'hosting', 'not recorded'], ['offline', 'unknown', 'offline: nothing found'], ['offline', 'hosting', 'offline baseline'],
+    [null, 'hosting', 'no source recorded'], ['offline', 'unknown', 'offline: nothing found'], ['offline', 'hosting', 'offline baseline'],
     ['offline-partial', 'unknown', 'offline: Tor list only'], ['none', 'unknown', 'private address, not checked'], ['ipinfo', 'hosting', 'ipinfo'],
   ])('the source %s of the class %s reads "%s"', (source, ipClass, words) => {
     expect(ipSourceLabel(t, ipClass, source)).toBe(words);

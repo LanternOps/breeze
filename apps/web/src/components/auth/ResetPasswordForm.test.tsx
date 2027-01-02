@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -80,6 +80,14 @@ describe('while the fields are filled in', () => {
     await user.type(newPassword(), '1');
     await waitFor(() => expect(screen.queryByText('Passwords do not match')).toBeNull());
   });
+});
+
+it('the way back reads as one sentence in German', async () => {
+  await loadLocale('de-DE');
+  await i18n.changeLanguage('de-DE');
+  render(<ResetPasswordForm />);
+  expect(screen.getByRole('link').parentElement).toHaveTextContent(/^Zurück zur Anmeldung$/);
+  await i18n.changeLanguage('en');
 });
 
 describe('the button that waits', () => {
