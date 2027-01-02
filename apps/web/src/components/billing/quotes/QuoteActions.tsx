@@ -373,6 +373,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // must never see this notice imply a permission they don't have.
   const canSeeMargin = can('quotes', 'read');
   const canConnectPayments = can('billing', 'manage');
+  const canEditOrg = can('organizations', 'write');
   // ALSO gated on the "no margin on screen" preference: a tech who hit "Hide
   // cost & margin" for a screen-share must not have internal cost tracking
   // revealed by the send dialog — the moment a client is most likely watching.
@@ -1526,7 +1527,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               // lives under that tab and OrgSettingsPage defaults to General, so
               // an undeep link drops the user on a page with no visible field —
               // exactly the fix this hint promises to point at.
-              components={{ orgLink: <a href={`/settings/organizations/${quote.orgId}#billing`} className="underline hover:text-foreground" /> }}
+              components={{ orgLink: canEditOrg ? <a href={`/settings/organizations/${quote.orgId}#billing`} className="underline hover:text-foreground" /> : <span /> }}
             />
           </p>
         )}
