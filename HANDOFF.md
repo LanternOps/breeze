@@ -144,3 +144,87 @@ No change of the API, no migration. New texts in all 8 languages.
 Tests: 503 web test files, `astro check` and `pnpm pre-pr` (the Go lint step run again by itself after a missing system header was installed). New tests check that all heights are read after all boxes are reset, and that the link and the numbers are there.
 
 UI statement: no new page, table, overlay or tab strip. The link uses `HashLink` and `scrollWithinNearest`.
+
+## Round 2
+
+Branch `fix/long-documents-open-fast`, now at `6acbf9fd68`. No pull request is open, no other branch was merged. Points 1 to 6 are one commit, because all are in `measureTogether.ts`.
+
+| Point | State | Commit |
+|---|---|---|
+| 1. Hidden Editor tab | **Fixed.** A box without a width is not measured and keeps its height. It is measured in the frame after it is shown, if its text or its width changed meanwhile | `f21b668bbc` |
+| 2. Paper without `field-sizing` | **Fixed** by leaving the heights alone. Not measured at the width of the sheet: a page cannot ask for that width, so it would be a guess | `f21b668bbc` |
+| 3. The place on the page | **Fixed** for everything that the boxes do. In WebKit a small shift stays that the boxes do not cause, see below | `f21b668bbc` |
+| 4. Printing twice, width changed meanwhile | **Fixed.** Boxes with another width are measured again after printing | `f21b668bbc` |
+| 5. A font that loads late | **Fixed** with `document.fonts?.ready` | `f21b668bbc` |
+| 6. Dragging the edge of the window | **Measured, it stuttered, fixed:** 100 ms after the last change, once | `f21b668bbc` |
+| 7. The window of a ticket | **Fixed** in all 8 languages, without `font-medium`. The key is used in this one place | `6acbf9fd68` |
+
+### Seen in the browser
+
+Made-up answers, built web app, "before" is the end of round 1. Chromium 159, and WebKitGTK 2.52.6 driven by its own WebDriver, because the WebKit of Playwright was not installed. Safari itself was not looked at.
+
+**Point 3**, invoice with 1,000 lines. `top` of the first row in view, in px, at a window width of 1280 → 1000 → 1280 → 1500 → 1280:
+
+| Where | Chromium before | Chromium after | WebKit before | WebKit after |
+|---|---|---|---|---|
+| middle | 68, −932, 68, −932, 68 | 68 each time | 101, 86, 101, −972, 101 | 101, 86, 101, 28, 101 |
+| middle, a box has the focus | 467, −533, 467, −533, 467 | 467 each time | 497, −518, 497, −576, 497 | 497, 482, 497, 424, 497 |
+| end | 23, 4409, 7335, 5335, 7335 | 23 each time | 90, 4421, 7340, 5340, 7413 | 90, 75, 163, 90, 163 |
+| end, a box has the focus | 289, 4675, 7601, 5601, 7601 | 289 each time | 354, 4685, 7604, 5604, 7677 | 354, 339, 427, 354, 427 |
+
+- **What stays in WebKit:** at most 88 px in the invoice and 40 px in the quote, whatever the number of lines. It is the part of the page above the lines: the first line starts 443, 428 and 370 px down at 1280, 1000 and 1500. Chromium corrects such a shift itself (scroll anchoring), WebKit does not. It happens before the boxes are measured, so the helper does not see it.
+- The quote with 300 lines: the same place each time in Chromium, middle and end.
+
+**Point 1**, invoice and quote, both browsers, Editor → Preview → Editor: the heights are right in the first frame and no style is written (before, in the invoice: wrong in the first frame, 4,000 writes). The button that shows a refused field was not pressed; the heights that it reads are the ones measured here.
+
+**Point 2**, a quote with 300 lines printed to PDF at 400 px in Chromium: with `field-sizing` all 30 long descriptions are whole (360 of 360 sentences). With `CSS.supports` answering no, the heights are those of the screen, so a cut description stays cut (150 of 360). In both cases the heights after printing are the same as before. In WebKit only the events were sent, no sheet was printed.
+
+**Point 4**, a second `beforeprint`: the heights are right after it in both browsers (before: lost). The changed width is covered by tests only.
+
+**Point 6**, 2,000 lines, Chromium, 20 steps of 10 px, two runs each:
+
+| | Before | After |
+|---|---|---|
+| from 1280 px | 11.7 and 12.8 s, 20 rounds of measuring | 6.8 and 7.5 s, 1 round |
+| from 900 px | 8.3 and 7.7 s, 11 rounds | 5.8 and 6.5 s, 1 round |
+
+The rest is the browser laying out the table at each step, without any measuring. Until 100 ms after the last step, a description can be cut or have room below it. Opening 2,000 lines takes the same time as at the end of round 1 (2.8 s in this setup, which is not the setup of the first table).
+
+### Seen red
+
+On the helper of round 1, 11 of the 20 tests in `measureTogether.test.ts`:
+- point 1: hidden and shown again writes nothing; shown at another width measures once; a text changed while hidden; a box that was never in view
+- point 2: `CSS.supports` false
+- point 3: the row in view is held
+- point 4: a second `beforeprint`; the width changed meanwhile (2)
+- point 5: the late font
+- point 6: waits for the last change
+
+Not seen red: "does not move the page when only the box with the focus is measured" (round 1 never moved it), and the changed sentence in `TicketWorkbench.test.tsx`.
+
+The first full run had 3 red tests, in `InvoiceEditor.longDraft.test.tsx` and `QuoteEditor.longQuote.test.tsx`. Boxes have no width in the test environment, which now means a hidden tab. Those tests now give their boxes a width; what they expect is unchanged.
+
+### Checks
+
+- Web tests: 814 of 3,877 files, all green (15,302 tests passed, 1 skipped, 1 todo). These are all files in `components/billing`, `components/tickets`, `src/lib` and `src/locales`, and every test that reads the source from disk, found by a search.
+- `npx astro check`: 0 errors, 0 warnings in 7,449 files.
+- Not run in this round: `pnpm pre-pr`, and API, contract and integration tests. No API file is changed.
+
+### Corrected sentences
+
+Both sentences were too broad: a long description in a quote is cut on the screen on purpose, with "Show more", and paper depends on the browser.
+
+**Release note**, in place of "Long descriptions are no longer cut when the window changes or the page is printed.":
+
+> In a draft invoice, long descriptions are no longer cut after the width of the window changes, and the page stays at the line you were reading. Printed drafts show each description in full in browsers that can fit a text box to its text, such as current versions of Chrome and Edge.
+
+**Pull request text**, in place of "Heights follow a change of the width (window, language, a panel beside the page), and on paper each description is whole.":
+
+> - Heights follow a change of the width (window, language, a panel beside the page), once, 100 ms after the last change. The row in view stays where it is. In WebKit it can move by the few lines that the top of the page grows or shrinks.
+> - On paper each description is whole where the browser supports `field-sizing: content`. Elsewhere the heights of the screen stay.
+> - A hidden Editor tab keeps its heights.
+> - The window of a ticket no longer says twice that time has no hourly rate.
+
+**Pull request text**, the line "Tests", in place of the number of files: "814 web test files and `astro check`; `pnpm pre-pr` ran on the first round only".
+
+The lines for the API are unchanged.
