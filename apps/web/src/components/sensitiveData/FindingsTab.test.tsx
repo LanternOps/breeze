@@ -289,3 +289,11 @@ describe('which file and which device a finding is about', () => {
     expect(within(card).queryByText('Device')).toBeNull();
   });
 });
+
+// At 1280 px the table ends after about six columns.
+it('says whether a finding is open beside its risk', async () => {
+  await start();
+  const heads = within(screen.getByRole('table')).getAllByRole('columnheader').map((head) => head.textContent);
+  expect(heads).toContain('Risk');
+  expect(heads.indexOf('Status')).toBe(heads.indexOf('Risk') + 1);
+});
