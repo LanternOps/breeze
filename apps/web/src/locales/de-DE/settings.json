@@ -3349,6 +3349,7 @@
       "severities": "Wählen Sie mindestens einen Schweregrad aus.",
       "org": "Wählen Sie eine Organisation aus, bevor Sie einen organisationseigenen Agenten anlegen.",
       "allKindsTaken": "Für diesen Eigentümer gibt es bereits zu jeder Art einen Agenten. Bearbeiten Sie stattdessen einen vorhandenen Agenten.",
+      "actAck": "Bestätigen Sie zuerst die Aussage unter „Was dieser Agent tun darf“.",
       "unsavedSchedule": "Sie haben einen nicht gespeicherten Zeitplan. Speichern oder verwerfen Sie ihn, bevor Sie den Agenten speichern."
     },
     "editor": {

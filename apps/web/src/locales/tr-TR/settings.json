@@ -3349,6 +3349,7 @@
       "severities": "En az bir uyarı önem derecesi seçin.",
       "org": "Kuruluşa ait bir aracı oluşturmadan önce bir kuruluş seçin.",
       "allKindsTaken": "Bu sahip için her aracı türünün zaten bir aracısı var. Bunun yerine var olan bir aracıyı düzenleyin.",
+      "actAck": "Önce “Bu aracının yapabilecekleri” altındaki ifadeyi onaylayın.",
       "unsavedSchedule": "Kaydedilmemiş bir zamanlamanız var. Aracıyı kaydetmeden önce onu kaydedin veya iptal edin."
     },
     "editor": {

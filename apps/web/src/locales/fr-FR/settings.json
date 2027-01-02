@@ -3349,6 +3349,7 @@
       "severities": "Sélectionnez au moins une gravité d’alerte.",
       "org": "Sélectionnez une organisation avant de créer un agent appartenant à l’organisation.",
       "allKindsTaken": "Chaque type d’agent possède déjà un agent pour ce propriétaire. Modifiez plutôt un agent existant.",
+      "actAck": "Confirmez d’abord la déclaration sous « Ce que cet agent peut faire ».",
       "unsavedSchedule": "Vous avez une planification non enregistrée. Enregistrez-la ou annulez-la avant d’enregistrer l’agent."
     },
     "editor": {

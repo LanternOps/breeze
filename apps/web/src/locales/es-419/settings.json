@@ -3349,6 +3349,7 @@
       "severities": "Seleccione al menos una severidad de alerta.",
       "org": "Seleccione una organización antes de crear un agente propio de la organización.",
       "allKindsTaken": "Todos los tipos de agente ya tienen un agente para este propietario. Edite uno existente.",
+      "actAck": "Primero confirme la declaración en «Qué puede hacer este agente».",
       "unsavedSchedule": "Tiene una programación sin guardar. Guárdela o cancélela antes de guardar el agente."
     },
     "editor": {

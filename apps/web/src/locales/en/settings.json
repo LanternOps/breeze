@@ -3349,6 +3349,7 @@
       "severities": "Select at least one alert severity.",
       "org": "Select an organization before creating an org-owned agent.",
       "allKindsTaken": "Every agent kind already has an agent for this owner. Edit an existing agent instead.",
+      "actAck": "Confirm the statement under “What this agent may do” first.",
       "unsavedSchedule": "You have an unsaved schedule. Save or cancel it before saving the agent."
     },
     "editor": {
