@@ -216,6 +216,18 @@ describe('"Issue & send", and the mail server refuses: the invoice is issued, th
     expect(screen.queryByTestId('invoice-send-problem')).toBeNull();
   });
 
+  it('a colleague voids the invoice meanwhile: the window closes, for there is nothing to send', async () => {
+    send = () => { doc = issued(); unread = true; return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-send-problem')).toBeInTheDocument());
+    await act(async () => {});
+    unread = false;
+    doc = invoice({ status: 'void', invoiceNumber: 'INV-1', issueDate: '2026-06-02' });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+    expect(posts()).toHaveLength(1);
+  });
+
   it('closed while the page could not read: the read that works later opens nothing', async () => {
     send = () => { unread = true; doc = issued(); return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
     await press();

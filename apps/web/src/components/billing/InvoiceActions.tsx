@@ -772,7 +772,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       />
 
       <InvoiceSendComposer
-        open={isDraft ? issueSendOpen : resendOpen}
+        open={isDraft ? issueSendOpen : resendOpen && canResend}
         onClose={() => { setMailRefused(null); setIssueSendOpen(false); setResendOpen(false); }}
         problem={mailRefused ?? (mailLost && !isDraft && neverEmailed ? t('invoiceActions.mailMayBeOnWay') : null)}
         sending={isDraft ? issuing : resending}

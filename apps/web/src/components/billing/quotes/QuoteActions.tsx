@@ -552,7 +552,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // The options of the last scheduled send, kept so "Send now" can cancel the
   // delayed job and dispatch the SAME composed email immediately. null after a
   // reload — the composed fields live only in this session, so the button
-  // simply isn't offered and the window plays out normally.
+  // simply isn't offered and the window plays out normally. Cleared once that
+  // send is canceled or refused: a schedule that comes later is someone else's.
   const [lastSendOpts, setLastSendOpts] = useState<SendQuoteOptions | null>(null);
   const [sendingNow, setSendingNow] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -651,6 +652,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         await askTheQuote('send', true);
       } else {
         handleActionError(err, t('quotes.actions.sendError'));
+        if (!mayHaveHappened(err)) setLastSendOpts(null);
         await refresh();
       }
     } finally {
@@ -768,7 +770,10 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } catch (err) {
       // Said in the open message, where it stays until the quote was read.
       if (gotNoAnswer(err)) setLostSend(true);
-      else handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+      else {
+        handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+        if (!resendMode && !mayHaveHappened(err)) setLastSendOpts(null);
+      }
       // Read first whether it was sent after all, before the same button is
       // offered again.
       if (gotNoAnswer(err) || mayHaveHappened(err)) await refresh();
@@ -1132,6 +1137,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       undoNotice.current?.finish();
       if (result?.data?.canceled) {
         setCancelDoubt(null);
+        setLastSendOpts(null);
         showToast({ message: t('quotes.actions.undoSuccess'), type: 'success' });
         refresh('done');
       } else {
@@ -1159,9 +1165,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       if (isDraft && !settled) return; // it may still be sending
       setCancelDoubt(null);
       cancelDoubtRef.current = null;
-      if (isDraft && scheduledAtMs == null) showToast({ message: stableT('quotes.actions.sendNotSent'), type: 'warning' });
+      if (isDraft) setLastSendOpts(null); // ours was canceled: a schedule is someone else's
+      if (isDraft && scheduledAtMs == null) {
+        showToast({ message: stableT('quotes.actions.sendNotSent'), type: 'warning' });
       // "Sent" is said by the message about the draft that became it.
-      else if (!isDraft && quote.status !== 'sent') showToast({ message: stableT('quotes.actions.sendNowAlready'), type: 'success' });
+      } else if (!isDraft && quote.status !== 'sent') showToast({ message: stableT('quotes.actions.sendNowAlready'), type: 'success' });
       return;
     }
     // Someone else's "Send now" may stand between its cancellation and its send.
@@ -1175,6 +1183,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     setCancelDoubt(null);
     cancelDoubtRef.current = null;
     if (isDraft && scheduledAtMs == null) {
+      setLastSendOpts(null);
       // A scheduled send that failed has its banner; anything else was canceled.
       if (quote.sendEmailReason !== 'schedule_failed') showToast({ message: stableT('quotes.actions.undoSuccess'), type: 'success' });
     } else if (isDraft && !withWorker) {
