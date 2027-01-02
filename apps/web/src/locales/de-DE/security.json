@@ -770,7 +770,8 @@
       "expired": "Abgelaufen"
     },
     "activeScans": "Aktive Scans",
-    "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
+    "allScanRequestsFailed_one": "Die Scan-Anfrage ist fehlgeschlagen",
+    "allScanRequestsFailed_other": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Scan auf {{device}} abbrechen?",
     "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",

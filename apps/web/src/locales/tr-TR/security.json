@@ -770,7 +770,8 @@
       "expired": "Süresi doldu"
     },
     "activeScans": "Aktif taramalar",
-    "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
+    "allScanRequestsFailed_one": "Tarama isteği başarısız oldu",
+    "allScanRequestsFailed_other": "{{count}} tarama isteğinin tümü başarısız oldu",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
     "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",

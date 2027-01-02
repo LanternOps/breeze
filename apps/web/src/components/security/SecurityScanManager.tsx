@@ -261,7 +261,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             </div>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs uppercase text-muted-foreground">
                 {t("securitySecurityScanManager.devices")}

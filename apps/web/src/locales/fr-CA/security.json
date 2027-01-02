@@ -770,7 +770,8 @@
       "expired": "Expiré"
     },
     "activeScans": "Scans actifs",
-    "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
+    "allScanRequestsFailed_one": "La demande d’analyse a échoué",
+    "allScanRequestsFailed_other": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Annuler l'analyse sur {{device}} ?",
     "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",

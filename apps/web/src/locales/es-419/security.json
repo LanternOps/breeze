@@ -770,7 +770,8 @@
       "expired": "Vencido"
     },
     "activeScans": "Escaneos activos",
-    "allScanRequestsFailed": "Todas las solicitudes de escaneo {{count}} fallaron",
+    "allScanRequestsFailed_one": "La solicitud de escaneo falló",
+    "allScanRequestsFailed_other": "Fallaron las {{count}} solicitudes de escaneo",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "¿Cancelar el análisis en {{device}}?",
     "cancelMessage": "1 dispositivo: el análisis aún no ha empezado y no se ejecutará. Si el dispositivo lo inicia antes, lo termina, y Breeze se lo indica.",
