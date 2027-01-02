@@ -283,7 +283,7 @@ export default function M365TenantSection({
             <h2
               id="m365-tenant-panel-title"
               title={tenantName ? panelHeading : undefined}
-              className="truncate text-lg font-semibold text-foreground"
+              className="break-words text-lg font-semibold text-foreground [&_span]:line-clamp-none [&_span]:whitespace-normal [&_span]:[word-break:normal]"
             >
               {orgName ? <OrgInText id={orgId} name={orgName}>{headingFor}</OrgInText> : panelHeading}
             </h2>

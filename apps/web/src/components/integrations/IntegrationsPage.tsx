@@ -54,6 +54,7 @@ import {
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
 import { OrgName } from "../settings/OrgName";
+import { WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 
 type TabId =
@@ -874,8 +875,8 @@ export default function IntegrationsPage({
               className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/30 px-4 py-2 text-sm"
             >
               <span className="text-muted-foreground">{t("integrationsPage.scopeBar.configuringFor")}</span>
-              <strong data-testid="integrations-scope-org" className="font-semibold text-foreground">
-                {scopeOrgName ? <OrgName id={callbackOrgId} name={scopeOrgName} /> : t("integrationsPage.scopeBar.thisOrganization")}
+              <strong data-testid="integrations-scope-org" className="min-w-0 font-semibold text-foreground">
+                {scopeOrgName ? <OrgName id={callbackOrgId} name={scopeOrgName} className={WHOLE_ENTITY_NAME} /> : t("integrationsPage.scopeBar.thisOrganization")}
               </strong>
               {!isOrgScoped && (
                 <button

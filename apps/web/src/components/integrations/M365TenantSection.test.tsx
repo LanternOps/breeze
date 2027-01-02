@@ -517,12 +517,13 @@ describe("M365TenantSection — tenant panel", () => {
     expect(screen.getAllByText("Active").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("truncates a long tenant name and keeps the full value in the title", async () => {
+  it("shows a long heading whole, or it does not say which organization", async () => {
     const longName = "Northwind Traders International Holdings Group Worldwide Operations Limited";
     mockScenario({ consent: true, legacy: "none", read: readConnection({ displayName: longName }) });
     await renderSettled();
     const heading = screen.getByRole("heading", { level: 2, name: `${longName} · connected to Contoso Ltd` });
-    expect(heading).toHaveClass("truncate");
+    expect(heading).toHaveClass("break-words");
+    expect(heading).not.toHaveClass("truncate");
     expect(heading).toHaveAttribute("title", `${longName} · connected to Contoso Ltd`);
   });
 
