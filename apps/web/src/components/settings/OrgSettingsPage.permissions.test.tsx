@@ -125,3 +125,36 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /copy organization id/i })).toBeEnabled());
   });
 });
+
+describe('OrgSettingsPage for a person whose request is refused', () => {
+  const answer = (status: number) => fetchWithAuth.mockImplementation(async () =>
+    new Response(JSON.stringify({ error: 'refused' }), { status }));
+
+  it('says that there is no access, without "Try again"', async () => {
+    session.scope = 'organization';
+    answer(403);
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('org-settings-denied')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+    expect(screen.queryByTestId('org-settings-header')).toBeNull();
+  });
+
+  it('any other failure can still be tried again', async () => {
+    answer(500);
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('org-settings-denied')).toBeNull();
+  });
+
+  it('a refusal for one organization says nothing about the next one', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => (url.includes('/orgs/organizations/org-2')
+      ? new Response('{}', { status: 403 })
+      : new Response(JSON.stringify(url.includes('effective-settings') ? { effective: {}, locked: [] }
+        : url.includes('/orgs/organizations/org-1') ? { id: 'org-1', name: 'Acme', status: 'active', type: 'customer', settings: {} } : { data: [] }), { status: 200 })));
+    const { rerender } = render(<OrgSettingsPage orgId="org-2" />);
+    expect(await screen.findByTestId('org-settings-denied')).toBeInTheDocument();
+    rerender(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('org-settings-header')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-settings-denied')).toBeNull();
+  });
+});
