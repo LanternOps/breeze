@@ -425,6 +425,7 @@
       "started": "Başlangıç {{time}}",
       "settled": "Bitiş {{time}}",
       "waitingApproval": "Planın onaylanması bekleniyor.",
+      "waitingActionApproval": "Eylemin onaylanması bekleniyor.",
       "waitingMaintenanceWindow": "Sonraki değişiklik çalışmadan önce bakım penceresi bekleniyor.",
       "waitingExecution": "Çalışıyor: geçerli değişikliğin bitmesi bekleniyor.",
       "waitingOther": "Bekliyor: {{reason}}.",

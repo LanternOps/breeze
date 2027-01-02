@@ -425,6 +425,7 @@
       "started": "Started {{time}}",
       "settled": "Finished {{time}}",
       "waitingApproval": "Waiting for approval of the plan.",
+      "waitingActionApproval": "Waiting for approval of the action.",
       "waitingMaintenanceWindow": "Waiting for the maintenance window before the next change runs.",
       "waitingExecution": "Running: waiting for the current change to finish.",
       "waitingOther": "Waiting: {{reason}}.",

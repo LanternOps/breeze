@@ -425,6 +425,7 @@
       "started": "Gestartet {{time}}",
       "settled": "Abgeschlossen {{time}}",
       "waitingApproval": "Wartet auf die Genehmigung des Plans.",
+      "waitingActionApproval": "Wartet auf die Genehmigung der Aktion.",
       "waitingMaintenanceWindow": "Wartet auf das Wartungsfenster, bevor die nächste Änderung läuft.",
       "waitingExecution": "Läuft: wartet auf den Abschluss der aktuellen Änderung.",
       "waitingOther": "Wartet: {{reason}}.",
