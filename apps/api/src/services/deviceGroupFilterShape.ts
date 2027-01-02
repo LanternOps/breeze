@@ -58,9 +58,8 @@ export function hasEvaluableRule(type: string, filterConditions: unknown): boole
  * (#13435). Each nested condition group takes two levels (the group and its
  * condition list), so this is about 100 nested groups: far beyond any rule a
  * person builds, and far below the depth at which the recursive walks of a
- * rule (the schema, `validateFilter`, the reference collection) and
- * `JSON.stringify` overflow the stack (several hundred nested groups for the
- * walks, about 1,800 for serialization, on Node 22 on Linux). A stored rule
+ * rule (the schema, `validateFilter`, the reference collection) overflow the
+ * stack (several hundred nested groups). A stored rule
  * deeper than this bound is reported as an invalid rule and returned as null
  * where it is read.
  *

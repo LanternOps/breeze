@@ -217,10 +217,8 @@ describe('GET /groups/unconverted-saved-filters', () => {
     const orgId = f.env.organization.id;
     const levels = 4000;
     const deepText = '{"operator":"AND","conditions":['.repeat(levels) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(levels);
-    // Deeper than the response serializer can walk on any platform measured (Linux ~1,830, macOS ~3,300 levels).
-    expect(() => JSON.stringify(JSON.parse(deepText)), 'fixture must be too deep to serialize').toThrow(RangeError);
     const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
-    // Stored as a jsonb object (cast in Postgres: the client could not serialize it) and as JSON text.
+    // Stored as a jsonb object (cast in Postgres, as an old client stored it) and as JSON text.
     await sys(() => db.execute(sql`INSERT INTO saved_filters (id, org_id, name, conditions) VALUES (${ids[0]}, ${orgId}, ${unique('deep')}, ${deepText}::jsonb)`));
     await savedFilter(orgId, { id: ids[1], conditions: deepText });
     await savedFilter(orgId, { id: ids[2], conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] } });

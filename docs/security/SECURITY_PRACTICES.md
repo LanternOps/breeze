@@ -494,7 +494,7 @@ The AI brain has access to powerful tools. Every AI-initiated action passes thro
 
 | Control | Implementation |
 |---|---|
-| **Base image** | `node:20-alpine` (minimal attack surface) |
+| **Base image** | `node:26-alpine`, digest-pinned (minimal attack surface) |
 | **Multi-stage build** | `deps → builder → runner` (no build tools in production) |
 | **Non-root execution** | Dedicated `hono` user (UID 1001), `nodejs` group (GID 1001) |
 | **File ownership** | `--chown=hono:nodejs` on all copied assets |

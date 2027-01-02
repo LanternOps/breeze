@@ -68,8 +68,9 @@ export class PartnerSendingDomainsPage extends BasePage {
    * thing for the first, genuine navigation.
    */
   async goto() {
-    const target = new URL(this.url, this.page.url()).toString();
-    if (this.page.url() === target) {
+    const current = this.page.url();
+    // A fresh page is at about:blank, which the URL parser rejects as a base.
+    if (URL.canParse(this.url, current) && new URL(this.url, current).href === current) {
       await this.page.reload();
     } else {
       await this.page.goto(this.url);

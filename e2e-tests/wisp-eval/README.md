@@ -17,7 +17,7 @@ workflow for an agent. This file holds the commands.
 
 ## Prerequisites
 
-- Docker (OrbStack or Docker Desktop), Node 22 (`.nvmrc`), Go (to build
+- Docker (OrbStack or Docker Desktop), Node 26 (`.nvmrc`), Go (to build
   `agent/tools/agentsim` once), `jq`, `bash`.
 - A populated root `.env` from another checkout with a real `ANTHROPIC_API_KEY`.
   **The key is billed.** See "Cost" below.

@@ -1,6 +1,6 @@
 # docker/Dockerfile.portal.dev
 # Development Dockerfile for Portal with hot-reloading
-FROM node:24-alpine
+FROM node:26-alpine
 
 RUN npm install -g pnpm@10.34.5
 WORKDIR /app

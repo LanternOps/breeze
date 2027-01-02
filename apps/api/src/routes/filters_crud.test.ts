@@ -149,7 +149,6 @@ describe('filter routes', () => {
 
     it('returns a stored rule nested deeper than a rule may be as null, and still answers (#13435)', async () => {
       const deep = deepRule(20_000);
-      expect(() => JSON.stringify(deep), 'fixture must be too deep to serialize').toThrow(RangeError);
       const filters = [makeFilter({ conditions: deep }), makeFilter({ id: FILTER_ID_2, name: 'Offline Linux' })];
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({

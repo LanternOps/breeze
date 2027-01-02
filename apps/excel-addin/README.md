@@ -5,7 +5,7 @@ end-users inside Excel. Spec: `docs/superpowers/specs/ai-mcp/2026-06-12-breeze-a
 
 ## Prerequisites
 
-- Node 22 (`nvm use 22.20.0`) and `pnpm install` from the repo root.
+- The Node version in `.nvmrc` (`nvm use`) and `pnpm install` from the repo root.
 - HTTPS dev certs (Office hosts require https):
 
   ```bash

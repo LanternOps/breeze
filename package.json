@@ -50,7 +50,7 @@
   },
   "packageManager": "pnpm@10.34.5",
   "engines": {
-    "node": ">=22.22.2",
+    "node": ">=26.15.0",
     "pnpm": ">=10.34.5"
   },
   "pnpm": {

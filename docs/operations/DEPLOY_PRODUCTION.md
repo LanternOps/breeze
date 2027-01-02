@@ -19,7 +19,7 @@ The two paths use **different variable names** intentionally — they are not in
 ## Prerequisites
 
 - Linux host with Docker Engine + Docker Compose plugin
-- Node.js 20+ and `pnpm` (for running DB migrations from source)
+- Node.js 26 (the version in `.nvmrc`) and `pnpm` (for running DB migrations from source)
 - DNS `A/AAAA` record for your domain pointing to the host
 - Ports `80` and `443` open to the internet (for ACME + HTTPS)
 

@@ -65,11 +65,12 @@ describe('normalizeSendingDomain — rejected', () => {
     [`${Array.from({ length: 5 }, () => 'a'.repeat(50)).join('.')}.com`, 'too_long'],
     ['acme.123', 'numeric_tld'],
     ['acme.0', 'numeric_tld'],
-    // Malformed punycode: `xn--` with an undecodable payload. The WHATWG host
-    // parser applies UTS-46 and throws, which is the one path that yields
-    // idn_invalid — previously the only reason with no case covering it.
+    // Malformed punycode: `xn--` with a payload that does not decode to a valid
+    // U-label. Node 24+'s URL parser passes these through, so the validator
+    // decodes and round-trips each A-label itself.
     ['xn--a.com', 'idn_invalid'],
-    ['xn--0.com', 'idn_invalid']
+    ['xn--0.com', 'idn_invalid'],
+    ['xn--zz.com', 'idn_invalid']
   ];
   it.each(cases)('rejects %s with %s', (input, reason) => {
     expect(normalizeSendingDomain(input)).toEqual({ ok: false, reason });

@@ -16,7 +16,7 @@ COPY agent/internal ./internal
 COPY agent/pkg/httpguard ./pkg/httpguard
 RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w" -o /out/breeze-yarac ./cmd/breeze-yarac
 
-FROM node:24-alpine
+FROM node:26-alpine
 
 # Built on Alpine above, so it is linked against musl's loader and runs here
 # as-is. A copy cross-built on macOS/glibc would not (ENOENT on exec).

@@ -80,7 +80,7 @@ if command -v pnpm >/dev/null 2>&1; then
   step "pnpm audit --audit-level=critical" \
     pnpm audit --audit-level=critical
 else
-  skip "pnpm audit" "pnpm not on PATH; corepack-enable or brew install pnpm"
+  skip "pnpm audit" "pnpm not on PATH; npm install -g the package.json packageManager pnpm"
 fi
 
 # 2) Go Vulnerability Check — CI: security.yml job go-vuln
