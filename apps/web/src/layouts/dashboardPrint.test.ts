@@ -153,6 +153,16 @@ describe('the content of a page on paper', () => {
     expect(printed('<main></main><div class="dialog-backdrop"><div inert><div class="overflow-hidden" data-target><table></table></div></div></div>', 'overflow')).toBeUndefined();
   });
 
+  it.each([
+    ['a menu', '<div role="menu" data-target>Edit</div>', 'none'],
+    ['a hint', '<span role="tooltip" data-target>Why</span>', 'none'],
+    ['a list of choices', '<ul role="listbox" data-target></ul>', 'none'],
+    ['a small window of its own', '<div class="bg-popover" data-target>12 devices</div>', 'none'],
+    ['a window', '<div class="dialog-backdrop" data-target></div>', 'block'],
+  ])('%s that hangs at the end of the body', (_what, html, display) => {
+    expect(printed(`<div data-frame="window"><main data-frame="page">a</main></div>${html}`, 'display')).toBe(display);
+  });
+
   it('the open tab is a heading', () => {
     expect(printed('<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', 'font-weight')).toBe('600');
   });

@@ -188,6 +188,13 @@
     display: none;
   }
 
+  /* What a button or a field has opened over the page hangs at the end of `body`, and
+     would lie on every sheet: a menu, a hint, a list of choices. */
+  body > :is([role='menu'], [role='listbox'], [role='tooltip']),
+  body > [data-frame] ~ :not([data-frame], .dialog-backdrop) {
+    display: none;
+  }
+
   /* An empty field says nothing; one with a value is read. */
   :is([data-frame='page'], .dialog-backdrop) :is(textarea, input):placeholder-shown {
     display: none;
