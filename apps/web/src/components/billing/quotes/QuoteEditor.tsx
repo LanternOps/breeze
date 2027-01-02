@@ -3328,7 +3328,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 {/* Visual figure only; the SR-only summary node above announces the
                     full set of totals on any change. */}
                 <span
-                  className="ml-auto min-w-0 break-words text-right text-2xl font-semibold tabular-nums"
+                  className="ml-auto whitespace-nowrap text-right text-xl font-semibold tabular-nums sm:text-2xl"
                   data-testid="quote-total-due-on-acceptance"
                 >
                   {formatMoney(railDue, currency)}

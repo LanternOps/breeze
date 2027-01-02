@@ -84,8 +84,7 @@ export function BulkDeleteQuestion({ asked, records, orgName, onClose, onDelete 
       closeWhileLoading
       scrollBody
     >
-      {/* Drafts have no number: the whole name of the organization tells them apart, so here it wraps. */}
-      <div className="max-sm:[&_li]:flex-wrap [&_li>span:first-child]:whitespace-normal [&_li>span:first-child]:[overflow-wrap:anywhere]">{records}</div>
+      {records}
       {/* Always there: a screen reader says what arrives in it, not a region that appears. */}
       <div role="status" className="text-sm" data-testid="invoices-bulk-delete-contract">
         {names && <p className="mt-3">{t('invoicesPage.bulkDelete.contractNote', { names })}</p>}
