@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, Sparkles } from 'lucide-react';
@@ -6,6 +6,8 @@ import MaturityBadge from '@/components/shared/MaturityBadge';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
+import { useKeptFocus } from '../backup/useKeptFocus';
+import { borrow } from '../shared/states/StateRegion';
 import type { TicketAiAssist } from './useTicketAiAssist';
 import { draftDisplayText, translatedPriorityLabel, type TicketAiDraft } from './ticketWorkbenchTypes';
 
@@ -16,6 +18,7 @@ interface Props {
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
+const SWITCHED_OFF = 'disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 /** What was decided about a reply that the person reviews. The API's approvalStatus
  *  survives a reload, the in-page outcome does not (#13580). */
@@ -99,6 +102,41 @@ function DraftWaiting({ card }: { card: RefObject<HTMLElement | null> }) {
   );
 }
 
+const CARD = '[data-ai-card]';
+
+/**
+ * A press on a card can take the card or its button away, at once or when the drafts
+ * are read again. Then the focus goes to the card that stands in that place, else to
+ * the one before it, and with no card left to the ticket's heading.
+ */
+function useFocusAfterCard(cards: RefObject<HTMLElement | null>, posting: boolean) {
+  const { hold, land } = useKeptFocus();
+  const pressed = useRef<{ button: HTMLButtonElement; card: HTMLElement; index: number } | null>(null);
+  const all = () => [...(cards.current?.querySelectorAll<HTMLElement>(CARD) ?? [])];
+  useEffect(() => {
+    const was = pressed.current;
+    // The button of the proposal is switched off while its note is posted.
+    if (!was || (was.button.isConnected && (posting || !was.button.disabled))) return;
+    pressed.current = null;
+    land(() => {
+      if (was.card.isConnected) return was.card;
+      const left = all();
+      const next = left[Math.min(was.index, left.length - 1)];
+      if (next) return next;
+      const heading = (cards.current?.closest('main') ?? document).querySelector<HTMLElement>('h1:not([data-stand-in-heading])');
+      if (heading) borrow(heading, { tabindex: '-1' });
+      return heading;
+    });
+  });
+  return (event: ReactMouseEvent) => {
+    const button = (event.target as Element).closest('button');
+    const card = button?.closest<HTMLElement>(CARD);
+    if (!button || !card) return;
+    pressed.current = { button, card, index: all().indexOf(card) };
+    hold(button);
+  };
+}
+
 /**
  * What the AI proposes for a ticket: the triage suggestion, the proposal of the
  * newest run and the drafts. They end the conversation and scroll with it, so the
@@ -124,18 +162,21 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
   const waitingDraft = checking ? undefined : aiDrafts.find((draft) => replyDecision(draft, ai) === null);
   const waitingCard = useRef<HTMLDivElement>(null);
   const headId = useId();
+  const cards = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterCard(cards, ai.postingProposal);
+  const decidingTriage = applyingTriage || rejectingTriage;
   const triageReasons = triageSuggestion?.reasons.filter((reason) => reason.trim().length > 0) ?? [];
 
   return (
     <>
-    <div className="max-w-[78ch] space-y-2 px-4 pb-4 empty:hidden" data-testid="ticket-ai-cards">
+    <div ref={cards} onClickCapture={keepFocus} className="max-w-[78ch] space-y-2 px-4 pb-4 empty:hidden" data-testid="ticket-ai-cards">
       {(triageSuggestion || checking) && (
-        <div className={PANEL} data-testid="ticket-triage-suggestion">
+        <div className={PANEL} data-ai-card="" role="group" aria-labelledby={`${headId}-triage`} tabIndex={-1} data-testid="ticket-triage-suggestion">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-medium">
                 <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                {t('ticketWorkbench.triage.title')}
+                <span id={`${headId}-triage`}>{t('ticketWorkbench.triage.title')}</span>
               </div>
               {checking ? (
                 <p className="mt-1 text-xs text-muted-foreground">{t('ticketWorkbench.triage.checking')}</p>
@@ -162,18 +203,18 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void ai.rejectTriageSuggestion()}
-                  disabled={applyingTriage || rejectingTriage}
-                  className="inline-flex items-center justify-center rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  onClick={() => { if (!decidingTriage) void ai.rejectTriageSuggestion(); }}
+                  aria-disabled={decidingTriage}
+                  className="inline-flex items-center justify-center rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid="ticket-triage-reject"
                 >
                   {rejectingTriage ? t('common:states.saving') : t('ticketWorkbench.triage.notRight')}
                 </button>
                 <button
                   type="button"
-                  onClick={() => void ai.applyTriageSuggestion()}
-                  disabled={applyingTriage || rejectingTriage}
-                  className="inline-flex items-center justify-center rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  onClick={() => { if (!decidingTriage) void ai.applyTriageSuggestion(); }}
+                  aria-disabled={decidingTriage}
+                  className="inline-flex items-center justify-center rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid="ticket-triage-apply"
                 >
                   {applyingTriage ? t('ticketWorkbench.triage.applying') : t('common:actions.apply')}
@@ -184,7 +225,9 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         </div>
       )}
       {!checking && ai.aiProposal && (
-        <TicketProposalCard proposal={ai.aiProposal.proposal} t={t} onPostNote={ai.postAiProposalNote} posting={ai.postingProposal} />
+        <div data-ai-card="" role="group" aria-label={t('settings:aiAgentsPage.runs.triage.title')} tabIndex={-1}>
+          <TicketProposalCard proposal={ai.aiProposal.proposal} t={t} onPostNote={ai.postAiProposalNote} posting={ai.postingProposal} />
+        </div>
       )}
       {!checking && aiDrafts.map((draft) => {
         const reviewState = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
@@ -194,6 +237,9 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         const sendingAsAi = ai.sendingAsAiId === draft.id;
         // #13580: canSendAsAi is also false once the reply is approved or sent.
         const decision = replyDecision(draft, ai);
+        // Not `disabled` while a request runs: a browser takes the focus from a button that is.
+        const sendingOrDiscarding = sendingDraftId === draft.id || discardingDraftId === draft.id;
+        const busy = sendingOrDiscarding || sendingAsAi;
         const aiReplySent = decision === 'sent';
         const aiReplyApproved = decision === 'approved';
         return (
@@ -204,6 +250,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
           key={draft.id}
           ref={draft === waitingDraft ? waitingCard : undefined}
           className={PANEL}
+          data-ai-card=""
           role="group"
           aria-labelledby={`${headId}-${draft.kind}`}
           tabIndex={-1}
@@ -253,9 +300,9 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
           <div className="mt-1.5 flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => void ai.discardAiDraft(draft)}
-              disabled={sendingDraftId === draft.id || discardingDraftId === draft.id}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+              onClick={() => { if (!sendingOrDiscarding) void ai.discardAiDraft(draft); }}
+              aria-disabled={sendingOrDiscarding}
+              className={`rounded-md border px-2 py-1 text-xs hover:bg-muted ${SWITCHED_OFF}`}
               data-testid={`ticket-ai-draft-${draft.kind}-discard`}
             >
               {discardingDraftId === draft.id ? t('common:states.saving') : t('ticketWorkbench.aiDraft.discard')}
@@ -263,11 +310,10 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
             {draft.kind === 'reply' && (
               <button
                 type="button"
-                onClick={() => void ai.sendAiDraft(draft)}
-                disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || sendingAsAi || !currentText.trim()}
-                className={reviewState
-                  ? 'rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50'
-                  : 'rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50'}
+                onClick={() => { if (!busy) void ai.sendAiDraft(draft); }}
+                disabled={!currentText.trim()}
+                aria-disabled={busy}
+                className={`rounded-md px-2 py-1 text-xs ${SWITCHED_OFF} ${reviewState ? 'border hover:bg-muted' : 'bg-primary font-medium text-primary-foreground'}`}
                 data-testid={`ticket-ai-draft-${draft.kind}-send`}
               >
                 {sendingDraftId === draft.id ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
@@ -276,9 +322,10 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
             {reviewState && (
               <button
                 type="button"
-                onClick={() => void ai.sendAiDraftAsAi(draft, currentText)}
-                disabled={!reviewState.canSendAsAi || sendingAsAi || sendingDraftId === draft.id || discardingDraftId === draft.id || !currentText.trim()}
-                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                onClick={() => { if (!busy) void ai.sendAiDraftAsAi(draft, currentText); }}
+                disabled={!reviewState.canSendAsAi || !currentText.trim()}
+                aria-disabled={busy}
+                className={`rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground ${SWITCHED_OFF}`}
                 data-testid="ticket-ai-draft-reply-send-as-ai"
               >
                 {sendingAsAi ? t('ticketWorkbench.aiDraft.sendingAsAi') : t('ticketWorkbench.aiDraft.sendAsAi')}
