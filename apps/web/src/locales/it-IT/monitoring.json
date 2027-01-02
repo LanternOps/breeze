@@ -65,7 +65,9 @@
       "description": "Collega i monitor integrati a un criterio di configurazione.",
       "notAttachedFor": "Non collegati per: {{names}}",
       "notAttachedForMore_one": "Non collegati per: {{names}} e {{formatted}} altra organizzazione",
-      "notAttachedForMore_other": "Non collegati per: {{names}} e {{formatted}} altre organizzazioni"
+      "notAttachedForMore_other": "Non collegati per: {{names}} e {{formatted}} altre organizzazioni",
+      "notAttachedUnnamed_one": "Non collegati per {{formatted}} organizzazione; impossibile caricarne il nome.",
+      "notAttachedUnnamed_other": "Non collegati per {{formatted}} organizzazioni; impossibile caricarne i nomi."
     },
     "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
     "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",

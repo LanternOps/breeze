@@ -65,7 +65,9 @@
       "description": "Attach the built-in monitors to a configuration policy.",
       "notAttachedFor": "Not attached for: {{names}}",
       "notAttachedForMore_one": "Not attached for: {{names}} and {{formatted}} more",
-      "notAttachedForMore_other": "Not attached for: {{names}} and {{formatted}} more"
+      "notAttachedForMore_other": "Not attached for: {{names}} and {{formatted}} more",
+      "notAttachedUnnamed_one": "Not attached for {{formatted}} organization; its name could not be loaded.",
+      "notAttachedUnnamed_other": "Not attached for {{formatted}} organizations; their names could not be loaded."
     },
     "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
     "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",

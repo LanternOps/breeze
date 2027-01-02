@@ -65,7 +65,9 @@
       "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin.",
       "notAttachedFor": "Şunlar için eklenmedi: {{names}}",
       "notAttachedForMore_one": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha",
-      "notAttachedForMore_other": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha"
+      "notAttachedForMore_other": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha",
+      "notAttachedUnnamed_one": "{{formatted}} kuruluş için eklenmedi; adı yüklenemedi.",
+      "notAttachedUnnamed_other": "{{formatted}} kuruluş için eklenmedi; adları yüklenemedi."
     },
     "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
     "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
