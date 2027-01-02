@@ -1,11 +1,11 @@
 // The shared filter bar of the three EDR tabs, with the names of the person's organizations.
 import '@/lib/i18n';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOrgStore } from '@/stores/orgStore';
+import { useOrgStore, type Organization } from '@/stores/orgStore';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../../shared/filter/types';
-import { FilterSelect } from '../../shared/FilterSelect';
+import { OrgChoice } from '../../shared/OrgChoice';
 import { edrFilterFields, edrQuickFilters, fieldOfTab, type EdrTab } from './edrFilter';
 
 export interface EdrFilterBarProps {
@@ -26,6 +26,28 @@ const ORGANIZATION: readonly string[] = ['organization'];
 /** What the routes take. */
 const SEARCH_MAX = 200;
 
+function OrganizationEditor({ label, organizations, value, onChange, testId }: {
+  label: string; organizations: readonly Organization[]; value: string; onChange: (id: string) => void; testId: string;
+}) {
+  const { t } = useTranslation('common');
+  const field = useRef<HTMLElement>(null);
+  // The chip puts the focus on a box or a <select>; the choice with a search is a button.
+  useEffect(() => field.current?.focus(), []);
+  return (
+    <OrgChoice
+      fieldRef={field}
+      testId={testId}
+      label={label}
+      labelClassName="sr-only"
+      options={organizations}
+      unchosen={t('filters.value.selectValue')}
+      value={value}
+      chosenName={t('fleetFindingFilters.organizationNotKnown')}
+      onChange={onChange}
+    />
+  );
+}
+
 export default function EdrFilterBar({ tab, state, supports, search, providers = NO_PROVIDERS, byOrganization, testId }: EdrFilterBarProps) {
   const { t } = useTranslation(['security', 'common']);
   const organizations = useOrgStore((s) => s.organizations);
@@ -40,23 +62,17 @@ export default function EdrFilterBar({ tab, state, supports, search, providers =
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
       if (field.key !== 'organization') return undefined;
-      const value = String(condition.value ?? '');
       return (
-        <FilterSelect
+        <OrganizationEditor
           label={field.label}
-          value={value}
-          onChange={(e) => onChange({ ...condition, operator: 'equals', value: e.target.value })}
-          data-testid={`${testId}-organization`}
-          className="w-full"
-        >
-          {!names.has(value) && (
-            <option value={value} disabled>{value === '' ? t('common:filters.value.selectValue') : t('common:fleetFindingFilters.organizationNotKnown')}</option>
-          )}
-          {[...names].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </FilterSelect>
+          organizations={organizations}
+          value={String(condition.value ?? '')}
+          onChange={(id) => onChange({ ...condition, operator: 'equals', value: id })}
+          testId={`${testId}-organization`}
+        />
       );
     },
-    [names, t, testId],
+    [organizations, testId],
   );
 
   return (

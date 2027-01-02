@@ -324,6 +324,24 @@ describe('the filters', () => {
     expect(asked(path).at(-1)).toMatchObject({ orgId: OTHER_ORG });
   });
 
+  it('find one of many organizations by its name, from the keyboard', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: OTHER_ORG.replace(/32$/, String(40 + i)), name: `Customer ${i}` }));
+    useOrgStore.setState({ organizations: many as never });
+    await open();
+    add('s1', 'organization');
+    const field = screen.getByLabelText('Organization', { selector: 'button' });
+    expect(field).toHaveFocus();
+    expect(field).toHaveTextContent('Select a value');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const search = screen.getByTestId('s1-filter-organization-search');
+    fireEvent.change(search, { target: { value: 'customer 7' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.click(screen.getByTestId('s1-filter-chip-organization-apply'));
+    await settle();
+    expect(asked('/s1/threats').at(-1)).toMatchObject({ orgId: many[7]!.id });
+    expect(screen.getByTestId('s1-filter')).toHaveTextContent('Customer 7');
+  });
+
   it('offer no organization while one is chosen at the top of the page', async () => {
     useOrgStore.setState({ currentOrgId: ORG, allOrgs: false });
     await open();
