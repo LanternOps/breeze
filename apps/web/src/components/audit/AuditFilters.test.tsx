@@ -39,6 +39,14 @@ describe('AuditFilters (#9672)', () => {
     expect(screen.queryByTestId('audit-action-option-dataset')).toBeNull();
   });
 
+  // A grid without columns of its own is as wide as its longest name: on a phone the chosen person ran out of the card.
+  it('gives its parts a column of the card on a phone', () => {
+    render(<AuditFilters />);
+    for (const part of [screen.getByTestId('audit-date-preset-7d'), screen.getByTestId('audit-action-option-script')]) {
+      expect(part.closest('.grid.gap-6')).toHaveClass('grid-cols-1', 'lg:grid-cols-2');
+    }
+  });
+
   it('applies the selected prefix as the action filter', () => {
     const onApply = vi.fn();
     render(<AuditFilters onApply={onApply} />);
