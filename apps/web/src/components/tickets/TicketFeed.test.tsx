@@ -109,6 +109,8 @@ describe('TicketFeed', () => {
     expect(collapsed).toHaveTextContent('3 changes');
     // Paper cannot unfold them: there they are written out.
     expect(screen.getByText('Sam changed status: New to Open').closest('.hidden')).toHaveClass('print:block');
+    // One child of the feed: a second, hidden one would put the distance of a row below the last one.
+    expect(screen.getByTestId('ticket-feed').lastElementChild).toContainElement(screen.getByTestId('ticket-feed-system-collapsed'));
 
     fireEvent.click(collapsed);
 

@@ -99,7 +99,8 @@ function SystemRun({ items }: { items: TicketComment[] }) {
   const { t } = useTranslation('tickets');
   const [open, setOpen] = useState(items.length < 3);
   return (
-    <>
+    // One box: the distance to the next row counts from it.
+    <div>
     {!open && (
       <button
         type="button"
@@ -119,7 +120,7 @@ function SystemRun({ items }: { items: TicketComment[] }) {
         </div>
       ))}
     </div>
-    </>
+    </div>
   );
 }
 
