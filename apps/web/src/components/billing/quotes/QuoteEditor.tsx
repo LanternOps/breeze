@@ -231,6 +231,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const pendingDeleteEntries = useRef<Map<string, PendingDeleteEntry>>(new Map());
   const [pendingDeletedLineIds, setPendingDeletedLineIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingDeletedBlockIds, setPendingDeletedBlockIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Those of them that the server has deleted: hidden until a read drops them, and
+  // no longer "being saved". That read may have failed.
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
   const blocks = useMemo(
     () => serverBlocks.filter((b) => !pendingDeletedBlockIds.has(b.id)),
     [serverBlocks, pendingDeletedBlockIds],
@@ -377,7 +380,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // failure it stays dirty forever, and reporting it here is what used to pin
   // "Saving changes…" up over a save that had already given up.
   const hasPendingEdits = pending.size > 0
-    || pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+    || [...pendingDeletedLineIds, ...pendingDeletedBlockIds].some((id) => !deletedIds.has(id));
   // A read that `refresh` has put off: the edit is saved, and the totals on the
   // page do not have it yet. Only Send waits for it; no field is held by it.
   const [readDue, setReadDue] = useState(false);
@@ -1943,7 +1946,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         for (const r of entry.rows) n.delete(r.id);
         return n;
       });
-    }
+    } else setDeletedIds((s) => new Set([...s, ...entry.rows.map((r) => r.id)]));
     // On success the ids stay hidden until the refetch drops the rows (the
     // retire effect near the top).
   }, [deleteLine, sendDelete]);
@@ -1991,7 +1994,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const ok = await sendDelete(removeBlock(blockId));
     if (!ok) {
       setPendingDeletedBlockIds((s) => { const n = new Set(s); n.delete(blockId); return n; });
-    }
+    } else setDeletedIds((s) => new Set(s).add(blockId));
   }, [removeBlock, sendDelete]);
 
   const startBlockDelete = useCallback((block: QuoteBlock) => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnsavedDraft } from '../billing/shared/draftWork';
 import ContractEditor from './ContractEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -436,11 +437,13 @@ describe('ContractEditor — remove line confirm', () => {
 
 describe('ContractEditor — a refused notice and the auto-renew above it', () => {
   const sent = () => (api.updateContract as any).mock.calls.map((c: unknown[]) => c[1]);
+  const onChanged = vi.fn();
   const open = async (over: Partial<ContractDetail['contract']> = {}) => {
-    render(<ContractEditor detail={{
+    const detail = {
       ...draftDetail,
       contract: { ...draftDetail.contract, endDate: '2027-06-01', autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45, ...over },
-    }} onChanged={vi.fn()} />);
+    };
+    render(<UnsavedDraft question="Leave?">{() => <ContractEditor detail={detail} onChanged={onChanged} />}</UnsavedDraft>);
     return (await screen.findByTestId('contract-auto-renew-toggle')).querySelector('input')!;
   };
   const notice = () => screen.getByTestId('contract-renewal-notice-days');
@@ -507,6 +510,38 @@ describe('ContractEditor — a refused notice and the auto-renew above it', () =
     type(screen.getByTestId('contract-renewal-term'), '12');
     fireEvent.blur(notice());
     await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12 }]));
+  });
+
+  it('does not ask about leaving while the corrected notice is bringing the auto-renew', async () => {
+    const box = await open({ autoRenew: false });
+    const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    await screen.findByTestId('contract-renewal-notice-error');
+    await waitFor(() => expect(asks()).toBe(true));
+    (api.updateContract as any).mockReturnValue(new Promise(() => {}));
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect(asks()).toBe(false));
+  });
+
+  it('unticking while the notice is bringing the auto-renew is sent after that answer, and once', async () => {
+    const box = await open({ autoRenew: false });
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    await screen.findByTestId('contract-renewal-notice-error');
+    await waitFor(() => expect(box).toBeEnabled());
+    let answer!: (r: unknown) => void;
+    (api.updateContract as any).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    fireEvent.click(box);
+    expect(sent()).toHaveLength(2);
+    expect(box).not.toBeChecked();
+    await act(async () => { answer(resp({ data: {} })); });
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ autoRenew: false });
+    expect(box).not.toBeChecked();
   });
 });
 

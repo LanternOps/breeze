@@ -530,6 +530,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     if (sendingNow || stale || !lastSendOpts) return;
     setSendingNow(true);
     try {
+      // A removal that waits for Undo goes first. Refused, it said so, and nothing is sent early.
+      if (sendRemovals && !(await sendRemovals())) return;
       // Cancel first — only a confirmed cancellation may re-dispatch, so the
       // customer can never receive the email twice. The cancel step carries
       // its OWN error copy: if the DELETE fails the schedule is still live
@@ -575,7 +577,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, onDocumentDone, t]);
+  }, [sendingNow, stale, lastSendOpts, sendRemovals, quote.id, refresh, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);

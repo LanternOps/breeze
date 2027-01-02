@@ -288,6 +288,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const [estimateFailed, setEstimateFailed] = useState(false);
 
   const inFlight = useRef<Set<string>>(new Set());
+  // Unticked while the term or the notice was bringing "on": sent once that is answered.
+  const [offWaiting, setOffWaiting] = useState(false);
   // Fields that were changed again while their save was under way: sent once it is answered.
   const again = useRef<Set<string>>(new Set());
 
@@ -319,7 +321,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   useEffect(() => { if (contract) setAutoIssue(contract.autoIssue); }, [contract?.autoIssue]);
   useEffect(() => {
     // The box belongs to the term that is typed under it.
-    if (contract && !renewalTermEdited.current && !inFlight.current.has('autoRenew') && !inFlight.current.has('renewalTerm')) setAutoRenew(contract.autoRenew);
+    if (contract && !renewalTermEdited.current && !offWaiting && !['autoRenew', 'renewalTerm', 'renewalNotice'].some((key) => inFlight.current.has(key))) setAutoRenew(contract.autoRenew);
   }, [contract?.autoRenew]);
   useEffect(() => { if (contract) setBillingTiming(contract.billingTiming); }, [contract?.billingTiming]);
   useEffect(() => {
@@ -857,7 +859,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     || (customMonthsDirty && !isPending('interval'))
     || (notesDirty && !isPending('notes'))
     || (termsDirty && !isPending('terms'))
-    || (autoRenew && !isPending('autoRenew') && !isPending('renewalTerm') && (String(autoRenew) !== stored('autoRenew') || renewalTermDirty))
+    || offWaiting
+    || (autoRenew && !isPending('autoRenew') && !isPending('renewalTerm') && !isPending('renewalNotice') && (String(autoRenew) !== stored('autoRenew') || renewalTermDirty))
     // The notice that the form proposes for a contract without one is nobody's text.
     || (autoRenew && renewalNoticeEdited.current && renewalNoticeDirty && !isPending('autoRenew') && !isPending('renewalNotice'))
   );
@@ -1011,6 +1014,14 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       termRefused(err);
     }).then((ok) => { if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); } });
   }, [canWrite, isCreate, autoRenew, renewalTermMonths, renewalNoticeDays, contract, savePatch, noticeFits, noticeRefused, termRefused]);
+
+  const saveAutoRenewOff = () => void savePatch({ autoRenew: false }, 'autoRenew')
+    .then((ok) => { if (ok) { renewalTermEdited.current = false; giveUpNotice(); } else setAutoRenew(true); });
+  useEffect(() => {
+    if (!offWaiting || pending.has('renewalTerm') || pending.has('renewalNotice')) return;
+    setOffWaiting(false);
+    saveAutoRenewOff();
+  }, [offWaiting, pending]);
 
   const commitNotes = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -1416,9 +1427,10 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         // A checkbox has no dirty ring, so a failed PATCH rolls the
                         // optimistic flip back rather than showing unpersisted state.
                         // Taken: what was typed under the box was given up with it.
+                        const bringsOn = inFlight.current.has('renewalTerm') || inFlight.current.has('renewalNotice');
+                        setOffWaiting(!checked && bringsOn);
                         if (!checked) {
-                          void savePatch({ autoRenew: false }, 'autoRenew')
-                            .then((ok) => { if (ok) { renewalTermEdited.current = false; giveUpNotice(); } else setAutoRenew(true); });
+                          if (!bringsOn) saveAutoRenewOff();
                           return;
                         }
                         // The server requires a renewal term alongside autoRenew:true.

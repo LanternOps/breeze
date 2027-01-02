@@ -120,18 +120,22 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setPartialInvoiceId(newId ?? null);
     } catch (err) {
       const drafts = workOnDraftsOf(err);
+      const leftOut = leftOutOf(err);
+      const answered = !drafts && err instanceof ActionError
+        && (leftOut || ['ALL_BLOCKED_BY_CURRENCY', 'ALL_MISSING_RATE', 'NOTHING_TO_INVOICE'].includes(err.code ?? ''));
       setOnDraft(drafts && { drafts, currencyCode });
-      if (drafts) {
-        setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+      if (drafts) setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+      if (!answered) {
         setInvoiceBlocked(before.blocked);
         setInvoiceMissingRate(before.missing);
         setInvoiceLeftOut(before.leftOut);
         setPartialInvoiceId(before.draftId);
         setDismissed(before.dismissed);
-        return;
       }
+      if (drafts) return;
       if (!(err instanceof ActionError)) throw err;
-      setInvoiceLeftOut(leftOutOf(err));
+      if (!answered) return;
+      setInvoiceLeftOut(leftOut);
       // Already toasted by runAction; offer the per-currency shortcuts and
       // list the rate-less entries. ALL_BLOCKED_BY_CURRENCY details also carry
       // missingRate; ALL_MISSING_RATE carries only missingRate.

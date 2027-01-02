@@ -149,6 +149,17 @@ describe('the work is on a draft already', () => {
     expect(screen.getByTestId('ticket-invoice-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-new');
   });
 
+  it('a press that fails for another reason leaves what an earlier answer left out', async () => {
+    post = () => ok({ ...made, blockedByCurrency: [{ currencyCode: 'EUR', count: 1, amount: '50.00' }] });
+    show(); press();
+    const assemble = await screen.findByTestId('ticket-assemble-in-EUR');
+    post = () => failed(500);
+    fireEvent.click(assemble);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(await screen.findByTestId('ticket-assemble-in-EUR')).toBeEnabled();
+    expect(screen.getByTestId('ticket-invoice-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-new');
+  });
+
   it('closes the question when the second press fails for another reason', async () => {
     post = () => onDraft([D1], 0, 'a'.repeat(64));
     show(); press();

@@ -37,6 +37,8 @@ let stored: ReturnType<typeof line>[];
 /** A DELETE of a line waits here until the test answers it; null = answered at once. */
 let holdDelete: Promise<Response> | null;
 let refuseDraft: boolean;
+/** The quote cannot be read from now on. */
+let readsFail: boolean;
 /** A line that somebody else deletes as soon as this page sends a change of it. */
 let goneLine: string | null;
 const removeLine = (id: string) => { stored = stored.filter((l) => l.id !== id); };
@@ -75,6 +77,7 @@ beforeEach(() => {
   stored = [line('l-1', 0), line('l-2', 1)];
   holdDelete = null;
   refuseDraft = false;
+  readsFail = false;
   goneLine = null;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -91,6 +94,7 @@ beforeEach(() => {
     }
     if (method !== 'GET') return json({ data: {} });
     if (url === '/quotes/q-1') {
+      if (readsFail) return json({ error: 'no' }, 500);
       return json({ data: { quote, blocks: [{ id: 'b-1', quoteId: 'q-1', blockType: 'line_items', sortOrder: 0, content: {} }], lines: stored } });
     }
     if (url === '/quotes/q-1/customer-view') return json({ data: QUOTE_DTO_FIXTURES.issued });
@@ -208,6 +212,16 @@ describe('Clone and Accept on behalf while a removal waits for Undo', () => {
     await settle(400);
     expect(screen.queryByTestId(window)).toBeNull();
     expect(showToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('nothing else was done') });
+  });
+
+  it('Clone opens when the removal went through and the quote could not be read after it', async () => {
+    await openAndRemove();
+    readsFail = true;
+    await CLONE[1]();
+    await settle(400);
+    expect(lineDeletes()).toHaveLength(1);
+    expect(screen.getByTestId('quote-clone-confirm')).toBeEnabled();
+    expect(screen.queryByTestId('quote-line-l-1')).toBeNull();
   });
 
   it('Accept on behalf opens nothing when the removal took the last item', async () => {
