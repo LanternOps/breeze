@@ -409,8 +409,10 @@ describe('the place on a page after Back and Forward', () => {
       expect(box().scrollTop).toBe(0);
     });
 
-    it('is the list of tickets', () => {
-      expect(readFileSync(join(process.cwd(), 'src/components/tickets/TicketsPage.tsx'), 'utf8')).toMatch(/data-main-place=""[^>]*data-testid="tickets-queue-scroll"/);
+    it('is each box of the tickets page that scrolls: the list, the archive and the review queue', () => {
+      const source = readFileSync(join(process.cwd(), 'src/components/tickets/TicketsPage.tsx'), 'utf8');
+      expect(source).toMatch(/data-main-place=""[^>]*data-testid="tickets-queue-scroll"/);
+      expect(source.match(/data-main-place=""/g)).toHaveLength(source.match(/overflow-y-auto/g)!.length);
     });
   });
 
