@@ -363,6 +363,57 @@ describe('M365MailboxCard', () => {
       await waitFor(() => expect(screen.getByTestId('m365-arc-sealers-input')).toHaveValue('edited.example, mx.edited.example'));
     });
 
+    describe('after a save', () => {
+      // The second row says whether the list was ever taken away.
+      const other = { ...conn(), id: 'c2', mailboxAddress: 'second@example.com' };
+      const saveFirst = async (value: string, before: Record<string, unknown>, answers: unknown[]) => {
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [conn(before), other] }));
+        render(<M365MailboxCard />);
+        const [input, second] = await screen.findAllByTestId('m365-arc-sealers-input');
+        fireEvent.change(second!, { target: { value: 'typed.example' } });
+        fireEvent.change(input!, { target: { value } });
+        fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true }));
+        // Not at once, or "Loading" would come and go in one render.
+        for (const answer of answers) fetchWithAuth.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r(answer), 20)));
+        const save = screen.getAllByTestId('m365-arc-sealers-save')[0]!;
+        save.focus();
+        fireEvent.click(save);
+        fireEvent.click(save);
+        await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+        await new Promise((r) => setTimeout(r, 60));
+        return { input, second, save };
+      };
+
+      it('the list stays, with the focus on Save and what was typed in another row', async () => {
+        const { input, second, save } = await saveFirst('gateway.example', {}, [
+          jsonRes({ connections: [conn({ trustedArcSealers: ['gateway.example'] }), other] }),
+        ]);
+        expect(screen.getAllByTestId('m365-arc-sealers-save')[0]).toBe(save);
+        expect(save).toHaveFocus();
+        expect(input).toHaveValue('gateway.example');
+        expect(second).toHaveValue('typed.example');
+      });
+
+      it('a cleared list leaves its part open, or the focus in it would be lost', async () => {
+        const { save } = await saveFirst('', { trustedArcSealers: ['gateway.example'] }, [jsonRes({ connections: [conn(), other] })]);
+        expect(save.closest('details')).toHaveAttribute('open');
+        expect(save).toHaveFocus();
+      });
+
+      it('the list stays when it cannot be read again, and shows what was saved', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { input, save } = await saveFirst('Gateway.Example', {}, [jsonRes({ error: 'x' }, false, 500)]);
+        expect(screen.queryByTestId('m365-mailbox-error')).toBeNull();
+        expect(input).toHaveValue('gateway.example');
+        expect(save).toHaveFocus();
+      });
+
+      it('it goes when the person may not read it any more', async () => {
+        await saveFirst('gateway.example', {}, [jsonRes({ error: 'x' }, false, 403)]);
+        expect(screen.getByTestId('m365-mailbox-error')).toBeInTheDocument();
+      });
+    });
+
     it.each(['*.gateway.example', 'a@gateway.example', 'localhost'])('blocks saving the invalid entry %s without calling the API', async (value) => {
       fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [conn()] }));
       render(<M365MailboxCard />);
