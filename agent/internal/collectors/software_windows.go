@@ -29,6 +29,52 @@ var softwareRegistryPaths = []struct {
 
 var softwareRegistryCollect = collectFromRegistry
 
+const sqlServerRegistryPath = `SOFTWARE\Microsoft\Microsoft SQL Server`
+
+var sqlServerInstancesCollect = collectSQLServerInstances
+
+// collectSQLServerInstances lists the SQL Server instances with their patch level.
+// No SQL Server is no error. A list that cannot be read is one: without its rows the
+// server would take the instances for removed and close their findings. So the whole
+// registry source fails, and the server keeps the last complete inventory.
+func collectSQLServerInstances() ([]SoftwareItem, error) {
+	const access = registry.QUERY_VALUE | registry.WOW64_64KEY
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\Instance Names\SQL`, access)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = key.Close() }()
+	names, err := key.ReadValueNames(-1)
+	if err != nil {
+		return nil, err
+	}
+	var items []SoftwareItem
+	for _, name := range names {
+		id, err := readStringValue(key, name)
+		if err != nil {
+			slog.Warn("SQL Server instance has no readable id", "instance", name, "error", err.Error())
+			id = ""
+		}
+		patchLevel := ""
+		if id != "" {
+			if setup, err := registry.OpenKey(registry.LOCAL_MACHINE, sqlServerRegistryPath+`\`+id+`\Setup`, access); err == nil {
+				patchLevel, _ = readStringValue(setup, "PatchLevel")
+				_ = setup.Close()
+			}
+		}
+		if patchLevel == "" {
+			slog.Warn("SQL Server instance shows no patch level", "instance", name)
+		}
+		if item, ok := sqlServerInstanceItem(name, id, patchLevel); ok {
+			items = append(items, item)
+		}
+	}
+	return items, nil
+}
+
 // CollectObservation retrieves installed software and accounts for each applicable registry root.
 func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2, error) {
 	if c.collectObservation != nil {
@@ -37,6 +83,11 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 	results := make([]softwareSourceResult, 0, len(softwareRegistryPaths))
 	for _, regPath := range softwareRegistryPaths {
 		items, err := softwareRegistryCollect(regPath.root, regPath.path)
+		if err == nil && regPath.source == SoftwareSourceWindowsHKLM64 {
+			var instances []SoftwareItem
+			instances, err = sqlServerInstancesCollect()
+			items = append(instances, items...)
+		}
 		if err != nil {
 			if regPath.optional && errors.Is(err, registry.ErrNotExist) {
 				continue

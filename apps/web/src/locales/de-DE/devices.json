@@ -3122,7 +3122,8 @@
     "cveCount_one": "{{count}} CVE-Eintrag",
     "cveCount_other": "{{count}} CVE-Einträge",
     "findingCount_one": "{{count}} Befund",
-    "findingCount_other": "{{count}} Befunde"
+    "findingCount_other": "{{count}} Befunde",
+    "notChecked": "Nicht auf Schwachstellen geprüft, weil der Patchstand nicht bekannt ist: {{names}}. Fehlende CVEs bedeuten hier nicht, dass es aktuell ist."
   },
   "deviceWarrantyCard": {
     "checking": "Überprüfen",

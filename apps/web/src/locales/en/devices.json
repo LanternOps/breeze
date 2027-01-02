@@ -3122,7 +3122,8 @@
     "cveCount_one": "{{count}} CVE",
     "cveCount_other": "{{count}} CVEs",
     "findingCount_one": "{{count}} finding",
-    "findingCount_other": "{{count}} findings"
+    "findingCount_other": "{{count}} findings",
+    "notChecked": "Not checked for vulnerabilities, because the patch level is not known: {{names}}. No CVEs here does not mean that it is up to date."
   },
   "deviceWarrantyCard": {
     "checking": "Checking",

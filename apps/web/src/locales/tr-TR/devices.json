@@ -3122,7 +3122,8 @@
     "cveCount_one": "{{count}} CVE kaydı",
     "cveCount_other": "{{count}} CVE kaydı",
     "findingCount_one": "{{count}} bulgu",
-    "findingCount_other": "{{count}} bulgu"
+    "findingCount_other": "{{count}} bulgu",
+    "notChecked": "Yama düzeyi bilinmediği için güvenlik açıkları denetlenmedi: {{names}}. Burada CVE olmaması güncel olduğu anlamına gelmez."
   },
   "deviceWarrantyCard": {
     "checking": "Kontrol ediliyor",

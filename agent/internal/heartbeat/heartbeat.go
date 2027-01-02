@@ -600,6 +600,7 @@ type Heartbeat struct {
 	hardwareCol           *collectors.HardwareCollector
 	softwareCol           *collectors.SoftwareCollector
 	softwareObservationFn func() (collectors.SoftwareInventoryObservationV2, error)
+	softwareItemKindFn    func() bool // test seam for serverAcceptsSoftwareItemKind
 	inventoryCol          *collectors.InventoryCollector
 	vpnCol                *collectors.VPNCollector
 	changeTrackerCol      *collectors.ChangeTrackerCollector
@@ -3908,6 +3909,18 @@ func (h *Heartbeat) sendAppleWarrantyInfo() {
 	h.sendInventoryData("warranty-info", payload, "apple warranty")
 }
 
+// softwareItemKindCapability is advertised by an API whose software report has the
+// `kind` field. That report is strict: an API without the field refuses all of it.
+// Pinned to AGENT_WS_CAPABILITIES in apps/api/src/routes/agentWs.ts.
+const softwareItemKindCapability = "software_item_kind"
+
+func (h *Heartbeat) serverAcceptsSoftwareItemKind() bool {
+	if h.softwareItemKindFn != nil {
+		return h.softwareItemKindFn()
+	}
+	return h.wsClient != nil && h.wsClient.HasServerCapability(softwareItemKindCapability)
+}
+
 func (h *Heartbeat) sendSoftwareInventory() {
 	collect := h.softwareObservationFn
 	if collect == nil {
@@ -3917,6 +3930,9 @@ func (h *Heartbeat) sendSoftwareInventory() {
 	if err != nil {
 		log.Error("failed to collect software inventory", "error", err.Error())
 		return
+	}
+	if !h.serverAcceptsSoftwareItemKind() {
+		observation = observation.WithoutAgentRows()
 	}
 	_ = h.sendInventoryData("software", observation, fmt.Sprintf("software observation (%s, %d items)", observation.Completeness, observation.ItemCount))
 }

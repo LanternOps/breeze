@@ -43,6 +43,10 @@ type SoftwareItem struct {
 	InstallDate     string `json:"installDate,omitempty"`
 	InstallLocation string `json:"installLocation,omitempty"`
 	UninstallString string `json:"uninstallString,omitempty"`
+	// Kind is set on a row the agent adds itself, and never read from an installed
+	// program. Empty for every ordinary program. A server that does not know the
+	// field refuses the whole report; see WithoutAgentRows.
+	Kind string `json:"kind,omitempty"`
 }
 
 func truncateSoftwareWireString(value string, limit int) string {
@@ -126,6 +130,20 @@ func NewSoftwareCollectorWithVersion(version string) *SoftwareCollector {
 		now:              time.Now,
 		newObservationID: uuid.NewString,
 	}
+}
+
+// WithoutAgentRows returns the observation without the rows that carry a Kind, for a
+// server that does not know that field.
+func (o SoftwareInventoryObservationV2) WithoutAgentRows() SoftwareInventoryObservationV2 {
+	items := make([]SoftwareItem, 0, len(o.Items))
+	for _, item := range o.Items {
+		if item.Kind == "" {
+			items = append(items, item)
+		}
+	}
+	o.Items = items
+	o.ItemCount = len(items)
+	return o
 }
 
 func buildSoftwareObservation(version string, sources []softwareSourceResult, now func() time.Time, newID func() string) SoftwareInventoryObservationV2 {

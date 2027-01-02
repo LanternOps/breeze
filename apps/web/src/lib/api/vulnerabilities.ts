@@ -154,6 +154,7 @@ export async function fetchDeviceSoftwareGroups(
       openTotal: 0, critical: 0, high: 0, medium: 0, low: 0, unscored: 0,
       kevFindingCount: 0, patchReadyFindingCount: 0,
     },
+    notChecked: body.notChecked ?? [],
   };
 }
 

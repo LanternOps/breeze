@@ -18,10 +18,6 @@ export function compareBuilds(a: string, b: string): -1 | 0 | 1 {
   return 0;
 }
 
-export function isVulnerable(installed: string, fixedBuild: string): boolean {
-  return compareBuilds(installed, fixedBuild) < 0;
-}
-
 export interface VersionRange {
   startIncluding?: string | null;
   startExcluding?: string | null;

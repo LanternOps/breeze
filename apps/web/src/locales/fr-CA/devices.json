@@ -3122,7 +3122,8 @@
     "cveCount_one": "{{count}} vulnérabilité CVE",
     "cveCount_other": "{{count}} vulnérabilités CVE",
     "findingCount_one": "{{count}} constat",
-    "findingCount_other": "{{count}} constats"
+    "findingCount_other": "{{count}} constats",
+    "notChecked": "Vulnérabilités non vérifiées, car le niveau de correctif est inconnu : {{names}}. L'absence de CVE ici ne signifie pas que le logiciel est à jour."
   },
   "deviceWarrantyCard": {
     "checking": "Vérification",

@@ -3122,7 +3122,8 @@
     "cveCount_one": "{{count}} vulnerabilità CVE",
     "cveCount_other": "{{count}} vulnerabilità CVE",
     "findingCount_one": "{{count}} rilevamento",
-    "findingCount_other": "{{count}} rilevamenti"
+    "findingCount_other": "{{count}} rilevamenti",
+    "notChecked": "Vulnerabilità non controllate perché il livello di patch non è noto: {{names}}. L'assenza di CVE qui non significa che sia aggiornato."
   },
   "deviceWarrantyCard": {
     "checking": "Verifica in corso",

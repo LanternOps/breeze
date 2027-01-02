@@ -79,6 +79,19 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(header).toHaveTextContent(/Critical/i);
   });
 
+  it('names what could not be checked, also when there are no findings', async () => {
+    vi.mocked(api.fetchDeviceSoftwareGroups).mockResolvedValue({ ...EMPTY_RESPONSE, notChecked: ['Microsoft SQL Server 2019 (64-bit)'] });
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    expect(await screen.findByTestId('device-vulnerabilities-not-checked')).toHaveTextContent('Microsoft SQL Server 2019 (64-bit)');
+    expect(screen.getByTestId('device-vulnerabilities-empty')).toBeInTheDocument();
+  });
+
+  it('shows no such note when everything was checked', async () => {
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    await screen.findByTestId('vuln-group-os:windows');
+    expect(screen.queryByTestId('device-vulnerabilities-not-checked')).not.toBeInTheDocument();
+  });
+
   it('labels the first stat tile "Open" for the default open status filter', async () => {
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     const header = within(await screen.findByTestId('device-vuln-stats'));

@@ -279,6 +279,8 @@ export const softwareInventory = pgTable('software_inventory', {
   lastSeen: timestamp('last_seen'),
   fileHash: varchar('file_hash', { length: 128 }),
   hashAlgorithm: varchar('hash_algorithm', { length: 10 }),
+  /** Set by the agent on a row it adds itself (#15625); null for an installed program. */
+  kind: varchar('kind', { length: 40 }),
   observationId: uuid('observation_id').references(() => softwareInventoryObservations.id, { onDelete: 'set null' }),
 }, (table) => ({
   deviceIdx: index('software_inventory_device_id_idx').on(table.deviceId),

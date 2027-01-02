@@ -130,3 +130,10 @@ describe('consent renderer capability', () => {
     expect(AGENT_WS_CAPABILITIES).toContain('consent_renderer');
   });
 });
+
+// #15625: pinned to softwareItemKindCapability in agent/internal/heartbeat/heartbeat.go.
+describe('software item kind capability', () => {
+  it('is advertised to agents', () => {
+    expect(AGENT_WS_CAPABILITIES).toContain('software_item_kind');
+  });
+});

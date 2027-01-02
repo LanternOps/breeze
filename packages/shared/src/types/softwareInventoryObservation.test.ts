@@ -25,6 +25,14 @@ describe('softwareInventoryReportSchema', () => {
     expect(softwareInventoryReportSchema.safeParse({ software: [item] }).success).toBe(true);
   });
 
+  // An agent sends its marked rows only to a server that advertises `software_item_kind`.
+  it('accepts the mark of a row the agent adds itself, also one it does not know', () => {
+    for (const kind of ['sql_server_instance', 'something_newer']) {
+      expect(softwareInventoryReportSchema.safeParse(complete({ items: [{ ...item, kind }] })).success).toBe(true);
+    }
+    expect(softwareInventoryReportSchema.safeParse(complete({ items: [{ ...item, unknown: 'x' }] })).success).toBe(false);
+  });
+
   it('accepts an internally consistent complete v2 observation', () => {
     expect(softwareInventoryReportSchema.safeParse(complete()).success).toBe(true);
   });

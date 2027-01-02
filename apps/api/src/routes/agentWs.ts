@@ -251,6 +251,10 @@ export const AGENT_WS_CAPABILITIES = [
   // when this is advertised. Pinned to consentRendererCapability in
   // agent/internal/heartbeat/consent_gate.go.
   'consent_renderer',
+  // #15625: the software report declares `kind`. It is strict as well, so agents send
+  // their marked rows only when this is advertised. Pinned to
+  // softwareItemKindCapability in agent/internal/heartbeat/heartbeat.go.
+  'software_item_kind',
 ] as const;
 
 declare module 'hono' {

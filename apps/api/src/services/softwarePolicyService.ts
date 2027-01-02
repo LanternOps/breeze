@@ -5,6 +5,7 @@ import { matchesRuleName } from './softwareRuleNameMatch';
 import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 import { softwareRuleIdentity } from './softwarePolicyRuleLists';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
+import { isSqlServerInstance } from './sqlServerServicing';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
   devices,
@@ -30,6 +31,8 @@ export type SoftwareInventoryRow = {
   version: string | null;
   vendor: string | null;
   catalogId: string | null;
+  /** Set on a row the agent adds itself (#15625). */
+  kind?: string | null;
 };
 
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
@@ -716,9 +719,12 @@ function decidingDenial(
 export function evaluateSoftwareInventoryDetailed(
   mode: typeof softwarePolicies.$inferSelect.mode,
   rules: SoftwarePolicyRulesDefinition,
-  inventory: SoftwareInventoryRow[],
+  reported: SoftwareInventoryRow[],
   options: { isArmed?: (rule: SoftwarePolicyRuleDefinition) => boolean } = {},
 ): { violations: SoftwarePolicyViolation[]; matchedRules: ReadonlySet<SoftwarePolicyRuleDefinition> } {
+  // The agent's row of a SQL Server instance only carries its patch level (#15625). The
+  // program is listed under its own name, so a policy judges that one, and only once.
+  const inventory = reported.filter((row) => !isSqlServerInstance(row));
   const violations: SoftwarePolicyViolation[] = [];
   const matchedRules = new Set<SoftwarePolicyRuleDefinition>();
   const detectedAt = new Date().toISOString();
@@ -863,6 +869,7 @@ export async function getSoftwareInventoryByDeviceIds(
         version: softwareInventory.version,
         vendor: softwareInventory.vendor,
         catalogId: softwareInventory.catalogId,
+        kind: softwareInventory.kind,
       })
       .from(softwareInventory)
       .where(inArray(softwareInventory.deviceId, chunk));
@@ -875,6 +882,7 @@ export async function getSoftwareInventoryByDeviceIds(
         version: row.version,
         vendor: row.vendor,
         catalogId: row.catalogId,
+        kind: row.kind,
       });
     }
   }
@@ -895,6 +903,7 @@ export async function evaluateSoftwarePolicyForDevice(
       version: softwareInventory.version,
       vendor: softwareInventory.vendor,
       catalogId: softwareInventory.catalogId,
+      kind: softwareInventory.kind,
     })
     .from(softwareInventory)
     .where(eq(softwareInventory.deviceId, deviceId));
