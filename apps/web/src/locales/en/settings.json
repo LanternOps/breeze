@@ -885,6 +885,9 @@
       "system": "System / agents",
       "loading": "Loading usage…",
       "empty": "No model calls in this period.",
+      "searchScope": "Search by name",
+      "rows": "entries",
+      "cut": "Only the {{count}} most expensive rows are listed. The totals cover all of them.",
       "error": "Couldn't load the usage breakdown.",
       "disconnected": "Disconnected",
       "disconnectedHint": "The connection that served these calls has since been disconnected.",
@@ -1728,8 +1731,6 @@
     "darkAssetsPreview": "Preview of dark assets"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Failed to fetch enrollment keys",
-    "genericError": "An error occurred",
     "createFailed": "Failed to create enrollment key",
     "expiresAtPast": "Expiry must be in the future.",
     "expiresAtTooLate": "Expiry can be at most {{duration}} from now.",
@@ -1750,7 +1751,6 @@
       "exhausted": "Exhausted",
       "active": "Active"
     },
-    "loading": "Loading enrollment keys...",
     "title": "Enrollment Keys",
     "description": "Create and manage keys for agent enrollment. Use these keys with <code>breeze-agent enroll <key/></code>",
     "createKey": "Create Key",
@@ -1773,7 +1773,10 @@
     "copyShortCode": "Copy short code",
     "shortCodeCopyFailed": "The short code was not copied. Select it in the list and copy it by hand.",
     "never": "Never",
-    "downloadInstaller": "Download pre-configured installer",
+    "downloadWindows": "Download for Windows (.msi)",
+    "downloadMacos": "Download for macOS (.zip)",
+    "sortNotHere": "Always the newest key first: this list cannot be sorted.",
+    "pageEmptied": "No keys are left on this page.",
     "downloading": "Downloading...",
     "installerDialogTitle": "Download installer for \"{{name}}\"",
     "installerDialogDescription": "The installer is built for a set number of devices. Each device that runs it uses one.",
@@ -1784,8 +1787,6 @@
     "installerDeviceCountUnlimited": "This key has no usage limit.",
     "installerDeviceCountRange": "Enter a whole number from 1 to {{max}}.",
     "rotate": "Rotate",
-    "page": "Page {{current}} of {{total}}",
-    "previous": "Previous",
     "createTitle": "Create Enrollment Key",
     "createDescription": "Generate a new key for agent enrollment.",
     "namePlaceholder": "e.g., Production servers",
@@ -2060,11 +2061,24 @@
   },
   "imapMailbox": {
     "title": "IMAP mailboxes",
-    "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "description": "Verify and save a self-hosted support mailbox. Mail that arrives after it is saved becomes tickets.",
     "changeNeedsPartnerWide": "Adding, changing or disabling a mailbox requires full partner org access.",
+    "status": {
+      "pending_consent": "Pending",
+      "connected": "Connected",
+      "error": "Needs attention",
+      "reauth_required": "Re-auth required",
+      "disabled": "Disabled"
+    },
     "unavailable": "IMAP setup is disabled by the server operator.",
     "loadFailed": "Could not load IMAP mailboxes.",
     "verified": "Connection verified",
+    "paused": "Polling paused",
+    "pausedNotice": "The folder was re-indexed on the mail server, so the saved read position is no longer valid.",
+    "rebaseline": "Re-baseline",
+    "rebaselineDescription": "Re-baselining resumes polling below the folder's current mail: mail already in the folder stays un-imported (including mail that arrived during the pause), and only mail arriving from now on becomes tickets.",
+    "rebaselined": "IMAP mailbox re-baselined.",
+    "rebaselineFailed": "Could not re-baseline the IMAP mailbox.",
     "add": "Add IMAP mailbox",
     "edit": "Edit connection",
     "address": "Mailbox address",
@@ -2996,14 +3010,8 @@
     "messagesToday": "Messages today",
     "tokensThisMonth": "Tokens this month",
     "usageLoadFailed": "The AI usage could not be loaded",
-    "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
-    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
-    "sessionsTruncatedSorted": "The first {{count}} conversations in this order are listed.",
-    "loadOlder": "Load older",
-    "loadMore": "Load more",
-    "olderLoadFailed": "The older conversations could not be loaded.",
     "sessionStatus": {
       "active": "Active",
       "closed": "Closed",
@@ -3970,6 +3978,38 @@
         "empty": "No AI drafts or ticket approvals in this period.",
         "truncated": "Showing the 100 busiest rows.",
         "unknownOrganization": "Unknown organization"
+      },
+      "spend": {
+        "title": "Where the spend went",
+        "scope": "Agent runs only. Breeze AI conversations and the script tools are not in this figure.",
+        "usageLink": "See all AI usage",
+        "error": "The spend breakdown could not be loaded",
+        "empty": "No agent ran in this period.",
+        "columns": {
+          "work": "Kind of work",
+          "runs": "Runs",
+          "cost": "Cost",
+          "share": "Share of spend"
+        },
+        "work": {
+          "assessment": "Wisp assessments",
+          "alertInvestigation": "Alert investigations",
+          "full": "Other investigations",
+          "verdict": "Alert verdicts",
+          "patch": "Patch planning",
+          "analysis": "Data analysis",
+          "fixResearch": "Fix research",
+          "deviceTroubleshooting": "Device troubleshooting"
+        },
+        "wispHeading": "What the Wisp assessments led to",
+        "concernsRaised": "Concerns raised",
+        "nudgesSent": "Nudges sent",
+        "noResult": "Assessments that recorded nothing",
+        "noResultValue": "{{none}} of {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Skipped at no cost, nothing had changed",
+        "wispControl": "You can pause Wisp or lower its daily budget on its own page.",
+        "wispLink": "Open Wisp",
+        "pdfRow": "LLM spend: {{work}} (runs: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5583,7 +5623,8 @@
       "kindCard": {
         "runsWhenPrefix": "Runs when:",
         "recommendedPrefix": "Recommended:",
-        "taken": "Already in use for this owner"
+        "taken": "Already in use for this owner",
+        "replaced": "{{previous}} is not available for this owner. Kind is now {{current}}."
       }
     },
     "scripts": {

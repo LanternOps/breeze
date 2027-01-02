@@ -584,7 +584,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
               type="button"
               onClick={() => setStep((step + 1) as Step)}
               disabled={!canProceed()}
-              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {t('common:actions.next')} <ChevronRight className="h-4 w-4" />
             </button>
@@ -593,7 +593,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t('longTail.c2c.C2CConnectionWizard.saveConnection')}

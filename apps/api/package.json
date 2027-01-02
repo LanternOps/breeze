@@ -45,6 +45,7 @@
     "acceptances:verify-hashes:prod": "node dist/scripts/verify-acceptance-hashes.cjs",
     "secrets:reencrypt": "tsx ../../scripts/re-encrypt-secrets.ts",
     "start": "node dist/index.cjs",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --build tsconfig.src.json && node node_modules/typescript-native/bin/tsc --build tsconfig.tests.json --builders 1",
     "test": "vitest",
     "worker:closure": "tsx scripts/worker-closure-report.ts",
     "test:coverage": "vitest run --coverage",
@@ -109,6 +110,7 @@
     "js-yaml": "^5.4.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "mailparser": "^3.15.12",
     "nanoid": "^6.0.2",
     "node-stream-zip": "^1.17.0",
     "nodemailer": "^10.5.0",
@@ -153,6 +155,7 @@
     "tsup": "^9.0.0",
     "tsx": "^4.23.16",
     "typescript": "^5.7.2",
+    "typescript-native": "npm:typescript@7.1.2",
     "vitest": "^4.1.12"
   }
 }

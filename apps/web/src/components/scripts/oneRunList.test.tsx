@@ -44,7 +44,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.endsWith('/cancel')) return cancel(url.split('/')[3]!);
     if (url.startsWith('/scripts/s1/executions?')) return json({ data: rows.map((row) => ({ ...row, ...onDevice })), pagination: { total: rows.length } });
-    if (url === '/devices/d1/scripts') return json({ data: rows });
+    if (url === '/devices/d1/scripts?output=excerpt') return json({ data: rows });
     if (url.startsWith('/scripts/executions/')) {
       const id = url.split('/')[3]!;
       const row = rows.find((candidate) => candidate.id === id);
@@ -110,7 +110,7 @@ describe('one list', () => {
     const answer = fetchMock.getMockImplementation()!;
     let late!: () => void;
     fetchMock.mockImplementation(async (url: string, init?: { orgIdOverride?: string }) => {
-      if (url === '/devices/d1/scripts' && init?.orgIdOverride === 'o1') {
+      if (url === '/devices/d1/scripts?output=excerpt' && init?.orgIdOverride === 'o1') {
         await new Promise<void>((resolve) => { late = resolve; });
         return json({ data: [run('old', { scriptName: 'Old script' })] });
       }
@@ -129,7 +129,7 @@ describe('one list', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await show();
     const answer = fetchMock.getMockImplementation()!;
-    const isList = (url: string) => url === '/devices/d1/scripts' || url.startsWith('/scripts/s1/executions?');
+    const isList = (url: string) => url === '/devices/d1/scripts?output=excerpt' || url.startsWith('/scripts/s1/executions?');
     const late: Array<() => void> = [];
     fetchMock.mockImplementation(async (url: string, init?: never) => {
       const response = await answer(url, init);
@@ -156,7 +156,7 @@ describe('one list', () => {
     const answer = fetchMock.getMockImplementation()!;
     let reads = 0;
     fetchMock.mockImplementation(async (url: string, init?: never) => {
-      if (url !== '/devices/d1/scripts' && !url.startsWith('/scripts/s1/executions?')) return answer(url, init);
+      if (url !== '/devices/d1/scripts?output=excerpt' && !url.startsWith('/scripts/s1/executions?')) return answer(url, init);
       reads += 1;
       return json({ error: 'x' }, 500);
     });
@@ -175,7 +175,7 @@ describe('the Scripts tab of a device', () => {
     const answer = fetchMock.getMockImplementation()!;
     let go!: () => void;
     fetchMock.mockImplementation(async (url: string, init?: never) => {
-      if (url === '/devices/d1/scripts') await new Promise<void>((resolve) => { go = resolve; });
+      if (url === '/devices/d1/scripts?output=excerpt') await new Promise<void>((resolve) => { go = resolve; });
       return answer(url, init);
     });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -326,7 +326,7 @@ describe('one details window', () => {
     await show();
     const dialog = await openRun('a');
     await waitFor(() => expect(dialog).toHaveTextContent('output of a'));
-    for (const id of ['execution-parameters', 'execution-expiry', 'ai-initiator-chip', 'exec-custom-fields-applied', 'execution-details-partial']) {
+    for (const id of ['execution-parameters', 'execution-expiry', 'ai-initiator-chip', 'exec-custom-fields-applied']) {
       expect(within(dialog).queryByTestId(id)).toBeNull();
     }
   });
@@ -376,16 +376,17 @@ describe('one details window', () => {
     });
   });
 
-  it('keeps what the list of the device holds when the record cannot be read, and says that a part is missing', async () => {
+  it('keeps what the list of the device holds when the record cannot be read, and says that the output is missing', async () => {
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init?: unknown) => (url.startsWith('/scripts/executions/') ? json({}, 500) : answer(url, init)));
     await showDevice();
     const dialog = await openRun('a');
-    expect(dialog).toHaveTextContent('output of a');
-    const notice = await within(dialog).findByTestId('execution-details-partial');
+    const notice = await within(dialog).findByTestId('execution-output-error');
+    expect(dialog).toHaveTextContent('Front Desk');
     fetchMock.mockImplementation(answer);
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(within(dialog).queryByTestId('execution-details-partial')).toBeNull());
+    await waitFor(() => expect(dialog).toHaveTextContent('output of a'));
+    expect(within(dialog).queryByTestId('execution-output-error')).toBeNull();
   });
 });
 

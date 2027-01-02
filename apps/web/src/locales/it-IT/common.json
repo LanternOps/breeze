@@ -254,6 +254,20 @@
       "message": "Non hai il permesso per visualizzarlo.",
       "contactAdmin": "Se ritieni di dover avere accesso, contatta il tuo amministratore."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Riconnessione in corso",
+      "reconnecting": "Impossibile raggiungere il server per rinnovare la sessione. L'accesso è ancora attivo; riprova tra un momento.",
+      "connectionTitle": "Errore di connessione",
+      "connection": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+      "sessionTitle": "Sessione scaduta",
+      "session": "La sessione è scaduta. Effettua di nuovo l'accesso.",
+      "waitTitle": "Attendi",
+      "wait": "Troppe richieste in questo momento. Riprova tra un momento.",
+      "serverTitle": "Errore del server",
+      "server": "Si è verificato un problema da parte nostra. Ce ne stiamo occupando.",
+      "otherTitle": "Caricamento non riuscito",
+      "other": "Impossibile caricare i dati. Aggiorna la pagina."
+    },
     "help": "Assistenza",
     "more": "Altro",
     "mcp": {
@@ -1574,7 +1588,6 @@
         "empty": "Nessun tentativo di consegna ancora.",
         "emptyAfterRetention": "Nessun tentativo di consegna da mostrare. I tentativi conclusi vengono eliminati dopo un certo periodo (90 giorni per impostazione predefinita), quindi i conteggi nell'elenco possono includere tentativi non più conservati.",
         "headers": {
-          "action": "Azione",
           "event": "Evento",
           "response": "Risposta",
           "timestamp": "Timestamp"
@@ -3412,6 +3425,7 @@
     "selection": {
       "selectAll": "Seleziona tutto",
       "selectPage": "Seleziona tutto in questa pagina",
+      "noneSelectable": "Nessuna riga di questa pagina può essere selezionata",
       "selectRow": "Seleziona {{name}}",
       "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",
       "selectAllMatching_one": "Seleziona la riga corrispondente ({{formatted}})",
@@ -3453,6 +3467,7 @@
       "showColumn": "Mostra {{column}}",
       "hideColumn": "Nascondi {{column}}",
       "alwaysShown": "Sempre visibile",
+      "about": "Informazioni su {{column}}",
       "moveUp": "Sposta {{column}} in alto",
       "moveDown": "Sposta {{column}} in basso",
       "reset": "Ripristina predefiniti"

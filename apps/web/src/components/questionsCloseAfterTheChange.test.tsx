@@ -202,7 +202,7 @@ const CASES: Case[] = [
     ask: () => rowAction('Prod key', 'Delete'),
     confirm: 'Delete Key',
     gone: noText('Prod key'),
-    cannotRead: () => screen.findByText(/failed to (fetch|load).*keys/i),
+    cannotRead: () => screen.findByTestId('enrollment-keys-stale'),
   },
   {
     page: 'contacts',
@@ -292,8 +292,8 @@ const CASES: Case[] = [
     ask: () => rowAction('Front desk', 'Revoke'),
     confirm: /revoke/i,
     gone: () => {
-      expect(screen.getByTestId(`deploy-key-state-${ID}`)).toHaveTextContent('Revoked');
-      expect(screen.getByTestId(`deploy-key-state-${KEPT}`)).toHaveTextContent('Active');
+      expect(screen.getAllByTestId(`deploy-key-state-${ID}`)[0]).toHaveTextContent('Revoked');
+      expect(screen.getAllByTestId(`deploy-key-state-${KEPT}`)[0]).toHaveTextContent('Active');
     },
     cannotRead: () => screen.findByTestId('deploy-keys-refresh-error'),
   },

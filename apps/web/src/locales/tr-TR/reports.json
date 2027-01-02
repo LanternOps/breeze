@@ -44,7 +44,8 @@
       "title": "Analitik",
       "trend": {
         "operationalHealth": "Operasyonel sağlık",
-        "weekOf": "{{date}} haftası"
+        "weekOf": "{{date}} haftası",
+        "weeklyEnrollments": "Haftalık kayıtlar"
       },
       "widgets": {
         "alertTable": {

@@ -254,6 +254,20 @@
       "message": "Vous n’avez pas l’autorisation de consulter cet élément.",
       "contactAdmin": "Si vous pensez devoir avoir accès, contactez votre administrateur."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconnexion en cours",
+      "reconnecting": "Impossible de joindre le serveur pour renouveler votre session. Vous êtes toujours connecté; réessayez dans un instant.",
+      "connectionTitle": "Erreur de connexion",
+      "connection": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+      "sessionTitle": "Session expirée",
+      "session": "Votre session a expiré. Veuillez vous reconnecter.",
+      "waitTitle": "Veuillez patienter",
+      "wait": "Trop de demandes en ce moment. Veuillez réessayer dans un instant.",
+      "serverTitle": "Erreur du serveur",
+      "server": "Un problème est survenu de notre côté. Nous nous en occupons.",
+      "otherTitle": "Échec du chargement",
+      "other": "Impossible de charger les données. Actualisez la page."
+    },
     "help": "À l’aide",
     "more": "Plus",
     "mcp": {
@@ -1574,7 +1588,6 @@
         "empty": "Aucune tentative de livraison pour l’instant.",
         "emptyAfterRetention": "Aucune tentative de livraison à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut); les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
         "headers": {
-          "action": "Action",
           "event": "Événement",
           "response": "Réponse",
           "timestamp": "Horodatage"
@@ -3412,6 +3425,7 @@
     "selection": {
       "selectAll": "Tout sélectionner",
       "selectPage": "Tout sélectionner sur cette page",
+      "noneSelectable": "Aucune ligne de cette page ne peut être sélectionnée",
       "selectRow": "Sélectionner {{name}}",
       "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",
       "selectAllMatching_one": "Sélectionner la ligne correspondante ({{formatted}})",
@@ -3453,6 +3467,7 @@
       "showColumn": "Afficher {{column}}",
       "hideColumn": "Masquer {{column}}",
       "alwaysShown": "Toujours affichée",
+      "about": "À propos de {{column}}",
       "moveUp": "Déplacer {{column}} vers le haut",
       "moveDown": "Déplacer {{column}} vers le bas",
       "reset": "Rétablir les valeurs par défaut"

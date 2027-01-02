@@ -46,7 +46,8 @@
       "title": "Analytics",
       "trend": {
         "operationalHealth": "Operational health",
-        "weekOf": "Week of {{date}}"
+        "weekOf": "Week of {{date}}",
+        "weeklyEnrollments": "Weekly enrollments"
       },
       "valueNotLoaded": "This figure could not be loaded",
       "widgets": {

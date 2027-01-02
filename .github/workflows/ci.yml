@@ -620,11 +620,9 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
-      # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The runtime half of the api check needs the most, about
-      # 9 GB. The test half reached this limit on 2026-12-31 and is now checked
-      # in parts of about 5 GB at most (apps/api/tsconfig.tests.json). The
-      # runner has 16 GB, so do not raise this value.
+      # astro check exceeds the default Node heap: it peaks at ~9 GB of resident
+      # memory. apps/api uses the native TypeScript 7 compiler, which has no
+      # Node heap and ignores this.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -656,12 +654,10 @@ jobs:
       # apiTypecheckProjects.test.ts proves that no file is left out.
       #
       # The runtime half has a process of its own, so nothing of it is in memory
-      # while the tests are checked. The second command finds it up to date.
-      # --diagnostics shows the memory used by each project.
+      # while the tests are checked, and the parts are checked one at a time
+      # (--builders 1). --diagnostics shows the memory used by each part.
       - name: Run TypeScript type check
-        run: |
-          pnpm exec tsc --build apps/api/tsconfig.src.json --diagnostics
-          pnpm exec tsc --build apps/api/tsconfig.tests.json --diagnostics
+        run: pnpm --filter @breeze/api typecheck --diagnostics
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were
@@ -2848,7 +2844,7 @@ jobs:
     runs-on: windows-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3246,18 +3242,28 @@ jobs:
 
       # Back up a file over 2 GiB to a local store, check it and restore it
       # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
       - name: Run Windows large file tests for the local backup store (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^TestLocalStore_' -v 2>&1
-          $exit = $LASTEXITCODE
+          # The two runs go side by side to save time.
+          $results = @('^TestLocalStore_', '^TestVaultSync_Replaces' | ForEach-Object -Parallel {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test ./internal/backup -run $_ -v 2>&1
+            @{ run = $_; exit = $LASTEXITCODE; out = $out }
+          })
+          $out = @($results | ForEach-Object { $_.out })
           $out | ForEach-Object { Write-Host $_ }
-          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
-          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: TestLocalStore').Count
+          if ($results.Count -ne 2) { throw "only $($results.Count) of 2 test runs finished" }
+          $failed = @($results | Where-Object { $_.exit -ne 0 } | ForEach-Object { "$($_.run) (exit $($_.exit))" })
+          if ($failed.Count -ne 0) { throw "go test failed: $($failed -join ', ')" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
           if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
           $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
           if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 

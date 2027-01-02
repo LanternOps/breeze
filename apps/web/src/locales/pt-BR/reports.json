@@ -44,7 +44,8 @@
       "title": "Análises",
       "trend": {
         "operationalHealth": "Saúde operacional",
-        "weekOf": "Semana de {{date}}"
+        "weekOf": "Semana de {{date}}",
+        "weeklyEnrollments": "Dispositivos registrados por semana"
       },
       "widgets": {
         "alertTable": {

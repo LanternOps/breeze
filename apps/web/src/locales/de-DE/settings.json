@@ -885,6 +885,9 @@
       "system": "System / Agenten",
       "loading": "Nutzung wird geladen…",
       "empty": "Keine Modellaufrufe in diesem Zeitraum.",
+      "searchScope": "Nach Name suchen",
+      "rows": "Einträge",
+      "cut": "Nur die {{count}} teuersten Zeilen werden aufgeführt. Die Summen umfassen alle.",
       "error": "Die Nutzungsaufschlüsselung konnte nicht geladen werden.",
       "disconnected": "Getrennt",
       "disconnectedHint": "Die Verbindung, über die diese Aufrufe liefen, wurde inzwischen getrennt.",
@@ -1728,8 +1731,6 @@
     "darkAssetsPreview": "Vorschau auf Dark Assets"
   },
   "enrollmentKeys": {
-    "fetchFailed": "Registrierungsschlüssel konnten nicht abgerufen werden",
-    "genericError": "Es ist ein Fehler aufgetreten",
     "createFailed": "Der Registrierungsschlüssel konnte nicht erstellt werden",
     "expiresAtPast": "Das Ablaufdatum muss in der Zukunft liegen.",
     "expiresAtTooLate": "Das Ablaufdatum darf höchstens {{duration}} in der Zukunft liegen.",
@@ -1750,7 +1751,6 @@
       "exhausted": "Erschöpft",
       "active": "Aktiv"
     },
-    "loading": "Registrierungsschlüssel werden geladen...",
     "title": "Registrierungsschlüssel",
     "description": "Schlüssel für die Agentenregistrierung erstellen und verwalten. Diese Schlüssel mit <code>breeze-agent enroll <key/></code> verwenden.",
     "createKey": "Schlüssel erstellen",
@@ -1773,7 +1773,10 @@
     "copyShortCode": "Kurzcode kopieren",
     "shortCodeCopyFailed": "Der Kurzcode wurde nicht kopiert. Markieren Sie ihn in der Liste und kopieren Sie ihn von Hand.",
     "never": "Niemals",
-    "downloadInstaller": "Vorkonfiguriertes Installationsprogramm herunterladen",
+    "downloadWindows": "Für Windows herunterladen (.msi)",
+    "downloadMacos": "Für macOS herunterladen (.zip)",
+    "sortNotHere": "Immer der neueste Schlüssel zuerst: Diese Liste lässt sich nicht sortieren.",
+    "pageEmptied": "Auf dieser Seite sind keine Schlüssel mehr.",
     "downloading": "Wird heruntergeladen...",
     "installerDialogTitle": "Installationsprogramm für „{{name}}“ herunterladen",
     "installerDialogDescription": "Das Installationsprogramm wird für eine feste Anzahl von Geräten erstellt. Jedes Gerät, das es ausführt, verbraucht eine davon.",
@@ -1784,8 +1787,6 @@
     "installerDeviceCountUnlimited": "Dieser Schlüssel hat kein Nutzungslimit.",
     "installerDeviceCountRange": "Geben Sie eine ganze Zahl von 1 bis {{max}} ein.",
     "rotate": "Rotieren",
-    "page": "Seite {{current}} von {{total}}",
-    "previous": "Zurück",
     "createTitle": "Registrierungsschlüssel erstellen",
     "createDescription": "Generieren Sie einen neuen Schlüssel für die Agentenregistrierung.",
     "namePlaceholder": "z. B. Produktionsserver",
@@ -2060,11 +2061,24 @@
   },
   "imapMailbox": {
     "title": "IMAP-Postfächer",
-    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. E-Mails, die nach dem Speichern eintreffen, werden zu Tickets.",
     "changeNeedsPartnerWide": "Zum Hinzufügen, Ändern oder Deaktivieren eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
+    "status": {
+      "pending_consent": "Ausstehend",
+      "connected": "Verbunden",
+      "error": "Aktion erforderlich",
+      "reauth_required": "Erneute Authentifizierung erforderlich",
+      "disabled": "Deaktiviert"
+    },
     "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
     "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
     "verified": "Verbindung geprüft",
+    "paused": "Abruf pausiert",
+    "pausedNotice": "Der Ordner wurde auf dem Mailserver neu indiziert, die gespeicherte Leseposition ist also nicht mehr gültig.",
+    "rebaseline": "Neu abgrenzen",
+    "rebaselineDescription": "Der Abruf wird unterhalb der aktuellen E-Mails im Ordner fortgesetzt: E-Mails, die bereits im Ordner liegen, bleiben unimportiert (einschließlich der während der Pause eingetroffenen E-Mails); nur E-Mails, die von jetzt an eintreffen, werden zu Tickets.",
+    "rebaselined": "IMAP-Postfach neu abgegrenzt.",
+    "rebaselineFailed": "Das IMAP-Postfach konnte nicht neu abgegrenzt werden.",
     "add": "IMAP-Postfach hinzufügen",
     "edit": "Verbindung bearbeiten",
     "address": "Postfachadresse",
@@ -2996,14 +3010,8 @@
     "messagesToday": "Nachrichten heute",
     "tokensThisMonth": "Token in diesem Monat",
     "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
-    "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
-    "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
-    "sessionsTruncatedSorted": "Aufgeführt sind die ersten {{count}} Unterhaltungen in dieser Reihenfolge.",
-    "loadOlder": "Ältere laden",
-    "loadMore": "Weitere laden",
-    "olderLoadFailed": "Die älteren Unterhaltungen konnten nicht geladen werden.",
     "sessionStatus": {
       "active": "Aktiv",
       "closed": "Geschlossen",
@@ -3970,6 +3978,38 @@
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
         "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
         "unknownOrganization": "Unbekannte Organisation"
+      },
+      "spend": {
+        "title": "Wofür das Geld ausgegeben wurde",
+        "scope": "Nur Agentenläufe. Unterhaltungen mit Breeze AI und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
+        "usageLink": "Gesamte KI-Nutzung ansehen",
+        "error": "Die Aufschlüsselung der Ausgaben konnte nicht geladen werden",
+        "empty": "In diesem Zeitraum lief kein Agent.",
+        "columns": {
+          "work": "Art der Arbeit",
+          "runs": "Läufe",
+          "cost": "Kosten",
+          "share": "Anteil an den Ausgaben"
+        },
+        "work": {
+          "assessment": "Wisp-Prüfungen",
+          "alertInvestigation": "Alarmuntersuchungen",
+          "full": "Andere Untersuchungen",
+          "verdict": "Alarmbewertungen",
+          "patch": "Patch-Planung",
+          "analysis": "Datenanalyse",
+          "fixResearch": "Recherche zu Lösungen",
+          "deviceTroubleshooting": "Gerätefehlersuche"
+        },
+        "wispHeading": "Was die Wisp-Prüfungen ergeben haben",
+        "concernsRaised": "Gemeldete Anliegen",
+        "nudgesSent": "Gesendete Hinweise",
+        "noResult": "Prüfungen ohne Ergebnis",
+        "noResultValue": "{{none}} von {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ohne Kosten übersprungen, da sich nichts geändert hatte",
+        "wispControl": "Auf der Wisp-Seite können Sie Wisp pausieren oder das Tagesbudget senken.",
+        "wispLink": "Wisp öffnen",
+        "pdfRow": "LLM-Ausgaben: {{work}} (Läufe: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5583,7 +5623,8 @@
       "kindCard": {
         "runsWhenPrefix": "Läuft, wenn:",
         "recommendedPrefix": "Empfohlen:",
-        "taken": "Für diesen Eigentümer bereits vergeben"
+        "taken": "Für diesen Eigentümer bereits vergeben",
+        "replaced": "{{previous}} ist für diesen Eigentümer nicht verfügbar. Die Art ist jetzt {{current}}."
       }
     },
     "scripts": {

@@ -22,21 +22,7 @@ func TestLocalStore_FileOver2GiB(t *testing.T) {
 	}
 	src := filepath.Join(t.TempDir(), "disk.img")
 	const size = 2<<30 + 5<<20
-	f, err := os.Create(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Truncate(size); err != nil {
-		t.Fatal(err)
-	}
-	for _, at := range []int64{0, 2<<30 - 3, size - 6} {
-		if _, err := f.WriteAt([]byte("marker"), at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	writeSparseFile(t, src, size)
 	store := privateTestLocalProvider(t, t.TempDir())
 	snap, err := CreateSnapshot(store, []backupFile{{sourcePath: src, snapshotPath: "disk.img", size: size}})
 	if err != nil {
@@ -54,23 +40,48 @@ func TestLocalStore_FileOver2GiB(t *testing.T) {
 	if err != nil || res.Status != "completed" {
 		t.Fatalf("restore: %+v %v", res, err)
 	}
-	var got string
-	err = filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.Name() == "disk.img" {
-			got = p
+	want, err := SHA256File(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := SHA256File(findFile(t, target, "disk.img")); err != nil || sum != want {
+		t.Fatalf("restored file differs: %s %v", sum, err)
+	}
+}
+
+// writeSparseFile makes a file of zeros with a mark at its start, across the
+// 2 GiB limit and at its end.
+func writeSparseFile(t *testing.T, name string, size int64) {
+	t.Helper()
+	f, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int64{0, 2<<30 - 3, size - 6} {
+		if _, err := f.WriteAt([]byte("marker"), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func findFile(t *testing.T, root, name string) (found string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.Name() == name {
+			found = p
 		}
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := SHA256File(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum, err := SHA256File(got); err != nil || sum != want {
-		t.Fatalf("restored file differs: %s %v", sum, err)
-	}
+	return found
 }
 
 // countingStore counts the bytes a download writes to the disk.

@@ -30,10 +30,13 @@ type DiscoveryProfileListProps = {
   /** Profiles of other sites are left out: an empty list does not mean there are none. */
   otherSites?: boolean;
   loading?: boolean;
+  /** The profiles could not be read. */
+  readError?: string;
+  /** What became of an action on one of them. */
   error?: string;
   /** The role may not read the profiles: said in place of the list, without a retry. */
   denied?: boolean;
-  onRetry?: () => void;
+  onRetry?: () => unknown;
   onEdit?: (profile: DiscoveryProfile) => void;
   onDelete?: (profile: DiscoveryProfile) => void;
   onRun?: (profile: DiscoveryProfile) => void | Promise<void>;
@@ -125,6 +128,7 @@ export default function DiscoveryProfileList({
   profiles,
   otherSites = false,
   loading = false,
+  readError,
   error,
   denied = false,
   onRetry,
@@ -179,7 +183,7 @@ export default function DiscoveryProfileList({
 
   if (denied) return <AccessDenied testId="discovery-profiles-denied" />;
 
-  const nothingRead = Boolean(error) && profiles.length === 0;
+  const nothingRead = Boolean(readError) && profiles.length === 0;
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -196,7 +200,7 @@ export default function DiscoveryProfileList({
         </div>
       </div>
 
-      {error && !nothingRead && (
+      {error && (
         <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
@@ -212,7 +216,8 @@ export default function DiscoveryProfileList({
           defaultColumns={DEFAULT_COLUMNS}
           source={{
             kind: 'static', rows: profiles, whole: true, supports, matches: matchesProfile, loading,
-            error: nothingRead && !loading ? { kind: 'network', message: error ?? '' } : null, onRetry,
+            error: nothingRead && !loading ? { kind: 'network', message: readError ?? '' } : null,
+            staleError: readError && !nothingRead ? { kind: 'network', message: readError } : null, onRetry,
           }}
           filterState={filterState}
           getRowId={(profile) => profile.id}
