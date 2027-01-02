@@ -100,6 +100,7 @@ const impactColor: Record<string, string> = {
 };
 const ADDRESS_KEYS = ["page"] as const;
 const PAGE_SIZE = 50;
+const READ_LIMIT_MS = 30_000;
 const PAGE_SIZES = [PAGE_SIZE] as const;
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
@@ -165,7 +166,8 @@ export default function RecommendationsPage() {
     const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     filters.forEach((value, name) => params.set(name, value));
     const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
-      await fetchWithAuth(`/security/recommendations?${params}`, { signal }),
+      // With a limit of its own: the actions wait for this read, and a signal replaces the limit of `fetchWithAuth`.
+      await fetchWithAuth(`/security/recommendations?${params}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }),
     );
     if (!Array.isArray(json.data))
       throw new Error("[RecommendationsPage] the answer holds no list");
@@ -593,7 +595,8 @@ export default function RecommendationsPage() {
       </div>
 
       {totalPages > 1 && total !== null && (
-        <div onFocus={keepPagerFocus}>
+        // The click as well: a press ends the watch, and a button that has the focus gets none.
+        <div onFocus={keepPagerFocus} onClick={keepPagerFocus}>
         <ListPager
           page={page}
           pageSize={PAGE_SIZE}

@@ -157,6 +157,24 @@ describe('RecommendationsPage by keyboard', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
+  it('the same after a second press of the mouse on the button that has the focus', async () => {
+    let shrunk = false;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!isList(url)) return answer({ data: [] });
+      if (!shrunk) return pageOf(pageAsked(url));
+      return answer({ data: [], pagination: { page: pageAsked(url), limit: 50, total: 1, totalPages: 1 }, summary: null });
+    });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 1');
+    await user.click(button('Next page'));
+    await screen.findByText('Recommendation 51');
+    shrunk = true;
+    await user.click(button('Next page'));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('the same when another read shrinks the list, and not for who has gone on', async () => {
     let shrunk = false;
     fetchWithAuth.mockImplementation(async (url: string) => {
@@ -242,6 +260,32 @@ describe('The actions of a recommendation by keyboard', () => {
     expect(posts()).toHaveLength(1);
     await act(async () => again.answer(list()));
     expectReady(await screen.findByRole('button', { name: /^Reopen: “One”/ }));
+  });
+
+  it('a list that is not read again in time frees the button and says so', async () => {
+    const limits: AbortController[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      limits.push(new AbortController());
+      return limits.at(-1)!.signal;
+    });
+    let acted = false;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { acted = true; return answer({ data: {} }); }
+      if (!url.includes('limit=50')) return answer({ data: [] });
+      if (!acted) return answer({ data: [rec('r1', 'One', [['org-a', 'open']])], summary: null });
+      return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+    });
+    const user = userEvent.setup();
+    render(<RecommendationsPage />);
+    const complete = await screen.findByRole('button', { name: /^Mark Complete:/ });
+    complete.focus();
+    await user.keyboard('{Enter}');
+    await wait();
+    expectWaiting(complete);
+    act(() => limits.forEach((limit) => limit.abort(new DOMException('timed out', 'TimeoutError'))));
+    await waitFor(() => expectReady(complete));
+    expect(screen.getByTestId('recommendations-stale')).toBeInTheDocument();
+    spy.mockRestore();
   });
 
   it('after a failure the button has its focus and can be pressed again', async () => {
