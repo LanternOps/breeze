@@ -2621,7 +2621,8 @@
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",
-      "title": "Faturaların geçersiz olması"
+      "title": "Faturaların geçersiz olması",
+      "quoteNote": "Bir teklifin satırları serbest bırakılmaz. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın."
     },
     "deposit": {
       "paid": "Depozito ödendi",

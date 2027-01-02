@@ -22,7 +22,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
 import { InvoiceServiceError, type InvoiceActor } from '../../services/invoiceTypes';
 import { resolveInvoiceBranding } from '../../services/quoteBranding';
-import { shownSourceChanges } from './sourceChangesSchema';
+import { shownSourceChanges } from '../../services/invoiceSourceChangesSchema';
 
 export const invoiceCrudRoutes = new Hono();
 const scopes = requireScope('partner', 'system');

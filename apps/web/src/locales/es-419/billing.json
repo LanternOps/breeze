@@ -2621,7 +2621,8 @@
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
       "reason": "Razón",
       "submit": "facturas anuladas",
-      "title": "facturas anuladas"
+      "title": "facturas anuladas",
+      "quoteNote": "Las líneas de una cotización no se liberan. Para volver a facturarlas, abra la factura y anúlela allí con «{{reissue}}»."
     },
     "deposit": {
       "paid": "Depósito pagado",

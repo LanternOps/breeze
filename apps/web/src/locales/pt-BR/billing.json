@@ -2621,7 +2621,8 @@
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
       "reason": "Motivo",
       "submit": "Anular faturas",
-      "title": "Anular faturas"
+      "title": "Anular faturas",
+      "quoteNote": "As linhas de um orçamento não são liberadas. Para faturá-las novamente, abra a fatura e anule-a lá com \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Entrada paga",

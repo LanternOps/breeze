@@ -17,7 +17,7 @@ import { sendInvoiceEmail, resendInvoiceEmail, type SendInvoiceEmailOptions } fr
 import { writeRouteAudit } from '../../services/auditEvents';
 import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from '../../services/invoiceBillingGate';
 import { invoiceActorFrom, handleServiceError } from './invoices';
-import { sourceChangesAnswer } from './sourceChangesSchema';
+import { sourceChangesAnswer } from '../../services/invoiceSourceChangesSchema';
 import { sendInsteadOfPass } from '../../services/invoiceStaffSend';
 
 export const invoiceLifecycleRoutes = new Hono();

@@ -2621,7 +2621,8 @@
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
       "reason": "Grund",
       "submit": "Rechnungen stornieren",
-      "title": "Rechnungen stornieren"
+      "title": "Rechnungen stornieren",
+      "quoteNote": "Die Positionen eines Angebots werden nicht freigegeben. Um sie erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“."
     },
     "deposit": {
       "paid": "Anzahlung geleistet",

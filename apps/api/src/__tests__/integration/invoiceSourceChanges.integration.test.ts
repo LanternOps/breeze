@@ -25,6 +25,8 @@ import { assembleDraftFromOrg, assembleDraftFromTicket, issueInvoice } from '../
 import { invoiceBulkRoutes } from '../../routes/invoices/bulk';
 import { invoiceCrudRoutes } from '../../routes/invoices/invoices';
 import { invoiceLifecycleRoutes } from '../../routes/invoices/lifecycle';
+import { registerBillingTools } from '../../services/aiToolsBilling';
+import type { AiTool } from '../../services/aiTools';
 import { createOrganization } from './db-utils';
 import { seedGateOrg, type GateOrgFixture } from './multiCurrencyWave6GateFixtures';
 
@@ -314,5 +316,29 @@ describe('several drafts at once', () => {
     expect((await read([one.id])).changes).toEqual([]);
     expect((await call(`/${one.id}/time-changes`)).status).toBe(404);
     await expect(as(other, () => issueInvoice(one.id, other.actor))).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('the AI tools', () => {
+  const tools = new Map<string, AiTool>();
+  registerBillingTools(tools);
+  const run = async (d: { f: GateOrgFixture }, tool: string, input: object) =>
+    JSON.parse(await as(d.f, () => tools.get(tool)!.handler(input as never, authOf(d.f)) as Promise<string>));
+
+  runDb.each([['USD', '100.00', '50.00', '200.00', '150.00'], ['JPY', '10000.00', '5000.00', '20000.00', '15000.00']])('name what changed before the issue, and issue with the answer (%s)', async (currency, price, half, both, lower) => {
+    const [keeps, takes] = [await draft(currency, price), await draft(currency, price)];
+    for (const d of [keeps, takes]) await editEntry(d.entryId, { hourlyRate: half });
+    const refused = await run(keeps, 'manage_invoices', { action: 'issue', invoiceId: keeps.id });
+    expect(refused).toMatchObject({ code: 'TIME_ENTRY_CHANGED', changes: [{ kind: 'changed', lineTotal: price, sourceTotal: half }] });
+    expect(await stored(keeps.id)).toMatchObject({ status: 'draft', total: both });
+    await run(keeps, 'manage_invoices', { action: 'issue', invoiceId: keeps.id, sourceChanges: { kept: refused.changes, taken: [] } });
+    expect(await stored(keeps.id)).toMatchObject({ status: 'sent', total: both });
+
+    // Taken over: the tool writes the line with its own action first.
+    const { sourceChanges } = await run(takes, 'get_invoice', { invoiceId: takes.id });
+    expect(sourceChanges).toMatchObject([{ sourceQuantity: '1.00', sourceUnitPrice: half }]);
+    await run(takes, 'manage_invoices', { action: 'update_line', invoiceId: takes.id, lineId: sourceChanges[0].lineId, patch: { quantity: 1, unitPrice: Number(half) } });
+    await run(takes, 'manage_invoices', { action: 'issue', invoiceId: takes.id, sourceChanges: { kept: [], taken: sourceChanges } });
+    expect(await stored(takes.id)).toMatchObject({ status: 'sent', total: lower });
   });
 });

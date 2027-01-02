@@ -2621,7 +2621,8 @@
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "reason": "Motivo",
       "submit": "Storna fatture",
-      "title": "Storna fatture"
+      "title": "Storna fatture",
+      "quoteNote": "Le righe di un preventivo non vengono liberate. Per fatturarle di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Acconto pagato",

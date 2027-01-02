@@ -5848,6 +5848,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         line: z.record(z.string(), z.unknown()).optional(),
         patch: z.record(z.string(), z.unknown()).optional(),
         payment: z.record(z.string(), z.unknown()).optional(),
+        sourceChanges: z.record(z.string(), z.unknown()).optional(),
       },
       makeHandler('manage_invoices')
     ),

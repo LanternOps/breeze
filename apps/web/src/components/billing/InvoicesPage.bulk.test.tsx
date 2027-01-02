@@ -393,8 +393,9 @@ describe('InvoicesPage bulk actions', () => {
     // Void dialog should appear.
     await screen.findByTestId('invoices-bulk-void-dialog');
 
-    // What is not released: the period of a contract.
+    // What is not released: the period of a contract, and the lines of a quote.
     expect(screen.getByTestId('invoices-bulk-void-dialog')).toHaveTextContent('billing period of a contract stays billed');
+    expect(screen.getByTestId('invoices-bulk-void-dialog')).toHaveTextContent('The lines of a quote are not released');
 
     // Submit is disabled while reason is empty.
     expect(screen.getByTestId('invoices-bulk-void-submit')).toBeDisabled();

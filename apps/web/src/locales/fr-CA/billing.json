@@ -2621,7 +2621,8 @@
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "reason": "Motif",
       "submit": "Annuler les factures",
-      "title": "Annuler les factures"
+      "title": "Annuler les factures",
+      "quoteNote": "Les lignes d'une soumission ne sont pas libérées. Pour les facturer de nouveau, ouvrez la facture et annulez-la à cet endroit avec « {{reissue}} »."
     },
     "deposit": {
       "paid": "Acompte payé",
