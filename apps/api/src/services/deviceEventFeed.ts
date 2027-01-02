@@ -136,6 +136,11 @@ export function mergeFeedPage<T extends { sortKey: string; id: string }>(
 
 export interface DeviceEventFeedFilters {
   search?: string;
+  /**
+   * Codes of actions that `search` names in the language of the page. An entry
+   * with one of them is found like one that has the text; see `knownActions`.
+   */
+  searchActions?: string[];
   /** A name of `deviceEventCategories.ts`; one it does not know finds nothing. */
   category?: string;
   result?: (typeof auditLogs.result.enumValues)[number];
@@ -181,7 +186,7 @@ export async function queryDeviceEventFeed(
   device: { id: string; orgId: string },
   filters: DeviceEventFeedFilters
 ): Promise<DeviceEventFeedPage> {
-  const { search, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
+  const { search, searchActions, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
     filters;
   const deviceId = device.id;
   const offset = (page - 1) * limit;
@@ -241,7 +246,8 @@ export async function queryDeviceEventFeed(
 
   // `search` matches what the response returns as stored, the action (also the
   // one a correcting entry names) and the resource name, and the actions whose
-  // shown name has every word of it ("Updated device"). The
+  // shown name has every word of it ("Updated device"), here in English and by
+  // `searchActions` in the language of the page. The
   // response returns `details` redacted (AI provenance ids and secrets
   // removed), so other keys of the stored `details` JSON are not matched.
   if (search) {
@@ -250,7 +256,7 @@ export async function queryDeviceEventFeed(
       or(
         matchesAction((action) => ilike(action, term)),
         ilike(auditLogs.resourceName, term),
-        ...namedActionConditions(search),
+        ...namedActionConditions(search, knownActions(searchActions ?? [])),
       )!
     );
   }
@@ -747,6 +753,8 @@ const shownCommandNames: Record<string, string> = {
 };
 for (const [type, name] of Object.entries(shownCommandNames)) shownNames[`agent.command.${type}`] = `Queued command: ${name}`;
 
+const QUEUED_COMMAND_ACTIONS: ReadonlySet<string> = new Set(Object.keys(shownCommandNames).map((type) => `agent.command.${type}`));
+
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The words of an action for the search: of its label, its code and its shown name. */
@@ -762,12 +770,26 @@ export function actionsNamed(search: string): string[] {
     .map(([action]) => action);
 }
 
+/**
+ * The codes that the search knows, of those a page sends with it. Another is
+ * passed over: the page may be newer. `agent.command.*`, the page's entry for
+ * the queued commands without a name of their own, stands for all of them.
+ */
+function knownActions(codes: string[]): string[] {
+  if (codes.length === 0) return [];
+  const asked = new Set(codes);
+  const allCommands = asked.has('agent.command.*');
+  return searchableNames
+    .map(([action]) => action)
+    .filter((action) => asked.has(action) || (allCommands && QUEUED_COMMAND_ACTIONS.has(action)));
+}
+
 /** The words "Queued command", under which the list shows `agent.command.<type>`. */
 const QUEUED_COMMAND = /^\s*queued\s+command\b/i;
 
-function namedActionConditions(search: string): SQL[] {
+function namedActionConditions(search: string, alsoNamed: string[]): SQL[] {
   const conditions: SQL[] = [];
-  const actions = actionsNamed(search);
+  const actions = [...new Set([...actionsNamed(search), ...alsoNamed])];
   if (actions.length > 0) conditions.push(matchesAction((action) => sql`${action} in ${actions}`));
   if (QUEUED_COMMAND.test(search)) {
     const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
