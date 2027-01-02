@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterAll, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import '@/lib/i18n';
@@ -10,6 +10,17 @@ vi.mock('@/components/shared/Toast', () => toast);
 vi.mock('@/lib/api/trustPage', () => api);
 const lib = vi.hoisted(() => ({ listOrgDocuments: vi.fn() }));
 vi.mock('@/lib/api/orgDocuments', () => lib);
+const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] as Array<{ resource: string; action: string }> | undefined }));
+vi.mock('@/lib/permissions', async (orig) => {
+  const real = await orig<typeof import('@/lib/permissions')>();
+  return {
+    ...real,
+    usePermissions: () => ({
+      permissions: viewer.permissions,
+      can: (r: never, a: never) => real.hasPermission(viewer.permissions as never, r, a),
+    }),
+  };
+});
 import TrustDocumentsSection from './TrustDocumentsSection';
 
 const doc = (id: string, title: string, category: string, superseded: string | null = null) => ({ id, title, category, contentType: 'application/pdf', byteSize: 2048, supersededByDocumentId: superseded, createdAt: '2026-10-01T00:00:00Z' });
@@ -28,6 +39,7 @@ const mount = (props: Record<string, unknown> = {}) => {
 describe('TrustDocumentsSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    viewer.permissions = [{ resource: '*', action: '*' }];
     api.updateTrustDocuments.mockResolvedValue(ok());
     lib.listOrgDocuments.mockResolvedValue([doc('d-ev', 'Evidence pack', 'evidence'), doc('d-pol', 'Security policy', 'policy'), doc('d-run', 'Runbook', 'runbook')]);
   });
@@ -323,5 +335,53 @@ describe('TrustDocumentsSection on a small screen', () => {
     mount({ documents: [sd('d-pol', 'Security policy', 0)] });
     await userEvent.selectOptions(await screen.findByTestId('trust-doc-visibility-d-pol'), 'gated');
     expect(screen.getByTestId('trust-doc-reconfirm-d-pol').parentElement).toHaveClass('flex-wrap');
+  });
+});
+
+describe('TrustDocumentsSection and the permissions of the document library', () => {
+  const may = (...grants: string[]) => {
+    viewer.permissions = grants.map((g) => ({ resource: g.split(':')[0]!, action: g.split(':')[1]! }));
+  };
+  const LINKED = [sd('d-pol', 'Security policy', 0)];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lib.listOrgDocuments.mockResolvedValue([doc('d-ev', 'Evidence pack', 'evidence')]);
+  });
+  afterAll(() => { viewer.permissions = [{ resource: '*', action: '*' }]; });
+
+  it('without documents:read asks for no library and shows none; what is published stays to read', async () => {
+    may('organizations:read');
+    mount({ canWrite: false, documents: LINKED });
+    await act(async () => {});
+    expect(lib.listOrgDocuments).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('trust-docs-library')).toBeNull();
+    expect(screen.queryByTestId('trust-docs-upload-link')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('trust-doc-linked-d-pol')).toHaveTextContent('Security policy');
+    expect(screen.queryByTestId('trust-doc-superseded-d-pol')).toBeNull();
+  });
+
+  it('with documents:read shows the library, and the way to upload only with documents:write', async () => {
+    may('organizations:read', 'documents:read');
+    const { unmount } = render(<TrustDocumentsSection orgId="o1" orgFetch={orgFetch} canWrite={false} documents={LINKED} onReload={vi.fn()} />);
+    expect(await screen.findByTestId('trust-doc-lib-d-ev')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-docs-library')).toBeInTheDocument();
+    expect(screen.queryByTestId('trust-docs-upload-link')).toBeNull();
+    unmount();
+    may('organizations:read', 'documents:read', 'documents:write');
+    mount({ documents: LINKED });
+    expect(await screen.findByTestId('trust-docs-upload-link')).toBeInTheDocument();
+  });
+
+  it('asks for the library once the permissions are known, and not before', async () => {
+    viewer.permissions = undefined;
+    const ui = () => <TrustDocumentsSection orgId="o1" orgFetch={orgFetch} canWrite documents={LINKED} onReload={vi.fn()} />;
+    const { rerender } = render(ui());
+    expect(lib.listOrgDocuments).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('trust-docs-library')).toBeNull();
+    may('documents:read');
+    rerender(ui());
+    expect(await screen.findByTestId('trust-doc-lib-d-ev')).toBeInTheDocument();
+    expect(lib.listOrgDocuments).toHaveBeenCalledTimes(1);
   });
 });
