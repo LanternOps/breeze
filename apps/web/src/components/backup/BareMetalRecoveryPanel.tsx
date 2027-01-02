@@ -3,7 +3,7 @@
 // docs/superpowers/specs/backup/2026-09-10-bare-metal-boot-media-recovery-design.md
 // Sec8.1 and plan docs/superpowers/plans/backup/2026-09-10-bare-metal-w04a-recovery-codes-state-machine-checkin.md
 // Task 7.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,7 @@ import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
-import { TERMINAL_STATUSES, UnusedRecoveryCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
+import { TERMINAL_STATUSES, UnusedRecoveryCode, unusedCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -69,6 +69,8 @@ interface RecoverySummary {
 
 interface CreatedRecovery extends RecoverySummary {
   code: string;
+  /** Its end was past when it came: the clock of the browser is ahead, the code is fresh. */
+  clockAhead: boolean;
 }
 
 const POLL_INTERVAL_MS = 10_000;
@@ -157,6 +159,8 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const [created, setCreated] = useState<CreatedRecovery | null>(null);
   const [active, setActive] = useState<RecoverySummary | null>(null);
   const snapshotSelect = useRef<HTMLSelectElement | null>(null);
+  const closeCodeButton = useRef<HTMLButtonElement | null>(null);
+  const [, lookAgain] = useState(0);
   // Set when a code was closed: the form that takes its place gets the focus the closed button had.
   const focusForm = useRef(false);
 
@@ -234,6 +238,8 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     // False once another recovery is followed: a late answer of this one is not taken then.
     let current = true;
     pollTimer.current = setInterval(() => {
+      // A code runs out also while no answer comes.
+      lookAgain((n) => n + 1);
       void (async () => {
         // A transient poll failure just leaves the current status showing
         // until the next tick — no need to surface a toast for this.
@@ -286,7 +292,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           const summary = parseRecoverySummary(data);
           const code = isRecord(data) && typeof data.code === 'string' ? data.code : null;
           if (!summary || !code) throw new Error('malformed create response');
-          return { ...summary, code };
+          return { ...summary, code, clockAhead: unusedCode(summary) === 'ran-out' };
         },
         onUnauthorized,
       }));
@@ -295,7 +301,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       followed.current += 1;
       setCreated(result);
       // The code stays in `created` alone, so that closing it leaves no copy.
-      const { code: _code, ...followedRecovery } = result;
+      const { code: _code, clockAhead: _clockAhead, ...followedRecovery } = result;
       setActive(followedRecovery);
       return true;
     } catch (err) {
@@ -339,6 +345,13 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     setCreateError(null);
     setCreateErrorReasons([]);
   };
+  // A code that ran out goes too, before it is drawn again; what was chosen in the form stays.
+  const ranOut = created !== null && !created.clockAhead && active?.id === created.id && unusedCode(active) === 'ran-out';
+  useLayoutEffect(() => {
+    if (!ranOut) return;
+    focusForm.current = closeCodeButton.current !== null && document.activeElement === closeCodeButton.current;
+    setCreated(null);
+  }, [ranOut]);
   useEffect(() => {
     if (created || !focusForm.current) return;
     focusForm.current = false;
@@ -509,6 +522,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             {t('bareMetalRecovery.codeShownOnce')}
           </p>
           <button
+            ref={closeCodeButton}
             type="button"
             className="mt-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             data-testid="bare-metal-recovery-next"

@@ -270,19 +270,55 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
     expect(screen.getByTestId('bare-metal-recovery-code-open')).not.toHaveTextContent(/cancel/);
   });
 
-  it('ends the recovery of a code that is still on screen, and takes the code away with it', async () => {
+  /** The server makes a code, and keeps what it says about it. */
+  const makes = (over: Record<string, unknown> = {}) => {
     onCreate = () => {
-      const made = recovery({ id: 'rec-new', codeExpiresAt: LATER });
+      const made = recovery({ id: 'rec-new', codeExpiresAt: LATER, ...over });
       store.set('rec-new', made);
       return answer({ ...made, code: 'ABC-DEF-GHJ' }, 201);
     };
+  };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const codeIsGone = () => {
+    expect(screen.queryByTestId('bare-metal-recovery-code')).toBeNull();
+    expect(screen.queryByText(/Enter this code when prompted/)).toBeNull();
+    expect(screen.queryByText(/Write the code down/)).toBeNull();
+  };
+
+  it('takes the code off the screen when it runs out, and the form has the focus the closed button had (SB11)', async () => {
+    makes();
     await show();
     await create();
-    expect(screen.getByTestId('bare-metal-recovery-code')).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(11 * 60_000); });
+    await wait(9 * 60_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+    screen.getByTestId('bare-metal-recovery-next').focus();
+    await wait(2 * 60_000);
+    codeIsGone();
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeTruthy();
+    expect(screen.getByLabelText('Snapshot')).toHaveFocus();
     await ask();
     await confirm();
-    expect(screen.queryByTestId('bare-metal-recovery-code')).toBeNull();
+    // What was chosen stays, so one press makes the next code.
+    expect(screen.getByLabelText('Snapshot')).toHaveValue('snap-1');
     expect(screen.getByLabelText('Snapshot')).toHaveFocus();
+  });
+
+  it('takes the code away in time also when the recovery cannot be read, and leaves the focus where it is (SB11)', async () => {
+    makes();
+    await show();
+    await create();
+    onRead = () => answer({ error: 'x' }, 500);
+    await wait(11 * 60_000);
+    codeIsGone();
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeTruthy();
+    expect(screen.getByLabelText('Snapshot')).not.toHaveFocus();
+  });
+
+  it('keeps a new code on screen when the clock of the browser is ahead: it is shown only once (SB11)', async () => {
+    makes({ codeExpiresAt: PAST });
+    await show();
+    await create();
+    await wait(11_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
   });
 });
