@@ -21,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { cn, paddingLeftPxClass } from '@/lib/utils';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { taskTriggerText, type TaskTriggerInfo } from './taskTriggers';
 import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
@@ -774,6 +775,21 @@ export default function ScheduledTasks({
     }
   };
 
+  // On a phone the details stand below the list: each press on a task leads there.
+  // Reading the task again after an action does not.
+  const [opened, setOpened] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openTask = (path: string) => {
+    setOpened(count => count + 1);
+    void handleSelectTask(path);
+  };
+  useEffect(() => {
+    const [list, detail] = [listRef.current, detailRef.current];
+    if (!opened || !list || !detail) return;
+    if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) scrollWithinNearest(detail, { block: 'start' });
+  }, [opened]);
+
   // Handle refresh
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -849,7 +865,7 @@ export default function ScheduledTasks({
         </div>
 
         {/* Task List */}
-        <div className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
+        <div ref={listRef} className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
           {loading && tasks.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -901,7 +917,7 @@ export default function ScheduledTasks({
                   {filteredTasks.map(task => (
                     <tr
                       key={task.path}
-                      onClick={() => handleSelectTask(task.path)}
+                      onClick={() => openTask(task.path)}
                       className={cn(
                         'cursor-pointer transition-colors',
                         selectedTaskPath === task.path
@@ -917,7 +933,7 @@ export default function ScheduledTasks({
                             aria-current={selectedTaskPath === task.path ? 'true' : undefined}
                             onClick={e => {
                               e.stopPropagation();
-                              void handleSelectTask(task.path);
+                              openTask(task.path);
                             }}
                             className="block text-sm font-medium text-foreground rounded-sm text-left hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                           >
@@ -1002,7 +1018,8 @@ export default function ScheduledTasks({
 
         {/* Detail Panel */}
         {selectedTaskPath && selectedTask && (
-          <div className="shrink-0 md:w-1/4 md:min-w-[280px] md:max-w-[400px] md:shrink" data-testid="task-detail">
+          // Tall enough on a phone to reach the top of the page while the task is still read.
+          <div ref={detailRef} className="shrink-0 max-md:min-h-[70vh] md:w-1/4 md:min-w-[280px] md:max-w-[400px] md:shrink" data-testid="task-detail">
             <TaskDetailPanel
               key={selectedTaskPath}
               name={selectedTask.name}
