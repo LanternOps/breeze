@@ -3549,6 +3549,7 @@
     "searchNamed": "Pesquisar {{label}}…",
     "searchSoftware": "Pesquisar software…",
     "sites": "Sites",
+    "softwareFailed": "Não foi possível carregar os programas. Altere o nome para tentar novamente.",
     "softwareLimit": "São listados até {{limit}} programas. Digite mais do nome para encontrar outros.",
     "value": "Valor"
   },

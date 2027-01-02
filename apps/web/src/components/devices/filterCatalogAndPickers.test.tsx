@@ -150,6 +150,21 @@ describe('the device filter catalog and its pickers', () => {
     else expect(search).not.toHaveAccessibleDescription();
   });
 
+  it('says that the program names could not be read, and not that none match', () => {
+    render(
+      <FilterValueEditor
+        field={getFieldDef('software.installed')!}
+        condition={{ field: 'software.installed', operator: 'hasAny', value: [] }}
+        onChange={vi.fn()}
+        softwareOptions={[]}
+        softwareFailed
+        onSoftwareSearch={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('The programs could not be loaded. Change the name to try again.');
+    expect(screen.queryByText('No matches')).toBeNull();
+  });
+
   // #1459 — typing in the software picker calls onSoftwareSearch so the parent
   // can debounce-fetch matching names from the server-side endpoint.
   it('software picker calls onSoftwareSearch as the user types', () => {

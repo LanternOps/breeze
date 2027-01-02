@@ -83,6 +83,18 @@ describe('AlertFilterBar', () => {
     expect(setFilter).not.toHaveBeenCalled();
   });
 
+  it('says when the names of the programs could not be read', async () => {
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (String(url).startsWith('/software-inventory/names')
+      ? { ok: false, status: 500, json: async () => ({}) } as unknown as Response
+      : usual(url, init)));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<Host conditions={[{ field: 'device.software.installed', operator: 'hasAny', value: [] }]} />);
+    fireEvent.click(screen.getByTestId('alert-filter-chip-device.software.installed'));
+    fireEvent.change(await screen.findByTestId('filter-software-search'), { target: { value: 'zip' } });
+    expect(await screen.findByText(/The programs could not be loaded/)).toBeInTheDocument();
+  });
+
   it('counts the devices of a condition by the catalog’s own key', async () => {
     render(<Host conditions={[{ field: 'device.hostname', operator: 'contains', value: 'web' }]} />);
     fireEvent.click(screen.getByTestId('alert-filter-chip-device.hostname'));

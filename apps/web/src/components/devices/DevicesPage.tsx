@@ -523,7 +523,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // Pinned by DevicesPage.deepLink.test.tsx.
   useOrgIdFromHash(!pinnedOrgId && !hosted);
 
-  const { softwareOptions, onSoftwareSearch: handleSoftwareSearch } = useSoftwareNameOptions(pinnedReadInit);
+  const { softwareOptions, softwareFailed, onSoftwareSearch: handleSoftwareSearch } = useSoftwareNameOptions(pinnedReadInit);
 
   // Track every in-flight wake watcher so navigating away aborts the
   // long-running poll loop. Without this, each wake fired on this page
@@ -2309,7 +2309,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         liveEvents={listV2LiveEvents}
         onRowsLoaded={handleListV2RowsLoaded}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-        toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
+        toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, softwareFailed, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
         includeDecommissioned={showRemoved.shown}
         multibootGroups={multibootGroups}

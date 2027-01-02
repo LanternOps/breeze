@@ -3549,6 +3549,7 @@
     "searchNamed": "{{label}} suchen…",
     "searchSoftware": "Software suchen…",
     "sites": "Standorte",
+    "softwareFailed": "Die Programme konnten nicht geladen werden. Ändern Sie den Namen, um es erneut zu versuchen.",
     "softwareLimit": "Bis zu {{limit}} Programme werden angezeigt. Geben Sie mehr vom Namen ein, um andere zu finden.",
     "value": "Wert"
   },

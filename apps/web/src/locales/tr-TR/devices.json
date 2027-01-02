@@ -3549,6 +3549,7 @@
     "searchNamed": "Ara {{label}}…",
     "searchSoftware": "Arama yazılımı…",
     "sites": "Siteler",
+    "softwareFailed": "Programlar yüklenemedi. Yeniden denemek için adı değiştirin.",
     "softwareLimit": "En fazla {{limit}} program listelenir. Diğerlerini bulmak için adın daha fazlasını yazın.",
     "value": "Değer"
   },
