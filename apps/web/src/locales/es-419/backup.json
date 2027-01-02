@@ -129,7 +129,7 @@
     "overviewFailed": "No se pudo cargar el resumen de copias de seguridad.",
     "usageFailed": "El historial de uso no está disponible en este momento.",
     "readinessFailed": "No se pudo comprobar qué dispositivos están listos para una copia de seguridad.",
-    "activeInstantBoots": "Botas instantáneas activas",
+    "activeInstantBoots": "Arranques instantáneos activos",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución.",
     "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas.",
     "tabNeedsOrganization": "La pestaña {{tab}} funciona para una organización a la vez. Elija una para abrirla."
@@ -770,7 +770,7 @@
   "instantBootStatus": {
     "loadingInstantBootStatus": "Cargando estado de inicio instantáneo...",
     "loadFailed": "No se pudo cargar el estado del arranque instantáneo.",
-    "noActiveInstantBoots": "Sin botas instantáneas activas.",
+    "noActiveInstantBoots": "No hay arranques instantáneos activos.",
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Los controles de finalización de la migración están ocultos hasta que el backend los admita de extremo a extremo.",
     "host": "Host:",
     "backgroundSync": "Sincronización en segundo plano",

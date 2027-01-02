@@ -235,7 +235,7 @@
         "selectEvent": "Événement sélectionné...",
         "addAction": "Ajouter une action",
         "actionType": "Type d’action",
-        "selectAScript": "Choisissez un scénario...",
+        "selectAScript": "Choisissez un script...",
         "command": "Commandement",
         "eGSystemctlRestartNginx": "Par exemple, systemctl restart nginx",
         "severity": "Gravité",

@@ -30,7 +30,7 @@
     "tickets": "Tickets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
-    "scripts": "Scénarios",
+    "scripts": "Scripts",
     "patches": "Correctifs",
     "vulnerabilities": "Vulnérabilités",
     "oneDrive": "OneDrive",
@@ -917,7 +917,7 @@
         "recent": "Récent",
         "devices": "Dispositifs",
         "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
-        "scripts": "Scénarios",
+        "scripts": "Scripts",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
         "users": "Utilisateurs",
@@ -988,7 +988,7 @@
       "types": {
         "alert": "Alerte",
         "device": "Appareil",
-        "script": "Scénario",
+        "script": "Script",
         "automation": "Automatisation",
         "system": "Système",
         "user": "Utilisateur",
@@ -1642,7 +1642,7 @@
           },
           "scriptCompleted": {
             "description": "Déclenché à la fin d’un script.",
-            "label": "Scénario terminé"
+            "label": "Script terminé"
           },
           "ticketCreated": {
             "description": "Déclenché lors de la création d’un ticket.",

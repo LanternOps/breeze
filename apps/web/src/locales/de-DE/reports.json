@@ -16,7 +16,7 @@
       "dashboardOptions": {
         "capacity": "Kapazitätsplanung",
         "operations": "Betriebsübersicht",
-        "sla": "SLA Compliance"
+        "sla": "SLA-Einhaltung"
       },
       "dateRanges": {
         "customRange": "Benutzerdefinierter Zeitraum",
@@ -185,7 +185,7 @@
         "compliant": "Konform"
       },
       "targetUptime": "Ziel ist eine Betriebszeit von {{target}} %",
-      "title": "SLA Compliance"
+      "title": "SLA-Einhaltung"
     },
     "slaEmptyState": {
       "create": "SLA-Definition erstellen",

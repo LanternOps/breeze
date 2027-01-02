@@ -1489,7 +1489,7 @@
       "deleteDraft": "Entwurf löschen",
       "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
       "deleteSuccess": "Entwurf gelöscht",
-      "downloadPdf": "Laden Sie PDF herunter",
+      "downloadPdf": "PDF herunterladen",
       "emptyHint": "Fügen Sie vor dem Senden mindestens einen Artikel hinzu.",
       "moreActions": "Weitere Aktionen",
       "savingHint": "Änderungen speichern… Entsperrungen senden, wenn alles gespeichert ist.",
@@ -1861,7 +1861,7 @@
       },
       "preview": {
         "description": "Das sieht Ihr Kunde auf seinem Angebotslink.",
-        "downloadPdf": "Laden Sie PDF herunter",
+        "downloadPdf": "PDF herunterladen",
         "preparing": "Vorbereiten…",
         "loading": "Kundenansicht wird geladen …",
         "loadError": "Die Kundenansicht dieses Angebots konnte nicht geladen werden.",
@@ -2087,7 +2087,7 @@
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
       "noContact": "Kein Rechnungskontakt festgelegt.",
-      "title": "Bill zu"
+      "title": "Rechnung an"
     },
     "errors": {
       "addLine": "Position konnte nicht hinzugefügt werden.",
@@ -2235,7 +2235,7 @@
     "deleteDraft": "Entwurf löschen",
     "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
     "deleteSuccess": "Entwurf gelöscht",
-    "downloadPdf": "Laden Sie PDF herunter",
+    "downloadPdf": "PDF herunterladen",
     "downloadPdfError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
     "issue": "Ausstellen",
     "issueAndSend": "Ausstellen und senden",
@@ -2509,7 +2509,7 @@
     "preview": {
       "description": "Das sieht Ihr Kunde auf seiner Rechnung.",
       "downloadError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
-      "downloadPdf": "Laden Sie PDF herunter",
+      "downloadPdf": "PDF herunterladen",
       "loadError": "Die Kundenansicht dieser Rechnung konnte nicht geladen werden.",
       "loading": "Kundenansicht wird geladen …",
       "preparing": "Vorbereiten…",

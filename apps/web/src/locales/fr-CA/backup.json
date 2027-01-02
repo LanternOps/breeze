@@ -709,7 +709,7 @@
     }
   },
   "hypervVMActions": {
-    "powerControls": "Contrôles de puissance",
+    "powerControls": "Commandes d’alimentation",
     "power": {
       "start": "Démarrer",
       "stop": "Arrêter",
@@ -718,7 +718,7 @@
       "resume": "Reprendre",
       "save": "Enregistrer l'état"
     },
-    "noPowerActionsAvailableInCurrentState": "Aucune action de puissance disponible dans l’état actuel.",
+    "noPowerActionsAvailableInCurrentState": "Aucune action d’alimentation disponible dans l’état actuel.",
     "checkpointControls": "Contrôles de points de contrôle",
     "vmOnHost": "{{vm}} (sur l’hôte {{host}})",
     "hostNotOnline": "L’hôte {{host}} n’est pas en ligne : rien ne peut lui être envoyé. Les boutons restent désactivés jusqu’à ce qu’il soit de nouveau en ligne.",
@@ -770,7 +770,7 @@
   "instantBootStatus": {
     "loadingInstantBootStatus": "Chargement de l’état de démarrage instantané...",
     "loadFailed": "Impossible de charger l’état des démarrages instantanés.",
-    "noActiveInstantBoots": "Pas de bottes instantanées actives.",
+    "noActiveInstantBoots": "Aucun démarrage instantané actif.",
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Les contrôles de complétion de migration sont cachés jusqu’à ce que le backend les supporte de bout en bout.",
     "host": "Animateur :",
     "backgroundSync": "Synchronisation en arrière-plan",
