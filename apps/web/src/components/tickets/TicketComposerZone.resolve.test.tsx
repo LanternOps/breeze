@@ -6,6 +6,7 @@ import TicketComposerZone from './TicketComposerZone';
 import type { RunningTimer } from '../../lib/timerActions';
 import type { TicketDetail } from './ticketConfig';
 import { makeTicketDetail as makeTicket } from './ticketRecordTestHelpers';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 
 // What the resolve form says about work that is still open.
 
@@ -39,6 +40,11 @@ function zone(ticket: TicketDetail) {
 }
 
 beforeEach(() => { vi.clearAllMocks(); state.timer = null; state.denied.clear(); });
+
+it('the words on Resolve can be read on its green in both modes', () => {
+  render(zone(makeTicket()));
+  expectReadable('Resolve', screen.getByTestId('ticket-workbench-resolve-submit').className, [], PANE_BASES);
+});
 
 describe('the timer of this person on this ticket', () => {
   it('is said, and can be stopped; resolving leaves it alone', () => {

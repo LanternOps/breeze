@@ -921,12 +921,15 @@
       "confirmMembers_one": "No momento, {{count}} dispositivo único faz parte destes grupos; a participação é lida novamente ao confirmar.",
       "confirmMembers_other": "No momento, {{count}} dispositivos únicos fazem parte destes grupos; a participação é lida novamente ao confirmar.",
       "confirmMembersUnknown": "A quantidade de dispositivos ainda não é conhecida; a participação é lida ao confirmar.",
+      "notReadAgain": "Não foi possível ler novamente os grupos selecionados, e eles podem ter mudado. O servidor decide em quais dispositivos o script é executado.",
       "errors": {
         "selectGroup": "Selecione pelo menos um grupo de dispositivos",
         "tooManyTargets": "Estes grupos resultam em {{count}} dispositivos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
-        "groupNotFound_one": "{{count}} grupo selecionado não existe mais ou não está acessível. Recarregue a lista e tente novamente.",
-        "groupNotFound_other": "{{count}} grupos selecionados não existem mais ou não estão acessíveis. Recarregue a lista e tente novamente.",
+        "groupNotFound_one": "{{count}} grupo selecionado não existe mais ou não está acessível. Verifique os grupos selecionados e tente novamente.",
+        "groupNotFound_other": "{{count}} grupos selecionados não existem mais ou não estão acessíveis. Verifique os grupos selecionados e tente novamente.",
+        "takenOut_one": "Este grupo não existe mais ou você não tem acesso a ele: {{groups}}. Ele foi retirado da sua seleção.",
+        "takenOut_other": "Estes grupos não existem mais ou você não tem acesso a eles: {{groups}}. Eles foram retirados da sua seleção.",
         "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado.",
         "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
         "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."

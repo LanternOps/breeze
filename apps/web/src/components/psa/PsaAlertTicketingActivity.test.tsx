@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaAlertTicketingActivity from './PsaAlertTicketingActivity';
@@ -97,6 +97,36 @@ describe('PsaAlertTicketingActivity', () => {
     render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
     await userEvent.click(await screen.findByTestId('psa-ticketing-next'));
     await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toContain('page=2'));
+  });
+  it('Next keeps the focus while the page is read and on the last page, where it does nothing', async () => {
+    let answer!: () => void;
+    fetchMock.mockImplementation((url) => {
+      const page = Number(new URL(url, 'https://example.test').searchParams.get('page'));
+      const response = json({ data: [rows[page - 1]], counts: { failed: 23 }, pagination: { total: 23, page, limit: 20 } });
+      return page === 1 ? Promise.resolve(response) : new Promise((resolve) => { answer = () => resolve(response); });
+    });
+    render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
+    const next = await screen.findByTestId('psa-ticketing-next');
+    await userEvent.click(next);
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    // A second press while the page is read asks for no other one.
+    await userEvent.click(next);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => answer());
+    expect(await screen.findByText('Deadline elapsed')).toBeInTheDocument();
+    expect(next).toHaveFocus();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(next);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it('shows nothing of a connection while another one is read', async () => {
+    const { rerender } = render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
+    await screen.findByText('Outcome uncertain');
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    rerender(<PsaAlertTicketingActivity connectionId="c2" canManage />);
+    expect(screen.queryByText('Outcome uncertain')).toBeNull();
   });
   it('returns to an available page when handling the last row shrinks pagination', async () => {
     let handled = false;

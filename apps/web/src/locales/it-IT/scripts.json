@@ -921,12 +921,15 @@
       "confirmMembers_one": "In questo momento {{count}} dispositivo univoco fa parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
       "confirmMembers_other": "In questo momento {{count}} dispositivi univoci fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
       "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
+      "notReadAgain": "Non è stato possibile rileggere i gruppi selezionati, che potrebbero essere cambiati. Il server decide su quali dispositivi viene eseguito lo script.",
       "errors": {
         "selectGroup": "Seleziona almeno un gruppo di dispositivi",
         "tooManyTargets": "Questi gruppi corrispondono a {{count}} dispositivi, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
         "perGroup": "Dispositivi per gruppo: {{groups}}.",
-        "groupNotFound_one": "{{count}} gruppo selezionato non esiste più o non è accessibile. Ricarica l'elenco e riprova.",
-        "groupNotFound_other": "{{count}} gruppi selezionati non esistono più o non sono accessibili. Ricarica l'elenco e riprova.",
+        "groupNotFound_one": "{{count}} gruppo selezionato non esiste più o non è accessibile. Controlla i gruppi selezionati e riprova.",
+        "groupNotFound_other": "{{count}} gruppi selezionati non esistono più o non sono accessibili. Controlla i gruppi selezionati e riprova.",
+        "takenOut_one": "Questo gruppo non esiste più o non hai accesso: {{groups}}. È stato tolto dalla selezione.",
+        "takenOut_other": "Questi gruppi non esistono più o non hai accesso: {{groups}}. Sono stati tolti dalla selezione.",
         "noTargets": "I gruppi selezionati non contengono dispositivi che questa esecuzione possa raggiungere; non è stato eseguito nulla.",
         "partnerGroupNeedsAllOrgs": "Per eseguire uno script su un gruppo di dispositivi a livello di partner è necessario l'accesso a tutte le organizzazioni del partner.",
         "partnerGroupNotForThisRun": "I gruppi di dispositivi a livello di partner non possono essere usati per questa esecuzione."

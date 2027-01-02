@@ -293,7 +293,7 @@ describe('TicketsPage focus mode', () => {
     mockApi();
     render(<TicketsPage />);
     await waitFor(() => expect(screen.getByTestId('ticket-focus-position')).toHaveTextContent('1 of 3'));
-    expect(screen.getByTestId('ticket-focus-prev')).toBeDisabled();
+    expect(screen.getByTestId('ticket-focus-prev')).toHaveAttribute('aria-disabled', 'true');
 
     press('j');
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));
@@ -303,7 +303,7 @@ describe('TicketsPage focus mode', () => {
     fireEvent.click(screen.getByTestId('ticket-focus-next'));
     await waitFor(() => expect(window.location.hash).toBe('#T-1003'));
     expect(screen.getByTestId('ticket-focus-position')).toHaveTextContent('3 of 3');
-    expect(screen.getByTestId('ticket-focus-next')).toBeDisabled();
+    expect(screen.getByTestId('ticket-focus-next')).toHaveAttribute('aria-disabled', 'true');
 
     press('k');
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));

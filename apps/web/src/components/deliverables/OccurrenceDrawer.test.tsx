@@ -869,15 +869,47 @@ describe('OccurrenceDrawer: where the keyboard goes on', () => {
     expect(scrolled()).toEqual([screen.getByTestId('occurrence-action-oc-2')]);
   });
 
-  it('typing and a refused save leave the focus where it is', async () => {
-    await open([second], () => jsonResp(400, { error: 'no', code: 'EVIDENCE_REQUIRED' }));
+  it('typing leaves the focus where it is', async () => {
+    await open([second]);
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    screen.getByTestId('occurrence-action-cancel').focus();
+    fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'sent' } });
+    expect(screen.getByTestId('occurrence-action-cancel')).toHaveFocus();
+    expect(scrolled()).toHaveLength(1);
+  });
+
+  // Save is switched off while it runs, and a browser takes the focus away then: to the drawer, or to nothing.
+  it.each([
+    ['the drawer', () => screen.getByTestId('occurrence-drawer').focus()],
+    ['nothing', () => (document.activeElement as HTMLElement).blur()],
+    ['Save, where the browser left it', () => {}],
+  ])('a refused save goes on in the first field of the form, from %s', async (_from, lose) => {
+    let arrive!: (r: Response) => void;
+    await open([occurrence, second], () => new Promise<Response>((resolve) => { arrive = resolve; }));
     fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
     fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'sent' } });
-    screen.getByTestId('occurrence-action-cancel').focus();
+    screen.getByTestId('occurrence-action-save').focus();
     fireEvent.click(screen.getByTestId('occurrence-action-save'));
-    await screen.findByTestId('occurrence-action-error');
-    expect(screen.getByLabelText('Delivery note')).not.toHaveFocus();
-    expect(scrolled()).toHaveLength(1);
+    await waitFor(() => expect(arrive).toBeTypeOf('function'));
+    lose();
+    await act(async () => arrive(jsonResp(400, { error: 'no', code: 'EVIDENCE_REQUIRED' })));
+    expect(screen.getByTestId('occurrence-action-error')).toBeInTheDocument();
+    expect(screen.getByLabelText('Delivery note')).toHaveFocus();
+    expect(screen.getByLabelText('Delivery note')).toHaveValue('sent');
+    expect(scrolled()).toEqual(Array(2).fill(screen.getByTestId('occurrence-action-oc-2')));
+  });
+
+  it('a late refusal does not take the focus from where the person went meanwhile', async () => {
+    let arrive!: (r: Response) => void;
+    await open([second], () => new Promise<Response>((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    fireEvent.click(screen.getByTestId('occurrence-action-save'));
+    await waitFor(() => expect(arrive).toBeTypeOf('function'));
+    const close = screen.getByTestId('occurrence-drawer-close');
+    close.focus();
+    await act(async () => arrive(jsonResp(400, { error: 'no', code: 'EVIDENCE_REQUIRED' })));
+    expect(screen.getByTestId('occurrence-action-error')).toBeInTheDocument();
+    expect(close).toHaveFocus();
   });
 
   it('Reopen goes on at the first action that the reopened occurrence offers', async () => {

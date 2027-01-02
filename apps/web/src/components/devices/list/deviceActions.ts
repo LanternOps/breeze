@@ -493,7 +493,8 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
  * Wake fires at once too, and DevicesPage asks first, but it takes nothing away: not drawn red.
  */
 function confirmFor(id: DeviceStandardBulkActionId): DeviceAction['confirm'] {
-  if (id === 'wake') return 'none';
+  // Nothing is lost by these two.
+  if (id === 'wake' || id === 'maintenance-off') return 'none';
   if (CONFIRM_REQUIRED_BULK_COMMANDS.has(gatingActionId(id))) return 'destructive';
   return id === 'decommission' || id === 'permanent-delete' ? 'destructive' : 'none';
 }

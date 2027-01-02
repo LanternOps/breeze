@@ -147,7 +147,7 @@ describe('the tab of the open ticket is in the address', () => {
     window.location.hash = '#T-1001&tab=details';
     render(<TicketsPage />);
     await subject('Printer');
-    await waitFor(() => expect(screen.getByTestId('ticket-focus-next')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('ticket-focus-next')).not.toHaveAttribute('aria-disabled'));
     press('j');
     await subject('VPN');
     shows('conversation');

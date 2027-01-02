@@ -20,6 +20,7 @@ import { EVENTLOG_TAB_HASH, MAX_EVENT_LOG_LINK_SOURCES, type EventLogFilter } fr
 import { seedRouterHistoryState } from "@/lib/replaceUrl";
 import { pageToHash } from "@/lib/useHashParam";
 import { SearchBox } from "../shared/filter/SearchBox";
+import { PAGER_BUTTON_OFF, pagerButton } from "../shared/pagerButton";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
 import { DeviceZoneNote, LAST_INPUT_MOMENT, isoToZoneInput, zoneInputToIso } from "./deviceTimezone";
 import { useTranslation } from "react-i18next";
@@ -419,10 +420,9 @@ export default function DeviceLogsTab({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={page <= 1}
               aria-label={t("common:actions.previousPage")}
-              onClick={() => setPage(Math.min(page - 1, totalPages))}
-              className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
+              {...pagerButton(page <= 1, () => setPage(Math.min(page - 1, totalPages)))}
+              className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -431,10 +431,9 @@ export default function DeviceLogsTab({
             </span>
             <button
               type="button"
-              disabled={page >= totalPages}
               aria-label={t("common:actions.nextPage")}
-              onClick={() => setPage(page + 1)}
-              className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
+              {...pagerButton(page >= totalPages, () => setPage(page + 1))}
+              className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronRight className="h-4 w-4" />
             </button>

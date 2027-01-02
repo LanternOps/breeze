@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
 
 // What the list shows: every state in which a ticket stopped short and a person
 // has to look. The server takes a human action only on the first three.
@@ -23,6 +24,7 @@ type Activity = {
 };
 const PREFIX = 'longTail.psa.PsaAlertTicketingActivity';
 const buttonClass = 'rounded-md border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const pagerClass = `${buttonClass} ${PAGER_BUTTON_OFF}`;
 
 export default function PsaAlertTicketingActivity({ connectionId, canManage }: { connectionId: string; canManage: boolean }) {
   const { t } = useTranslation('common');
@@ -59,8 +61,9 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
     }
   }, [connectionId, page]);
 
+  // Another connection shows nothing of this one. Another page does, until it is read: the pager keeps the focus.
+  useEffect(() => setActivity(null), [connectionId]);
   useEffect(() => {
-    setActivity(null);
     setConfirmCreate(null);
     void load();
     return () => { generation.current += 1; };
@@ -133,9 +136,9 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
             </li>)}
           </ul>}
         {totalPages > 1 && <div className="mt-3 flex flex-wrap items-center justify-end gap-3 text-sm">
-          <button type="button" className={buttonClass} disabled={page <= 1 || loading || busy} onClick={() => setPage(value => value - 1)} data-testid="psa-ticketing-previous">{t(/* i18n-dynamic */ `${PREFIX}.previous`)}</button>
+          <button type="button" className={pagerClass} {...pagerButton(page <= 1 || loading || busy, () => setPage(value => value - 1))} data-testid="psa-ticketing-previous">{t(/* i18n-dynamic */ `${PREFIX}.previous`)}</button>
           <span>{t(/* i18n-dynamic */ `${PREFIX}.page`, { page, total: totalPages })}</span>
-          <button type="button" className={buttonClass} disabled={page >= totalPages || loading || busy} onClick={() => setPage(value => value + 1)} data-testid="psa-ticketing-next">{t(/* i18n-dynamic */ `${PREFIX}.next`)}</button>
+          <button type="button" className={pagerClass} {...pagerButton(page >= totalPages || loading || busy, () => setPage(value => value + 1))} data-testid="psa-ticketing-next">{t(/* i18n-dynamic */ `${PREFIX}.next`)}</button>
         </div>}
       </>}
     </div>

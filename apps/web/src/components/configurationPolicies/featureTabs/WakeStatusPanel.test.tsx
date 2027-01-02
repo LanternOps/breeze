@@ -116,6 +116,24 @@ describe('WakeStatusPanel', () => {
       expect(screen.getByTestId('wake-page-prev')).toBeTruthy();
     });
 
+    it('Next on the last page keeps the focus, looks switched off and does nothing', async () => {
+      m.fetch.mockImplementation(async (url: string) => ok(page([row({ hostname: String(url).includes('page=2') ? 'host-two' : 'host-1' })], { total: 50 })));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      const next = screen.getByTestId('wake-page-next');
+      next.focus();
+      fireEvent.click(next);
+      await screen.findByText('host-two');
+      expect(next).toBeEnabled();
+      expect(next).toHaveAttribute('aria-disabled', 'true');
+      expect(next).toHaveFocus();
+      const reads = m.fetch.mock.calls.length;
+      fireEvent.click(next);
+      await act(async () => {});
+      expect(m.fetch).toHaveBeenCalledTimes(reads);
+      expect(screen.getByTestId('wake-page-prev')).not.toHaveAttribute('aria-disabled');
+    });
+
     it('keeps the rows of the same question under a notice with Retry', async () => {
       const flagged = row({ consecutiveTimeouts: 3 });
       load(page([flagged]));

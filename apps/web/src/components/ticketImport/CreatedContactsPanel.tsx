@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { MailAddress } from '../shared/MailAddress';
 import { KEPT_REASONS, PARTNER_WIDE, readImport, type CreatedContact, type ImportSource, type RemoveCreatedContactsResult } from './ticketImportApi';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -154,7 +155,7 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
               {contacts.map((c) => (
                 <tr key={c.contactId} className="border-t" data-testid={`ticket-import-contact-${c.contactId}`}>
                   <td className="px-2 py-1">{c.name ?? '—'}</td>
-                  <td className="px-2 py-1 break-all">{c.email ?? '—'}</td>
+                  <td className="px-2 py-1 wrap-anywhere">{c.email ? <MailAddress email={c.email} /> : '—'}</td>
                   <td className="px-2 py-1"><OrgName orgId={c.orgId} nameOf={nameOfOrg} /></td>
                   <td className="px-2 py-1 text-xs">
                     {c.keptBecause.length === 0
