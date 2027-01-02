@@ -808,10 +808,6 @@
     }
   },
   "layout": {
-    "dock": {
-      "loadFailed": "{{tool}} konnte nicht geladen werden",
-      "loadFailedHint": "Breeze wurde möglicherweise aktualisiert, seit diese Seite geöffnet wurde. Wenn es erneut nicht klappt, laden Sie die Seite neu."
-    },
     "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
@@ -3638,6 +3634,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} konnte nicht geladen werden",
+      "loadFailedHint": "Breeze wurde möglicherweise aktualisiert, seit diese Seite geöffnet wurde. Wenn es erneut nicht klappt, laden Sie die Seite neu."
+    },
     "loading": "Wird geladen…",
     "error": {
       "title": "Der Inhalt konnte nicht geladen werden",

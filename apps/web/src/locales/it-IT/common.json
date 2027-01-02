@@ -808,10 +808,6 @@
     }
   },
   "layout": {
-    "dock": {
-      "loadFailed": "Impossibile caricare {{tool}}",
-      "loadFailedHint": "Breeze potrebbe essere stato aggiornato dopo l’apertura di questa pagina. Se non riesce di nuovo, ricarica la pagina."
-    },
     "skipToContent": "Vai al contenuto",
     "logoAlt": "Logo {{brand}}.",
     "breadcrumb": "Breadcrumb",
@@ -3638,6 +3634,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "Impossibile caricare {{name}}",
+      "loadFailedHint": "Breeze potrebbe essere stato aggiornato dopo l’apertura di questa pagina. Se non riesce di nuovo, ricarica la pagina."
+    },
     "loading": "Caricamento…",
     "error": {
       "title": "Impossibile caricare questo contenuto",

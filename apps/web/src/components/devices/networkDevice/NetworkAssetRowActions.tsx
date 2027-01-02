@@ -13,8 +13,8 @@ import type { DiscoveredAssetApprovalStatus } from '../../networkAssets/assetTyp
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError } from '@/lib/runAction';
-import { useMayOpenWebUi } from './ProxyConnectPopover';
 import { NetworkAssetWebUiButton, type WebUiHandle } from './NetworkAssetWebUiButton';
+import { useMayOpenWebUi } from './webUi';
 import { buildDetailHash } from './settings/settingsHash';
 import { useNetworkAssetMutations } from './settings/useNetworkAssetMutations';
 

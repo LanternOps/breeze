@@ -9,7 +9,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { Globe, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchFromAgentOwner } from '../../../lib/agentOwnerFetch';
-import { usePermissions } from '../../../lib/permissions';
 import { useAuthStore } from '../../../stores/auth';
 import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -23,10 +22,9 @@ import { defaultSchemeForPort } from '../../discovery/portCatalog';
 import { formatTimestamp } from './format';
 import { isOldSighting } from './lastSeen';
 import type { AgentSearchResult, DeviceOption, MoreAgents } from './types';
+import { useMayOpenWebUi, WEB_UI_PILL_CLASS } from './webUi';
 
-/** The small trigger, shared with the row button that loads the asset first. */
-export const WEB_UI_PILL_CLASS =
-  'inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
+export { useMayOpenWebUi } from './webUi';
 
 const PANEL_WIDTH = 288; // w-72
 const PANEL_HEIGHT = 420;
@@ -69,12 +67,6 @@ const otherPortTriggerId = (assetId: string) => `proxy-other-port-trigger-${asse
 
 const pageKey = (page: WebPage) => `${page.port}/${page.scheme}`;
 const pageLabel = (port: number, scheme: WebPage['scheme']) => `${port} · ${scheme.toUpperCase()}`;
-
-/** As POST /tunnels/proxy-connect asks. False until it is known. */
-export function useMayOpenWebUi(): boolean {
-  const { can } = usePermissions();
-  return can('devices', 'execute') && can('remote', 'access');
-}
 
 // Bridge default is `suggestedBridgeDeviceId` (the discovering agent) — NEVER
 // `linkedDeviceId` (identity link), which would be a loopback.

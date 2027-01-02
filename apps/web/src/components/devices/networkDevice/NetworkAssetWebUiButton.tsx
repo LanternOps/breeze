@@ -2,18 +2,23 @@
 // agent that found the asset, and often not its web pages, so each press reads
 // the asset as its record does, and then opens the record's own panel, or says
 // that the asset has no page. Nothing of a read is kept once its panel is
-// closed: a scan may have found other pages by the next press.
+// closed: a scan may have found other pages by the next press. The panel's code
+// is loaded beside the first read: a list is mostly left without a press.
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
+import { useLoadedCode } from '@/lib/useLoadedCode';
 import type { WebPage, WebPages } from '@breeze/shared';
 import { latestSighting } from './lastSeen';
 import { resolveAssetTimezone } from './reachabilityCopy';
-import { ProxyConnectPopover, WEB_UI_PILL_CLASS } from './ProxyConnectPopover';
+import type { ProxyConnectPopover } from './ProxyConnectPopover';
 import { useNetworkAsset } from './useNetworkAsset';
+import { WEB_UI_PILL_CLASS } from './webUi';
+
+const loadPanel = () => import('./ProxyConnectPopover').then((file) => file.ProxyConnectPopover);
 
 /** `open`: the panel is there and draws its own button in place of this one. */
 type Phase = 'idle' | 'loading' | 'open';
@@ -25,11 +30,13 @@ function WebUiPress({ assetId, onReady, onNoPage, onFailed, onClosed, onAnnounce
   onReady: () => boolean;
   /** The asset was read and has no page to open. */
   onNoPage: (state: WebPages['state']) => void;
-  onFailed: (message: string) => void;
+  /** `null`: the code of the panel did not arrive. */
+  onFailed: (message: string | null) => void;
   onClosed: () => void;
   onAnnounce: (message: string) => void;
 }) {
   const { asset, extras, error, devices, devicesError, devicesLoaded, moreAgents, fetchDevices } = useNetworkAsset(assetId);
+  const { code: Panel, failed: noPanel } = useLoadedCode<typeof ProxyConnectPopover>(loadPanel, true);
   const [ready, setReady] = useState(false);
   const callbacks = useRef({ onReady, onNoPage, onFailed });
   callbacks.current = { onReady, onNoPage, onFailed };
@@ -43,14 +50,18 @@ function WebUiPress({ assetId, onReady, onNoPage, onFailed, onClosed, onAnnounce
     if (!ready && web && !hasPage) callbacks.current.onNoPage(web.state);
   }, [ready, web, hasPage]);
   useEffect(() => {
+    // An asset without a page needs no panel, and its own message says so.
+    if (noPanel && hasPage) callbacks.current.onFailed(null);
+  }, [noPanel, hasPage]);
+  useEffect(() => {
     // Not before the agents answered: until then the panel would say that none is online.
-    if (ready || !hasPage || !(devicesLoaded || devicesError)) return;
+    if (ready || !Panel || !hasPage || !(devicesLoaded || devicesError)) return;
     if (callbacks.current.onReady()) setReady(true);
-  }, [ready, hasPage, devicesLoaded, devicesError]);
+  }, [ready, Panel, hasPage, devicesLoaded, devicesError]);
 
-  if (!asset || !ready) return null;
+  if (!asset || !ready || !Panel) return null;
   return (
-    <ProxyConnectPopover
+    <Panel
       variant="row"
       defaultOpen
       onOpenChange={(open) => { if (!open) onClosed(); }}
@@ -173,7 +184,7 @@ export function NetworkAssetWebUiButton({ assetId, offered = true, webPages, han
             finish();
           }}
           onFailed={(message) => {
-            showToast({ type: 'error', message });
+            showToast({ type: 'error', message: message ?? `${t('common:stateParts.error.title')}. ${t('common:stateParts.code.loadFailedHint')}` });
             finish();
           }}
           onClosed={finish}

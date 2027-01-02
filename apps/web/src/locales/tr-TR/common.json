@@ -808,10 +808,6 @@
     }
   },
   "layout": {
-    "dock": {
-      "loadFailed": "{{tool}} yüklenemedi",
-      "loadFailedHint": "Bu sayfa açıldıktan sonra Breeze güncellenmiş olabilir. Yeniden başarısız olursa sayfayı yenileyin."
-    },
     "skipToContent": "İçeriğe geç",
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
@@ -3638,6 +3634,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} yüklenemedi",
+      "loadFailedHint": "Bu sayfa açıldıktan sonra Breeze güncellenmiş olabilir. Yeniden başarısız olursa sayfayı yenileyin."
+    },
     "loading": "Yükleniyor…",
     "error": {
       "title": "Bu içerik yüklenemedi",

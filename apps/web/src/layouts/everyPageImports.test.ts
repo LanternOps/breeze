@@ -90,3 +90,9 @@ describe('what every page loads', () => {
     expect(heavyChains(file(name))).toEqual({});
   });
 });
+
+describe('what a page loads before somebody opens it', () => {
+  it('the row of a network device does not bring the panel of its web page', () => {
+    expect(heavyChains(file('components/devices/networkDevice/NetworkAssetRowActions.tsx'))['the panel of a web page of a network device']).toBeUndefined();
+  });
+});

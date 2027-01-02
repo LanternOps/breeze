@@ -280,8 +280,8 @@ function NotThereYet({ name, failed, onRetry, onClose }: { name: string; failed:
         {failed ? (
           <ErrorState
             testId="right-dock-load-error"
-            title={t('layout.dock.loadFailed', { tool: name })}
-            hint={t('layout.dock.loadFailedHint')}
+            title={t('stateParts.code.loadFailed', { name })}
+            hint={t('stateParts.code.loadFailedHint')}
             onRetry={onRetry}
           />
         ) : <LoadingState layout="block" testId="right-dock-loading" />}
