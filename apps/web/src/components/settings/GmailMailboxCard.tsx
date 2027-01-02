@@ -500,8 +500,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               data-focus-row={c.id}
               className="flex flex-col gap-2 rounded border p-3"
             >
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{c.mailboxAddress}</span>
                   {c.displayName ? (
                     <span className="ml-2 text-sm text-muted-foreground">{c.displayName}</span>

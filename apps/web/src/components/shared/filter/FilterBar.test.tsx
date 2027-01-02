@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
@@ -609,5 +609,116 @@ describe('FilterBar: the keyboard after Add filter', () => {
     render(<FilterBar fields={FIELDS} testId="bar" state={state} />);
     await add(user, 'Imported');
     expect(get('add')).toHaveFocus();
+  });
+});
+
+describe('FilterBar: quick chips that do not all fit', () => {
+  // Chips of 150 px with 6 px between them, in a strip that shows 320 px.
+  function strip(chipWidth: number, shown = 320) {
+    const state = { scrollLeft: 0, pressed: false };
+    const chipAt = (el: Element) => (el.parentElement?.getAttribute('role') === 'group' ? [...el.parentElement.children].indexOf(el) : -1);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = chipAt(this);
+      const left = at < 0 ? 0 : at * (chipWidth + 6) - state.scrollLeft;
+      return { left, right: left + (at < 0 ? shown : chipWidth) } as DOMRect;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(shown);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(CHIPS.length * (chipWidth + 6) - 6);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((to) => { state.scrollLeft = Math.max(0, to); });
+    // jsdom does not tell a focus by the keyboard from one by a press.
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? this === document.activeElement && !state.pressed : matches.call(this, selector);
+    });
+    const scrollBy = vi.fn(({ left }: { left: number }) => { state.scrollLeft += left; });
+    Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, value: scrollBy });
+    return state;
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (Element.prototype as { scrollBy?: unknown }).scrollBy;
+  });
+  const box = (index: number) => get('quick').children[index]!.getBoundingClientRect();
+
+  it('a press on a scroll button brings the next chip beside the buttons, not under one', async () => {
+    const state = strip(150);
+    show();
+    await userEvent.click(get('quick-right'));
+    // The second chip reached under the right button, so it comes to stand beside the left one.
+    expect(box(1).left).toBe(40);
+    expect(box(1).right).toBeLessThanOrEqual(320 - 40);
+    fireEvent.scroll(get('quick'));
+    await userEvent.click(get('quick-left'));
+    expect(box(0).right).toBe(320 - 40);
+    expect(state.scrollLeft).toBeLessThan(150);
+  });
+
+  // A browser does not scroll for a focus on a chip that is half in view.
+  it('the keyboard and a press bring a chip that is half in view clear of the buttons', async () => {
+    const state = strip(150);
+    show();
+    get('quick-open').focus();
+    await userEvent.tab();
+    expect(get('quick-closed')).toHaveFocus();
+    expect(box(1).right).toBe(320 - 40);
+    await userEvent.tab({ shift: true });
+    expect(state.scrollLeft).toBe(0);
+    state.pressed = true;
+    // While the finger is down the chip stays under it.
+    fireEvent.mouseDown(get('quick-closed'));
+    get('quick-closed').focus();
+    expect(state.scrollLeft).toBe(0);
+    await userEvent.click(get('quick-closed'));
+    expect(get('quick-closed')).toHaveAttribute('aria-pressed', 'true');
+    // A second click still meets the same chip. Then the strip moves.
+    expect(state.scrollLeft).toBe(0);
+    await waitFor(() => expect(box(1).right).toBe(320 - 40));
+  });
+
+  it('a second press on a scroll button, while the strip still moves, goes one further', () => {
+    const state = strip(150);
+    show();
+    const moves: number[] = [];
+    // The strip has not moved yet when the second press comes.
+    Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, value: ({ left }: { left: number }) => moves.push(left) });
+    fireEvent.click(get('quick-right'));
+    fireEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBe(0);
+    expect(moves[0]).toBe(116);
+    expect(moves[1]).toBeGreaterThan(116);
+  });
+
+  it('a chip with no room between the fades stands in the middle', async () => {
+    strip(270);
+    show();
+    get('quick-open').focus();
+    await userEvent.tab();
+    expect(box(1).left).toBe(25);
+    expect(box(1).right).toBe(320 - 25);
+  });
+
+  it('goes on past a chip that is wider than the strip', async () => {
+    const state = strip(400);
+    show();
+    await userEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBe(256);
+    fireEvent.scroll(get('quick'));
+    await userEvent.click(get('quick-right'));
+    const before = state.scrollLeft;
+    expect(box(1).left).toBe(40);
+    await userEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBeGreaterThan(before);
+  });
+
+  it('asks for the width of all chips, and for 320 px at most, before what follows takes its own line', () => {
+    strip(40);
+    show();
+    const asked = () => get('quick').parentElement!.style.getPropertyValue('--chips');
+    expect(asked()).toBe(`${CHIPS.length * 46 - 6}px`);
+    cleanup();
+    strip(150);
+    show();
+    expect(asked()).toBe('320px');
   });
 });

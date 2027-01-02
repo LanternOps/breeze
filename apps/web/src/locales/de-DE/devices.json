@@ -2790,6 +2790,13 @@
       "malformedDetail": "Die Antwort auf die Zuverlässigkeitsdetails war fehlerhaft"
     },
     "factorTitle": "{{label}} — {{earned}} von {{weight}} Punkten (Zustand {{score}}/100)",
+    "factors": {
+      "crashes": "Abstürze",
+      "hangs": "Hängende Anwendungen",
+      "hardwareErrors": "Hardwarefehler",
+      "serviceFailures": "Dienstausfälle",
+      "uptime": "Betriebszeit"
+    },
     "hideOffenders": "Verstecken Sie störende Dienste und Komponenten",
     "issueLabels": {
       "crashes": "Abstürze",
@@ -4657,7 +4664,7 @@
   },
   "hardwareHealth": {
     "title": "Speicher & RAID",
-    "hardware": "Geräte",
+    "hardware": "Hardware",
     "ok": "In Ordnung",
     "warning": "Warnung",
     "critical": "Kritisch",

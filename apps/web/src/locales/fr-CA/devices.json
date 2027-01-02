@@ -2790,6 +2790,13 @@
       "malformedDetail": "La réponse de la fiabilité était mal formée"
     },
     "factorTitle": "{{label}} — {{earned}} de {{weight}} pts (santé {{score}}/100)",
+    "factors": {
+      "crashes": "Plantages",
+      "hangs": "Blocages d’applications",
+      "hardwareErrors": "Erreurs matérielles",
+      "serviceFailures": "Défaillances de services",
+      "uptime": "Disponibilité"
+    },
     "hideOffenders": "Masquer les services et composants incriminés",
     "issueLabels": {
       "crashes": "Accidents",

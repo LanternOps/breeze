@@ -152,11 +152,14 @@ test('a word that does not fit is found, and one that does is not', async ({ pag
     <button style="${box};padding:0;min-height:28px">G ${two}</button>
     <button style="${box};padding:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">H ${two}</button>
     <button style="${box};padding:0;overflow:hidden">K ${word}<span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">for a screen reader</span></button>
+    <a href="#" class="rounded-md" style="${box};padding:0;height:28px">M ${two}</a>
+    <a href="#" class="rounded-md" style="${box};padding:0;overflow:hidden">N ${word}</a>
+    <a href="#" style="${box};padding:0;overflow:hidden">O ${word}</a>
     <button style="${box};padding:0"><span style="overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">L ${two}</span></button>
     <div style="position:relative"><button style="${box};padding:0">I</button><div style="position:absolute;inset:0;background:#fff"></div></div>
     <div style="height:60px;overflow:auto"><div style="height:400px"></div><button style="${box};padding:0">J</button></div>`);
   const found = await measureWords(page);
-  expect(found.map(({ kind, text }) => `${kind} ${text[0]}`).sort()).toEqual(['covered I', 'cut A', 'cut B', 'cut E', 'cut K', 'two lines F']);
+  expect(found.map(({ kind, text }) => `${kind} ${text[0]}`).sort()).toEqual(['covered I', 'cut A', 'cut B', 'cut E', 'cut K', 'cut N', 'two lines F', 'two lines M']);
 });
 
 // These look at the guard itself and wait for English words, so the English run is enough.

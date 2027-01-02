@@ -13,7 +13,7 @@ export type WordFault = {
  * Runs in the page, after measure(). A page can fit its window while a longer word does not fit
  * its button. Three things are looked for:
  * - cut: the text of a button, tab, heading or badge is wider than its box, and no tooltip says the rest;
- * - two lines: the text of a button stands in more lines than its height has room for;
+ * - two lines: the text of a button, or of a link that is drawn as one, stands in more lines than its height has room for;
  * - covered: something else lies over the middle of a control, also after it was scrolled into view.
  * While a dialog is open only the dialog is looked at: it covers the page on purpose.
  */
@@ -21,6 +21,8 @@ export function measureWords(page: Page): Promise<WordFault[]> {
   return page.evaluate(async () => {
     const TOLERANCE = 1;
     const CONTROLS = 'button, a[href], [role="button"], [role="tab"], input:not([type="hidden"]), select, textarea';
+    /** What is drawn as a button or a tab. A link with these corners is one, too. */
+    const BUTTONS = 'button, [role="button"], [role="tab"], a[class*="rounded-md"]';
     const faults: WordFault[] = [];
 
     const seen = (el: Element): boolean => {
@@ -67,7 +69,7 @@ export function measureWords(page: Page): Promise<WordFault[]> {
       return el.getBoundingClientRect().height <= 32 && parseFloat(style.borderTopLeftRadius) > 0 && parseFloat(style.paddingLeft) > 0
         && (style.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(style.borderTopWidth) > 0) && words(el) !== '';
     };
-    const holders = new Set([...all('button, [role="button"], [role="tab"], h1, h2, h3, h4, h5, h6'), ...all('span, div').filter(isBadge)]);
+    const holders = new Set([...all(`${BUTTONS}, h1, h2, h3, h4, h5, h6`), ...all('span, div').filter(isBadge)]);
     const toldElsewhere = (el: Element): boolean => el.closest('[title]') !== null || el.querySelector('[title]') !== null;
     const cut = new Set<Element>();
     for (const holder of holders) {
@@ -89,7 +91,7 @@ export function measureWords(page: Page): Promise<WordFault[]> {
       }
     }
 
-    for (const el of all('button, [role="button"], [role="tab"]')) {
+    for (const el of all(BUTTONS)) {
       // `line-clamp-*` shows as many lines as it means to, and the ones below it are not drawn.
       if ([el, ...el.querySelectorAll('*')].some((part) => getComputedStyle(part).webkitLineClamp !== 'none')) continue;
       const found = lines(el);
