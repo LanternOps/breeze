@@ -827,7 +827,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:flex-wrap">
             {runBackupDisabledReason && (mayRun || noPolicy) ? (
               <p className="text-xs text-muted-foreground">{runBackupDisabledReason}</p>
             ) : null}
@@ -837,7 +837,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 onClick={() => void handleRunBackupNow()}
                 disabled={runningBackup || runBackupDisabledReason !== undefined}
                 title={runBackupDisabledReason}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
@@ -869,6 +869,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       <DeviceBackupActiveJobs
         jobs={activeJobs}
         onStop={jobStop.ask}
+      <div ref={jobsRef} className="space-y-6">
       <div ref={jobsRef} className="space-y-6">
         stoppingId={jobStop.stoppingId}
       />
