@@ -1,3 +1,3 @@
 ## State
 
-Working: S8, S9, S10 and S18 are done and pushed; S20 (a later read keeps the page) runs at the moment. Then the review and the last checks. The base is joined-38. Nothing holds the work up.
+Working: All points (S8, S9, S10, S18, S20) are done and pushed. The review by one reader and the last checks run at the moment; then the full handoff follows. The base is joined-38. Nothing holds the work up.
