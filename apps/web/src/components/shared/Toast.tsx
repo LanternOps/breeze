@@ -258,7 +258,7 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       ) : (
         <CheckCircle className="h-4 w-4 shrink-0 text-success" />
       )}
-      <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
+      <span className={`min-w-0 flex-1 text-sm [overflow-wrap:anywhere] ${isError ? '' : 'text-foreground'}`}>
         <span id={messageId}>
           {toast.message}
           {toast.detail && (

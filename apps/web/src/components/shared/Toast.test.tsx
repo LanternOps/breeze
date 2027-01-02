@@ -384,6 +384,12 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(buttons[0]).toBe(action);
   });
 
+  it('a long message breaks inside a word that is wider than the toast, and keeps the close button in it', () => {
+    render(<ToastContainer />);
+    act(() => { showToast({ type: 'error', message: `Copy it by hand: https://example.com/sign/${'a'.repeat(400)}` }); });
+    expect(screen.getByText(/^Copy it by hand/).parentElement).toHaveClass('min-w-0', 'flex-1', '[overflow-wrap:anywhere]');
+  });
+
   it('the detail is shown whole: nothing clamps it', () => {
     showWithAction({ detail: 'the detail' });
     expect(screen.getByText('the detail').className).not.toMatch(/line-clamp|truncate/);
