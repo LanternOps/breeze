@@ -59,11 +59,11 @@ function Block({ block, components }: { block: QuoteBlockModel; components: Docu
   const testId = `document-block-${block.key}`;
   switch (block.kind) {
     case 'heading':
-      return <h2 className={HEADING[block.level]} data-testid={testId}>{block.text}</h2>;
+      return <h2 className={`[overflow-wrap:anywhere] ${HEADING[block.level]}`} data-testid={testId}>{block.text}</h2>;
     case 'rich_text':
       return (
         <div
-          className="quote-rich-text text-sm leading-relaxed text-foreground"
+          className="quote-rich-text break-words text-sm leading-relaxed text-foreground"
           data-testid={testId}
           dangerouslySetInnerHTML={{ __html: block.html }}
         />
@@ -72,7 +72,7 @@ function Block({ block, components }: { block: QuoteBlockModel; components: Docu
       return <TableBlock table={block.table} testId={testId} />;
     case 'callout':
       return (
-        <div className={`rounded-lg border p-4 ${CALLOUT[block.tone]}`} data-testid={testId}>
+        <div className={`rounded-lg border p-4 break-words ${CALLOUT[block.tone]}`} data-testid={testId}>
           {block.title && <p className="mb-1 text-sm font-semibold text-foreground">{block.title}</p>}
           <div className="quote-rich-text text-sm leading-relaxed text-foreground" dangerouslySetInnerHTML={{ __html: block.html }} />
         </div>
