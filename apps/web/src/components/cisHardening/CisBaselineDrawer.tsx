@@ -219,7 +219,7 @@ function FailedChecks({ baseline, checkId, refreshKey, onCheck, onRequest }: Pic
                 onClick={() => onCheck(check.id)}
                 aria-label={`${check.id}: ${devicesOf(check.entries.length)}`}
                 data-testid={`cis-failed-check-${check.id}`}
-                className={ENTITY_LINK_CLASS}
+                className={cn(ENTITY_LINK_CLASS, 'text-left')}
               >
                 {devicesOf(check.entries.length)}
               </button>

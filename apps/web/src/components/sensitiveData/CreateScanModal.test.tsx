@@ -130,7 +130,7 @@ describe('CreateScanModal device targets (#9683)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Select all' }));
     const button = screen.getByRole('button', { name: 'Create Scan' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('Devices chosen: 201. One scan takes at most 200: remove 1 and scan them in another one.');
+    expect(button).toHaveAccessibleDescription('Devices chosen: 201. One scan takes at most 200. Remove 1; another scan can take the rest.');
     fireEvent.click(button);
     await act(async () => {});
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
