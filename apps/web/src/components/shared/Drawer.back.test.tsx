@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { listSourceFiles, WEB_SRC } from '@/lib/__tests__/uiCoherenceGuard';
+import { seedRouterHistoryState } from '@/lib/replaceUrl';
 import { Drawer } from './Drawer';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -119,7 +120,12 @@ describe('Back on a phone', () => {
   });
 
   // As ContactsCard: the address opens the drawer, and both opening and closing add an entry.
-  it.each([['Back', back], ['the close button', () => shut('item')]])('a drawer whose page writes the address on closing is not opened again: %s', async (_name, leave) => {
+  // PatchesPage gives the entry its state at once (`seed`).
+  it.each([
+    ['Back', back, false], ['the close button', () => shut('item'), false],
+    ['Back, with a state', back, true], ['the close button, with a state', () => shut('item'), true],
+  ])('a drawer whose page writes the address on closing is not opened again: %s', async (_name, leave, seed) => {
+    const write = (hash: string) => { location.hash = hash; if (seed) seedRouterHistoryState(); };
     function Contact() {
       const [open, setOpen] = useState(false);
       useEffect(() => {
@@ -129,8 +135,8 @@ describe('Back on a phone', () => {
       }, []);
       return (
         <>
-          <button type="button" onClick={() => { location.hash = 'item'; setOpen(true); }}>row</button>
-          <Drawer open={open} title="item" dataTestId="item" onClose={() => { setOpen(false); location.hash = 'list'; }}><p>text</p></Drawer>
+          <button type="button" onClick={() => { write('item'); setOpen(true); }}>row</button>
+          <Drawer open={open} title="item" dataTestId="item" onClose={() => { setOpen(false); write('list'); }}><p>text</p></Drawer>
         </>
       );
     }
@@ -208,6 +214,32 @@ describe('Back on a phone', () => {
     await event.loader();
     expect(load).toHaveBeenCalledOnce();
     document.dispatchEvent(new Event('astro:after-swap'));
+  });
+
+  it('a link that closes the drawer as well goes back once', async () => {
+    render(<Page />);
+    await press('one');
+    act(() => screen.getByTestId('one-close').click());
+    await Promise.resolve();
+    const load = vi.fn(async () => { expect(history.state).toEqual({ index: 1 }); });
+    const event = Object.assign(new Event('astro:before-preparation'), { navigationType: 'push', loader: load, signal: new AbortController().signal });
+    document.dispatchEvent(event);
+    await event.loader();
+    expect(load).toHaveBeenCalledOnce();
+    expect(here()).toBe('/list');
+    document.dispatchEvent(new Event('astro:after-swap'));
+  });
+
+  it('a page that the browser puts back as it was has its entry again', async () => {
+    render(<Page />);
+    await press('one');
+    const event = Object.assign(new Event('astro:before-preparation', { cancelable: true }), { navigationType: 'push', loader: async () => {} });
+    document.dispatchEvent(event);
+    await event.loader();
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    await back();
+    expect(screen.queryByTestId('one')).toBeNull();
+    expect(here()).toBe('/list');
   });
 
   it('a stopped load leaves the drawer with its entry', async () => {

@@ -666,7 +666,9 @@ describe('the text of a timer that still runs', () => {
 
   it('goes at sign-out: the next person, and the same one signed in again, do not find it', async () => {
     const { user, view } = await typeAndCancel();
-    act(() => session.is(null));
+    session.is(null);
+    // An ended session loads the sign-in page at once, before the header is drawn again.
+    expect(closing()).toBe(false);
     view.unmount();
     act(() => session.is('u-1'));
     render(<TimerWidget />);

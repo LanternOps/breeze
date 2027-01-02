@@ -40,7 +40,7 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
   // The form in the window says nothing of its request, so the window hears of it here:
   // Escape and a press beside it wait for the answer, as the form's own Cancel does.
   const sending = useRef(false);
-  const [formFetch] = useState<Fetcher>(() => async (path, init) => {
+  const [formFetch] = useState<Fetcher>(() => async (path: string, init?: RequestInit) => {
     if (!init?.method) return fetchWithAuth(path, init);
     sending.current = true;
     try {

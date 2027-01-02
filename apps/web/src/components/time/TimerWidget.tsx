@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { showToast } from '../shared/Toast';
-import { forgetStopDraft, keepStopDraft, openingText, stopDraftFor } from '../../lib/timerStopDraft';
+import { forgetStopDraft, hasStopDraft, keepStopDraft, openingText, stopDraftFor } from '../../lib/timerStopDraft';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 /** "1 hour 12 minutes", in the reader's language. Without seconds: it is a name, and it changes each minute. */
@@ -30,7 +30,7 @@ function spokenDuration(totalSeconds: number): string {
  * the tab or a full load loses it, and there the browser asks, in words of its own.
  */
 function AsksBeforeTheTextIsLost() {
-  useUnsavedGuard(() => window.event?.type === 'beforeunload', '');
+  useUnsavedGuard(() => window.event?.type === 'beforeunload' && hasStopDraft(), '');
   return null;
 }
 

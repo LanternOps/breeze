@@ -35,6 +35,7 @@ export function keepStopDraft(next: StopDraft): void {
   stopWatching = useAuthStore.subscribe(() => { if (signedIn() !== person) forgetStopDraft(); });
 }
 
+export const hasStopDraft = (): boolean => draft !== null;
 export const stopDraftFor = (timerId: string | undefined): StopDraft | null => (draft && draft.timerId === timerId ? draft : null);
 
 /** What the window opens with. A note that was saved elsewhere meanwhile stands before the kept text: neither replaces the other. */

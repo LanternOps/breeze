@@ -61,3 +61,17 @@ it('listens only while it is open, also for a press that is not answered yet', (
   fireEvent.mouseDown(screen.getByText('Page'));
   expect(onOutside).not.toHaveBeenCalled();
 });
+
+it('with `pointerdown` also hears a press that a part of the page keeps to itself, and no `mousedown`', () => {
+  function Note() {
+    const panel = useRef<HTMLDivElement>(null);
+    useClickOutside(true, panel, onOutside, { press: 'pointerdown' });
+    return <><div ref={panel}>Note</div><div onPointerDown={(event) => event.stopPropagation()}>Map</div></>;
+  }
+  render(<Note />);
+  fireEvent.mouseDown(screen.getByText('Map'));
+  expect(onOutside).not.toHaveBeenCalled();
+  fireEvent.pointerDown(screen.getByText('Note'));
+  fireEvent.pointerDown(screen.getByText('Map'));
+  expect(onOutside).toHaveBeenCalledExactlyOnceWith(screen.getByText('Map'));
+});

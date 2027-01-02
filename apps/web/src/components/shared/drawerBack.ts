@@ -4,76 +4,99 @@ import { claimSamePageHistory } from '@/lib/samePageHistory';
 
 /**
  * Below Tailwind's `sm` a drawer covers the whole page, and a person presses
- * Back to leave it. Each drawer that is opened there adds one entry to the
- * history with the address of the page, and Back from it closes the drawer the
- * way its close button does.
+ * Back to leave it. Each drawer that is opened there has one entry in the
+ * history, and Back from it presses the close button of the drawer.
  *
  * An entry names in its state the address under each drawer that was open on it
- * (`MARK`), and so says how many there were. So the
- * entries never have to be matched with the drawers: whenever one opens, closes
- * or refuses to close, `settle` adds or takes away what is too few or too many.
- * It also takes away an entry that a reload, or Back from another page, came
- * upon without its drawer.
+ * (`MARK`), and so says how many there were. So the entries never have to be
+ * matched with the drawers: whenever one opens or closes, `settle` adds or takes
+ * away what is too few or too many. It also takes away an entry that a reload,
+ * or Back from another page, came upon without its drawer.
+ *
+ * Back gives the entry back first and then closes the drawer, so that there is
+ * one way to close it: whether it asks about typed text, may not close now, or
+ * writes an address, nothing has to be told apart.
  */
 const MARK = 'breezeDrawers';
 const PHONE = '(max-width: 639.98px)';
-
-const open: { close: () => void }[] = [];
-const addressesUnder = (): string[] => ((history.state as Record<string, unknown> | null)?.[MARK] as string[] | undefined) ?? [];
-const onEntry = (): number => addressesUnder().length;
-
-/** A step of our own is under way: what happens at its end. */
-let stepping: (() => void) | null = null;
 /** A browser that lost the entry goes nowhere and says nothing. Then the next Back is the person's again. */
 const STEP_MS = 1000;
-/** The next page loads; the entries are gone already and stay so. */
-let leaving = false;
-/** What `location.hash = …` leaves behind. */
-const noState = (): boolean => history.state === null || history.state === undefined;
+/** How long after a page wrote its address a drawer counts as opened by that. */
+const OPENS_MS = 200;
+
+const open: { close: () => void }[] = [];
 const address = () => location.pathname + location.search;
+const addressesUnder = (): string[] => ((history.state as Record<string, unknown> | null)?.[MARK] as string[] | undefined) ?? [];
+const onEntry = (): number => addressesUnder().length;
+const announce = () => { window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT)); };
+
 /** The entry as everyone has heard of it. `location.hash = …` adds another one at once, and its `hashchange` comes later. */
 let known = { page: '', href: '', under: [] as string[] };
 const learnEntry = () => { known = { page: address(), href: location.href, under: addressesUnder() }; };
 
-function stepBack(steps: number, then: () => void, lost = () => {}): void {
-  const arrived = () => { clearTimeout(timer); then(); };
-  const timer = setTimeout(() => {
-    if (stepping !== arrived) return;
-    stepping = null;
-    lost();
-  }, STEP_MS);
-  stepping = arrived;
-  history.go(-steps);
+/** An entry that the page has just added, as a list does that writes its open row into the hash: it is that of the drawer. */
+let added: { under: string[] } | null = null;
+let adding = false;
+function noteAdded(event: Event): void {
+  const { navigationType, from } = event as Event & { navigationType?: string; from?: { url: string | null } };
+  const before = from?.url;
+  if (adding || navigationType !== 'push' || !before) return;
+  const { pathname, search } = new URL(before);
+  if (pathname + search !== address()) return;
+  const mine = { under: [...known.under, before] };
+  added = mine;
+  setTimeout(() => { if (added === mine) added = null; }, OPENS_MS);
+}
+
+function addEntry(under: string[], href = location.href): void {
+  adding = true;
+  seedRouterHistoryState();
+  history.pushState({ ...history.state, [MARK]: under }, '', href);
+  adding = false;
+  announce();
+}
+
+/** A step of our own is under way: what happens at its end. */
+let stepping: (() => void) | null = null;
+let arrival = Promise.resolve();
+/** The next page loads; the entries are gone already and stay so. */
+let leaving = false;
+
+function stepBack(steps: number, then = () => {}): void {
+  arrival = new Promise((done) => {
+    const arrived = () => { clearTimeout(timer); then(); done(); };
+    const timer = setTimeout(() => {
+      if (stepping === arrived) stepping = null;
+      done();
+    }, STEP_MS);
+    stepping = arrived;
+    history.go(-steps);
+  });
 }
 
 /**
- * Some lists keep their open row in the address and add an entry for it, with a mark `…Opened` (useEdrList,
- * useDeviceDetails). Back closes that drawer already, and closing it steps back: a second entry would be one too many.
- */
-const pageHasItsOwn = (): boolean => Object.entries((history.state ?? {}) as Record<string, unknown>)
-  .some(([mark, id]) => /Opened$/.test(mark) && (id === true || (typeof id === 'string' && location.hash.includes(id))));
-let onItsOwn = false;
-
-/**
- * `written`: the closing drawer may have written an address, which belongs to the page under it. `added`: it wrote
+ * `written`: the closing drawer may have written an address, which belongs to the page under it. `asEntry`: it wrote
  * it as an entry of its own (`location.hash = …`). Left there, Back would open the drawer again, and again.
  */
-function settle(written?: string, added = 0): void {
+function settle(written?: string, asEntry = false): void {
   if (stepping || leaving) return;
-  const entries = added ? known.under : addressesUnder();
-  const tooFew = open.length - entries.length;
-  if (tooFew < 0 || added) {
-    const under = entries[open.length] ?? known.href;
-    stepBack(Math.max(0, -tooFew) + added, () => {
+  const entries = asEntry ? known.under : addressesUnder();
+  const tooMany = entries.length - open.length;
+  if (tooMany > 0) {
+    const under = entries[open.length];
+    stepBack(tooMany + (asEntry ? 1 : 0), () => {
       if (written && written !== under && location.href === under) history.replaceState(history.state, '', written);
       settle(written);
     });
     return;
   }
-  if (tooFew <= 0) return;
-  seedRouterHistoryState();
-  for (let i = 0; i < tooFew; i += 1) history.pushState({ ...history.state, [MARK]: [...addressesUnder(), location.href] }, '');
-  window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+  if (tooMany < 0 && added && added.under.length === open.length) {
+    seedRouterHistoryState();
+    history.replaceState({ ...history.state, [MARK]: added.under }, '');
+    added = null;
+    announce();
+  }
+  while (onEntry() < open.length) addEntry([...addressesUnder(), location.href]);
 }
 
 /**
@@ -83,23 +106,22 @@ function settle(written?: string, added = 0): void {
 function onStep({ state }: PopStateEvent): boolean {
   if (!state) return false;
   if (stepping) {
-    const then = stepping;
+    const arrived = stepping;
     stepping = null;
-    then();
+    arrived();
+    announce();
   } else if (address() !== known.page || onEntry() === open.length) {
     return false;
   } else if (onEntry() > open.length) {
     // Forward to a drawer that is closed, or Back to one from an entry that the page added.
     settle();
+    announce();
   } else {
-    // Before it closes: what it writes then is not known yet.
-    window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+    const back = known.under.length === open.length;
+    if (back) addEntry(known.under, known.href);
+    else settle();
     open.at(-1)?.close();
-    // Still open when a question is asked or it may not close now: it gets its entry back.
-    setTimeout(() => settle());
-    return true;
   }
-  window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
   return true;
 }
 
@@ -108,11 +130,23 @@ function onLeave(event: Event): void {
   const next = event as Event & { navigationType?: string; loader?: () => Promise<void>; signal?: AbortSignal };
   if (next.navigationType === 'traverse' || onEntry() === 0 || !next.loader) return;
   const load = next.loader;
+  const stay = () => {
+    leaving = false;
+    // Stopped by Back to another page: its address is there already, and the drawer goes with this one.
+    if (address() === known.page) settle();
+  };
   next.loader = async () => {
     leaving = true;
-    next.signal?.addEventListener('abort', () => { leaving = false; settle(); }, { once: true });
-    await new Promise<void>((done) => stepBack(onEntry(), done, done));
+    next.signal?.addEventListener('abort', stay, { once: true });
+    // The press may have closed the drawer, too: that step comes first.
+    await arrival;
+    if (onEntry() > 0) {
+      stepBack(onEntry());
+      await arrival;
+    }
     await load();
+    // The browser loads the page instead. It may turn out to be a file, or the person stays.
+    if (next.defaultPrevented) setTimeout(stay, STEP_MS);
   };
 }
 
@@ -121,12 +155,23 @@ if (typeof window !== 'undefined') {
   claimSamePageHistory(onStep, { first: true });
   window.addEventListener(URL_CHANGE_EVENT, learnEntry);
   window.addEventListener('hashchange', learnEntry);
+  (window as { navigation?: EventTarget }).navigation?.addEventListener('currententrychange', noteAdded);
   document.addEventListener('astro:before-preparation', onLeave);
   document.addEventListener('astro:after-swap', () => { leaving = false; learnEntry(); });
   document.addEventListener('astro:page-load', () => settle());
+  // The browser put the page back as it was.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) { leaving = false; settle(); } });
   // After the effects of the first render: a drawer that the address opens keeps the entry it had.
   setTimeout(() => settle());
 }
+
+/**
+ * Some lists keep their open row in the address and add an entry for it, with a mark `…Opened` (useEdrList,
+ * useDeviceDetails). Back closes that drawer already, and closing it steps back: a second entry would be one too many.
+ */
+const pageHasItsOwn = (): boolean => Object.entries((history.state ?? {}) as Record<string, unknown>)
+  .some(([mark, id]) => /Opened$/.test(mark) && (id === true || (typeof id === 'string' && location.hash.includes(id))));
+let onItsOwn = false;
 
 /** Back closes the drawer on a phone. `close` is what its close button does. */
 export function useBackCloses(isOpen: boolean, close: () => void): void {
@@ -143,9 +188,10 @@ export function useBackCloses(isOpen: boolean, close: () => void): void {
     queueMicrotask(() => settle());
     return () => {
       open.splice(open.indexOf(drawer), 1);
+      // The entry of the drawer was there, and another one is now: see `settle`.
+      const asEntry = known.under.length > 0 && onEntry() === 0 && location.href !== known.href;
       // One drawer may take the place of another in the same render.
-      const added = noState() && location.href !== known.href ? 1 : 0;
-      queueMicrotask(() => settle(location.href, added));
+      queueMicrotask(() => settle(location.href, asEntry));
     };
   }, [isOpen]);
 }

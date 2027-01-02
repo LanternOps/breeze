@@ -65,7 +65,7 @@ const cases: Record<string, Case> = {
     button: () => screen.getByRole('button', { name: 'About it' }), shown: () => screen.queryByRole('tooltip'),
   },
   OverflowTabs: {
-    panel: <OverflowTabs tabs={[{ id: 'a', label: 'A' }, { id: 'b', label: 'Second', secondary: true }]} activeTab="a" onTabChange={none} testIdPrefix="t-" />,
+    panel: <OverflowTabs tabs={[{ id: 'a', label: 'A', icon: null }, { id: 'b', label: 'Second', icon: null, secondary: true }]} activeTab="a" onTabChange={none} testIdPrefix="t-" />,
     button: byId('t-more'), shown: () => screen.queryByRole('menu'),
   },
   ActionMenu: {
