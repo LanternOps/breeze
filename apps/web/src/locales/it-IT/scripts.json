@@ -890,6 +890,7 @@
       "loadFailed": "Impossibile caricare i gruppi di dispositivi.",
       "retry": "Riprova",
       "empty": "Nessun gruppo di dispositivi trovato.",
+      "allOrganizationsHint": "I gruppi di tutte le organizzazioni compaiono quando l’intestazione mostra Tutte le organizzazioni.",
       "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
       "countingMembers": "Conteggio dei membri...",
       "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",

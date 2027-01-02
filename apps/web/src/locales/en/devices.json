@@ -1737,7 +1737,9 @@
       "assigned_other": "Configuration policies:",
       "othersNotRead": "Other configuration policies of this group could not be read.",
       "choicesFailed": "The configuration policies could not be loaded",
-      "noneActive": "There is no active configuration policy to apply."
+      "noneActive": "There is no active configuration policy to apply.",
+      "noneFits": "None of the active configuration policies fits all of these groups. Groups of all organizations, or of more than one organization, take a policy for all organizations.",
+      "priorityNote": "This policy gets priority 0. Among policies with the same number, the one assigned first wins."
     },
     "selectAPolicy": "Select a configuration policy",
     "applying": "Applying...",
@@ -5927,6 +5929,7 @@
     },
     "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
+    "reviewHint": "Scripts, automations and software deployments run on a device of this group only after it is admitted in the group's review list: the rule uses {{fields}}, which the device reports itself.",
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
     "conditionRequired": "Add at least one filter condition to a dynamic group.",

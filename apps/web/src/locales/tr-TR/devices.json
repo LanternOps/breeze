@@ -1737,7 +1737,9 @@
       "assigned_other": "Yapılandırma politikaları:",
       "othersNotRead": "Bu grubun diğer yapılandırma politikaları okunamadı.",
       "choicesFailed": "Yapılandırma politikaları yüklenemedi",
-      "noneActive": "Uygulanacak etkin bir yapılandırma politikası yok."
+      "noneActive": "Uygulanacak etkin bir yapılandırma politikası yok.",
+      "noneFits": "Etkin yapılandırma politikalarından hiçbiri bu grupların tümüne uymuyor. Tüm kuruluşların grupları veya birden fazla kuruluşun grupları, tüm kuruluşlar için olan bir politika alır.",
+      "priorityNote": "Bu politika 0 önceliğini alır. Aynı sayıya sahip politikalar arasında ilk atanan kazanır."
     },
     "selectAPolicy": "Bir yapılandırma politikası seçin",
     "applying": "Başvuruluyor...",
@@ -5927,6 +5929,7 @@
     },
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
+    "reviewHint": "Betikler, otomasyonlar ve yazılım dağıtımları bu gruptaki bir cihazda ancak cihaz grubun inceleme listesinde kabul edildikten sonra çalışır: kural, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",

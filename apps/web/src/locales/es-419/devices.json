@@ -1737,7 +1737,9 @@
       "assigned_other": "Políticas de configuración:",
       "othersNotRead": "No se pudieron leer las demás políticas de configuración de este grupo.",
       "choicesFailed": "No se pudieron cargar las políticas de configuración",
-      "noneActive": "No hay ninguna política de configuración activa para aplicar."
+      "noneActive": "No hay ninguna política de configuración activa para aplicar.",
+      "noneFits": "Ninguna de las políticas de configuración activas sirve para todos estos grupos. Los grupos de todas las organizaciones, o de más de una organización, reciben una política para todas las organizaciones.",
+      "priorityNote": "Esta política recibe la prioridad 0. Entre políticas con el mismo número, gana la que se asignó primero."
     },
     "selectAPolicy": "Seleccione una política de configuración",
     "applying": "Aplicando...",
@@ -5927,6 +5929,7 @@
     },
     "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
     "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
+    "reviewHint": "Los scripts, las automatizaciones y las implementaciones de software se ejecutan en un dispositivo de este grupo solo después de que se admita en la lista de revisión del grupo: la regla usa {{fields}}, datos que informa el propio dispositivo.",
     "notSavedTitle": "No se guardó con el grupo",
     "nameRequired": "El nombre del grupo es obligatorio.",
     "conditionRequired": "Agrega al menos una condición de filtro a un grupo dinámico.",

@@ -1737,7 +1737,9 @@
       "assigned_other": "Criteri di configurazione:",
       "othersNotRead": "Impossibile leggere gli altri criteri di configurazione di questo gruppo.",
       "choicesFailed": "Impossibile caricare i criteri di configurazione",
-      "noneActive": "Non ci sono criteri di configurazione attivi da applicare."
+      "noneActive": "Non ci sono criteri di configurazione attivi da applicare.",
+      "noneFits": "Nessuno dei criteri di configurazione attivi è adatto a tutti questi gruppi. I gruppi di tutte le organizzazioni, o di più organizzazioni, ricevono un criterio per tutte le organizzazioni.",
+      "priorityNote": "Questo criterio riceve la priorità 0. Tra criteri con lo stesso numero, vince quello assegnato per primo."
     },
     "selectAPolicy": "Seleziona un criterio di configurazione",
     "applying": "Applicazione...",
@@ -5927,6 +5929,7 @@
     },
     "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
     "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
+    "reviewHint": "Script, automazioni e distribuzioni software vengono eseguiti su un dispositivo di questo gruppo solo dopo che è stato ammesso nell’elenco di revisione del gruppo: la regola usa {{fields}}, dati che il dispositivo comunica da sé.",
     "notSavedTitle": "Non salvato con il gruppo",
     "nameRequired": "Il nome del gruppo è obbligatorio.",
     "conditionRequired": "Aggiungi almeno una condizione di filtro a un gruppo dinamico.",

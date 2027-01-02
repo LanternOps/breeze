@@ -13,7 +13,7 @@ import { useRead } from "../shared/states/useRead";
 import type { GroupOwnerScope } from "./partnerGroups";
 import type { NamedPolicy } from "./GroupPolicies";
 
-type ChosenGroup = { id: string; name: string; ownerScope?: GroupOwnerScope };
+type ChosenGroup = { id: string; name: string; orgId?: string | null; ownerScope?: GroupOwnerScope };
 
 type DialogProps = {
   /** The ticked groups. */
@@ -23,14 +23,19 @@ type DialogProps = {
   onApplied(policy: NamedPolicy, groupIds: string[]): void;
 };
 
-type ListedPolicy = NamedPolicy & { access?: { reason?: string | null } | null };
+type ListedPolicy = NamedPolicy & {
+  /** Null: a policy for all organizations. */
+  orgId?: string | null;
+  orgName?: string | null;
+  access?: { reason?: string | null } | null;
+};
 
 /**
  * Every active policy this person may assign: the route answers at most 100 at
  * once. Not those of the MSP that only the MSP assigns; a person for some sites
  * may not edit a policy, but may assign it to a group of their site.
  */
-async function readActivePolicies(url: string): Promise<NamedPolicy[]> {
+async function readActivePolicies(url: string): Promise<ListedPolicy[]> {
   const policies = await fetchAllPages<ListedPolicy>(async (page, limit) => {
     const response = await fetchWithAuth(`${url}&limit=${limit}&page=${page}`);
     if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
@@ -38,6 +43,18 @@ async function readActivePolicies(url: string): Promise<NamedPolicy[]> {
   }, { strictShape: true });
   if (policies === null) throw new Error("Policies response was empty");
   return policies.filter((policy) => !policy.access?.reason?.startsWith("msp_managed_"));
+}
+
+/**
+ * Whether the policy can be assigned to every one of these groups. A policy for
+ * all organizations fits any group; one of an organization fits only groups of
+ * that organization. An owner the page does not know leaves nothing out: the
+ * server decides.
+ */
+function fitsGroups(policy: ListedPolicy, groups: ChosenGroup[]): boolean {
+  if (!policy.orgId) return true;
+  return groups.every((group) => group.ownerScope !== "partner"
+    && (group.orgId === undefined || group.orgId === policy.orgId));
 }
 
 /** Applies one configuration policy to the ticked device groups. */
@@ -70,7 +87,13 @@ function PolicyForm({ groups, onClose, onApplied, submitting, setSubmitting }: D
   const [refusal, setRefusal] = useState<string>();
   const policies = useRead("/configuration-policies?status=active", readActivePolicies);
   const verdicts = useGroupExecutionVerdicts(groups.map((group) => group.id), { enabled: policyId !== "", policyId });
-  const choice = policies.data?.find((policy) => policy.id === policyId);
+  const offered = policies.data?.filter((policy) => fitsGroups(policy, groups));
+  const choice = offered?.find((policy) => policy.id === policyId);
+
+  const optionText = (policy: ListedPolicy) => {
+    const owner = policy.orgId === null ? t("partnerGroups.partner") : policy.orgName;
+    return owner ? `${policy.name} · ${owner}` : policy.name;
+  };
 
   // One staged Apply with one add per group (#12467): all of them land or none
   // does, and a collision names its group instead of a partial "N failed".
@@ -133,22 +156,30 @@ function PolicyForm({ groups, onClose, onApplied, submitting, setSubmitting }: D
             <select
               id="bulk-policy-select"
               value={policyId}
-              disabled={policies.data === null || submitting}
-              data-state-loading={policies.data === null ? "" : undefined}
+              disabled={offered === undefined || submitting}
+              data-state-loading={offered === undefined ? "" : undefined}
+              aria-describedby="bulk-policy-priority"
               onChange={(event) => setPolicyId(event.target.value)}
               className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="">
-                {policies.data === null ? t("common:states.loading") : t("deviceGroupsPage.selectAPolicy")}
+                {offered === undefined ? t("common:states.loading") : t("deviceGroupsPage.selectAPolicy")}
               </option>
-              {policies.data?.map((policy) => (
+              {offered?.map((policy) => (
                 <option key={policy.id} value={policy.id}>
-                  {policy.name}
+                  {optionText(policy)}
                 </option>
               ))}
             </select>
-            {policies.data?.length === 0 && (
-              <p className="mt-2 text-sm text-muted-foreground">{t("deviceGroupsPage.policies.noneActive")}</p>
+            <p id="bulk-policy-priority" className="mt-1 text-xs text-muted-foreground">
+              {t("policies:configurationPolicies.appliesToPanel.priorityHint")} {t("deviceGroupsPage.policies.priorityNote")}
+            </p>
+            {offered?.length === 0 && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {policies.data?.length === 0
+                  ? t("deviceGroupsPage.policies.noneActive")
+                  : t("deviceGroupsPage.policies.noneFits")}
+              </p>
             )}
           </>
         )}
@@ -160,7 +191,7 @@ function PolicyForm({ groups, onClose, onApplied, submitting, setSubmitting }: D
           context="policy"
           groupName={group.name}
           verdict={verdicts.verdictFor(group.id)}
-          reviewable={group.ownerScope !== "partner"}
+          partnerWide={group.ownerScope === "partner"}
           className="mt-2"
         />
       ))}

@@ -1,7 +1,11 @@
 /**
  * Assignment-time notice for a configuration policy assigned to a device group
- * whose rules match on fields the device reports about itself (hostname, tags,
- * custom fields, ...; see `executionTargetGating.ts`).
+ * the execution-target judge refuses (`executionTargetGating.ts`).
+ *
+ * A reviewed group (refused only because its rules match on fields the device
+ * reports about itself: hostname, tags, custom fields, ...) runs such features
+ * on the devices a person admitted, and gets no notice here. While reviewed
+ * groups do not run (`reviewedGroupsExecute`), it gets one as before.
  *
  * The resolver never lets such a group GRANT an execution-gated feature: most
  * of them do not apply through it at all, and `remote_access` and
@@ -24,9 +28,9 @@ import {
 } from './configFeatureTypes';
 import {
   isMissingRequestedGroup,
-  resolveExecutionSafeGroupIds,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import { judgeGroupExecution, reviewedGroupsExecute } from './executionGroupMembers';
 import {
   refusalDisclosureFor,
   refusalWarningsForCaller,
@@ -189,7 +193,13 @@ async function readWarnings(configPolicyId: string, groupIds: string[], caller: 
   const featureTypes = linkRows.map((r) => String(r.featureType));
   if (!featureTypes.some((ft) => isExecutionGatedFeatureType(ft as ConfigFeatureType))) return [];
 
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(groupIds, { members: { scope: 'group' } });
+  const judged = await judgeGroupExecution(groupIds);
+  // A group whose devices a person admits runs these features on the admitted
+  // ones, so a warning that they will not apply would be wrong.
+  // Refused for any other reason, a group keeps its warning.
+  const admits = (group: RefusedExecutionGroup) => reviewedGroupsExecute()
+    && group.reason === 'refused_fields' && judged.kinds.get(group.id.toLowerCase()) === 'admissions';
+  const refusedGroups = judged.refusedGroups.filter((group) => !admits(group));
   if (refusedGroups.length === 0) return [];
   const disclosure = await refusalDisclosureFor(refusedGroups, caller);
   // A failed name read keeps the notice and names the group by its id. Its own

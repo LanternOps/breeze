@@ -1737,7 +1737,9 @@
       "assigned_other": "Konfigurationsrichtlinien:",
       "othersNotRead": "Weitere Konfigurationsrichtlinien dieser Gruppe konnten nicht gelesen werden.",
       "choicesFailed": "Die Konfigurationsrichtlinien konnten nicht geladen werden",
-      "noneActive": "Es gibt keine aktive Konfigurationsrichtlinie, die angewendet werden kann."
+      "noneActive": "Es gibt keine aktive Konfigurationsrichtlinie, die angewendet werden kann.",
+      "noneFits": "Keine der aktiven Konfigurationsrichtlinien passt zu allen diesen Gruppen. Gruppen für alle Organisationen oder aus mehreren Organisationen erhalten eine Richtlinie für alle Organisationen.",
+      "priorityNote": "Diese Richtlinie erhält die Priorität 0. Bei Richtlinien mit derselben Zahl gewinnt die zuerst zugewiesene."
     },
     "selectAPolicy": "Wählen Sie eine Konfigurationsrichtlinie aus",
     "applying": "Wird angewendet...",
@@ -5927,6 +5929,7 @@
     },
     "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
+    "reviewHint": "Skripte, Automatisierungen und Softwarebereitstellungen laufen auf einem Gerät dieser Gruppe erst, nachdem es in der Prüfliste der Gruppe zugelassen wurde: Die Regel verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
     "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
