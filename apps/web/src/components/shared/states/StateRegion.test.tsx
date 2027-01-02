@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '../../../lib/i18n';
+import { Dialog } from '../Dialog';
+import { Drawer } from '../Drawer';
 import { ErrorState } from './ErrorState';
 import { LoadingState } from './LoadingState';
 import { StateRegion } from './StateRegion';
@@ -108,5 +110,39 @@ describe('StateRegion', () => {
     const { rerender } = render(<Page view="loading" />);
     await act(async () => rerender(<Page view="content" />));
     expect(document.body).toHaveFocus();
+  });
+
+  // The window takes back a focus that is lost, and is then outside the region.
+  describe.each([['a dialog', Dialog], ['a drawer', Drawer]] as const)('in %s', (_what, Window) => {
+    async function retryInWindow() {
+      const at = (view: View) => <Window open onClose={() => {}} title="Setup"><Page view={view} /></Window>;
+      const { rerender } = render(at('error'));
+      const retry = screen.getByTestId('e-retry');
+      // After the first focus of the window, which comes with the next frame.
+      await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+      retry.focus();
+      fireEvent.click(retry);
+      const show = async (view: View) => { await act(async () => rerender(at(view))); };
+      await show('loading');
+      return show;
+    }
+
+    it('keeps focus in the region while it loads, then on Retry or on its content', async () => {
+      const show = await retryInWindow();
+      expect(region()).toHaveFocus();
+      await show('error');
+      expect(screen.getByTestId('e-retry')).toHaveFocus();
+      fireEvent.click(screen.getByTestId('e-retry'));
+      await show('loading');
+      await show('content');
+      expect(screen.getByRole('heading', { name: 'Three alerts' })).toHaveFocus();
+    });
+
+    it('does not take focus from a person who has moved on', async () => {
+      const show = await retryInWindow();
+      act(() => screen.getByRole('button', { name: 'outside' }).focus());
+      await show('content');
+      expect(screen.getByRole('button', { name: 'outside' })).toHaveFocus();
+    });
   });
 });

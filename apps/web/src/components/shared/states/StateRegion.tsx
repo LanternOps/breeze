@@ -54,8 +54,9 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
 
     const follow = () => {
       const active = document.activeElement;
-      // Focus is ours to place only while nothing else has it.
-      if (!active || active === document.body || active === region) {
+      // Focus is ours to place only while nothing else has it. What is around the
+      // region has it when a dialog has taken a lost focus back.
+      if (!active || active.contains(region)) {
         const target = region.querySelector<HTMLElement>(RETRY) ?? region.querySelector<HTMLElement>(HEADING) ?? region;
         if (target === region) borrow(region, { tabindex: '-1', role: 'group', 'aria-label': labelRef.current });
         else if (!target.matches(RETRY)) borrow(target, { tabindex: '-1' });
@@ -66,7 +67,9 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
     // An observer, not an effect: the state may change in a child without this region rendering.
     const observer = new MutationObserver(follow);
     const movedOn = (event: Event) => {
-      if (!region.contains(event.target as Node)) stop();
+      const to = event.target as Node;
+      if (event.type === 'focusin' && to.contains(region)) follow();
+      else if (!region.contains(to)) stop();
     };
     const stop = () => {
       observer.disconnect();
