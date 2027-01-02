@@ -1,2 +1,2 @@
 ## State
-Working: points 1 to 8 and the small differences between the tabs are done and pushed; mobile.mdx is being corrected now. Nothing holds me up.
+Working: everything is done and pushed, the review is worked in; the last checks run now. Nothing holds me up.
