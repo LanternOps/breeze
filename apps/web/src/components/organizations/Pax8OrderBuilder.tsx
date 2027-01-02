@@ -311,7 +311,7 @@ export default function Pax8OrderBuilder({
     if (whatItOrders(compared(now)) === whatItOrders(compared(known))) return now;
     // Somebody else can have placed it in the meantime: then nobody may say that nothing was ordered.
     const stillOpen = submittableStatuses.has(now.order.status) && now.lines.every((line) => line.submitState === 'pending');
-    showToast({ type: 'warning', message: t(stillOpen ? 'pax8.errors.orderChanged' : 'pax8.errors.submitNotKnown') });
+    showToast({ type: 'warning', message: stillOpen ? t('pax8.errors.orderChanged') : t('pax8.errors.submitNotKnown') });
     setAsked(null);
     await onReload();
     return null;
