@@ -12,8 +12,9 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
+const held = vi.hoisted(() => ({ id: 'u1', permissions: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } };
+  const state = { user: held };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: vi.fn(),
@@ -48,6 +49,7 @@ const next = () => fireEvent.click(screen.getByTestId('backup-attention-pages-ne
 
 beforeEach(() => {
   vi.clearAllMocks();
+  held.permissions = [{ resource: '*', action: '*' }];
   window.history.replaceState(null, '', '/backup');
   scope.orgId = 'org-1';
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
@@ -197,5 +199,19 @@ describe('all alerts', () => {
     render(<BackupDashboard />);
     await screen.findByText('PC-1');
     expect(screen.queryByRole('button', { name: 'See all alerts' })).toBeNull();
+  });
+});
+
+describe('an entry about a storage', () => {
+  // The Profiles tab, which the link opens, asks for backup:read.
+  it.each([
+    ['with backup:read', [{ resource: 'organizations', action: 'read' }, { resource: 'backup', action: 'read' }], 1],
+    ['without backup:read', [{ resource: 'organizations', action: 'read' }], 0],
+  ])('%s', async (_, permissions, links) => {
+    held.permissions = permissions;
+    render(<BackupDashboard />);
+    const box = await screen.findByTestId('backup-attention-list');
+    expect(titles(box)[0]).toContain('Vault');
+    expect(within(box).queryAllByTestId('backup-destination-attention-link')).toHaveLength(links);
   });
 });
