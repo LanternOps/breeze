@@ -23,6 +23,7 @@
 import './setup';
 import { describe, it, expect } from 'vitest';
 import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { db } from '../../db';
 import { ensureAppRole } from '../../db/ensureAppRole';
 import { getAppDb, getTestDb } from './setup';
@@ -157,6 +158,29 @@ describe('ensureAppRole re-applies the AI chargeback privileges on every boot (#
       expect(err?.cause?.code ?? err?.code).toBe('42501');
     } finally {
       await ensureAppRole();
+    }
+  });
+});
+
+describe('ensureAppRole turns jit off for breeze_app', () => {
+  it('a new breeze_app session has jit off, and a second boot keeps it off', async () => {
+    const jitInNewSession = async () => {
+      const session = postgres(process.env.DATABASE_URL_APP!, { max: 1 });
+      try {
+        return (await session`SELECT current_user AS role, current_setting('jit') AS jit`)[0];
+      } finally {
+        await session.end();
+      }
+    };
+    try {
+      await getTestDb().execute(sql`ALTER ROLE breeze_app SET jit = on`);
+      expect(await jitInNewSession()).toEqual({ role: 'breeze_app', jit: 'on' }); // control: the drift landed
+      await ensureAppRole();
+      expect(await jitInNewSession()).toEqual({ role: 'breeze_app', jit: 'off' });
+      await ensureAppRole();
+      expect(await jitInNewSession()).toEqual({ role: 'breeze_app', jit: 'off' });
+    } finally {
+      await getTestDb().execute(sql`ALTER ROLE breeze_app SET jit = off`);
     }
   });
 });

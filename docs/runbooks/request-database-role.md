@@ -75,6 +75,10 @@ request credential must match this role password. Existing migrations grant the
 role's schema/table privileges, so a separately managed database must also have
 all migrations applied before the API starts.
 
+Startup role setup also runs `ALTER ROLE breeze_app SET jit = off`. With
+`AUTO_MIGRATE=false` that step is skipped, so run it once as the administrator.
+It affects new connections only.
+
 ## Compose credential mapping
 
 The standard root `docker-compose.yml` deliberately does not pass

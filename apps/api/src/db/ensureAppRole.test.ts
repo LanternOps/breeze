@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureAppRole } from './ensureAppRole';
 
+const unsafe = vi.hoisted(() => vi.fn());
+vi.mock('postgres', () => ({
+  default: () => Object.assign(async () => [{ db: 'breeze' }], { unsafe, end: async () => {} }),
+}));
+
 // ensureAppRole() returns `false` and skips all DDL *before* opening a
 // Postgres connection when neither password env var is set — see
 // ensureAppRole.ts:23-28. That early-return means this test needs no
@@ -41,5 +46,19 @@ describe('ensureAppRole', () => {
         'Neither BREEZE_APP_DB_PASSWORD nor POSTGRES_PASSWORD is set',
       ),
     );
+  });
+
+  it('still finishes and grants privileges when jit cannot be turned off', async () => {
+    process.env.BREEZE_APP_DB_PASSWORD = 'test-only';
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    unsafe.mockImplementation(async (query: string) => {
+      if (query.includes('SET jit')) throw new Error('permission denied');
+      return [];
+    });
+
+    await expect(ensureAppRole()).resolves.toBe(true);
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('could not turn jit off'), expect.any(Error));
+    expect(unsafe).toHaveBeenLastCalledWith(expect.stringContaining('GRANT'));
   });
 });
