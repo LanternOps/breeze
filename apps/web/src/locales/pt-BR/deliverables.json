@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "Próximos 90 dias",
-    "empty": "Nada vence nos próximos 90 dias."
+    "empty": "Nada vence nos próximos 90 dias.",
+    "showAll": "Mostrar todas ({{count}})",
+    "showLess": "Mostrar menos"
   },
   "group": {
     "noContract": "Sem contrato"

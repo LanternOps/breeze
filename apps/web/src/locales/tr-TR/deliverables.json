@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "Önümüzdeki 90 gün",
-    "empty": "Önümüzdeki 90 gün içinde son tarihi dolan bir şey yok."
+    "empty": "Önümüzdeki 90 gün içinde son tarihi dolan bir şey yok.",
+    "showAll": "Tümünü göster ({{count}})",
+    "showLess": "Daha az göster"
   },
   "group": {
     "noContract": "Sözleşme yok"

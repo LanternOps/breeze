@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "Nächste 90 Tage",
-    "empty": "In den nächsten 90 Tagen ist nichts fällig."
+    "empty": "In den nächsten 90 Tagen ist nichts fällig.",
+    "showAll": "Alle anzeigen ({{count}})",
+    "showLess": "Weniger anzeigen"
   },
   "group": {
     "noContract": "Kein Vertrag"

@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "Prossimi 90 giorni",
-    "empty": "Nessuna scadenza nei prossimi 90 giorni."
+    "empty": "Nessuna scadenza nei prossimi 90 giorni.",
+    "showAll": "Mostra tutti ({{count}})",
+    "showLess": "Mostra meno"
   },
   "group": {
     "noContract": "Nessun contratto"
