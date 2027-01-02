@@ -129,8 +129,8 @@ describe("RebootScheduledBadge", () => {
       </DeviceTimezoneProvider>,
     );
 
-  it("names the zone of its times where it is not the browser's, for the mouse and for a screen reader", () => {
-    inZone("Asia/Kolkata");
+  it.each(["Asia/Kolkata", "Asia/Calcutta"])("names the zone of its times where it is not the browser's, for the mouse and for a screen reader (%s)", (zone) => {
+    inZone(zone);
     const badge = screen.getByTestId("device-reboot-scheduled");
     expect(badge.title).toContain("6:30");
     expect(badge.title).toContain("time zone of the device: Asia/Kolkata");

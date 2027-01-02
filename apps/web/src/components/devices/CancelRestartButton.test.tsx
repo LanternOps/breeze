@@ -50,7 +50,7 @@ describe('CancelRestartButton (#12848)', () => {
     expect(button()).toBeNull();
   });
 
-  it.each([['Asia/Kolkata', true], ['America/New_York', false], [undefined, false]])('the question names the zone of its time where it is not the browser\'s (%s)', async (zone, named) => {
+  it.each([['Asia/Kolkata', true], ['Asia/Calcutta', true], ['America/New_York', false], [undefined, false]])('the question names the zone of its time where it is not the browser\'s (%s)', async (zone, named) => {
     render(<DeviceTimezoneProvider value={zone}><CancelRestartButton device={device({ rebootScheduledAt: '2099-03-03T20:59:00Z' })} name="PC-1" /></DeviceTimezoneProvider>);
     fireEvent.click(button()!);
     const question = await screen.findByText(/The restart of PC-1 at/);

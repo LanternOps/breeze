@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "lucide-react";
+import { canonicalizeTimezone } from "@breeze/shared";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { STATUS_PILL } from "../billing/shared/statusPillRoles";
 import type { Device } from "./deviceTypes";
@@ -84,7 +85,7 @@ export default function RebootScheduledBadge({
         })
       : null,
     isOtherZone(timezone)
-      ? t("deviceLogsTab.timeZoneOfDevice", { zone: timezone })
+      ? t("deviceLogsTab.timeZoneOfDevice", { zone: canonicalizeTimezone(timezone) })
       : null,
   ]
     .filter(Boolean)

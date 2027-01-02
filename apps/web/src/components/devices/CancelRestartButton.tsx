@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { canonicalizeTimezone } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
@@ -58,7 +59,7 @@ export default function CancelRestartButton({ device, name }: { device: Pick<Dev
         isLoading={sending}
         variant="warning"
         title={t('deviceDetails.cancelRestart.title')}
-        message={t('deviceDetails.cancelRestart.message', { device: name, time: isOtherZone(timezone) ? `${time} (${timezone})` : time })}
+        message={t('deviceDetails.cancelRestart.message', { device: name, time: isOtherZone(timezone) ? `${time} (${canonicalizeTimezone(timezone)})` : time })}
         cancelLabel={t('deviceDetails.cancelRestart.keep')}
         confirmLabel={t('deviceDetails.cancelRestart.action')}
         confirmTestId="device-cancel-restart-confirm"
