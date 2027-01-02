@@ -2048,7 +2048,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "Token API con ambito Zero Trust → Gateway → Read.",
+        "helpText": "Token API con due autorizzazioni: “Account Analytics: Read” (per leggere gli eventi DNS) e “Zero Trust: Edit” (per modificare gli elenchi di blocco e di autorizzazione).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "hex di 32 caratteri dalla Dashboard Cloudflare"
       },
@@ -2061,7 +2061,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Endpoint API Pi-hole + API key. Usa l'hostname raggiungibile dalla LAN.",
+        "helpText": "Indirizzo dell’API di Pi-hole e relativa chiave. Breeze in hosting richiede un indirizzo raggiungibile da Internet; rifiuta i nomi e gli indirizzi della rete locale. Solo un Breeze self-hosted può usarli.",
         "apiKeyPlaceholder": "api key Pi-hole da /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Scegli la versione principale del tuo Pi-hole. La v6 accede con una password per app.",
