@@ -8676,7 +8676,7 @@
       "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación.",
       "wasListed": "Esta persona ya estaba en la lista, y quien está en la lista no puede ser invitado otra vez. Cambie el rol o reenvíe la invitación desde la lista.",
       "closed": "No llegó respuesta, así que no se sabe si se envió la invitación a {{email}}. Revise la lista antes de volver a invitar a esta persona.",
-      "savedBefore": "Se invitó a {{email}} tal como lo enviaste antes. Lo que cambiaste desde entonces no está en la invitación. Cambia a esta persona en la lista o invita aquí a otra."
+      "savedBefore": "Se invitó a {{email}} tal como lo envió antes. Lo que cambió desde entonces no está en la invitación. Cambie a esta persona en la lista o invite aquí a otra."
     }
   },
   "moveUserToOrg": {

@@ -701,7 +701,7 @@
     "overrideErrorStrict": "Bu tehlike kalıplarını onaylamak betik yazma izni ve MFA gerektirir ve her kalıp işaretlenmelidir.",
     "savedToLibrary": "Betik kütüphanesine kaydedildi",
     "lostSaveNotKnown": "Yanıt gelmedi; bu yüzden bunun kitaplığa kaydedilip kaydedilmediği bilinmiyor.",
-    "lostSaveAbsent": "Arandı ve bu betik henüz kaydedilmiş olarak işaretlenmemiş. Girdikleriniz hâlâ burada: yeniden kaydedin veya Yeniden dene ile bir kez daha bakın.",
+    "lostSaveAbsent": "Arandı ve bu betik henüz kaydedilmiş olarak işaretlenmemiş. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile bir kez daha bakın.",
     "lostSaveAlready": "Zaten betik kitaplığında: kaydedildi.",
     "lostSaveSavedBefore": "Daha önce gönderdiğiniz hâliyle kitaplığa kaydedildi. O zamandan beri yaptığınız değişiklik kaydedilmedi. Betiği kitaplıkta değiştirin.",
     "lostSaveClosed": "Yanıt gelmedi; bu yüzden bunun kitaplığa kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce oraya bakın."

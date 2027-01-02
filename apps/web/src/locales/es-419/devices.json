@@ -3613,7 +3613,7 @@
       "absent": "Se buscó, y el dispositivo aún no muestra esta ventana de mantenimiento. Lo que ingresó sigue aquí: iníciela de nuevo o vuelva a comprobar con Reintentar.",
       "absentMany": "Se buscó, y aún no todos los dispositivos muestran esta ventana de mantenimiento. Lo que ingresó sigue aquí: iníciela de nuevo para todos o vuelva a comprobar con Reintentar.",
       "closed": "No llegó respuesta, así que no se sabe si se inició el mantenimiento. Revise los dispositivos antes de iniciarlo de nuevo.",
-      "savedBefore": "El mantenimiento se inició tal como lo enviaste antes. Lo que cambiaste desde entonces aún no se aplica: inícialo de nuevo para aplicarlo."
+      "savedBefore": "El mantenimiento se inició tal como lo envió antes. Lo que cambió desde entonces aún no se aplica: inícielo de nuevo para aplicarlo."
     }
   },
   "forceRebootDialog": {

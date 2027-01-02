@@ -3866,12 +3866,12 @@
     "refused": "No tiene acceso a la lista, por lo que no se puede saber. Guardar de nuevo puede crear una segunda entrada.",
     "found": "No llegó respuesta, pero \"{{name}}\" está en la lista: se guardó.",
     "closed": "No llegó respuesta, por lo que no se sabe si \"{{name}}\" se guardó. Revise la lista antes de crearlo de nuevo.",
-    "savedBefore": "\"{{name}}\" se guardó tal como lo enviaste antes. Lo que cambiaste desde entonces no está guardado.",
-    "changesIt": "Si guardas ahora, se cambia esa entrada y no se crea una segunda.",
-    "makesAnother": "Esa entrada queda como está. Si guardas ahora, se crea otra.",
+    "savedBefore": "\"{{name}}\" se guardó tal como lo envió antes. Lo que cambió desde entonces no está guardado.",
+    "changesIt": "Si guarda ahora, se cambia esa entrada y no se crea una segunda.",
+    "makesAnother": "Esa entrada queda como está. Si guarda ahora, se crea otra.",
     "keepAsSent": "Cerrar sin mi cambio",
-    "refusedOther": "Con tu acceso no se puede leer dónde se vería, así que no se sabe. Pregunta a alguien que pueda verlo antes de hacerlo de nuevo.",
+    "refusedOther": "Con su acceso no se puede leer dónde se vería, así que no se sabe. Pregunte a alguien que pueda verlo antes de hacerlo de nuevo.",
     "needsName": "Esa entrada queda como está. Otra necesita un nombre distinto.",
-    "gone": "\"{{name}}\" ya no está. Si guardas ahora, se crea una entrada nueva."
+    "gone": "\"{{name}}\" ya no está. Si guarda ahora, se crea una entrada nueva."
   }
 }

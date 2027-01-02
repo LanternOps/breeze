@@ -3613,7 +3613,7 @@
       "absent": "Dalla verifica risulta che il dispositivo non mostra ancora questa finestra di manutenzione. I dati inseriti sono ancora qui: avviala di nuovo, oppure controlla ancora con Riprova.",
       "absentMany": "Dalla verifica risulta che non tutti i dispositivi mostrano ancora questa finestra di manutenzione. I dati inseriti sono ancora qui: avviala di nuovo per tutti, oppure controlla ancora con Riprova.",
       "closed": "Non è arrivata alcuna risposta, quindi non si sa se la manutenzione sia stata avviata. Controlla i dispositivi prima di avviarla di nuovo.",
-      "savedBefore": "La manutenzione è stata avviata come ha inviato prima. Ciò che ha modificato da allora non è ancora applicato: la avvii di nuovo per applicarlo."
+      "savedBefore": "La manutenzione è stata avviata come hai inviato prima. Ciò che hai modificato da allora non è ancora applicato: avviala di nuovo per applicarlo."
     }
   },
   "forceRebootDialog": {
