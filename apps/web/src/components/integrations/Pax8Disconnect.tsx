@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { navigateTo } from "@/lib/navigation";
+import { scrollWithinNearest } from "@/lib/scrollWithin";
 import { loginPathWithNext } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { ActionError, handleActionError, mayHaveHappened, runAction } from "../../lib/runAction";
@@ -75,6 +76,12 @@ export function Pax8DisconnectButton({
   const [question, setQuestion] = useState<{ mappedCustomers: number | null } | null>(null);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<OpenOrder | null>(null);
+  const refusedRef = useRef<HTMLDivElement>(null);
+  // It can stand below the window, and there is no toast. The effect runs after the
+  // question gave the focus back to the button, which scrolls as well.
+  useEffect(() => {
+    if (refused && refusedRef.current) scrollWithinNearest(refusedRef.current);
+  }, [refused]);
 
   if (!can("billing", "manage")) return null;
 
@@ -119,6 +126,7 @@ export function Pax8DisconnectButton({
       </button>
       {refused && (
         <div
+          ref={refusedRef}
           role="alert"
           className="w-full rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
           data-testid="pax8-disconnect-refused"
