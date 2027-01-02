@@ -31,6 +31,7 @@ import {
   wakeFriendlyErrorMessage,
 } from "../../services/deviceActions";
 import { navigateTo } from "@/lib/navigation";
+import { scriptExecutionsHref } from "@/lib/deviceScriptsLink";
 import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -492,7 +493,11 @@ export function useDeviceRecordActions({
       const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId, device.orgId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
-        showToast({
+        showToast(target.delivery === "indeterminate" ? {
+          type: "warning",
+          message: t("devicesPage.toasts.scriptDeliveryUnknownOne", { hostname: named(device) }),
+          action: { label: t("devicesPage.toasts.openScriptRuns"), onClick: () => void navigateTo(scriptExecutionsHref(script.id)) },
+        } : {
           type: "success",
           message: t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
         });
