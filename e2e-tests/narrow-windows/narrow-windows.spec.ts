@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { KNOWN_TOO_WIDE, KNOWN_WORDS_IN_GERMAN } from './knownTooWide';
+import type { KnownWord } from './knownTooWide';
 import { IN_GERMAN, LANGUAGE } from './language';
 import { measure } from './measure';
 import type { Width } from './measure';
@@ -78,11 +79,10 @@ function fits(what: string, found: Width, known = 0): void {
 }
 
 /** Each word that does not fit is either new, and fails, or stands in the list. One that fits now has to leave the list. */
-function wordsFit(where: string, found: WordFault[], known: { kind: WordFault['kind']; text: string }[]): void {
-  const key = ({ kind, text }: { kind: string; text: string }) => `${kind}: "${text}"`;
-  const listed = new Set(known.map(key)), here = new Set(found.map(key));
-  expect.soft(found.filter((fault) => !listed.has(key(fault))).map((fault) => `${key(fault)}, ${fault.detail}`), `${where}: every word has its room`).toEqual([]);
-  expect.soft([...listed].filter((entry) => !here.has(entry)), `${where}: these words fit now, take them out of knownTooWide.ts`).toEqual([]);
+function wordsFit(where: string, found: WordFault[], known: readonly KnownWord[]): void {
+  const same = (fault: WordFault, entry: KnownWord) => fault.kind === entry.kind && fault.text === entry.text && fault.detail.includes(entry.element);
+  expect.soft(found.filter((fault) => !known.some((entry) => same(fault, entry))).map(({ kind, text, detail }) => `${kind}: "${text}", ${detail}`), `${where}: every word has its room`).toEqual([]);
+  expect.soft(known.filter((entry) => !found.some((fault) => same(fault, entry))).map(({ kind, text }) => `${kind}: "${text}"`), `${where}: these words fit now, take them out of knownTooWide.ts`).toEqual([]);
 }
 
 /** A page that leaves while it is asked says so, instead of breaking the question off. */
@@ -151,10 +151,12 @@ test('a word that does not fit is found, and one that does is not', async ({ pag
     <button style="${box};padding:0;height:28px">F ${two}</button>
     <button style="${box};padding:0;min-height:28px">G ${two}</button>
     <button style="${box};padding:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">H ${two}</button>
+    <button style="${box};padding:0;overflow:hidden">K ${word}<span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">for a screen reader</span></button>
+    <button style="${box};padding:0"><span style="overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">L ${two}</span></button>
     <div style="position:relative"><button style="${box};padding:0">I</button><div style="position:absolute;inset:0;background:#fff"></div></div>
     <div style="height:60px;overflow:auto"><div style="height:400px"></div><button style="${box};padding:0">J</button></div>`);
   const found = await measureWords(page);
-  expect(found.map(({ kind, text }) => `${kind} ${text[0]}`).sort()).toEqual(['covered I', 'cut A', 'cut B', 'cut E', 'two lines F']);
+  expect(found.map(({ kind, text }) => `${kind} ${text[0]}`).sort()).toEqual(['covered I', 'cut A', 'cut B', 'cut E', 'cut K', 'two lines F']);
 });
 
 // These look at the guard itself and wait for English words, so the English run is enough.

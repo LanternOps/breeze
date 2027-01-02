@@ -31,6 +31,7 @@ const PAGES_IN_ENGLISH: readonly Known[] = [
   }),
 ];
 
+/** CI opens 360 and 1280 px. The two widths in between are only looked at in a run by hand. */
 const PAGES_IN_GERMAN: readonly Known[] = [
   ...at(360, {
     '/backup': 119,
@@ -48,9 +49,19 @@ const PAGES_IN_GERMAN: readonly Known[] = [
 /** The pages of the language that is asked for. */
 export const KNOWN_TOO_WIDE: readonly Known[] = IN_GERMAN ? PAGES_IN_GERMAN : PAGES_IN_ENGLISH;
 
+export type KnownWord = {
+  path: string;
+  /** Widths of the window. */
+  widths: readonly number[];
+  kind: WordFault['kind'];
+  text: string;
+  /** A part of the element's name, so that the same long name in another place is still found. */
+  element: string;
+};
+
 /** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
-export const KNOWN_WORDS_IN_GERMAN: readonly { path: string; widths: readonly number[]; kind: WordFault['kind']; text: string }[] = [
+export const KNOWN_WORDS_IN_GERMAN: readonly KnownWord[] = [
   // A name that the customer gave to a priority.
-  { path: '/tickets', widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },
-  { path: `/organizations/${ID.org}#tickets`, widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },
+  { path: '/tickets', widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40), element: 'ticket-priority-chip-' },
+  { path: `/organizations/${ID.org}#tickets`, widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40), element: 'ticket-priority-chip-' },
 ];

@@ -81,8 +81,8 @@ export function measureWords(page: Page): Promise<WordFault[]> {
         const clips = getComputedStyle(el).overflowX !== 'visible';
         if (!clips && !lines(el).some((line) => line.right > edge)) continue;
         if (!el.innerText?.trim()) continue;
-        // The innermost one is to blame.
-        if ([...el.querySelectorAll('*')].some((inner) => inner instanceof HTMLElement && inner.clientWidth > 0 && inner.scrollWidth - inner.clientWidth > TOLERANCE)) continue;
+        // The innermost one is to blame, unless nobody can see it: words for a screen reader are always cut.
+        if ([...el.querySelectorAll('*')].some((inner) => inner instanceof HTMLElement && seen(inner) && inner.clientWidth > 0 && inner.scrollWidth - inner.clientWidth > TOLERANCE)) continue;
         cut.add(el);
         add('cut', el, `${px} px are cut`);
       }
@@ -90,7 +90,7 @@ export function measureWords(page: Page): Promise<WordFault[]> {
 
     for (const el of all('button, [role="button"], [role="tab"]')) {
       // `line-clamp-*` shows as many lines as it means to, and the ones below it are not drawn.
-      if (getComputedStyle(el).webkitLineClamp !== 'none') continue;
+      if ([el, ...el.querySelectorAll('*')].some((part) => getComputedStyle(part).webkitLineClamp !== 'none')) continue;
       const found = lines(el);
       if (found.length < 2) continue;
       const top = Math.min(...found.map((line) => line.top)), bottom = Math.max(...found.map((line) => line.bottom));
