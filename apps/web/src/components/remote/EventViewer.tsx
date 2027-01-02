@@ -293,7 +293,8 @@ export default function EventViewer({
   const [olderError, setOlderError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<{ recordId: string; reason: string } | null>(null);
   const [knownSources, setKnownSources] = useState<Set<string>>(new Set());
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  /** Why the events could not be read, and for which filter. */
+  const [fetchError, setFetchError] = useState<{ of: string; reason: string } | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<EventLogEntry | null>(null);
   const [detailPanelOpen, setDetailPanelOpen] = useState(false);
   
@@ -374,7 +375,7 @@ export default function EventViewer({
         setEvents([]);
         setHasMore(false);
         setFilterApplied(true);
-        setFetchError(reason);
+        setFetchError({ of: filterKey, reason });
       }
     } finally {
       if (seq === querySeq.current) setQuerying(null);
@@ -384,7 +385,8 @@ export default function EventViewer({
   const handleRefresh = useCallback(() => readEvents(), [readEvents]);
 
   // The events stay while the same question is asked again; only an answer replaces them.
-  const failure = loadError || fetchError;
+  // Nor does a failure of another filter: this one is being asked.
+  const failure = loadError || (fetchError?.of === filterKey ? fetchError.reason : null);
   const firstRead = loading && !failure && events.length === 0;
   const title = isMacOS
     ? t('eventViewer.eventsTitle', { name: selectedLog.charAt(0).toUpperCase() + selectedLog.slice(1) })
