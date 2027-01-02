@@ -290,6 +290,7 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       {keyHint}
       <button
         type="button"
+        data-testid="toast-dismiss"
         onClick={onClose}
         aria-label={t('shared.toast.dismiss')}
         aria-describedby={messageId}

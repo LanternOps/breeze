@@ -2030,6 +2030,9 @@ describe('TicketWorkbench custom-status select (config path)', () => {
     });
     expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Done & verified' })).toBeInTheDocument();
+    // The core status behind a custom name, for the browser tests.
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toHaveAttribute('data-core-status', 'pending');
+    expect(screen.getByRole('option', { name: 'Done & verified' })).toHaveAttribute('data-core-status', 'resolved');
 
     // Pick the built-in Closed row → posts statusId, never status.
     fireEvent.change(select, { target: { value: 'st-closed' } });

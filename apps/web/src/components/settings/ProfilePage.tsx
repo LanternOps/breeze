@@ -2286,6 +2286,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
               </label>
               <input
                 id="passkey-password"
+                data-testid="passkey-password"
                 type="password"
                 autoComplete="current-password"
                 value={passkeyPassword}
@@ -2343,6 +2344,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                 </label>
                 <input
                   id="passkey-password"
+                  data-testid="passkey-password"
                   type="password"
                   autoComplete="current-password"
                   value={passkeyPassword}

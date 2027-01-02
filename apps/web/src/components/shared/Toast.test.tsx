@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
@@ -481,6 +481,14 @@ describe('ToastContainer over overlays (#11821)', () => {
   it('lies under an open menu, so a message that stays does not cover its entries (#14905)', () => {
     render(<ToastContainer />);
     expect(screen.getByTestId('toast-container')).toHaveClass('[body:has([role=menu])_&]:z-10');
+  });
+
+  it('closes by its Dismiss button', () => {
+    render(<ToastContainer />);
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(screen.getByTestId('toast-dismiss')).toHaveAccessibleName('Dismiss');
+    fireEvent.click(screen.getByTestId('toast-dismiss'));
+    expect(screen.queryByTestId('toast')).toBeNull();
   });
 });
 
