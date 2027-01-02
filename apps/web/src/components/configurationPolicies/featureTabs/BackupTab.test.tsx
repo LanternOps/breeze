@@ -380,6 +380,22 @@ describe('BackupTab', () => {
     expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
   });
 
+  it('the result of a test stands under the row of the buttons, so that they do not move', async () => {
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    const press = screen.getByRole('button', { name: /^Test connection$/i });
+    const result = screen.getByTestId('backup-destination-test-result');
+    const row = press.parentElement!.parentElement!;
+    expect(row).not.toContainElement(result);
+    expect(row.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // There before its text, or it is not read out everywhere.
+    expect(result).toHaveAttribute('role', 'status');
+    expect(result).toBeEmptyDOMElement();
+    fireEvent.click(press);
+    await waitFor(() => expect(result).toHaveTextContent('Connected'));
+    expect(screen.getByTestId('backup-destination-test-result')).toBe(result);
+  });
+
   it.each(['passes', 'fails to arrive'])('ignores a test of the older details that %s after they were changed', async (end) => {
     const fallback = fetchMock.getMockImplementation()!;
     let answer!: () => Promise<void>;
