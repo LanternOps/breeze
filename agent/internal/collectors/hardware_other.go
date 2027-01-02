@@ -1,7 +1,7 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package collectors
 
-// enrichOSInfo is a no-op on non-Windows platforms; gopsutil already reports a
-// clean, separated OS version and build there (see normalizeOSVersionBuild).
+// enrichOSInfo is a no-op on these platforms; gopsutil already reports a clean,
+// separated OS version and build there (see normalizeOSVersionBuild).
 func enrichOSInfo(info *SystemInfo) {}

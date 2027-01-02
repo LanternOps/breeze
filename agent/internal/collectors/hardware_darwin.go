@@ -58,3 +58,11 @@ func collectPlatformHardware(hw *HardwareInfo) {
 		}
 	}
 }
+
+// enrichOSInfo sets the build from sw_vers. gopsutil only has the Darwin kernel
+// version, which is not the macOS build number.
+func enrichOSInfo(info *SystemInfo) {
+	info.OSBuild = macOSBuild(func() ([]byte, error) {
+		return runCollectorOutput(collectorShortCommandTimeout, "sw_vers", "-buildVersion")
+	})
+}
