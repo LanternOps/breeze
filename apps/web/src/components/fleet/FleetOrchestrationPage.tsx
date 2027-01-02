@@ -287,7 +287,7 @@ export default function FleetOrchestrationPage() {
 
       useAiStore.getState().setPageContext({
         type: 'custom',
-        label: 'Findings',
+        label: t('longTail.fleet.FleetOrchestrationPage.title'),
         data: {
           page: 'fleet',
           // A figure that was not read is left out, so the assistant is never
