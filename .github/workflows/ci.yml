@@ -2427,7 +2427,7 @@ jobs:
       - name: Narrow-window guard in English and German (real-browser)
         run: |
           guard() { pnpm --dir e2e-tests exec playwright test --config=playwright.narrow-windows.config.ts "$@"; }
-          guard
+          guard || { echo "::error::English is red, German was not opened"; exit 1; }
           NARROW_WINDOWS_LANGUAGE=de-DE guard --grep-invert '(768|1024) px'
 
       - name: Upload narrow-window report
