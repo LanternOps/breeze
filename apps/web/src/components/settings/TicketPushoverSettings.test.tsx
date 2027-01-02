@@ -61,3 +61,30 @@ describe('TicketPushoverSettings: names', () => {
     expect(screen.getByTestId('ticket-pushover-key')).toHaveAccessibleName('30-character Pushover user key');
   });
 });
+
+describe('TicketPushoverSettings: a failed read', () => {
+  it('can be tried again', async () => {
+    mocks.fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) }).mockResolvedValue(ok({ userKeySet: true }));
+    render(<TicketPushoverSettings />);
+    await userEvent.click(await screen.findByTestId('ticket-pushover-load-retry'));
+    expect(await screen.findByTestId('ticket-pushover-remove')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-pushover-load-error')).toBeNull();
+    expect(screen.getByTestId('ticket-pushover-settings').contains(document.activeElement)).toBe(true);
+  });
+
+  it('a late answer does not undo what a save has said meanwhile', async () => {
+    let late: (value: unknown) => void = () => {};
+    mocks.fetchWithAuth
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+      .mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }))
+      .mockResolvedValue(ok({ userKeySet: true }));
+    render(<TicketPushoverSettings />);
+    await userEvent.click(await screen.findByTestId('ticket-pushover-load-retry'));
+    await userEvent.type(screen.getByTestId('ticket-pushover-key'), KEY);
+    await userEvent.click(screen.getByTestId('ticket-pushover-save'));
+    expect(await screen.findByTestId('ticket-pushover-remove')).toBeTruthy();
+    late(ok({ userKeySet: false }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('ticket-pushover-remove')).toBeTruthy();
+  });
+});
