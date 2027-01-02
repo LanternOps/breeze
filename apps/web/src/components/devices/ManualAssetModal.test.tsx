@@ -120,6 +120,38 @@ describe('ManualAssetModal — create', () => {
   });
 });
 
+describe('ManualAssetModal — the organization', () => {
+  const MANY = Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}` }));
+  const MANY_SITES = MANY.flatMap(({ id }) => ['a', 'b'].map((s) => ({ id: `${id}-${s}`, name: `${id} ${s}`, orgId: id })));
+  const fleet = (props: Partial<Parameters<typeof ManualAssetModal>[0]>) =>
+    render(<ManualAssetModal isOpen onClose={vi.fn()} onSaved={vi.fn()} organizationId={null} orgs={MANY} sites={MANY_SITES} existing={null} linkableDevices={[]} {...props} />);
+
+  it('is found by its name; the same one again keeps the site, another one empties it', () => {
+    fleet({});
+    const field = screen.getByLabelText('Organization');
+    const choose = (id: string) => {
+      fireEvent.click(field);
+      fireEvent.click(screen.getByTestId(`manual-asset-org-option-${id}`));
+    };
+    choose('org-7');
+    expect(field).toHaveTextContent('Customer 7');
+    fireEvent.change(screen.getByTestId('manual-asset-site'), { target: { value: 'org-7-b' } });
+    choose('org-7');
+    expect(screen.getByTestId('manual-asset-site')).toHaveValue('org-7-b');
+    choose('org-8');
+    expect(screen.getByTestId('manual-asset-site')).toHaveValue('');
+  });
+
+  it('has one label, also where it is locked, and never shows an id', () => {
+    const { unmount } = fleet({ organizationId: 'org-3' });
+    expect(screen.getAllByText('Organization')).toHaveLength(1);
+    expect(screen.getByLabelText('Organization')).toHaveValue('Customer 3');
+    unmount();
+    fleet({ organizationId: 'gone' });
+    expect(screen.getByLabelText('Organization')).toHaveValue('Unknown organization');
+  });
+});
+
 describe('ManualAssetModal — edit + link control', () => {
   it('the link control is on the modal\'s primary surface, not behind a tab', () => {
     renderModal({ existing: EXISTING, sites: ONE_SITE });

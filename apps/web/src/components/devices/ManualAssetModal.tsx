@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
+import { OrgChoice, type OrgChoiceOption } from '../shared/OrgChoice';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -15,10 +16,7 @@ import { dialogInHash } from './devicesDialogHash';
 import { manualAssetTags } from './manualAssetTags';
 import { useFocusBackToRow } from './useFocusBackToRow';
 
-export interface ManualAssetOrgOption {
-  id: string;
-  name: string;
-}
+export type ManualAssetOrgOption = OrgChoiceOption;
 
 export interface ManualAssetSiteOption {
   id: string;
@@ -469,31 +467,30 @@ export default function ManualAssetModal({
 
         {!created && <fieldset disabled={readOnly} data-testid="manual-asset-fields" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor={`${formId}-organization`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
             {isEdit || organizationId ? (
-              <input
-                id={`${formId}-organization`}
-                type="text"
-                disabled
-                data-testid="manual-asset-org"
-                value={orgs.find((o) => o.id === form.orgId)?.name ?? form.orgId}
-                className="w-full rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground"
-              />
+              <>
+                <label htmlFor={`${formId}-organization`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
+                <input
+                  id={`${formId}-organization`}
+                  type="text"
+                  disabled
+                  data-testid="manual-asset-org"
+                  value={orgs.find((o) => o.id === form.orgId)?.name ?? t('common:layout.org.unknown')}
+                  className="w-full rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground"
+                />
+              </>
             ) : (
-              <select
+              <OrgChoice
                 id={`${formId}-organization`}
-                data-testid="manual-asset-org"
+                testId="manual-asset-org"
+                label={t('manualAssetModal.fields.organization')}
+                labelClassName="mb-1 block text-sm font-medium"
+                options={orgs}
+                first={{ id: '', name: t('manualAssetModal.fields.selectOrganization') }}
                 value={form.orgId}
-                onChange={(e) => setForm((f) => ({ ...f, orgId: e.target.value, siteId: '' }))}
+                onChange={(orgId) => setForm((f) => ({ ...f, orgId, siteId: '' }))}
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              >
-                <option value="">{t('manualAssetModal.fields.selectOrganization')}</option>
-                {orgs.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
+              />
             )}
           </div>
 
