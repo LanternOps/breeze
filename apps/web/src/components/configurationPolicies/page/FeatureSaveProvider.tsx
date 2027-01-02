@@ -9,13 +9,15 @@ type FeatureSaveProviderProps = {
   featureType: FeatureType;
   /** This feature's own link, as stored. */
   link: FeatureLink | undefined;
+  /** The parent policy's link of this feature. */
+  parentLink?: FeatureLink;
   onLinkChanged: FeatureTabProps['onLinkChanged'];
   /** Renders the tab with the link its form is filled from. A new `fill` starts the form again. */
   children: (link: FeatureLink | undefined, onLinkChanged: FeatureTabProps['onLinkChanged'], fill: number) => ReactNode;
 };
 
 /** What a feature tab's save needs of the page. One per open feature. */
-export default function FeatureSaveProvider({ featureType, link, onLinkChanged, children }: FeatureSaveProviderProps) {
+export default function FeatureSaveProvider({ featureType, link, parentLink, onLinkChanged, children }: FeatureSaveProviderProps) {
   const lost = useLostAnswer();
   const [saidOnce, sayOnce] = useState<string | null>(null);
   // Tabs fill their form from the link they get. After a save that turned out
@@ -47,8 +49,8 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
     () => (link && kept ? withKept(featureType, link, kept) : link),
     [featureType, link, kept],
   );
-  const latest = useRef({ link, kept, onLinkChanged });
-  latest.current = { link, kept, onLinkChanged };
+  const latest = useRef({ link, formLink, parentLink, onLinkChanged });
+  latest.current = { link, formLink, parentLink, onLinkChanged };
 
   const { readUntilKnown } = lost;
   const actions = useMemo<FeatureSaveActions>(
@@ -71,7 +73,8 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
         latest.current.onLinkChanged(next, featureType);
       },
       stored: () => latest.current.link ?? null,
-      kept: () => latest.current.kept,
+      form: () => latest.current.formLink ?? null,
+      parent: () => latest.current.parentLink ?? null,
       keepMine: (next, mine) => {
         setKept(mine);
         latest.current.onLinkChanged(next, featureType);

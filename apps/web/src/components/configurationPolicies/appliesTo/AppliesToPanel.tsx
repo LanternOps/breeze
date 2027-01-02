@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { AlertTriangle, Info, Lock, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,9 @@ import {
   type DraftRow,
 } from './appliesToDraft';
 import { reachPhrase } from '../page/ReachLine';
+import LostAnswerNotice from '../page/LostAnswerNotice';
+import { useLostAnswer } from '../page/useLostAnswer';
+import type { ReadUntilKnown } from '../page/usePolicyActivation';
 import {
   applyAssignments,
   dryRunAssignments,
@@ -64,11 +67,12 @@ type AppliesToPanelProps = {
    * asks for the decision instead of offering Apply. Activate needs at least
    * one staged target; Don't apply yet keeps the policy inactive. Each
    * resolves to an error message, '' when there is nothing to show, or null
-   * when it succeeded (the page then closes the drawer).
+   * when it succeeded (the page then closes the drawer). When the create got
+   * no answer, the panel repeats the check until the result is known.
    */
   activation?: {
-    onActivate: (payload: ApplyPayload) => Promise<string | null>;
-    onDontApply: () => Promise<string | null>;
+    onActivate: (payload: ApplyPayload, readUntilKnown: ReadUntilKnown) => Promise<string | null>;
+    onDontApply: (readUntilKnown: ReadUntilKnown) => Promise<string | null>;
   };
   /** The org switcher's organization: offered first in the picker, never pre-selected. */
   suggestedOrg?: { id: string; name: string } | null;
@@ -105,6 +109,29 @@ export default function AppliesToPanel({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [activating, setActivating] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
+  const lost = useLostAnswer();
+  const waiting = lost.state !== null;
+  const waitingId = useId();
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+  // Closing the drawer is Cancel, also while a check is on its way.
+  const readUntilKnown: ReadUntilKnown = async (read, opts) => {
+    const known = await lost.readUntilKnown(read, opts);
+    return left.current ? null : known;
+  };
+  // Retry goes with the notice: the keyboard goes on at the button that was pressed.
+  const pressed = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (activating || !pressed.current) return;
+    // The drawer takes a focus that was lost to its panel, which holds the button.
+    if (document.activeElement?.contains(pressed.current)) pressed.current.focus();
+    pressed.current = null;
+  }, [activating]);
   const dryRunReq = useRef(0);
   const loadReq = useRef(0);
 
@@ -254,7 +281,8 @@ export default function AppliesToPanel({
       : t('configurationPolicies.policyStateActions.activateAction');
   const canActivate =
     liveRows.length > 0 && !activating && delta.kind !== 'refused' && delta.kind !== 'counting';
-  const runActivation = async (run: () => Promise<string | null>) => {
+  const runActivation = async (button: HTMLButtonElement, run: () => Promise<string | null>) => {
+    pressed.current = button;
     setActivating(true);
     setActivationError(null);
     try {
@@ -314,7 +342,7 @@ export default function AppliesToPanel({
               name={`applies-to-scope-${policyId ?? 'new'}`}
               data-testid="applies-to-all-orgs"
               checked={allOrgs}
-              disabled={applying}
+              disabled={applying || activating}
               onChange={() => dispatch({ type: 'setAllOrganizations', on: true })}
               className="mt-0.5"
             />
@@ -329,7 +357,7 @@ export default function AppliesToPanel({
               name={`applies-to-scope-${policyId ?? 'new'}`}
               data-testid="applies-to-specific"
               checked={!allOrgs}
-              disabled={applying}
+              disabled={applying || activating}
               onChange={() => dispatch({ type: 'setAllOrganizations', on: false })}
               className="mt-0.5"
             />
@@ -362,7 +390,7 @@ export default function AppliesToPanel({
                   onRestore={() => dispatch({ type: 'restore', key: row.key })}
                   problem={shownProblems[row.key]}
                   preview={previews[row.key]}
-                  disabled={applying}
+                  disabled={applying || activating}
                 />
               );
             })}
@@ -439,6 +467,7 @@ export default function AppliesToPanel({
         </div>
         {activation ? (
           <div className="space-y-2" data-testid="config-policy-activation">
+            <LostAnswerNotice id={waitingId} lost={lost} about="policy" />
             {activationError && (
               <p data-testid="config-policy-activation-error" role="alert" className="text-sm text-destructive">
                 {activationError}
@@ -454,18 +483,22 @@ export default function AppliesToPanel({
                 type="button"
                 data-testid="config-policy-activation-dont-apply"
                 title={t('configurationPolicies.activation.dontApplyHint')}
-                disabled={activating}
-                onClick={() => void runActivation(activation.onDontApply)}
-                className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50"
+                disabled={activating && !waiting}
+                aria-disabled={waiting || undefined}
+                aria-describedby={waiting ? waitingId : undefined}
+                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onDontApply(readUntilKnown))}
+                className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('configurationPolicies.activation.dontApplyYet')}
               </button>
               <button
                 type="button"
                 data-testid="config-policy-activation-activate"
-                disabled={!canActivate}
-                onClick={() => void runActivation(() => activation.onActivate(payload))}
-                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                disabled={!canActivate && !waiting}
+                aria-disabled={waiting || undefined}
+                aria-describedby={waiting ? waitingId : undefined}
+                onClick={waiting ? undefined : (e) => void runActivation(e.currentTarget, () => activation.onActivate(payload, readUntilKnown))}
+                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {activateLabel}
               </button>

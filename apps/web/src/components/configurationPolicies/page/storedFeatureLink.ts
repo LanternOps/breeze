@@ -1,3 +1,4 @@
+import { CONTAINMENT_POLICY_DEFAULTS, maintenanceInlineSettingsSchema } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import type { FeatureLink, FeatureType } from '../featureTabs/types';
 
@@ -27,7 +28,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** Keys the server writes by itself, whatever was sent. */
-const SERVER_KEYS = new Set(['itemKey', 'remediationScriptId', 'backupProfileId']);
+const SERVER_KEYS = new Set(['itemKey', 'remediationScriptId', 'backupProfileId', 'consent']);
 
 /** Everything that was sent is stored. The server may add to it: defaults, ids, who agreed; and it trims text. */
 function holds(stored: unknown, sent: unknown): boolean {
@@ -56,11 +57,27 @@ const withoutIds = (items: unknown[]): unknown[] =>
 const isEmpty = (value: unknown): boolean =>
   (value ?? '') === '' || (typeof value === 'object' && Object.keys(value as object).length === 0);
 
+/**
+ * What the server stores for a key that its tab does not send. The other tabs
+ * send every key that the server has a default for.
+ */
+const SERVER_DEFAULTS: Partial<Record<FeatureType, Record<string, unknown>>> = {
+  maintenance: maintenanceInlineSettingsSchema.parse({}),
+  backup: { backupMode: 'file' },
+  containment: { ...CONTAINMENT_POLICY_DEFAULTS },
+};
+
+const addsNothing = (stored: Record<string, unknown>, sent: Record<string, unknown>, defaults: Record<string, unknown>): boolean =>
+  Object.entries(stored).every(([key, value]) => {
+    const own = sent[key];
+    if (own === undefined) return SERVER_KEYS.has(key) || isEmpty(value) || (key in defaults && sameValue(value, defaults[key]));
+    return !isRecord(value) || !isRecord(own) || addsNothing(value, own, {});
+  });
+
 /** Nothing else is set there either: a link that somebody else made can hold more than was sent. */
-function holdsNothingElse(stored: FeatureLink, sent: SentLink): boolean {
-  const own = sent.inlineSettings ?? {};
-  return Object.entries(stored.inlineSettings ?? {}).every(([key, value]) => key in own || SERVER_KEYS.has(key) || isEmpty(value));
-}
+const holdsNothingElse = (stored: FeatureLink, sent: SentLink): boolean =>
+  (stored.featurePolicyId ?? null) === (sent.featurePolicyId ?? null) &&
+  addsNothing(stored.inlineSettings ?? {}, sent.inlineSettings ?? {}, SERVER_DEFAULTS[stored.featureType] ?? {});
 
 export type SentLink = { featurePolicyId?: string | null; inlineSettings?: Record<string, unknown> | null };
 

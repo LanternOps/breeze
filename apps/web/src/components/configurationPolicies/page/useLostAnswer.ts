@@ -38,15 +38,20 @@ export function useLostAnswer() {
     };
   }, [state, retry]);
 
-  /** `read` rejects while there is no answer. Null: the person left before there was one. */
-  const readUntilKnown = useCallback(async <T,>(read: () => Promise<T>): Promise<T | null> => {
+  /**
+   * `read` rejects while there is no answer. Null: the person left before there
+   * was one. `afterFailure`: a check has just failed, so this one waits first.
+   */
+  const readUntilKnown = useCallback(async <T,>(read: () => Promise<T>, { afterFailure = false } = {}): Promise<T | null> => {
     try {
-      for (;;) {
-        setState('checking');
-        try {
-          return await read();
-        } catch (err) {
-          console.warn('[configuration policies] the check after a lost answer failed', err);
+      for (let wait = afterFailure; ; wait = false) {
+        if (!wait) {
+          setState('checking');
+          try {
+            return await read();
+          } catch (err) {
+            console.warn('[configuration policies] the check after a lost answer failed', err);
+          }
         }
         if (left.current) return null;
         const woken = new Promise<void>((resolve) => {

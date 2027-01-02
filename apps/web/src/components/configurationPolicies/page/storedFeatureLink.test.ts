@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
+import { CONTAINMENT_POLICY_DEFAULTS } from '@breeze/shared';
 import { changedSince, sameValue, wasStored, withKept } from './storedFeatureLink';
 import type { FeatureLink } from '../featureTabs/types';
 
@@ -50,6 +51,51 @@ describe('wasStored, as the server writes', () => {
     const sent = { inlineSettings: { enabled: true } };
     expect(wasStored(link({ enabled: true, customLinks: [{ label: 'x' }] }), sent, null, true)).toBe(false);
     expect(wasStored(link({ enabled: true, customLinks: [], portalUrl: null }), sent, null, true)).toBe(true);
+  });
+});
+
+describe('wasStored after a refusal, with what the server adds', () => {
+  const at = (featureType: FeatureLink['featureType'], inlineSettings: Record<string, unknown>, featurePolicyId: string | null = null): FeatureLink => ({
+    ...link(inlineSettings), featureType, featurePolicyId,
+  });
+  const mine = (stored: FeatureLink, inlineSettings: Record<string, unknown>, featurePolicyId?: string) =>
+    wasStored(stored, { inlineSettings, ...(featurePolicyId ? { featurePolicyId } : {}) }, null, true);
+
+  const window = { recurrence: 'weekly', durationHours: 2, windowStart: '00:00' };
+  const notify = { notifyBeforeMinutes: 15, notifyOnStart: true, notifyOnEnd: true };
+  it('Maintenance: the notifications it has no fields for', () => {
+    expect(mine(at('maintenance', { ...window, ...notify }), window)).toBe(true);
+    expect(mine(at('maintenance', { ...window, ...notify, notifyOnEnd: false }), window)).toBe(false);
+    expect(mine(at('maintenance', { ...window, ...notify, notifyBeforeMinutes: 60 }), window)).toBe(false);
+  });
+
+  const schedule = { schedule: { frequency: 'daily', time: '03:00' }, retention: { keepDaily: 7 } };
+  it('Backup with a profile: the mode', () => {
+    const stored = { ...schedule, paths: [], targets: {}, backupMode: 'file', backupProfileId: 'p-1' };
+    expect(mine(at('backup', stored, 'p-1'), schedule, 'p-1')).toBe(true);
+    expect(mine(at('backup', { ...stored, backupMode: 'mssql' }, 'p-1'), schedule, 'p-1')).toBe(false);
+    expect(mine(at('backup', { ...stored, destinationConfigId: 'd-1' }, 'p-1'), schedule, 'p-1')).toBe(false);
+  });
+  it('Backup: a window that somebody else added to the same schedule', () => {
+    const stored = { ...schedule, schedule: { ...schedule.schedule, windowStart: '01:00' }, backupMode: 'file' };
+    expect(mine(at('backup', stored, 'p-1'), schedule, 'p-1')).toBe(false);
+  });
+
+  it('Containment: the settings it has no fields for', () => {
+    const sent = { version: 1, extraAllow: [] };
+    const added = { defaultTtlHours: CONTAINMENT_POLICY_DEFAULTS.defaultTtlHours, deadManMinutes: 0, remoteRelay: true, requireSignedReleaseToken: false };
+    expect(mine(at('containment', { ...sent, ...added }), sent)).toBe(true);
+    expect(mine(at('containment', { ...sent, ...added, remoteRelay: false }), sent)).toBe(false);
+  });
+  it('Warranty: who agreed', () => {
+    const sent = { enabled: true, hpCmsl: { enabled: true } };
+    expect(mine(at('warranty', { ...sent, hpCmsl: { enabled: true, consent: { acceptedByUserId: 'u-1' } } }), sent)).toBe(true);
+  });
+  it('a linked item that was not sent is somebody else\'s', () => {
+    expect(mine(at('patch', { sources: ['os'] }, 'ring-1'), { sources: ['os'] })).toBe(false);
+  });
+  it('the default of one feature does not count for another', () => {
+    expect(mine(at('helper', { enabled: true, notifyOnEnd: true }), { enabled: true })).toBe(false);
   });
 });
 

@@ -5,11 +5,12 @@ import { useState, useCallback, useContext, useRef } from 'react';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { FeatureSaveContext, type FeatureSaveActions } from '../page/featureSaveContext';
 import { changedSettingNames } from '../page/settingNames';
-import { changedSince, readStoredLink, wasStored, type SentLink } from '../page/storedFeatureLink';
+import { changedSince, readStoredLink, sameValue, wasStored, type SentLink } from '../page/storedFeatureLink';
 import { usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
+import { CHECK_INTERVAL_DEFAULT } from './monitorsInterval';
 import type { FeatureType, FeatureLink } from './types';
 
 type SavePayload = {
@@ -32,6 +33,8 @@ async function beforeLaterSave(
   policyId: string,
   opened: FeatureLink,
   unsure: SentLink | null,
+  /** A Remove whose settings are gone already has nothing left to do. */
+  whenGone?: () => void,
 ): Promise<{ current?: FeatureLink | null } | null> {
   for (;;) {
     const now = await readStoredLink(policyId, opened.featureType).catch(() => null);
@@ -40,6 +43,10 @@ async function beforeLaterSave(
     if (read && !changedSince(opened, read.link)) return { current: read.link };
     // The person's own last save, which arrived after the page had looked for it.
     if (read?.link && unsure && wasStored(read.link, unsure, null)) return { current: read.link };
+    if (whenGone && read && !read.link) {
+      whenGone();
+      return null;
+    }
     const answer = await page.ask(
       !read ? { kind: 'unread' } : read.link ? { kind: 'changed', names: changedSettingNames(opened, read.link) } : { kind: 'removed' },
     );
@@ -48,6 +55,40 @@ async function beforeLaterSave(
     if (answer === 'load' && read) page.load(read.link);
     return null;
   }
+}
+
+/**
+ * A setting that its tab leaves out while it is the one of the link the form
+ * was filled from; the API then keeps the stored one, and keeps apart a value
+ * that nobody chose. `unset` is what the API uses for a new link without it;
+ * `fallback` is what the form shows when neither its link nor the parent has one.
+ */
+const LEFT_OUT: Partial<Record<FeatureType, { key: string; unset?: unknown; fallback?: unknown }>> = {
+  monitors: { key: 'checkIntervalSeconds', fallback: CHECK_INTERVAL_DEFAULT },
+  remote_access: { key: 'consentUnavailableBehavior', unset: 'block' },
+};
+
+/**
+ * The settings with the value the form shows, where the stored one is another:
+ * somebody else's, or unknown. An equal one is left out. `current` is null for
+ * a new link and undefined when it could not be read. What the form shows from
+ * the parent, or as the default, replaces only a stored value.
+ */
+function withShownValue(
+  featureType: FeatureType,
+  settings: Record<string, unknown>,
+  form: FeatureLink | null,
+  current: FeatureLink | null | undefined,
+  parent: FeatureLink | null,
+): Record<string, unknown> {
+  const setting = LEFT_OUT[featureType];
+  if (!setting) return settings;
+  const { key, unset, fallback } = setting;
+  const { [key]: sent, ...rest } = settings;
+  const stored = current?.inlineSettings?.[key];
+  const shown = sent ?? form?.inlineSettings?.[key] ?? (stored === undefined ? undefined : (parent?.inlineSettings?.[key] ?? fallback));
+  const same = current ? sameValue(shown, stored) : current === null && sent === undefined && sameValue(shown, unset);
+  return same || shown === undefined ? rest : { ...rest, [key]: shown };
 }
 
 /** Structured failure of the last save/remove, for tabs that render code-specific UI. */
@@ -68,7 +109,11 @@ export function useFeatureLink(policyId: string) {
     async (
       openedLinkId: string | null,
       payload: SavePayload,
-      opts: { successMessage?: string | null } = {},
+      opts: {
+        successMessage?: string | null;
+        /** The save takes the settings away (Monitors keeps an empty link): it has its own words when it was not done. */
+        removing?: boolean;
+      } = {},
     ): Promise<FeatureLink | null> => {
       setSaving(true);
       setError(undefined);
@@ -86,6 +131,7 @@ export function useFeatureLink(policyId: string) {
         let ensured = create ? await create.ensurePolicy() : null;
         if (ensured && !ensured.ok && ensured.settle) {
           const known = page ? await page.readUntilKnown(ensured.settle) : null;
+          ensured.release?.();
           ensured = known ?? { ok: false, message: ensured.message };
         }
         if (!ensured || !ensured.ok) {
@@ -107,12 +153,18 @@ export function useFeatureLink(policyId: string) {
       const successMessage = opts.successMessage === null ? null : opts.successMessage ?? i18n.t('common:states.saved');
       let existingLinkId = openedLinkId;
       let before = page?.stored() ?? null;
+      const gone = () => {
+        page?.load(null);
+        if (successMessage !== null) showToast({ type: 'success', message: successMessage });
+      };
+      let current: FeatureLink | null | undefined = existingLinkId ? undefined : null;
       if (page && existingLinkId && before) {
-        const checked = await beforeLaterSave(page, targetId, before, unsure.current);
+        const checked = await beforeLaterSave(page, targetId, before, unsure.current, opts.removing ? gone : undefined);
         if (!checked) {
           setSaving(false);
           return null;
         }
+        current = checked.current;
         if (checked.current !== undefined) {
           before = checked.current;
           existingLinkId = before?.id ?? null;
@@ -134,12 +186,10 @@ export function useFeatureLink(policyId: string) {
           // POST — only include if truthy
           if (payload.featurePolicyId) body.featurePolicyId = payload.featurePolicyId;
         }
-        if (payload.inlineSettings) body.inlineSettings = payload.inlineSettings;
-        // The Monitors tab sends its interval only when it was edited; one that
-        // the form kept unsaved does not count as edited there.
-        const keptInterval = payload.featureType === 'monitors' ? page?.kept()?.inlineSettings?.checkIntervalSeconds : undefined;
-        if (keptInterval !== undefined && payload.inlineSettings) {
-          body.inlineSettings = { checkIntervalSeconds: keptInterval, ...payload.inlineSettings };
+        if (payload.inlineSettings) {
+          body.inlineSettings = page
+            ? withShownValue(payload.featureType, payload.inlineSettings, page.form(), current, page.parent())
+            : payload.inlineSettings;
         }
 
         sent = body;
@@ -184,7 +234,11 @@ export function useFeatureLink(policyId: string) {
           const now = page ? await page.readUntilKnown(read) : await read().catch(() => null);
           if (now?.kind !== 'known') {
             known = false;
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notKnown'));
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeNotKnown')
+                : i18n.t('policies:configurationPolicies.lostAnswer.notKnown'),
+            );
             return null;
           }
           if (now.link && wasStored(now.link, sent, before, refused)) {
@@ -193,16 +247,29 @@ export function useFeatureLink(policyId: string) {
             if (successMessage !== null) showToast({ type: 'success', message: successMessage });
             return now.link;
           }
+          if (opts.removing && page && !now.link) {
+            gone();
+            return null;
+          }
           const unchanged = !!before && !!now.link && !changedSince(before, now.link);
           if (now.link && !unchanged) {
             // The feature is stored, so the page does not call its first save failed.
             ok = true;
-            page?.keepMine(now.link, sent);
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.differs'));
+            // A Remove has nothing to keep: the form shows what is stored.
+            page?.keepMine(now.link, opts.removing ? {} : sent);
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeDiffers')
+                : i18n.t('policies:configurationPolicies.lostAnswer.differs'),
+            );
           } else if (refused) {
             failOnce(err.message);
           } else {
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notSaved'));
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeNotSaved')
+                : i18n.t('policies:configurationPolicies.lostAnswer.notSaved'),
+            );
           }
           return null;
         }

@@ -20,8 +20,10 @@ export type FeatureSaveActions = {
   stored: () => FeatureLink | null;
   /** `link` is what is stored now; the form keeps what was sent, unsaved. */
   keepMine: (link: FeatureLink, mine: SentLink) => void;
-  /** The settings the form kept unsaved, until the next save. */
-  kept: () => SentLink | null;
+  /** The link the form was filled from: the stored one, with the settings that were kept unsaved. */
+  form: () => FeatureLink | null;
+  /** The parent policy's link of this feature. */
+  parent: () => FeatureLink | null;
   /** The person went to another feature or page: nothing more is sent for this one. */
   left: () => boolean;
   /** Asks the person; `cancel` also when they leave the feature. */

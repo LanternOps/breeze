@@ -466,7 +466,7 @@ export default function FeatureTabShell({
           </div>
         )}
 
-        {saveView && waiting && <LostAnswerNotice id={waitingId} lost={saveView.lost} className="mt-6" />}
+        {saveView && <LostAnswerNotice id={waitingId} lost={saveView.lost} className="mt-6" />}
 
         {/* Footer */}
         {!readOnly && (
