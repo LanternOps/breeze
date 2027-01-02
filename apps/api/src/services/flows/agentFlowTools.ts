@@ -18,7 +18,8 @@
  * may start. The run is a `tool` run, `triggered_via 'ai_agent'`, with the
  * agent run as its parent and no human triggerer.
  */
-import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import type { AgentToolCatalogToolDto } from '@breeze/shared';
+import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { flowsEnabled } from '../../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { flowVersions } from '../../db/schema/flowRuns';
@@ -129,6 +130,63 @@ export function agentFlowToolRunStarter(run: Pick<AgentFlowRunRef, 'id' | 'orgId
     const { startToolRun } = await import('./toolRuns');
     return startToolRun(gated, args, 'ai_agent', { kind: 'agent_tier1', agentRunId: run.id, orgId: run.orgId }, { parentAgentRunId: run.id });
   };
+}
+
+// ── the review card ───────────────────────────────────────────────────────────
+
+/** Organizations whose flow of one slug is looked at for a partner-wide draft; each costs one tier check. */
+const DRAFT_FLOW_ORGS_MAX = 5;
+
+/**
+ * The catalog entries of a DRAFT's allowlisted flows, for the review card
+ * (#13749): the static tool catalog cannot know them. Resolved as a run
+ * resolves them, so only an enabled manual flow whose live tier is 1 has one.
+ * A partner-wide agent runs in each organization, where it may start that
+ * organization's flows too: its draft also gets a flow of an organization the
+ * caller can read. Any other name stays unrecognized on the card, and so does
+ * one that could not be resolved.
+ */
+export async function draftFlowCatalogTools(
+  auth: AuthContext,
+  draft: { partnerWide: boolean; orgId: string | null; toolAllowlist: readonly string[] },
+): Promise<AgentToolCatalogToolDto[]> {
+  const names = [...new Set(draft.toolAllowlist.filter(isFlowToolName))].slice(0, MAX_AGENT_FLOW_TOOLS);
+  if (names.length === 0 || !flowsEnabled()) return [];
+  const { resolveFlowToolForCall } = await import('./flowTools');
+  // Under the caller's own row-level security.
+  const orgFlows = draft.partnerWide
+    ? await db.select({ orgId: flows.orgId, slug: flows.slug }).from(flows)
+      .where(and(isNotNull(flows.orgId), eq(flows.status, 'enabled'), inArray(flows.slug, names.map((n) => n.slice(FLOW_TOOL_PREFIX.length)))))
+      .orderBy(flows.slug, flows.orgId)
+    : [];
+  const out: AgentToolCatalogToolDto[] = [];
+  for (const name of names) {
+    try {
+      const orgIds = draft.partnerWide
+        ? [null, ...orgFlows.filter((f) => `${FLOW_TOOL_PREFIX}${f.slug}` === name).map((f) => f.orgId).slice(0, DRAFT_FLOW_ORGS_MAX)]
+        : [draft.orgId];
+      let flow: FlowToolDescriptor | null = null;
+      for (const orgId of orgIds) {
+        flow = await resolveFlowToolForCall(auth, name, orgId);
+        if (flow?.tier === 1) break;
+      }
+      if (flow?.tier !== 1) continue;
+      out.push({
+        name,
+        label: flow.flowName,
+        capability: 'automations_reports',
+        tier: 1,
+        readOnly: false,
+        operations: [{
+          key: name, action: null, tier: 1, readOnly: false,
+          policyDecidable: false, actEligible: false, actRequiresAuthorizedScripts: false,
+        }],
+      });
+    } catch (err) {
+      console.error(`[flows] agent preview: flow tool '${name}' could not be resolved`, err);
+    }
+  }
+  return out;
 }
 
 // ── save-time warning ─────────────────────────────────────────────────────────

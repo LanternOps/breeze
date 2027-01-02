@@ -113,6 +113,20 @@ export function withCondition(
   return orNull('AND', on ? [...rest, condition] : rest);
 }
 
+/** Whether two conditions say the same, whatever the order of the values in a list of them. */
+export function saysTheSame(a: FilterCondition, b: FilterCondition): boolean {
+  if (a.field !== b.field || a.operator !== b.operator) return false;
+  if (!Array.isArray(a.value) || !Array.isArray(b.value)) return sameValue(a.value, b.value);
+  const sorted = (values: unknown[]) => values.map((v) => JSON.stringify(v)).sort();
+  return sameValue(sorted(a.value), sorted(b.value));
+}
+
+/** The top-level entries that are the person's: all but the conditions the list starts with. In an "any of" every one is. */
+export function ownConditions(group: FilterConditionGroup | null, implied: readonly FilterCondition[] = []): Entry[] {
+  const entries = group?.conditions ?? [];
+  return isAnyOf(group) ? entries : entries.filter((entry) => isGroup(entry) || !implied.some((c) => saysTheSame(c, entry)));
+}
+
 export function removeAt(group: FilterConditionGroup, index: number): FilterConditionGroup | null {
   return orNull(group.operator, group.conditions.filter((_, i) => i !== index));
 }

@@ -33,6 +33,8 @@ export interface DeviceFactFamilyDefinition {
   /** The `include` name of `POST /devices/query` that holds the family's values. */
   projection: string;
   fields: readonly DeviceFactField[];
+  /** Every registered sort key that needs the projection, also one that is no fact of its own. */
+  sortKeys: readonly string[];
   /** False: list fields only, in every release. */
   groupUse: boolean;
   /** Needed beside `devices:read`. */

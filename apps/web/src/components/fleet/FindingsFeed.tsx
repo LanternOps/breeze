@@ -41,9 +41,12 @@ const isDismissable = (finding: FleetFinding): boolean => ACTIVE_STATUSES.includ
 interface FindingsFeedProps {
   /** Task 10 owns the remediation picker; the drawer only raises the intent. */
   onRemediate?: (finding: FleetFindingDetail) => void;
+  /** Opens one run of the open finding, and `runsRevision` says when to read its history again. */
+  onOpenRun?: (runId: string) => void;
+  runsRevision?: number;
 }
 
-export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
+export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: FindingsFeedProps) {
   const { t } = useTranslation('common');
 
   // The list follows the organization switcher (#13852). With one organization
@@ -365,6 +368,8 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
           onClose={closeDrawer}
           onStatusChange={applyStatusChange}
           onRemediate={onRemediate}
+          onOpenRun={onOpenRun}
+          runsRevision={runsRevision}
           onLoaded={noteLoadedFinding}
         />
       )}

@@ -1,3 +1,4 @@
+import { secondsText } from './durationUnits';
 import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -16,7 +17,6 @@ import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useRecordFetch, type RecordFetch } from '@/hooks/useRecordOrg';
-import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -44,14 +44,21 @@ import { usePermissions } from '@/lib/permissions';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
 import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import RestorePointList from './RestorePointList';
+import {
+  SnapshotProtectionQuestion,
+  effectiveEnforcement,
+  protectionDoneText,
+  type AskedProtection,
+  type ProtectionAction,
+} from './SnapshotProtectionQuestion';
 import AlphaBadge from '../shared/AlphaBadge';
-import { isIncomplete } from './snapshotCoverage';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { retentionBlockedMessageKey, showsRetentionBlockedReason, type RetentionBlockedReason } from './retentionBlockedReason';
@@ -212,14 +219,7 @@ function formatDuration(startedAt: string | null | undefined, endedAt: string | 
   if (!startedAt || endedAt == null) return '-';
   const ms = new Date(endedAt).getTime() - new Date(startedAt).getTime();
   if (isNaN(ms) || ms < 0) return '-';
-  const totalSeconds = Math.floor(ms / 1000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes < 60) return `${minutes}m ${seconds}s`;
-  const hours = Math.floor(minutes / 60);
-  const remainMinutes = minutes % 60;
-  return `${hours}h ${remainMinutes}m`;
+  return secondsText(ms / 1000);
 }
 
 /**
@@ -286,9 +286,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
+/** How many of the device's newest jobs the Job History table reads and draws. */
+const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -339,6 +341,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const [retrying, setRetrying] = useState<ReadonlySet<BackupRead>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
   const [reason, setReason] = useState('');
+  const [pendingProtection, setPendingProtection] = useState<AskedProtection | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
@@ -442,39 +445,40 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     setActionMessage(undefined);
     setActionInfo(undefined);
     try {
-      const response = await fetchWithAuth(`/backup/jobs/run/${deviceId}`, { method: 'POST' });
-
-      if (response.status === 409) {
-        // Informational, not a success — render in the neutral banner. The
-        // API also answers 409 "Device is <status>, cannot execute backup"
-        // when the device is not online (#13805); that is not a running
-        // backup, so show its own words.
-        const conflict = (await response.json().catch(() => ({}))) as { error?: unknown; code?: string; jobIds?: string[] };
-        if (conflict.code === 'seed_not_due') {
-          const message = t('seedJobs.seed_not_due');
-          setActionInfo(conflict.jobIds?.length ? `${message} ${t('seedJobs.otherStarted')}` : message);
-          if (conflict.jobIds?.length) await handleRefresh();
-          return;
-        }
-        const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');
-        setActionInfo(notOnline ? (conflict.error as string) : t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
-        return;
-      }
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error((errData as { error?: string })?.error || `${response.status} ${response.statusText}`);
-      }
-
+      await runAction({
+        request: () => fetchWithAuth(`/backup/jobs/run/${deviceId}`, { method: 'POST' }),
+        errorFallback: t('deviceBackupTab.startFailed'),
+        onUnauthorized: UNAUTHORIZED,
+        // A conflict is no failure: the line above the cards says what it is.
+        suppressErrorToast: (code) => code === 409,
+      });
       setActionMessage(t('deviceBackupTab.backupStartedForThisDevice'));
       await handleRefresh();
     } catch (err) {
-      console.error('[DeviceBackupTab] handleRunBackupNow:', err);
-      setActionError(err instanceof Error ? err.message : 'Failed to start backup');
+      if (!(err instanceof ActionError) || err.status !== 409) {
+        handleActionError(err, t('deviceBackupTab.startFailed'));
+        return;
+      }
+      // The API also answers 409 "Device is <status>, cannot execute backup"
+      // when the device is not online (#13805); that is not a running backup.
+      // An older server sends no code with it: then its own words are shown.
+      const conflict = (err.body ?? {}) as { error?: unknown; code?: string; jobIds?: string[] };
+      if (conflict.code === 'seed_not_due') {
+        const message = t('seedJobs.seed_not_due');
+        setActionInfo(conflict.jobIds?.length ? `${message} ${t('seedJobs.otherStarted')}` : message);
+        if (conflict.jobIds?.length) await handleRefresh();
+        return;
+      }
+      if (conflict.code === 'offline') {
+        setActionInfo(t('deviceBackupTab.backupsStartOnlyWhenOnline'));
+        return;
+      }
+      const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');
+      setActionInfo(notOnline ? (conflict.error as string) : t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
     } finally {
       setRunningBackup(false);
     }
-  }, [deviceId, handleRefresh, t]);
+  }, [deviceId, fetchWithAuth, handleRefresh, t]);
 
   useEffect(() => {
     fetchData();
@@ -543,21 +547,24 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     }
   }, [selectedSnapshotId, snapshots]);
 
-  const handleProtectionAction = useCallback(async (
-    action: 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability',
-  ) => {
-    if (!selectedSnapshotId) return;
-
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
-      setActionError('A reason is required for snapshot protection changes.');
+  /** Checks the form, then asks first about everything but adding a hold. */
+  const requestProtectionAction = (action: ProtectionAction) => {
+    if (!reason.trim()) {
+      setActionError(t('deviceBackupTab.protectionWords.reasonRequired'));
       return;
     }
-
     if (action === 'apply-immutability' && immutableDays < 1) {
-      setActionError('Immutable days must be at least 1.');
+      setActionError(t('deviceBackupTab.protectionWords.daysTooFew'));
       return;
     }
+    setActionError(undefined);
+    if (action === 'apply-hold') void handleProtectionAction(action);
+    else setPendingProtection(action);
+  };
+
+  const handleProtectionAction = useCallback(async (action: ProtectionAction) => {
+    if (!selectedSnapshotId) return;
+    const trimmedReason = reason.trim();
 
     const path = (() => {
       switch (action) {
@@ -592,40 +599,30 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       setActionMessage(undefined);
       setActionInfo(undefined);
 
-      const response = await fetchWithAuth(path, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const payload = await runAction<{ data?: Partial<Snapshot> } & Partial<Snapshot> | null>({
+        request: () => fetchWithAuth(path, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('deviceBackupTab.protectionWords.updateFailed'),
+        onUnauthorized: UNAUTHORIZED,
       });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload?.error ?? t('deviceBackupTab.protectionWords.updateFailed'));
-      }
 
-      const updated = payload?.data ?? payload;
+      const updated = payload?.data ?? payload ?? {};
       setSnapshots((prev) => prev.map((snapshot) => (
         snapshot.id === selectedSnapshotId
           ? { ...snapshot, ...updated }
           : snapshot
       )));
-      setActionMessage(
-        action === 'apply-hold'
-          ? t('deviceBackupTab.protectionWords.holdApplied')
-          : action === 'release-hold'
-            ? t('deviceBackupTab.protectionWords.holdReleased')
-            : action === 'apply-immutability'
-              ? t(/* i18n-dynamic */ selectedSnapshot?.isImmutable ? 'deviceBackupTab.protectionWords.immutabilityExtended' : 'deviceBackupTab.protectionWords.immutabilityApplied', {
-                  kind: immutabilityMode === 'provider' ? t('deviceBackupTab.protectionWords.provider') : t('deviceBackupTab.protectionWords.application'),
-                })
-              : t('deviceBackupTab.protectionWords.immutabilityReleased')
-      );
+      setActionMessage(protectionDoneText(t, action, effectiveEnforcement(selectedSnapshot, immutabilityMode), selectedSnapshot?.isImmutable === true));
       setReason('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('deviceBackupTab.protectionWords.updateFailed'));
+      handleActionError(err, t('deviceBackupTab.protectionWords.updateFailed'));
     } finally {
       setActionLoading(false);
     }
-  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots]);
+  }, [fetchWithAuth, immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
 
   if (loading) {
     return (
@@ -667,7 +664,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     );
   }
 
-  const recentJobs = jobs.slice(0, 20);
+  const recentJobs = jobs.slice(0, JOB_HISTORY_ROWS);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
   const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;
@@ -689,6 +686,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
     splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t, lastJob?.autoRefusal)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
+  const lastJobInterrupted = isInterruptedBackup(lastJob);
   const lastJobCancelled = lastJobStatus === 'cancelled';
   const lastJobSkipped = isSkippedBackupMessage(lastJobStatus ?? '', lastJobDiagnostic);
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
@@ -908,6 +906,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   const jStatus = job.status as BackupJobStatus;
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
+                  const interrupted = isInterruptedBackup(job);
                   const errorCount = job.errorCount ?? 0;
                   const diagnostic = job.errorLog ?? job.warning;
                   const rawJobDiagnostic = splitReparseSkipNotice(
@@ -918,7 +917,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
                     : translateSeedLog(rawJobDiagnostic, t, job.autoRefusal);
                   // A completed job's text is a degradation note, not an error.
-                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
+                  const jobDiagnosticSeverity = jobSkipped || interrupted ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
                     : jStatus === 'checkpointed' ? 'neutral' : 'error';
                   // #13805: the row names why the run failed — the log's last
                   // line, from the API — not its first characters, which are
@@ -941,11 +940,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                           data-testid="device-backup-job-status"
                           className={cn(
                             'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-                            cfg.className
+                            interrupted ? INTERRUPTED_STATUS_CLASS : cfg.className
                           )}
                         >
                           <Icon className="h-3 w-3" />
-                          {statusLabel(jStatus, job)}
+                          {interrupted ? t('backupJobList.interrupted') : statusLabel(jStatus, job)}
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
@@ -1043,20 +1042,22 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         <div
           className={cn(
             'flex items-start gap-2 rounded-lg border p-4 text-sm',
-            lastJobFailed
+            lastJobFailed && !lastJobInterrupted
               ? 'border-destructive/40 bg-destructive/10 text-destructive-ink'
-              : lastJobCancelled
+              : lastJobCancelled || lastJobInterrupted
                 ? 'border-border bg-muted text-foreground'
                 : 'border-warning/40 bg-warning/10 text-warning-ink'
           )}
           data-testid="backup-last-job-diagnostic"
         >
-          {lastJobCancelled
+          {lastJobCancelled || lastJobInterrupted
             ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
           <div className="min-w-0">
             <p className="font-medium">
-              {lastJobFailed
+              {lastJobInterrupted
+                ? t('failureCause.agent_restarted.label')
+                : lastJobFailed
                 ? lastFailureCategory
                   ? t('deviceBackupTab.lastBackupFailedWithCategory', {
                       category: t(/* i18n-dynamic */ `failureCategory.${lastFailureCategory}.label`),
@@ -1215,7 +1216,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
             <div className="mt-4 grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.15fr_0.85fr]">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-foreground">
+                  <span data-testid="restore-point-chosen" className="text-sm font-semibold text-foreground">
                     {selectedSnapshot.label ?? selectedSnapshot.id}
                   </span>
                   {selectedSnapshot.legalHold && (
@@ -1314,6 +1315,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.reason2')}</label>
                   <input
+                    aria-label={t('deviceBackupTab.reason2')}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                     placeholder={t('deviceBackupTab.reasonForApplyingOrReleasingProtection')}
@@ -1323,6 +1325,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.immutableForDays')}</label>
                   <input
+                    aria-label={t('deviceBackupTab.immutableForDays')}
                     type="number"
                     min={1}
                     max={3650}
@@ -1334,6 +1337,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.immutabilityEnforcement')}</label>
                   <select
+                    aria-label={t('deviceBackupTab.immutabilityEnforcement')}
                     value={immutabilityMode}
                     onChange={(event) => setImmutabilityMode(event.target.value as 'application' | 'provider')}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -1342,11 +1346,24 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     <option value="provider">{t('deviceBackupTab.providerEnforced')}</option>
                   </select>
                 </div>
+                <SnapshotProtectionQuestion
+                  action={pendingProtection}
+                  snapshot={selectedSnapshot}
+                  name={selectedSnapshot.label ?? selectedSnapshot.id}
+                  chosen={immutabilityMode}
+                  days={immutableDays}
+                  formatTime={(iso) => formatTime(iso, effectiveZone)}
+                  onClose={() => setPendingProtection(null)}
+                  onConfirm={(action) => {
+                    setPendingProtection(null);
+                    void handleProtectionAction(action);
+                  }}
+                />
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button
                     type="button"
                     disabled={actionLoading || selectedSnapshot.legalHold}
-                    onClick={() => void handleProtectionAction('apply-hold')}
+                    onClick={() => requestProtectionAction('apply-hold')}
                     className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50"
                   >
                     {actionLoading ? t('deviceBackupTab.protectionWords.working') : t('deviceBackupTab.protectionWords.applyHold')}
@@ -1354,14 +1371,14 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   <button
                     type="button"
                     disabled={actionLoading || !selectedSnapshot.legalHold}
-                    onClick={() => void handleProtectionAction('release-hold')}
+                    onClick={() => requestProtectionAction('release-hold')}
                     className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                   >
                     {t('deviceBackupTab.releaseLegalHold')} </button>
                   <button
                     type="button"
                     disabled={actionLoading}
-                    onClick={() => void handleProtectionAction('apply-immutability')}
+                    onClick={() => requestProtectionAction('apply-immutability')}
                     className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50"
                   >
                     {selectedSnapshot.isImmutable ? t('deviceBackupTab.protectionWords.extend') : t('deviceBackupTab.protectionWords.apply')}
@@ -1373,7 +1390,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       !selectedSnapshot.isImmutable ||
                       selectedSnapshot.immutabilityEnforcement === 'provider'
                     }
-                    onClick={() => void handleProtectionAction('release-immutability')}
+                    onClick={() => requestProtectionAction('release-immutability')}
                     className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                   >
                     {t('deviceBackupTab.releaseAppImmutability')} </button>
@@ -1386,70 +1403,13 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
             </div>
           )}
 
-          <div className="overflow-x-auto">
-            <table className="mt-4 w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="pb-2 pr-4 font-medium">{t('deviceBackupTab.label')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('deviceBackupTab.created2')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('deviceBackupTab.expires2')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('deviceBackupTab.size')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('deviceBackupTab.integrity')}</th>
-                  <th className="pb-2 font-medium">{t('deviceBackupTab.protection2')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snapshots.map((snap) => (
-                  <tr
-                    key={snap.id}
-                    className={cn(
-                      'cursor-pointer border-b last:border-0',
-                      selectedSnapshotId === snap.id ? 'bg-primary/5' : undefined
-                    )}
-                    onClick={() => setSelectedSnapshotId(snap.id)}
-                  >
-                    <td className="py-2 pr-4 text-foreground">
-                      {snap.label ?? snap.id}
-                      {isIncomplete(snap) && (
-                        <div data-testid="restore-point-incomplete" className="text-xs text-warning-ink">
-                          {t('seedRestore.partial')}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatTime(snap.createdAt, effectiveZone)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {snap.seedProtectedSince
-                        ? <ProtectedRestorePoint since={snap.seedProtectedSince} timezone={effectiveZone} />
-                        : formatTime(snap.expiresAt, effectiveZone)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatBytes(snap.sizeBytes, '-')}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <SnapshotIntegrityBadge status={snap.integrityStatus} />
-                    </td>
-                    <td className="py-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {snap.legalHold && (
-                          <span className="inline-flex items-center rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
-                            {t('deviceBackupTab.hold')} </span>
-                        )}
-                        {snap.isImmutable && (
-                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
-                            {snap.immutabilityEnforcement === 'provider' ? t('deviceBackupTab.protectionWords.providerLock') : t('deviceBackupTab.protectionWords.appLock')}
-                          </span>
-                        )}
-                        {!snap.legalHold && !snap.isImmutable && (
-                          <span className="text-muted-foreground">{t('deviceBackupTab.standard')}</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <RestorePointList
+              snapshots={snapshots}
+              chosenId={selectedSnapshot?.id ?? null}
+              onChoose={setSelectedSnapshotId}
+              timezone={effectiveZone}
+            />
           </div>
         </div>
       )}

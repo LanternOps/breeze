@@ -17,7 +17,9 @@ const {
   repairMock,
   recordCoverageMock,
   pruneAllMock,
+  markInactiveMock,
 } = vi.hoisted(() => ({
+  markInactiveMock: vi.fn(async () => undefined),
   pruneAllMock: vi.fn(async (..._args: unknown[]) => ({ upserted: 0, pruned: 0 })),
   recordCoverageMock: vi.fn(async (..._args: unknown[]) => ({ upserted: 0, pruned: 0 })),
   repairMock: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
@@ -52,6 +54,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
@@ -80,6 +83,8 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
     ...actual,
     evaluateSoftwarePolicyArming: vi.fn(() => ({ armed: true })),
     upsertSoftwareComplianceStatuses: upsertMock,
+    settlePolicyForce: vi.fn(async () => undefined),
+    markInactivePoliciesOutOfForce: markInactiveMock,
     getSoftwareInventoryByDeviceIds: inventoryMock,
     recordSoftwarePolicyAudit: vi.fn(async () => undefined),
   };
@@ -329,13 +334,20 @@ describe('processScanPolicies — generated-policy repair sweep', () => {
   it('repairs generated policies BEFORE listing active policies, so a just-activated one is scanned', async () => {
     const order: string[] = [];
     repairMock.mockImplementationOnce(async () => { order.push('repair'); return { links: 1, changed: 1, failed: 0 }; });
+    markInactiveMock.mockImplementationOnce(async () => { order.push('mark'); });
     dbSelectMock.mockImplementationOnce(() => { order.push('list'); return { from: () => ({ where: async () => [] }) }; });
     await processScanPolicies();
-    expect(order).toEqual(['repair', 'list']);
+    expect(order).toEqual(['repair', 'mark', 'list']);
   });
 
   it('a failing sweep never blocks the compliance scan', async () => {
     repairMock.mockRejectedValueOnce(new Error('sweep down'));
+    dbSelectMock.mockImplementationOnce(() => ({ from: () => ({ where: async () => [] }) }));
+    await expect(processScanPolicies()).resolves.toEqual({ queued: 0 });
+  });
+
+  it('nor does a failing mark of the policies that are off', async () => {
+    markInactiveMock.mockRejectedValueOnce(new Error('mark down'));
     dbSelectMock.mockImplementationOnce(() => ({ from: () => ({ where: async () => [] }) }));
     await expect(processScanPolicies()).resolves.toEqual({ queued: 0 });
   });

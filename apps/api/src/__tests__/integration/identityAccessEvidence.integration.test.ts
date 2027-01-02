@@ -45,6 +45,7 @@ import { deliverOccurrence } from '../../services/serviceDeliverableService';
 import { listPortalRuns, renderRunPdf } from '../../services/portal/reportsSelfService';
 import { generateIdentityAccessReport } from '../../services/identityAccessReport';
 import { siteScopeFingerprint } from '../../services/siteScope';
+import { pdfText } from '../pdfText';
 import type { IdentityAccessSummary } from '@breeze/shared';
 
 // publishEvent writes to a Redis stream — spy on it (deliverableSweep precedent).
@@ -422,7 +423,7 @@ describe('identity and access review evidence on real Postgres (#5784 W06)', () 
     // The proof that the SERVER-SIDE path reached the new buildReportPdf arm
     // rather than falling silently through to renderGenericReport, which would
     // print the sign-in rows as a plain table and drop every caveat beside them.
-    const text = pdf.toString('latin1');
+    const text = pdfText(pdf);
     expect(text).toContain('Identity & Access Review');
     expect(text).toContain('What this covers');
     expect(text.toLowerCase()).toContain('interactive sign-ins');

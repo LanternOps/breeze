@@ -7,12 +7,17 @@ import { fetchAllPages, ListFetchError } from './fetchAllPages';
  * nothing on screen to say so. Throws when any page fails: a partial list looks
  * the same as a complete one.
  *
+ * `orgId` reads the catalog as that organization has it, whatever the header
+ * shows; null reads it without one. Left out: the organization in the header.
  * `truncated` is true when the walk stopped at its upper bound.
  */
-export async function fetchAllSoftware<T = Record<string, unknown>>(): Promise<{ data: T[]; truncated: boolean }> {
+export async function fetchAllSoftware<T = Record<string, unknown>>(
+  { orgId, signal }: { orgId?: string | null; signal?: AbortSignal } = {},
+): Promise<{ data: T[]; truncated: boolean }> {
   let truncated = false;
+  const options = { ...(orgId === undefined ? {} : { orgIdOverride: orgId }), ...(signal ? { signal } : {}) };
   const data = await fetchAllPages<T>(async (page, limit) => {
-    const response = await fetchWithAuth(`/software/catalog?limit=${limit}&page=${page}`);
+    const response = await fetchWithAuth(`/software/catalog?limit=${limit}&page=${page}`, options);
     if (!response.ok) {
       throw new ListFetchError(response.status, `Failed to fetch software titles (status ${response.status})`);
     }

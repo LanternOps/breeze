@@ -9,10 +9,10 @@ import { fetchWithAuth } from "@/stores/auth";
  * read reports. Deleting stays allowed; each of these fails its next run until
  * another group is chosen.
  */
-type UsageList = { count: number; items: Array<{ id: string; name: string }> };
+export type UsageList = { count: number; items: Array<{ id: string; name: string }> };
 type GroupReportUsage = { reports?: UsageList; reportSeries?: UsageList };
 
-function UsageLine({ label, list, href }: { label: string; list: UsageList; href: (id: string) => string }) {
+export function UsageLine({ label, list, href }: { label: string; list: UsageList; href: (id: string) => string }) {
   const { t } = useTranslation("devices");
   const more = list.count - list.items.length;
   return (

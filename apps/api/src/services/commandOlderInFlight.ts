@@ -26,8 +26,8 @@
  * statement of the newer one's own claim transaction, which runs READ COMMITTED
  * and has locked the newer row: the older one, whoever claims it and however far
  * that has come, is seen in one of the two states. The look locks nothing, and a
- * command waits only for strictly older ones (`created_at`, then `id`), so two
- * claims cannot wait for each other.
+ * command waits only for strictly older ones (`isQueuedBefore`), so two claims
+ * cannot wait for each other.
  *
  * Not seen, so the newer one goes ahead:
  * - an older one whose insert commits after the newer one was claimed;
@@ -41,9 +41,12 @@
  *   the newer one for as long, at most until the older one's delivery deadline.
  * - A stranded patch restart is not given back once a newer schedule was handed over
  *   (`releaseStrandedPatchRestart`). Was that one lost too, neither arrives.
+ * - While servers from before and after `queue_seq` run together, two commands of one
+ *   transaction can wait for each other: the older version goes by id. This ends when
+ *   that version is gone or the time of the hold is over.
  */
 import { and, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { RECONCILE_LIMITS } from '@breeze/shared';
 import type { db } from '../db';
 import { neverAutoPrepare } from '../db/autoPrepare';
@@ -61,14 +64,26 @@ export const RESTART_HOLDS_FROM_MINUTES = 10;
 const restartIsNotNear = (): SQL => sql`CASE WHEN jsonb_typeof(${deviceCommands.payload}->'delayMinutes') = 'number'
   THEN (${deviceCommands.payload}->'delayMinutes')::numeric >= ${RESTART_HOLDS_FROM_MINUTES} ELSE false END`;
 
+/** Of the table or of an alias of it. */
+type OrderColumns = Readonly<Record<'createdAt' | 'queueSeq' | 'id', AnyPgColumn>>;
+
 /**
- * The order in which a heartbeat takes the waiting commands: by age. Commands queued
- * in one transaction have the same age. Those of the types above then go by id, as
- * the rule compares them, and after the others, which go in the order they were
- * written (`ctid`): a stop and the start after it must not change places.
+ * Which of two commands was queued first: by age, then, as commands queued in one
+ * transaction have the same age, in the order they were written (`queue_seq`,
+ * #16022). Two from before that column have none and go by id.
+ */
+const queuePosition = ({ createdAt, queueSeq, id }: OrderColumns): SQL => sql`(${createdAt}, COALESCE(${queueSeq}, 0), ${id})`;
+export const isQueuedBefore = (older: OrderColumns, newer: OrderColumns): SQL => sql`${queuePosition(older)} < ${queuePosition(newer)}`;
+
+/**
+ * The order in which a heartbeat takes the waiting commands, the same as above: a
+ * stop and the start after it must not change places. Of those without a
+ * `queue_seq`, the types above go by id and after the others, which go by their
+ * place in the table.
  */
 export const claimOrder = (): SQL[] => [
   sql`${deviceCommands.createdAt}`,
+  sql`${deviceCommands.queueSeq} NULLS FIRST`,
   sql`CASE WHEN ${inArray(deviceCommands.type, [...TYPES_DELIVERED_IN_ORDER])} THEN ${deviceCommands.id} END NULLS FIRST`,
   sql`${deviceCommands}.ctid`,
 ];
@@ -99,7 +114,7 @@ export async function commandsBehindOlder(
     .innerJoin(deviceCommands, and(
       eq(deviceCommands.deviceId, own.deviceId),
       eq(deviceCommands.targetRole, own.targetRole),
-      sql`(${deviceCommands.createdAt}, ${deviceCommands.id}) < (${own.createdAt}, ${own.id})`,
+      isQueuedBefore(deviceCommands, own),
     ))
     .where(and(
       inArray(own.id, ordered.map(({ id }) => id)),

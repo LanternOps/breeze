@@ -30,7 +30,7 @@ import {
   type OfferingOptions,
 } from '@breeze/shared';
 import { db } from '../../db';
-import { aiModelAssignments, type AiModelAssignmentRow } from '../../db/schema';
+import { aiModelAssignments, organizations, type AiModelAssignmentRow } from '../../db/schema';
 import { isHosted } from '../../config/env';
 import { isPlatformLlmConfigured } from '../llm/llmAvailability';
 import { isLlmProviderCatalogEnabled } from '../llm/llmConfigResolver';
@@ -290,11 +290,29 @@ function assignmentRowDto(r: AiModelAssignmentRow): AiAssignmentRowDto {
   };
 }
 
+/** The most organizations one `defaults` entry names; `orgOverrideCount` always counts them all. */
+export const ORG_OVERRIDE_NAMES_MAX = 200;
+
+/** The nameable organizations among these org rows. A row's name is null when the caller's DB context cannot read the organization. */
+function orgOverrideNames(
+  rows: ReadonlyArray<{ orgId: string | null; orgName: string | null }>,
+  canAccessOrg: (orgId: string) => boolean,
+): Array<{ id: string; name: string }> {
+  return rows
+    .flatMap((r) => (r.orgId && r.orgName && canAccessOrg(r.orgId) ? [{ id: r.orgId, name: r.orgName }] : []))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .slice(0, ORG_OVERRIDE_NAMES_MAX);
+}
+
 /**
+ * `canAccessOrg` is the caller's own organization access: only an organization
+ * it accepts is named in `orgOverrides`.
  * `toolCatalog` (#11398) is the tool registries' view (toolProfileCatalog.ts),
  * passed in by the route so the registries stay out of this module's import graph.
  */
-export async function buildPartnerModelsSnapshot(partnerId: string, toolCatalog: ToolProfileCatalog): Promise<AiModelsSnapshotDto> {
+export async function buildPartnerModelsSnapshot(
+  partnerId: string, toolCatalog: ToolProfileCatalog, canAccessOrg: (orgId: string) => boolean,
+): Promise<AiModelsSnapshotDto> {
   const facts = await loadPartnerFacts(partnerId);
   const hosted = isHosted();
   const ctx: EnableEligibilityContext = { partnerId, partnerPlan: facts.plan, hosted };
@@ -308,9 +326,11 @@ export async function buildPartnerModelsSnapshot(partnerId: string, toolCatalog:
       surface: aiModelAssignments.surface,
       role: aiModelAssignments.role,
       orgId: aiModelAssignments.orgId,
+      orgName: organizations.name,
       defaultOfferingId: aiModelAssignments.defaultOfferingId,
     })
       .from(aiModelAssignments)
+      .leftJoin(organizations, eq(organizations.id, aiModelAssignments.orgId))
       .where(eq(aiModelAssignments.offeringPartnerId, partnerId)),
     getPlatformInferenceGeo(),
   ]);
@@ -411,12 +431,14 @@ export async function buildPartnerModelsSnapshot(partnerId: string, toolCatalog:
     // role row only (null = the role inherits the feature default).
     defaults: CONFIGURABLE_AI_SURFACE_ROLES.map(({ surface, role }) => {
       const p = partnerRows.find((r) => r.surface === surface && r.role === role) ?? null;
+      const orgLevel = allRows.filter((r) => r.surface === surface && r.role === role && r.orgId !== null);
       return {
         surface,
         role,
         requiresTools: TOOL_SURFACES.has(surface),
         partner: p && assignmentRowDto(p),
-        orgOverrideCount: allRows.filter((r) => r.surface === surface && r.role === role && r.orgId !== null).length,
+        orgOverrideCount: orgLevel.length,
+        orgOverrides: orgOverrideNames(orgLevel, canAccessOrg),
       };
     }),
     catalog,

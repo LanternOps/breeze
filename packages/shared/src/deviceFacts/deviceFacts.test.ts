@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { DEVICE_LIST_PROJECTION_SORT_KEYS } from '../constants/deviceListColumns';
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '../constants/deviceListSecurityStatus';
 import * as root from '../index';
 import {
   DEVICE_FACT_FAMILIES,
   DEVICE_FACT_KEYS,
   DEVICE_FACTS,
   deviceFactFamilyOf,
+  deviceFactFamilyOfSort,
   deviceFactField,
   type DeviceFactField,
 } from './index';
+import { ONEDRIVE_FACT_SORT_KEYS } from './onedrive';
 
 const fieldsOf = (family: keyof typeof DEVICE_FACTS): readonly DeviceFactField[] => DEVICE_FACTS[family].fields;
 const allFields = DEVICE_FACT_FAMILIES.flatMap((family) => [...fieldsOf(family)]);
@@ -145,6 +148,29 @@ describe('device facts', () => {
     }
     expect(allFields.filter((field) => field.sortKey === undefined).map((field) => field.key))
       .toEqual(['securityStatus.reported', 'onedrive.reported', 'onedrive.kfmProtected', 'onedrive.kfmFolders']);
+  });
+
+  it("every key of a family's sort list belongs to that family, also one that is no fact", () => {
+    expect(DEVICE_FACTS.onedrive.sortKeys).toBe(ONEDRIVE_FACT_SORT_KEYS);
+    expect(DEVICE_FACTS.security.sortKeys).toBe(DEVICE_LIST_SECURITY_STATUS_SORT_KEYS);
+    for (const family of DEVICE_FACT_FAMILIES) {
+      const { sortKeys, projection } = DEVICE_FACTS[family];
+      for (const key of sortKeys) expect(deviceFactFamilyOfSort(key), key).toBe(family);
+      // A sort key registered for the projection cannot be left out of the family.
+      expect(DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => key.startsWith(`${projection}.`)), family).toEqual([...sortKeys]);
+      for (const field of fieldsOf(family)) if (field.sortKey) expect(sortKeys, field.key).toContain(field.sortKey);
+    }
+    expect(deviceFactFamilyOfSort('onedrive.kfmShare')).toBe('onedrive');
+    expect(deviceFactFamilyOfSort('securityStatus.riskLevel')).toBe('security');
+  });
+
+  it('a sort key of no family has none', () => {
+    const listed = DEVICE_FACT_FAMILIES.flatMap((family) => [...DEVICE_FACTS[family].sortKeys]);
+    const others = DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => !listed.includes(key));
+    expect(others).toContain('patch.pending');
+    for (const key of [...others, 'hostname', 'custom.cost_center', 'onedrive.reported', 'onedrive.kfmProtected', 'constructor', '__proto__', '']) {
+      expect(deviceFactFamilyOfSort(key), key).toBeUndefined();
+    }
   });
 
   it('each family names itself, its projection and its keys alike', () => {

@@ -190,6 +190,8 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
     expect(before?.revokedAt).toBeNull();
     expect(await getTestRedis().get(marker)).toBe('1');
     const read = rejectRefreshJtiReads();
+    // Within the grace window the family row cannot tell a race from a replay (#13513).
+    process.env.REFRESH_ROTATION_GRACE_SECONDS = '3600';
     try {
       const refusal = await refreshWithCookies(app, spent, binding);
       expect(refusal.status).toBe(503);
@@ -198,9 +200,28 @@ describe('Refresh-Token Family Revocation (Task 7)', () => {
       expect(await readFamily()).toEqual(before);
     } finally {
       read.mockRestore();
+      process.env.REFRESH_ROTATION_GRACE_SECONDS = '0';
     }
 
     expect((await refreshWithCookies(app, spent, binding)).status).toBe(401);
+    expect(await readFamily()).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
+    expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
+  });
+
+  it('ends the family of a token replaced before the grace window, also during a JTI read outage (#13513)', async () => {
+    const { spent, current } = await rotateOnce('spent-outage@example.com');
+    const { familyId } = await refreshClaims(spent);
+    const readFamily = async () => (await getTestDb().select().from(refreshTokenFamilies)
+      .where(eq(refreshTokenFamilies.familyId, familyId)))[0];
+    const read = rejectRefreshJtiReads();
+    try {
+      // The current token is no replay, whatever its age.
+      expect((await refreshWithCookies(app, current, binding)).status).toBe(503);
+      expect((await readFamily())?.revokedAt).toBeNull();
+      expect((await refreshWithCookies(app, spent, binding)).status).toBe(401);
+    } finally {
+      read.mockRestore();
+    }
     expect(await readFamily()).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'reuse-detected' });
     expect((await refreshWithCookies(app, current, binding)).status).toBe(401);
   });

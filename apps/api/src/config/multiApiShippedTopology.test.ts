@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SHUTDOWN_TAKERS_READ_TIMEOUT_MS } from '../services/apiProcessDrain';
+import { DEFAULT_PHASE_TIMEOUT_MS, WORKERS_PHASE_TIMEOUT_MS } from '../services/shutdownPhases';
 
 /**
  * The shipped multi-API topology (#13656 W5a, #14260): the opt-in override
@@ -295,16 +297,27 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
   });
 
   // #14262 (W5c): SIGTERM lets a running operator drain finish (index.ts
-  // SHUTDOWN_DRAIN_WAIT_MS, 300 s) before the shutdown phases (the shipped
-  // 90 s budget, services/shutdownPhases.ts). Only the override waits that long.
+  // SHUTDOWN_DRAIN_WAIT_MS, 300 s) before the shutdown phases. The grace covers
+  // them also when each runs into its timeout (#14792), or the process is killed
+  // before it has closed its database pool. Only the override waits that long.
   it('gives every API process a stop grace that covers a running drain and the shutdown after it', () => {
     const seconds = (value: string | undefined) => {
       const m = /^(?:(\d+)m)?(?:(\d+)s)?$/.exec(value ?? '');
       return m ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : NaN;
     };
+    const index = readFileSync(path.join(REPO_ROOT, 'apps/api/src/index.ts'), 'utf8');
+    const drainWaitMs = Number(/const SHUTDOWN_DRAIN_WAIT_MS = ([\d_]+);/.exec(index)![1]!.replaceAll('_', ''));
+    const requestsMs = Number(/envInt\('SHUTDOWN_DRAIN_MS', (\d+)\)/.exec(index)![1]);
+    const phases = /await runShutdownPhases\(\[\n([\s\S]*?)\n  \]\);/.exec(index)![1]!;
+    const defaults = [...phases.matchAll(/\bname: '/g)].length;
+    const own = [...phases.matchAll(/\btimeoutMs: ([\d_]+)/g)].map((m) => Number(m[1]!.replaceAll('_', '')));
+    expect({ defaults, own, workers: phases.includes('workersShutdownPhase(') }).toEqual({ defaults: 7, own: [5_000], workers: true });
+    const worstCaseMs = drainWaitMs + SHUTDOWN_TAKERS_READ_TIMEOUT_MS + requestsMs + WORKERS_PHASE_TIMEOUT_MS
+      + (defaults - own.length) * DEFAULT_PHASE_TIMEOUT_MS + own.reduce((sum, ms) => sum + ms, 0);
+    expect(worstCaseMs).toBe(492_000);
     expect(seconds(base.services.api!.stop_grace_period)).toBe(90);
     for (const name of ['api', 'api-2']) {
-      expect(seconds(project.services[name]!.stop_grace_period), name).toBeGreaterThanOrEqual(300 + 90);
+      expect(seconds(project.services[name]!.stop_grace_period) * 1000, name).toBeGreaterThan(worstCaseMs);
     }
     expect(seconds(project.services.worker!.stop_grace_period)).toBe(90);
   });

@@ -10,8 +10,9 @@ import { normalizeClaudeConfigDir } from './normalizeClaudeConfigDir';
 // #9133 / #9044: docker-compose maps `CLAUDE_CONFIG_DIR: ${CLAUDE_CONFIG_DIR:-}`,
 // so an operator who leaves it unset hands the API `CLAUDE_CONFIG_DIR=""`.
 // Breeze's resolver treats "" as "use ~/.claude"; the Agent SDK derives its
-// config dir with `process.env.CLAUDE_CONFIG_DIR ?? ~/.claude`, so "" becomes
-// the RELATIVE path "projects" and `deleteSession` finds nothing.
+// config dir with `process.env.CLAUDE_CONFIG_DIR ?? ~/.claude`, so "" became
+// the RELATIVE path "projects" and `deleteSession` found nothing. The SDK reads
+// "" as unset itself by 0.3.358; 0.3.323 did not.
 describe('normalizeClaudeConfigDir', () => {
   it('removes an empty or whitespace-only CLAUDE_CONFIG_DIR so it reads as unset', () => {
     for (const raw of ['', '   ', '\t\n']) {
@@ -35,8 +36,9 @@ describe('normalizeClaudeConfigDir', () => {
 // Drives the REAL SDK (not a mock) in a child process against a throwaway HOME,
 // with the compose-shaped environment CLAUDE_CONFIG_DIR="". A child, because the
 // SDK memoizes its config dir on first use and os.homedir() ignores a worker
-// thread's process.env.HOME. Control run: without the normalizer import the SDK
-// rejects with "Session ... not found in any project directory" (SDK 0.3.296).
+// thread's process.env.HOME. Up to SDK 0.3.323 the run without the normalizer
+// failed with "Session ... not found in any project directory". It now succeeds;
+// if it fails again, the SDK went back and the normalizer is what protects us.
 describe('SDK deleteSession under CLAUDE_CONFIG_DIR=""', () => {
   const SESSION_ID = '0b6f0f6e-8a1d-4c63-9a55-3f1d2c7b9e10';
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,10 +74,10 @@ describe('SDK deleteSession under CLAUDE_CONFIG_DIR=""', () => {
     });
   }
 
-  it('control: with the empty value left in place the SDK cannot find the transcript', () => {
+  it('the SDK finds the transcript with the empty value left in place', () => {
     const r = deleteInChild(false);
-    expect(r.stdout).toMatch(/ERR Session .* not found in any project directory/);
-    expect(existsSync(transcript)).toBe(true);
+    expect(r.stdout.trim()).toBe('deleted');
+    expect(existsSync(transcript)).toBe(false);
   });
 
   it('deletes the transcript from ~/.claude/projects once the empty value is normalized away', () => {

@@ -17,7 +17,7 @@ export type RoutingDrawerValues = {
   channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; ownerScope: 'organization' | 'partner';
 };
 
-export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
+export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, needsSite = false, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** 'default' edits only channels + escalation of the Everything else row. */
   mode: 'rule' | 'default';
@@ -26,6 +26,8 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   initialEscalationPolicyId?: string | null;
   ownerScope: 'organization' | 'partner';
   showOwnerScope: boolean;
+  /** A person limited to some sites: a rule without a site holds for all of them, and the server refuses it. */
+  needsSite?: boolean;
   orgId: string | null;
   channels: ChannelChoice[];
   policies: EscalationPolicy[];
@@ -66,6 +68,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   const missing = mode === 'default' ? [] : [
     ...(values.name.trim() ? [] : [t('deliveryPage.nameMissing')]),
     ...(values.channelIds.length > 0 ? [] : [t('deliveryPage.routing.channelMissing')]),
+    ...(needsSite && values.siteIds.length === 0 ? [t('deliveryPage.routing.siteMissing')] : []),
   ];
   const missingId = useId();
   const title = mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
@@ -112,7 +115,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
             </ChipGroup>
             <StateRegion label={t('deliveryPage.routing.sites')}>
             {values.ownerScope === 'organization' && (sites.length > 0 || sitesError) && (
-              <ChipGroup label={t('deliveryPage.routing.sites')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
+              <ChipGroup label={t('deliveryPage.routing.sites')} hint={needsSite ? t('deliveryPage.routing.siteMissing') : t('deliveryPage.routing.leaveEmptyForAll')}>
                 {sitesError?.kind === 'forbidden' && (
                   <p role="alert" data-testid="routing-sites-refused" className="text-xs text-destructive">{t('common:shared.accessDenied.message')}</p>
                 )}

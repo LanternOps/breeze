@@ -24,6 +24,7 @@ type seedReconcile struct {
 	emptyRoot                  string
 	replacedRoots, both        namedSample
 	keptSkipped                bool
+	volumesUnknown             bool
 	keptSpellings              map[string]bool // spellings without an answer that still have entries
 	otherVolume                map[string]bool // labels of the folders with a changed volume in them
 	volumes                    seedinventory.VolumeLog
@@ -204,7 +205,7 @@ func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 			continue
 		}
 		rel, err := c.names.relative(root, key)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !seedinventory.LocalPath(rel) {
 			continue
 		}
 		if rel == "." {

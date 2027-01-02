@@ -8,11 +8,6 @@ import { encodeListFilter } from '@/components/shared/list/useListHashState';
 import { json, serveDeviceList, summary, uuid } from './list/deviceListTestKit';
 import { PartnerGroupMembers, PARTNER_GROUP_MEMBERS_LIST_ID, partnerGroupMembersHashPrefix } from './PartnerGroupDetails';
 
-const previewState = vi.hoisted(() => ({ available: true, settled: true }));
-vi.mock('@/components/devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: previewState.available, settled: previewState.settled }),
-}));
-
 const listFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -31,8 +26,6 @@ const memberQueries = (queries: DeviceListQuery[]) => queries.filter((q) => q.sc
 beforeEach(() => {
   window.localStorage.clear();
   listFetch.mockReset();
-  previewState.available = true;
-  previewState.settled = true;
   window.history.replaceState(null, '', '/devices/groups');
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
@@ -74,7 +67,7 @@ describe('partner group members on the shared device list', () => {
     expect(await screen.findByRole('menuitem', { name: 'Reboot' })).toBeInTheDocument();
   });
 
-  it('draws the old columns by default: device, organization and status', async () => {
+  it('draws three columns by default: device, organization and status', async () => {
     serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
@@ -220,10 +213,21 @@ describe('partner group members on the shared device list', () => {
     render(<PartnerGroupMembers groupId={GROUP} />);
     await expand();
     const retry = await screen.findByTestId(`partner-group-members-${GROUP}-state-retry`);
+    expect(screen.getByTestId(`partner-group-members-${GROUP}`)).toHaveTextContent('Temporarily unavailable');
     failing = false;
     fireEvent.click(retry);
     await screen.findAllByText('host-1');
     expect(server.queries.length).toBeGreaterThan(1);
+  });
+
+  it('a gateway error without a readable answer says that the members did not load, not that there are none', async () => {
+    serveDeviceList(listFetch, () => new Response('Bad Gateway', { status: 502 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const error = await screen.findByTestId(`partner-group-members-${GROUP}-state-error`);
+    expect(within(error).getByRole('button')).toBeInTheDocument();
+    expect(error).not.toHaveTextContent('Bad Gateway');
+    expect(screen.queryByText('No devices in this group.')).toBeNull();
   });
 
   it('shows the permission state for a 403', async () => {
@@ -240,27 +244,5 @@ describe('partner group members on the shared device list', () => {
     await screen.findAllByText('host-1');
     await expand();
     await waitFor(() => expect(screen.queryByTestId(`partner-group-members-${GROUP}`)).toBeNull());
-  });
-
-  it('reads nothing while the preview answer is unknown', async () => {
-    previewState.settled = false;
-    previewState.available = false;
-    render(<PartnerGroupMembers groupId={GROUP} />);
-    await expand();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading members…');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(listFetch).not.toHaveBeenCalled();
-  });
-
-  it('keeps the old members table while the preview is off', async () => {
-    previewState.available = false;
-    listFetch.mockResolvedValue(
-      json({ data: [{ deviceId: 'd1', orgId: 'o1', hostname: 'old-pc', displayName: null, status: 'online' }] }),
-    );
-    render(<PartnerGroupMembers groupId={GROUP} />);
-    await expand();
-    expect(await screen.findByText('old-pc')).toBeInTheDocument();
-    expect(listFetch).toHaveBeenCalledWith(`/device-groups/${GROUP}/devices`);
-    expect(listFetch.mock.calls.filter(([u]) => u === '/devices/query')).toEqual([]);
   });
 });

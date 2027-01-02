@@ -46,6 +46,12 @@
       "everyMinute": "Jede Minute",
       "everyNMinutes": "Alle {{count}} Minuten",
       "everyHourAtMinute": "Jede Stunde zur Minute {{minute}}",
+      "everyDayAt": "Jeden Tag um {{times}}",
+      "onWeekdays": "Jeden {{days}} um {{times}}",
+      "onMonthDay": "Am {{day}}. jedes Monats um {{times}}",
+      "onMonthDays": "An den Tagen {{days}} jedes Monats um {{times}}",
+      "exceptShortMonths": "{{schedule}}, außer in Monaten ohne diesen Tag",
+      "skippingMissingDays": "{{schedule}}; Tage, die ein Monat nicht hat, entfallen",
       "timezone": "Zeitzone: {{timezone}}",
       "quickPresets": "Schnellvoreinstellungen:",
       "presets": {
@@ -246,12 +252,14 @@
     },
     "title": "Aufträge",
     "summary": "{{shown}} von {{total}} Aufträgen",
+    "object": "Aufträge",
+    "sortCut": "Es wurde nur ein Teil der Aufträge gelesen, deshalb lassen sie sich nicht sortieren.",
     "searchPlaceholder": "Aufträge suchen...",
     "filters": {
       "allTriggers": "Alle Auslöser",
-      "allStatus": "Alle Status",
       "triggerLabel": "Auslöser",
-      "statusLabel": "Aktivierungsstatus"
+      "statusLabel": "Aktivierungsstatus",
+      "notHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern."
     },
     "trigger": {
       "schedule": "Zeitplan",
@@ -263,7 +271,7 @@
       "trigger": "Auslöser",
       "lastRun": "Letzter Lauf"
     },
-    "empty": "Keine Aufträge gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
+    "empty": "Hier gibt es noch keine Aufträge.",
     "read": {
       "reading": "Aufträge werden gelesen: bisher {{read}} von {{total}}.",
       "limit": "Die {{read}} zuletzt geänderten von {{total}} Aufträgen. Suche, Tabs und Filter suchen nur in diesen.",
@@ -276,21 +284,16 @@
       "emptyPart": "Kein Treffer in den {{read}} gelesenen Aufträgen. In den übrigen kann es einen geben."
     },
     "partnerWideTitle": "Partnerweiter Auftrag: gilt für jedes Unternehmen",
+    "partnerWideLocked": "Dieser Auftrag gilt für jedes Unternehmen. Nur eine Person mit Zugriff auf alle kann ihn ändern oder ausführen.",
     "allOrgs": "Partnerweit",
     "managedByAgent": "Von KI-Agent verwaltet",
     "managedByAgentHint": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
+    "runDisabled": "Dieser Auftrag ist deaktiviert. Aktivieren Sie ihn, um ihn auszuführen.",
     "never": "Niemals",
     "actions": {
-      "runNow": "Jetzt ausführen",
       "runHistory": "Ausführungsverlauf",
       "runNowNamed": "„{{name}}“ jetzt ausführen",
-      "editNamed": "„{{name}}“ bearbeiten",
-      "moreNamed": "Weitere Aktionen für „{{name}}“",
       "enabledNamed": "„{{name}}“ ist aktiviert"
-    },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
     },
     "movedToFlows": "{{formatted}} weitere nach Abläufe verschoben",
     "movedToFlows_one": "{{formatted}} weiterer nach Abläufe verschoben",
@@ -445,13 +448,11 @@
     "title": "Aufträge",
     "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Aufträge.",
     "actions": {
-      "new": "Neuer Auftrag",
-      "deleting": "Löschen..."
+      "new": "Neuer Auftrag"
     },
     "deleteDialog": {
       "title": "Auftrag löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
+      "message": "„{{name}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
     },
     "tabs": {
       "ariaLabel": "Auftragstypen",
@@ -463,6 +464,7 @@
     },
     "run": {
       "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "noDevices": "„{{name}}“ lief auf keinem Gerät: Das Ziel enthält derzeit keines.",
       "starting": "Wird gestartet…",
       "view": "Lauf anzeigen",
       "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
@@ -529,17 +531,20 @@
       "queued": "Das Skript wartet auf die Übermittlung an das Gerät",
       "queuedAwaitingPickup": "Noch keine aktive Agent-Sitzung hat dies abgeholt. Das Skript wird zugestellt, sobald sich der Agent des Geräts das nächste Mal meldet.",
       "deviceOffline": "Das Gerät ist offline. Das Skript wird zugestellt, sobald es wieder verbunden ist.",
+      "notPickedUp": "Das Gerät hat diese Ausführung nicht rechtzeitig abgeholt.",
       "cancelling": "Abbruch angefordert – warte auf Bestätigung durch das Gerät.",
       "cancelled": "Das Skript wurde auf dem Gerät gestoppt",
       "cancelledBeforeDelivery": "Abgebrochen, bevor es das Gerät erreicht hat – es wurde nichts ausgeführt"
     },
     "fields": {
       "startedAt": "Begonnen um",
+      "requestedAt": "Angefordert am",
       "duration": "Dauer",
       "durationNotRun": "Nicht ausgeführt",
       "exitCode": "Exit-Code",
       "completedAt": "Abgeschlossen am",
-      "runAs": "Ausführungskontext"
+      "runAs": "Ausführungskontext",
+      "parameters": "Parameter"
     },
     "status": {
       "running": "Wird ausgeführt...",
@@ -592,22 +597,25 @@
     "headers": {
       "script": "Skript",
       "started": "Begonnen",
+      "completed": "Abgeschlossen",
       "duration": "Dauer",
-      "exitCode": "Exit-Code"
+      "exitCode": "Exit-Code",
+      "lastOutput": "Letzte Ausgabe"
     },
     "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "noneYet": "Dieses Skript wurde noch nicht ausgeführt.",
+    "object": "Skriptausführungen",
     "requested": "Angefordert {{time}}",
+    "expires": "Läuft {{when}} ab",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
     },
     "actions": {
       "viewDetails": "Details anzeigen",
-      "runAgainOn": "Auf {{device}} erneut ausführen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
       "confirmStopOnDevice": "Sie sind dabei, {{script}} auf {{device}} zu stoppen.",
       "stopRules": "Eine Ausführung, die das Gerät noch nicht erhalten hat, wird nicht gestartet. Andernfalls bittet Breeze das Gerät, sie zu stoppen; das kann einige Sekunden dauern. Ein Gerät, das offline ist, wird gefragt, wenn es innerhalb von 2 Stunden wieder online ist. „Sofort stoppen“ überspringt die Karenzzeit: Das Gerät beendet den Prozess, sobald es die Anforderung erhält."
     },
@@ -620,10 +628,11 @@
       "title_one": "{{count}} Ausführung stoppen?",
       "title_other": "{{count}} Ausführungen stoppen?",
       "message": "Sie sind dabei, {{script}} auf diesen Geräten zu stoppen.",
+      "messageOnDevice": "Sie sind dabei, diese Skripte auf {{device}} zu stoppen.",
       "states": "Laufend: {{running}}. Wartet auf das Gerät: {{waiting}}. Gerät offline: {{offline}}.",
       "hasEnded": "Diese Ausführung ist beendet.",
-      "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
       "result": "{{script}} stoppen: {{result}}",
+      "resultOnDevice": "Ausführungen auf {{device}} stoppen: {{result}}",
       "asked_one": "Stopp für {{count}} Ausführung angefordert.",
       "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
       "stopped_one": "{{count}} gestoppt.",
@@ -713,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Kategorie löschen",
-      "description": "Dadurch werden die Kategorie und ihre Unterkategorien entfernt. Skripte bleiben bestehen, werden aber nicht kategorisiert."
+      "message": "„{{name}}“ und die Unterkategorien löschen? Die Skripte bleiben bestehen, haben dann aber keine Kategorie mehr."
     },
     "status": {
       "active": "Aktiv",
@@ -836,6 +845,15 @@
       "partiallyAdmitted": "Einige Geräte wurden zugelassen und in die Warteschlange gestellt. Prüfen Sie die übrigen Ziele.",
       "rejected": "Keine Geräte wurden zugelassen. Prüfen Sie die Gründe unten.",
       "queued": "In Warteschlange",
+      "notQueued": {
+        "excluded": "Ausgelassen",
+        "suppressed": "Übersprungen",
+        "denied": "Abgelehnt"
+      },
+      "judged": {
+        "excluded": "Der Server hat dieses Gerät vom Lauf ausgenommen",
+        "suppressed": "Der Server hat dieses Gerät übersprungen"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Gerät nicht gefunden oder nicht zugänglich",
         "site_access_denied": "Sie haben keinen Zugriff auf den Standort dieses Geräts",
@@ -878,6 +896,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Bei {{formatted}} Gerät ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
+      "deliveryUnknown_other": "Bei {{formatted}} Geräten ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
       "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist",
       "someRunWhenOnline": "{{formatted}} von {{total}} Geräten sind nicht online: Dort läuft das Skript, sobald sie online sind",
       "someRunWhenOnline_one": "{{formatted}} von {{total}} Geräten ist nicht online: Dort läuft das Skript, sobald es online ist",
@@ -901,6 +921,7 @@
       "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
+      "detailsFailed": "Es konnte nicht gelesen werden, welche dieser Geräte zum Betriebssystem des Skripts passen und welche offline sind.",
       "summaryUnique": "{{count}} eindeutige(s) Gerät(e) in den ausgewählten Gruppen",
       "summaryCompatible": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
       "summaryOffline": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
@@ -910,6 +931,7 @@
       "warningsTitle": "Hinweise vom Server",
       "confirmDescription": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
       "confirmDescriptionOffline": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind.",
+      "confirmDescriptionUnknown": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, Offline-Geräte laufen, sobald sie wieder online sind.",
       "confirmMembers": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
       "errors": {
@@ -930,11 +952,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "openRun": "Die Ausführung aus diesem Link konnte nicht geöffnet werden.",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
-    "loading": "Ausführungen werden geladen...",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "runScript": "Skript ausführen"
@@ -1255,8 +1275,7 @@
     "bulkDescription": "Wählen Sie Skripte und dann die anzuwendenden Tags aus.",
     "deleteDialog": {
       "title": "Tag löschen",
-      "confirmPrefix": "Löschen:",
-      "confirmSuffix": "Etikett? Dadurch wird es aus allen Skripten entfernt."
+      "message": "Das Tag „{{name}}“ löschen? Es wird aus allen Skripten entfernt."
     }
   },
   "scriptTemplateGallery": {
@@ -1359,8 +1378,6 @@
     "importButton": "Bundle importieren",
     "exportTitle": "Skript-Bundle exportieren",
     "exportDescription": "Skripte auswählen, um sie als portables JSON-Bundle herunterzuladen.",
-    "selectAll": "Alle auswählen",
-    "clearSelection": "Auswahl aufheben",
     "exportSelected": "{{count}} ausgewählte exportieren",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
     "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",
@@ -1458,12 +1475,10 @@
     "evidenceErased": "Prüfnachweis gelöscht"
   },
   "scriptProposalDetail": {
-    "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
     "object": "Skriptvorschlag",
     "pageName": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
-    "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
     "savedScript": "In der Bibliothek gespeichert",
@@ -1484,10 +1499,6 @@
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
     "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen",
-    "riskLow": "Niedrig",
-    "riskMedium": "Mittel",
-    "riskHigh": "Hoch",
-    "riskCritical": "Kritisch",
     "reviewInApprovals": "In Genehmigungen prüfen",
     "status": {
       "proposed": "Wartet auf Prüfung",

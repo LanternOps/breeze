@@ -151,7 +151,7 @@ describe('script restore-point stamping (#4756)', () => {
     expect(r.ok).toBe(true);
     expect(resolveRestorePointRequest).toHaveBeenCalledWith({
       deviceId: 'device-1', osType: 'windows', trigger: 'script', label: 'run script Cleanup',
-    });
+    }, undefined);
     const queueOpts = vi.mocked(queueCommand).mock.calls[0]![4] as { commandId: string };
     expect(recordRestorePointRequest).toHaveBeenCalledWith(BLOCK, {
       deviceId: 'device-1', orgId: 'org-a', trigger: 'script', scriptExecutionId: 'exec-1', deviceCommandId: queueOpts.commandId,

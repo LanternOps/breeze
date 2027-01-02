@@ -51,3 +51,13 @@ it.each(['', `policy=${POLICY}&`])('preserves network handoff keys across tabs (
   expect(tabFromHash(activity)).toBe('activity');
   expect(tabFromHash(editorHashForTab(activity, 'settings'))).toBe('settings');
 });
+
+it.each(['#activity&devices.filters=x&devices.q=main%20office', '#policy=p&tab=activity&devices.q=main%20office'])(
+  'a link to the filtered devices opens the Activity tab, and the other tab and back keeps the filter (%s)', (hash) => {
+    expect(tabFromHash(hash)).toBe('activity');
+    const settings = editorHashForTab(hash, 'settings');
+    expect(tabFromHash(settings)).toBe('settings');
+    const back = editorHashForTab(settings, 'activity');
+    expect(tabFromHash(back)).toBe('activity');
+    expect(back).toContain('devices.q=main%20office');
+  });

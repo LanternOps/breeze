@@ -64,10 +64,10 @@
   },
   "detail": {
     "back": "Araç kaynaklarına dön",
+    "object": "araç kaynağı",
     "rediscover": "Araçları yeniden keşfet",
     "edit": "Düzenle",
     "delete": "Sil",
-    "deleteTitle": "Bu araç kaynağı silinsin mi?",
     "deleteConfirm": "Keşfedilen araçları hemen Breeze AI'a sunulmaktan çıkar ve kayıtlı kimlik bilgisi yok edilir. Bu işlem geri alınamaz.",
     "endpoint": "Uç nokta",
     "specUrl": "OpenAPI belgesi",
@@ -94,7 +94,6 @@
       "error": "Hata",
       "disabled": "Devre dışı"
     },
-    "refreshFailed": "Bu araç kaynağı yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
     "stillDiscovering": "Keşif bir dakikadan uzun sürüyor ve arka planda devam ediyor.",
     "checkAgain": "Yeniden kontrol et"
   },

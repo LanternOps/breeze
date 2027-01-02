@@ -3,12 +3,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { rowAction } from './rowActionsTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
@@ -54,7 +59,7 @@ async function openDeleteDialog() {
     />,
   );
   await screen.findAllByText('192.0.2.0/24');
-  fireEvent.click(screen.getAllByTitle('Delete')[0]);
+  fireEvent.click(rowAction('Delete'));
   return screen.findByRole('button', { name: 'Delete Baseline' });
 }
 
@@ -138,7 +143,8 @@ describe('baselines that could not be read', () => {
     panel();
     await screen.findAllByText('192.0.2.0/24');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByTestId('baselines-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-baselines-stale-retry')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getAllByText('192.0.2.0/24')).not.toHaveLength(0);
   });
 

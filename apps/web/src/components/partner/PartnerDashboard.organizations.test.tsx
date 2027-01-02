@@ -37,7 +37,10 @@ const CUSTOMERS = [
 ];
 
 const grant = (permissions: Array<{ resource: string; action: string }>) =>
-  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions } } as never);
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions },
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` },
+  } as never);
 
 function serve() {
   return serveDeviceList(
@@ -133,6 +136,13 @@ describe('the states of /partner', () => {
     vi.mocked(fetchWithAuth).mockImplementation(answer);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await card(ORG_A);
+  });
+
+  it('a read that reaches no server says so in the words of the page, not of the browser', async () => {
+    vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('NetworkError when attempting to fetch resource.'));
+    render(<PartnerDashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch partner dashboard');
+    expect(screen.queryByText(/NetworkError/)).toBeNull();
   });
 });
 
@@ -311,7 +321,7 @@ describe('the devices on /partner', () => {
 });
 
 describe('the search and the order of the organizations are in the address (SF3)', () => {
-  const search = () => screen.findByRole('searchbox', { name: 'Search organizations' });
+  const search = () => screen.findByRole('textbox', { name: 'Search organizations' });
   // The first one on the page: the device list below has its own.
   const order = () => screen.getAllByRole('combobox', { name: 'Sort by' })[0]!;
   // The device list writes its own page size as well.

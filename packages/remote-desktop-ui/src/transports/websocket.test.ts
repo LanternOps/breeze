@@ -94,6 +94,7 @@ function makeDeps() {
     onAgentMoved: vi.fn<() => void>(),
     onInputLost: vi.fn<() => void>(),
     onInputRefused: vi.fn<() => void>(),
+    onClickLate: vi.fn<() => void>(),
   } satisfies WebSocketDeps;
 }
 
@@ -324,6 +325,9 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     ws.fireMessage(JSON.stringify({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' }));
     expect(warn).toHaveBeenCalledWith('Server notice:', 'INPUT_OVERFLOW', 'too fast');
     expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
+    expect(deps.onClickLate).not.toHaveBeenCalled();
+    ws.fireMessage(JSON.stringify({ type: 'notice', code: 'INPUT_CLICK_LATE', message: 'late' }));
+    expect(deps.onClickLate).toHaveBeenCalledTimes(1);
     ws.fireMessage(JSON.stringify({ type: 'notice', code: 'SOMETHING_NEW', message: 'new' }));
     expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
     expect(deps.onError).not.toHaveBeenCalled();

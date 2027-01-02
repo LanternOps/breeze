@@ -151,6 +151,7 @@ import {
   configPolicyFeatureLinks,
   configurationPolicies,
   deviceCommands,
+  deviceFilesystemSnapshots,
   devices,
   enrollmentKeys,
   m365Connections,
@@ -165,6 +166,7 @@ import {
   buildEventLogConfigUpdate, buildHardwareMonitoringConfigUpdate, buildHelperConfigUpdate,
   buildMonitoringConfigUpdate, buildPamConfigUpdate, buildPatchSourceConfigUpdate,
   buildTimeSyncConfigUpdate, buildWarrantyConfigUpdate, loadOnedriveHelperConfigPlan,
+  maybeQueueThresholdFilesystemAnalysis,
 } from '../../routes/agents/helpers';
 import { encryptSecret } from '../../services/secretCrypto';
 import { clearGroupMembershipCache } from '../../services/onedriveGraph';
@@ -556,9 +558,10 @@ const AUTH_ONLY_WRAPPED = 'agent auth only (request-long org transaction)';
 const COMMAND_RESULT_KEY = 'POST /agents/:id/commands/:commandId/result';
 const WS_COMMAND_RESULT_KEY = 'WS command_result';
 const WS_PONG_KEY = 'WS pong';
+const SOFTWARE_CHANGED_KEY = 'PUT /agents/:id/software (changed report)';
 
 /** Budget keys outside HOT_ROUTES. */
-const W0D_EXTRA_KEYS: string[] = [COMMAND_RESULT_KEY, WS_COMMAND_RESULT_KEY, WS_PONG_KEY];
+const W0D_EXTRA_KEYS: string[] = [COMMAND_RESULT_KEY, WS_COMMAND_RESULT_KEY, WS_PONG_KEY, SOFTWARE_CHANGED_KEY];
 
 // Declared after the key constants: its computed keys read them.
 /**
@@ -591,12 +594,20 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   // request-long wrap cost) around its database work only, so these numbers
   // did not move.
   'POST /agents/:id/process-sample': { transactions: 2, statements: 8 },
-  'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
+  // #15700: 10 -> 13 to announce changed security facts to the device's groups:
+  // the lock of the device's own report row, taken before the upsert that takes
+  // it anyway, and one read of the facts on each side of the upsert. An
+  // unchanged report queues nothing (its Redis budget below did not move).
+  'PUT /agents/:id/security/status': { transactions: 2, statements: 13 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
   // #8959 W3b: 23 -> 25. An accepted complete report adds the savepoint and
   // one indexed read of the device's uninstalled removal targets (none in a
   // steady state), and writes nothing.
-  'PUT /agents/:id/software': { transactions: 3, statements: 25 },
+  // #15927: 25 -> 21. An unchanged report is confirmed on the state row and
+  // skips the full write. A changed report is pinned separately below: 25 -> 28
+  // for the state row lock and the stored-rows check before and after the write.
+  'PUT /agents/:id/software': { transactions: 3, statements: 21 },
+  [SOFTWARE_CHANGED_KEY]: { transactions: 3, statements: 28 },
   // #13090 W01b: 12 -> 14 for per-volume disk history. A steady-state report
   // (its UTC day already recorded) adds the recording savepoint and one
   // indexed catalog read, and writes nothing.
@@ -655,6 +666,7 @@ const HOT_ROUTE_REDIS_BUDGETS: Record<string, { commands: number; roundTrips: nu
   'PUT /agents/:id/security/status': { commands: 31, roundTrips: 7 },
   'PUT /agents/:id/sessions': { commands: 31, roundTrips: 7 },
   'PUT /agents/:id/software': { commands: 31, roundTrips: 7 },
+  [SOFTWARE_CHANGED_KEY]: { commands: 31, roundTrips: 7 },
   'PUT /agents/:id/disks': { commands: 31, roundTrips: 7 },
   'PUT /agents/:id/network': { commands: 31, roundTrips: 7 },
   'PUT /agents/:id/connections': { commands: 31, roundTrips: 7 },
@@ -1038,6 +1050,36 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     }
   });
 
+  // #15467: a nearly full disk stays nearly full, so almost every beat of such a
+  // device only learns that no automatic scan is due.
+  runDb('a nearly full disk inside its scan interval costs two reads, then none for five minutes', async () => {
+    const org = await seedOrg('full-disk');
+    const [device] = await getTestDb().insert(devices).values({
+      orgId: org.orgId, siteId: org.siteId, agentId: `full-disk-${randomUUID()}`, hostname: 'full-disk',
+      osType: 'linux', osVersion: 'test', architecture: 'amd64', agentVersion: 'test',
+    }).returning({ id: devices.id });
+    await getTestDb().insert(deviceFilesystemSnapshots).values({ deviceId: device!.id, orgId: org.orgId, scanPath: '/' });
+    const beat = () => measure(() => withDbAccessContext(
+      { scope: 'organization', orgId: org.orgId, accessibleOrgIds: [org.orgId] },
+      async () => {
+        const out = await maybeQueueThresholdFilesystemAnalysis({ id: device!.id, osType: 'linux', orgId: org.orgId }, 95);
+        return new Response(null, { status: out.queued ? 201 : 200 });
+      },
+    ));
+    // What is left without begin, the context prologue and commit.
+    const reads = (m: Measurement) => m.statements - 3 * m.transactions;
+
+    const first = await beat();
+    expect(first.status).toBe(200);
+    // The parked check and one read for the decision, as many as before #15467.
+    expect(reads(first)).toBe(2);
+    expect(first.savepoints).toBe(0);
+    advanceClock(4 * 60_000);
+    expect(reads(await beat())).toBe(0);
+    advanceClock(2 * 60_000);
+    expect(reads(await beat())).toBe(2);
+  });
+
   // Learned networks (#12369 W01b, P8): an unchanged report only folds its confirmation into the beat's own device
   // UPDATE. It must cost exactly what a beat without the field costs, and never touch a learned table.
   runDb('a steady-state beat with an unchanged networkAttachmentsV1 report costs the same statements as one without it', async () => {
@@ -1381,6 +1423,25 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
       expectWithinBudget(route.key, measured);
     });
   }
+
+  runDb(`W0d ${SOFTWARE_CHANGED_KEY}: the full write stays inside its budget`, async () => {
+    const org = await seedOrg('w0d-software-changed');
+    const device = await enrollDevice(org, 'target');
+    const sibling = await enrollDevice(org, 'sibling');
+    const route = HOT_ROUTES.find((r) => r.action === 'software')!;
+    // A new install location on every send forces the full write. It is not a
+    // device group filter field, so no group job adds Redis commands.
+    const measured = await steadyStateMeasure({
+      ...route,
+      body: (d) => ({
+        ...(route.body!(d) as object),
+        items: SIM_SOFTWARE_ITEMS.map((item) => ({ ...item, installLocation: `/opt/${randomUUID()}` })),
+      }),
+    }, device, sibling);
+    console.log('[W0d budget]', SOFTWARE_CHANGED_KEY, JSON.stringify(measured));
+    expect(measured.status).toBeLessThan(300);
+    expectWithinBudget(SOFTWARE_CHANGED_KEY, measured);
+  });
 
   it('W0d: the full-chain heartbeat transaction budget is the route-only beat plus agent auth', () => {
     const fullChain = HOT_ROUTE_BUDGETS['POST /agents/:id/heartbeat'];

@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Falha ao remover o mapeamento do locatário",
-      "loadStatus": "Falha ao carregar o status da organização.",
       "saveMapping": "Falha ao salvar o mapeamento do locatário",
       "copyConsent": "Não foi possível copiar — selecione a URL manualmente",
       "enableAi": "Falha ao habilitar a IA para Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organizações clientes",
     "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, habilite a política e implante o suplemento.",
+    "object": "organizações",
+    "search": "Pesquisar por organização ou ID do locatário do Entra",
     "columns": {
       "aiEnabled": "IA habilitada",
       "entraTenant": "Locatário do Entra",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Falha ao sinalizar a sessão",
       "unflag": "Falha ao remover a sinalização da sessão",
-      "load": "Falha ao carregar as sessões.",
       "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "users": "Não foi possível carregar os usuários, por isso nenhum pode ser escolhido aqui.",
       "loadTranscript": "Falha ao carregar a transcrição da sessão."
@@ -449,6 +449,8 @@
     "from": "De",
     "to": "Até",
     "flaggedOnly": "Somente sinalizadas",
+    "label": "Sessões de usuários finais",
+    "object": "sessões",
     "columns": {
       "started": "Iniciada",
       "title": "Título",
@@ -459,8 +461,6 @@
     "untitled": "Sem título",
     "flagged": "Sinalizada",
     "empty": "Nenhuma sessão de IA do cliente corresponde aos filtros",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Anterior",
     "transcriptTitle": "Transcrição da sessão",
     "untitledSession": "Sessão sem título",
     "flagReason": "Motivo da sinalização: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Organização",
     "errors": {
       "delete": "Falha ao excluir o modelo",
-      "load": "Falha ao carregar os modelos.",
       "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "update": "Falha ao atualizar o modelo",
       "create": "Falha ao criar o modelo"
@@ -505,6 +504,9 @@
     "title": "Modelos de prompt",
     "description": "Exibidos no seletor de chat vazio do suplemento. Modelos de \"Todas as organizações\" alcançam todos os clientes; modelos da organização alcançam somente ela.",
     "newTemplate": "Novo modelo",
+    "object": "modelos",
+    "search": "Pesquisar por nome, descrição, categoria ou organização",
+    "none": "Ainda não há modelos",
     "columns": {
       "scope": "Escopo",
       "apps": "Aplicativos",
@@ -517,6 +519,8 @@
       "message": "Excluir \"{{name}}\"? Ele desaparecerá imediatamente do seletor de modelos do suplemento."
     },
     "editTemplate": "Editar modelo",
+    "viewTemplate": "Ver modelo",
+    "linkFailed": "Não foi possível abrir o modelo deste link. Ele pode não existir mais ou você pode não ter acesso a ele.",
     "categoryPlaceholder": "ex.: finanças",
     "promptBody": "Corpo do prompt",
     "partnerWide": "Todas as organizações (todo o parceiro)",
@@ -610,6 +614,8 @@
     "unavailable": "Esta proposta não está mais disponível. Ela pode ter sido decidida, ter expirado ou pertencer a outra organização.",
     "loadFailed": "Não foi possível carregar esta proposta. Tente novamente em instantes.",
     "title": "Script criado por IA",
+    "openPage": "Abrir a proposta",
+    "opensInNewTab": "(abre em uma nova aba)",
     "goal": "Objetivo",
     "expectedEffect": "Efeito esperado",
     "verificationClaim": "Como isso será verificado",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "O revisor recomenda aprovar",
     "reviewVerdictChanges": "O revisor recomenda alterações",
     "reviewVerdictReject": "O revisor recomenda rejeitar",
+    "reviewVerdictOther": "O revisor recomenda: {{verdict}}",
     "promoteDescription": "Descrição (opcional)",
     "ownerScopeOrganization": "Somente esta organização",
     "ownerScopePartner": "Todas as organizações deste parceiro",

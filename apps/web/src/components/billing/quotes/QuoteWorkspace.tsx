@@ -5,8 +5,8 @@ import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import ReadFailed from '../../shared/ReadFailed';
-import { DocumentWorkspace, type DocumentTab } from '../shared/DocumentWorkspace';
-import { StatusPill } from '../shared/StatusPill';
+import { RecordPage, type RecordStatus } from '../../shared/record';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../../shared/states/loadError';
 import QuoteEditor from './QuoteEditor';
 import QuoteDetail from './QuoteDetail';
 import QuoteDocumentPreview from './QuoteDocument';
@@ -17,8 +17,10 @@ import { useShowInternalMargin } from './quoteEditorShared';
 import { useOrgStore } from '../../../stores/orgStore';
 import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { UnsavedDraft, type DraftState } from '../shared/draftWork';
 import { useStaleRead } from '../shared/useStaleRead';
-import { usePageItemName } from '../../layout/usePageItemName';
+import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -35,23 +37,28 @@ interface Props {
   id?: string;
 }
 
-function readTab(isDraft: boolean): Tab {
-  if (typeof window === 'undefined') return isDraft ? 'editor' : 'detail';
-  const raw = window.location.hash.replace(/^#/, '');
-  if (TAB_LABELS.some((t) => t.value === raw)) return raw as Tab;
-  return isDraft ? 'editor' : 'detail';
+const tabInHash = (hash: string): Tab | null => TAB_LABELS.find(({ value }) => value === hash)?.value ?? null;
+
+/** Another id is another page: nothing typed, open or still under way passes to it. */
+export default function QuoteWorkspace({ id }: Props) {
+  const { t } = useTranslation('billing');
+  return (
+    <UnsavedDraft key={id} question={t('quotes.workspace.unsavedConfirm')}>
+      {(draft) => <QuoteRecord id={id} draft={draft} />}
+    </UnsavedDraft>
+  );
 }
 
-export default function QuoteWorkspace({ id }: Props) {
+function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations);
+  const { can } = usePermissions();
   const [detail, setDetail] = useState<QuoteDetailData | null>(null);
-  usePageItemName(detail ? [detail.quote.quoteNumber, detail.quote.title?.trim()].filter(Boolean).join(' ') : undefined);
   useRecordPageContext(detail ? { kind: 'quote', id: detail.quote.id, orgId: detail.quote.orgId, label: detail.quote.quoteNumber ?? (detail.quote.title?.trim() || t('quotes.workspace.draftTitle')) } : null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [tab, setTab] = useState<Tab>('editor');
+  const [status, setStatus] = useState<RecordStatus>('loading');
+  // Null: the address names no tab, and the quote's own state decides.
+  const [hashTab, setHashTab] = useHashState<Tab | null>(null, tabInHash);
   // True while the editor has an in-flight save or a dirty rail field — the
   // header Send button waits for quiescence so it can't race a blur-save.
   const [editorSavePending, setEditorSavePending] = useState(false);
@@ -64,8 +71,6 @@ export default function QuoteWorkspace({ id }: Props) {
   // to tell "on its way" from "gave up" (mirrors InvoiceWorkspace).
   const [saveFailureNonce, setSaveFailureNonce] = useState(0);
   const reportSaveFailure = useCallback(() => setSaveFailureNonce((n) => n + 1), []);
-  const [editorUnsavedField, setEditorUnsavedField] = useState<string | null>(null);
-  const [titleUnsavedField, setTitleUnsavedField] = useState<string | null>(null);
   // Cost/margin visibility is workspace state so the toggle can live in the
   // pinned header (next to Send) while the editor's internal surfaces consume it.
   const [showInternal, toggleShowInternal] = useShowInternalMargin();
@@ -88,13 +93,13 @@ export default function QuoteWorkspace({ id }: Props) {
   // re-render the editor from pre-mutation data, hiding a block that was just
   // created (#3519). Only a response at least as new as the last applied one
   // may call setDetail (see useStaleRead).
-  const { stale, reads } = useStaleRead();
+  const { stale, readingSaved, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
 
-  // A `quiet` reload (after an inline edit) refetches without flipping `loading`,
-  // so the editor stays mounted — a full-page loading state would remount the
-  // form and discard the user's in-progress local state and cursor position.
-  // Only the initial load shows the skeleton / replaces the view on error.
+  // A `quiet` reload (after an inline edit) refetches without leaving the page,
+  // so the editor stays mounted — a loading state would remount the form and
+  // discard the user's in-progress local state and cursor position. Only the
+  // initial load and its Retry replace the view.
   //
   // Returns whether the view now reflects fresh server data — with one
   // deliberate exception, the 401 branch, which reports success because the
@@ -104,42 +109,43 @@ export default function QuoteWorkspace({ id }: Props) {
   // fails, and MUST say so instead of leaving the user staring at a stale
   // canvas. The page itself says that it may be old (`stale`); what was promised
   // about one particular mutation stays the caller's to report.
-  const fetchDetail = useCallback(async (quiet = false, done = false): Promise<boolean> => {
-    if (!id) { setError(stableT('quotes.workspace.errors.missingId')); setLoading(false); return false; }
-    const seq = reads.begin(done);
-    const notRead = () => { if (quiet) reads.fail(seq); };
+  const fetchDetail = useCallback(async (quiet = false, done = false, afterSave = false): Promise<boolean> => {
+    if (!id) { setStatus({ kind: 'error', message: stableT('quotes.workspace.errors.missingId'), retryable: false }); return false; }
+    const seq = reads.begin(done, afterSave);
+    // A failed quiet reload leaves the editor intact and mounted; the caller
+    // decides whether to say more than that the page may be old.
+    const failed = (failure: RecordStatus | null): false => {
+      if (quiet) reads.fail(seq);
+      else if (failure) setStatus(failure);
+      return false;
+    };
     try {
-      if (!quiet) setLoading(true);
-      setError(undefined);
+      if (!quiet) setStatus('loading');
       const res = await fetchWithAuth(`/quotes/${id}`);
       // The redirect to /login IS the feedback for an expired session (same
       // contract runAction follows), so this counts as handled, not as a stale
       // view the caller should warn about on top of a navigation.
       if (res.status === 401) { UNAUTHORIZED(); return true; }
-      if (res.status === 404) { if (!quiet) setError(stableT('quotes.workspace.errors.notFound')); notRead(); return false; }
-      if (!res.ok) throw new Error(stableT('quotes.workspace.errors.loadFailed'));
+      if (!res.ok) return failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)));
       const body = (await res.json()) as { data?: QuoteDetailData } | null;
-      if (!body?.data?.quote) throw new Error(stableT('quotes.workspace.errors.loadFailed'));
-      // Superseded by a newer refetch that already landed: dropping this stale
-      // payload is the correct outcome, and the view IS fresh — the newer
-      // response made it so — so report success rather than a false alarm.
+      if (!body?.data?.quote) return failed({ kind: 'error', retryable: true });
+      // Superseded by a newer refetch that already landed:
+      // dropping this payload is the correct outcome, and the view IS fresh — the
+      // newer response made it so — so report success rather than a false alarm.
       if (!reads.accept(seq)) return true;
       setDetail(body.data);
+      setStatus('ready');
       return true;
     } catch (err) {
-      // A failed quiet reload leaves the editor intact and mounted; the caller
-      // decides whether to say more than that the page may be old.
-      notRead();
-      if (!quiet) setError(err instanceof Error ? err.message : stableT('quotes.workspace.errors.loadFailed'));
-      return false;
-    } finally {
-      if (!quiet) setLoading(false);
+      return failed(loadErrorFromThrown(err));
     }
   }, [id, stableT, reads]);
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
   const reload = useCallback((outcome?: 'done') => fetchDetail(true, outcome === 'done'), [fetchDetail]);
-  const reloadAfterChange = useCallback(() => { void reload('done'); }, [reload]);
+  // After an edit: Send waits until its result is on the page, not only until it is saved.
+  const reloadSaved = useCallback(() => fetchDetail(true, false, true), [fetchDetail]);
+  const reloadAfterChange = useCallback(() => { void fetchDetail(true, true, true); }, [fetchDetail]);
   const retryReload = useCallback(async () => {
     setRetrying(true);
     try { await fetchDetail(true); } finally { setRetrying(false); }
@@ -147,182 +153,128 @@ export default function QuoteWorkspace({ id }: Props) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Initialise the active tab from the hash once we know whether it's a draft.
   const isDraft = detail?.quote.status === 'draft';
-  useEffect(() => {
-    if (!detail) return;
-    setTab(readTab(detail.quote.status === 'draft'));
-  }, [detail]);
-
-  // React to back/forward hash changes.
-  useEffect(() => {
-    const onHash = () => setTab(readTab(detail?.quote.status === 'draft'));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [detail]);
-
+  // The header's title field and customer switcher; PATCH /quotes/:id asks for the same.
+  const canEditHeader = isDraft && can('quotes', 'write');
   const selectTab = useCallback((next: string) => {
-    setTab(next as Tab);
-    if (typeof window !== 'undefined') window.location.hash = `#${next}`;
-  }, []);
+    setHashTab(next as Tab);
+    window.location.hash = `#${next}`;
+  }, [setHashTab]);
 
-  if (loading) {
-    // Skeleton, not a spinner: sketches the workspace shape (back link, title
-    // row + actions, tabs, canvas + rail) so the load reads as the page
-    // assembling rather than a blank wait. aria-busy + the sr-only status give
-    // AT users the same signal.
-    return (
-      <div aria-busy="true" data-testid="quote-workspace-loading">
-        <span role="status" className="sr-only">{t('quotes.workspace.loading')}</span>
-        <div className="animate-pulse" aria-hidden="true">
-          <div className="h-3 w-16 rounded bg-muted" />
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <div className="h-7 w-72 max-w-[50%] rounded bg-muted" />
-            <div className="flex gap-2">
-              <div className="h-9 w-28 rounded-md bg-muted" />
-              <div className="h-9 w-28 rounded-md bg-muted" />
-            </div>
-          </div>
-          <div className="mt-5 flex gap-4 border-b pb-2">
-            <div className="h-4 w-14 rounded bg-muted" />
-            <div className="h-4 w-14 rounded bg-muted" />
-            <div className="h-4 w-14 rounded bg-muted" />
-          </div>
-          <div className="mt-6 flex gap-6">
-            <div className="min-w-0 flex-1 space-y-4">
-              <div className="h-40 rounded-lg border bg-muted/40" />
-              <div className="h-40 rounded-lg border bg-muted/40" />
-            </div>
-            <div className="hidden w-72 shrink-0 space-y-4 lg:block">
-              <div className="h-56 rounded-lg border bg-muted/40" />
-              <div className="h-24 rounded-lg border bg-muted/40" />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // Every refused field but the title stands on the Editor tab.
+  const showRefused = () => {
+    if (activeTab !== 'editor' && draft.refused?.fieldId !== 'quote-title') selectTab('editor');
+    draft.showRefused();
+  };
 
-  if (error || !detail) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive" data-testid="quote-workspace-error">
-        {error ?? t('quotes.workspace.errors.unavailable')}
-        <div>
-          <a href="/billing/quotes" className="mt-3 inline-block rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted">
-            {t('quotes.workspace.backToQuotes')}
-          </a>
-        </div>
-      </div>
-    );
-  }
+  // The Editor only applies to drafts: no dead-end tab that just shows a "can't
+  // edit" message. A stale #editor hash on a sent quote falls back to Details.
+  const activeTab: Tab = hashTab === 'editor' && !isDraft ? 'detail' : hashTab ?? (isDraft ? 'editor' : 'detail');
 
-  // The Editor only applies to drafts, so it's hidden once a quote is issued —
-  // no dead-end tab that just shows a "can't edit" message. A stale #editor hash
-  // on a non-draft falls back to Detail.
-  const tabs: DocumentTab[] = TAB_LABELS.map((tabDef) => ({
-    id: tabDef.value,
-    label: t(/* i18n-dynamic */ tabDef.labelKey),
-    hidden: tabDef.value === 'editor' && !isDraft,
-  }));
-  const activeTab: Tab = tabs.some((t) => t.id === tab && !t.hidden) ? tab : 'detail';
-
-  // Status was previously visible only on the Preview/Details tabs — a tech
-  // sitting in the Editor (the default landing tab for a draft) had no cue at
-  // all. Reuses the same StatusPill + STATUS_ROLES vocabulary as
-  // QuotesPage/QuoteDetail/QuoteDocument; display only, no new writes.
-  const statusRoles = STATUS_ROLES[detail.quote.status];
-  const statusPill = (
-    <StatusPill
-      role={statusRoles.role}
-      label={t(/* i18n-dynamic */ `quotes.status.${detail.quote.status}`)}
-      className={statusRoles.className ? `${statusRoles.className} shrink-0` : 'shrink-0'}
-      testId="quote-workspace-status"
-    />
-  );
-
-  return (
-    <DocumentWorkspace
-      idPrefix="quote"
-      backHref="/billing/quotes"
-      backLabel={t('quotes.workspace.backLabel')}
-      title={detail.quote.title?.trim() || detail.quote.quoteNumber || t('quotes.workspace.draftTitle')}
-      // Drafts get the editable title in place of the static h1, with the
-      // customer switcher on its own meta line below — inline next to the title
-      // it squeezed the h1 and floated mis-aligned against the status pill.
-      titleSlot={isDraft ? <QuoteHeaderMeta detail={detail} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} /> : undefined}
-      metaSlot={isDraft ? <QuoteCustomerSwitcher detail={detail} onChanged={reload} onPendingChange={setCustomerSavePending} /> : undefined}
-      statusPill={statusPill}
-      // Primary actions live in the header so Send (the money-moment) and Download
-      // are reachable from any tab, not buried inside the Detail tab. The
-      // cost/margin toggle joins them while the Editor tab is up, so the
-      // "no margin on screen" control is available without scrolling.
-      actions={
-        <>
-          {isDraft && activeTab === 'editor' && (
-            <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
-          )}
-          <WispTalkButton kind="quote" id={detail.quote.id} orgId={detail.quote.orgId} label={detail.quote.quoteNumber ?? (detail.quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-          <QuoteActions detail={detail} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
-        </>
-      }
-      tabs={tabs}
-      activeTab={activeTab}
-      onTabChange={selectTab}
-    >
+  const titleOf = ({ quote }: QuoteDetailData) => quote.title?.trim() || quote.quoteNumber || t('quotes.workspace.draftTitle');
+  const notices = detail && (
+    // In the panel, not in the pinned block: read once, they may scroll away.
+    <div className="mb-4 space-y-3 empty:hidden">
       {stale && (
-        <div className="mb-4">
-          <ReadFailed
-            variant="warning"
-            testId="quote-stale"
-            message={stale === 'done' ? t('quotes.workspace.stale.done') : t('quotes.workspace.stale.unknown')}
-            onRetry={() => retryReload()}
-            retrying={retrying}
-          />
-        </div>
+        <ReadFailed
+          variant="warning"
+          testId="quote-stale"
+          message={stale === 'done' ? t('quotes.workspace.stale.done') : t('quotes.workspace.stale.unknown')}
+          onRetry={() => retryReload()}
+          retrying={retrying}
+        />
       )}
-      {/* Send-outcome banner on the non-detail tabs: drafts open on the
-          Editor tab, so a failed scheduled send surfaced only inside
-          QuoteDetail would be invisible on the default path. The detail tab
+      {/* Drafts open on the Editor tab, so a failed scheduled send surfaced only
+          inside QuoteDetail would be invisible on the default path. The detail tab
           renders its own copy (QuoteDetail is also used standalone). */}
       {activeTab !== 'detail' && (
-        <div className="mb-4">
-          <QuoteSendOutcomeBanners
-            quote={detail.quote}
-            orgName={resolveQuoteOrgName(detail.quote, organizations)}
-          />
-        </div>
+        <QuoteSendOutcomeBanners quote={detail.quote} orgName={resolveQuoteOrgName(detail.quote, organizations)} />
       )}
       {/* A revision draft looks exactly like any other draft in the editor, and
           the consequence of sending it — the original is retired and the link
           the customer already has stops working — is invisible until the send
           dialog. Drafts open on the Editor tab, so this rides above every tab
           rather than living in QuoteDetail. */}
-      {detail.revisionOf && detail.quote.status === 'draft' && (
-        <div
-          className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
-          data-testid="quote-workspace-revision-banner"
-        >
+      {detail.revisionOf && isDraft && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="quote-workspace-revision-banner">
           {t('quotes.workspace.revisionBanner', { number: detail.revisionOf.quoteNumber ?? '' })}
         </div>
       )}
-      {/* The editor stays MOUNTED across tab switches (hidden, not unmounted):
-          unmounting discarded any half-typed add-line/add-section input the
-          moment a tech flipped to Preview "just to check" — brutal mid-flow
-          data loss. Hidden-but-mounted also keeps the savePending gate live
-          while previewing. */}
-      {isDraft && (
-        <div className={activeTab === 'editor' ? '' : 'hidden'}>
-          {/* `reload` is passed unwrapped so the editor can await it and learn
-              whether the canvas actually caught up — see QuoteEditorProps.onChanged. */}
-          <QuoteEditor detail={detail} onChanged={reload} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onUnsavedEditsChange={setEditorUnsavedField} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
-        </div>
-      )}
-      {activeTab === 'preview' && (
-        <QuoteDocumentPreview detail={detail} />
-      )}
-      {activeTab === 'detail' && (
-        <QuoteDetail detail={detail} onChanged={reloadAfterChange} actionsInHeader />
-      )}
-    </DocumentWorkspace>
+    </div>
+  );
+
+  return (
+    <div data-testid={status === 'ready' ? 'quote-workspace' : undefined}>
+      <RecordPage<QuoteDetailData>
+        kind="quote"
+        id={id ?? ''}
+        object={t('quotes.workspace.object')}
+        home={{ href: '/billing/quotes', label: t('quotes.workspace.backToQuotes') }}
+        copy={{ errorTitle: t('quotes.workspace.errors.loadFailed') }}
+        testId="quote-workspace"
+        // Send (the money-moment) and the tabs never need a scroll hunt.
+        pinned
+        record={detail}
+        status={status}
+        reload={async (opts) => void (await fetchDetail(opts?.silent))}
+        // The browser tab and the recently visited pages name it by number and title.
+        context={(d) => ({ orgId: d.quote.orgId, label: [d.quote.quoteNumber, d.quote.title?.trim()].filter(Boolean).join(' ') || titleOf(d) })}
+        breadcrumbs={(d) => [{ label: t('quotes.workspace.backLabel'), href: '/billing/quotes' }, { label: d.quote.quoteNumber ?? titleOf(d) }]}
+        header={(d) => {
+          const { quote } = d;
+          return {
+            title: titleOf(d),
+            heading: {
+              compact: true,
+              // A draft's title is edited where it stands.
+              field: canEditHeader && (
+                <QuoteHeaderMeta detail={d} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onSaveFailure={reportSaveFailure} />
+              ),
+            },
+            status: { ...STATUS_ROLES[quote.status], label: t(/* i18n-dynamic */ `quotes.status.${quote.status}`) },
+            // Named once: in the switcher that can change it, or else as text.
+            scope: { orgId: canEditHeader ? null : quote.orgId, orgName: quote.billToName?.trim() || d.billTo?.name?.trim() || undefined },
+            facts: canEditHeader ? [<QuoteCustomerSwitcher detail={d} onChanged={reload} onPendingChange={setCustomerSavePending} />] : [],
+            // `QuoteActions` stays one piece: it holds a Send back until every save has
+            // landed, and draws why under its buttons. It is here on every tab; the
+            // Details tab leaves its copy out (actionsInHeader).
+            actions: [],
+            aside: (
+              <>
+                {isDraft && activeTab === 'editor' && (
+                  <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
+                )}
+                <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={draft.documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
+              </>
+            ),
+          };
+        }}
+        activeTab={activeTab}
+        onTabChange={selectTab}
+        tabIdPrefix="quote-tab-"
+        tabStripTestId="quote-workspace-tabs"
+        tabs={() => TAB_LABELS.filter(({ value }) => value !== 'editor' || isDraft).map(({ value, labelKey }) => ({
+          id: value,
+          label: t(/* i18n-dynamic */ labelKey),
+          icon: null,
+          // Unmounting it discarded a half-typed line or section the moment a tech
+          // flipped to Preview "just to check", and would end the wait for its saves.
+          keepMounted: value === 'editor',
+          render: (d) => (
+            <>
+              {value === activeTab && notices}
+              {/* `reloadSaved` is passed unwrapped so the editor can await it and learn
+                  whether the canvas actually caught up — see QuoteEditorProps.onChanged. */}
+              {value === 'editor' && (
+                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
+              )}
+              {value === 'preview' && <QuoteDocumentPreview detail={d} />}
+              {value === 'detail' && <QuoteDetail detail={d} onChanged={reloadAfterChange} actionsInHeader />}
+            </>
+          ),
+        }))}
+      />
+    </div>
   );
 }

@@ -126,9 +126,8 @@ describe('useNetworkAsset', () => {
 
 it('returns true for a successful refresh and false on failure while preserving the asset', async () => {
   fetchWithAuthMock.mockImplementation(async (url) => makeJsonResponse(url.startsWith('/discovery/') ? { data: baseAsset } : { data: [] }));
-  const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const { result } = renderHook(() => useNetworkAsset(ASSET_ID));
-  await waitFor(() => expect(result.current.loading).toBe(false));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
   await act(async () => {
     expect(await result.current.fetchAsset({ background: true })).toBe(true);
   });
@@ -138,8 +137,17 @@ it('returns true for a successful refresh and false on failure while preserving 
     expect(await result.current.fetchAsset({ background: true })).toBe(false);
   });
   expect(result.current.asset).toBe(previous);
-  expect(warning).toHaveBeenCalledWith('[network-device] background refresh failed', ASSET_ID, expect.any(Error));
-  warning.mockRestore();
+  expect(result.current.status).toBe('ready');
+  expect(result.current.refreshFailed).toBe(true);
+});
+
+it('a refresh that fails before the first read has answered ends the loading', async () => {
+  fetchWithAuthMock.mockImplementation(() => new Promise(() => {}));
+  const { result } = renderHook(() => useNetworkAsset(ASSET_ID));
+  expect(result.current.status).toBe('loading');
+  fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false));
+  await act(async () => { await result.current.fetchAsset({ background: true }); });
+  expect(result.current.status).toMatchObject({ kind: 'error', retryable: true });
 });
 
 describe('useNetworkAsset: the agents a web session can go through', () => {

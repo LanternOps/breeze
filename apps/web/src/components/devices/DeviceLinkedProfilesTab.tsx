@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Link2Off, Plus } from "lucide-react";
+import { useDialogReturnFocus } from "@/hooks/useDialogReturnFocus";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -11,9 +12,7 @@ import {
 } from "./linkGroupSelection";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { useDeviceListPreview } from "./list/useDeviceListPreview";
 import { LinkedProfilesList } from "./LinkedProfilesList";
-import DeviceLinkedProfilesTable from "./DeviceLinkedProfilesTable";
 import {
   linkedProfileRow,
   orderedMembers,
@@ -35,7 +34,6 @@ export default function DeviceLinkedProfilesTab({
 }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
-  const preview = useDeviceListPreview();
   const [data, setData] = useState<LinkGroupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   // 'none' = ok, 'denied' = 403 (a Retry can never succeed), 'other' = a
@@ -51,11 +49,15 @@ export default function DeviceLinkedProfilesTab({
   // #13493: picker for adding a guest VM / boot profile to this group.
   const [addOpen, setAddOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
+  const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const read = ++readRef.current;
+    if (!quiet) setLoading(true);
     setErrorKind("none");
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/link-group`);
+      if (read !== readRef.current) return;
       if (res.status === 403) {
         setErrorKind("denied");
         return;
@@ -69,12 +71,14 @@ export default function DeviceLinkedProfilesTab({
         setErrorKind("other");
         return;
       }
-      setData((await res.json()) as LinkGroupResponse);
+      const next = (await res.json()) as LinkGroupResponse;
+      if (read === readRef.current) setData(next);
     } catch (err) {
+      if (read !== readRef.current) return;
       console.error(`Failed to load linked profiles for ${deviceId}:`, err);
       setErrorKind("other");
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, [deviceId]);
 
@@ -87,7 +91,7 @@ export default function DeviceLinkedProfilesTab({
   const isHost = isVmHost && data?.members.find((m) => m.deviceId === deviceId)?.role === 'host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
-  // The shared list's rows: the same members, in the same order.
+  // The same members as list rows, in the same order.
   const rows = useMemo(() => (group ? members.map((m) => linkedProfileRow(m, group)) : []), [members, group]);
   // Room left under the API's group-size ceiling, and never more than one
   // PATCH accepts.
@@ -124,6 +128,16 @@ export default function DeviceLinkedProfilesTab({
     await load();
   };
 
+  // This device is in no group now: shown at once, and read again behind that.
+  const showUnlinked = () => {
+    setData({ group: null, members: [] });
+    void load({ quiet: true });
+  };
+
+  const asking = confirmUnlink || confirmDissolve;
+  const emptyRef = useRef<HTMLDivElement>(null);
+  const notePressed = useDialogReturnFocus(asking, asking, emptyRef);
+
   const unlinkThisDevice = async () => {
     if (!group) return;
     setBusy(true);
@@ -138,12 +152,12 @@ export default function DeviceLinkedProfilesTab({
         errorFallback: t("recordWords.linked.unlinkFailed"),
         successMessage: t("recordWords.linked.unlinked"),
       });
-      await load();
+      setConfirmUnlink(false);
+      showUnlinked();
     } catch (err) {
       handleActionError(err, t("recordWords.linked.unlinkFailed"));
     } finally {
       setBusy(false);
-      setConfirmUnlink(false);
     }
   };
 
@@ -159,21 +173,17 @@ export default function DeviceLinkedProfilesTab({
         errorFallback: t("recordWords.linked.removeFailed"),
         successMessage: t("recordWords.linked.removed"),
       });
-      await load();
+      setConfirmDissolve(false);
+      showUnlinked();
     } catch (err) {
       handleActionError(err, t("recordWords.linked.removeFailed"));
     } finally {
+      // A refused removal keeps the question; the toast above it says why (#2429).
       setBusy(false);
-      // Close on FAILURE as well as success. runAction surfaces the failure as a
-      // toast, but the Toast island and the Dialog portal both sit at z-50 and
-      // the portal is appended later in the DOM — leaving the modal open would
-      // paint its backdrop straight over the only error signal the user gets,
-      // turning a failed dissolve into a silent no-op (#2429).
-      setConfirmDissolve(false);
     }
   };
 
-  if (loading || !preview.settled) {
+  if (loading) {
     return (
       <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
         {t("deviceLinkedProfilesTab.loadingLinkedProfiles")}
@@ -217,6 +227,7 @@ export default function DeviceLinkedProfilesTab({
   if (!group) {
     return (
       <div
+        ref={emptyRef}
         className="rounded-lg border bg-card p-6"
         data-testid="linked-profiles-empty"
       >
@@ -240,7 +251,7 @@ export default function DeviceLinkedProfilesTab({
   }
 
   return (
-    <div className="space-y-4" data-testid="linked-profiles-tab">
+    <div className="space-y-4" data-testid="linked-profiles-tab" onClickCapture={notePressed}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Link2 className="h-4 w-4 text-muted-foreground" />
@@ -349,11 +360,7 @@ export default function DeviceLinkedProfilesTab({
         />
       )}
 
-      {preview.available ? (
-        <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
-      ) : (
-        <DeviceLinkedProfilesTable members={members} deviceId={deviceId} isVmHost={isVmHost} />
-      )}
+      <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
     </div>
   );
 }

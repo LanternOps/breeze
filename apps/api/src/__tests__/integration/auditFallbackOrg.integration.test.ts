@@ -30,6 +30,7 @@ import { writeAuditEvent } from '../../services/auditEvents';
 import { getAuditRetryQueueDepth, runWithAuditRequestTracking } from '../../services/auditService';
 import { authMiddleware } from '../../middleware/auth';
 import { resolveFallbackOrgId } from '../../services/auditFallbackOrg';
+import { READ_ONLY_POST_PATHS } from '../../services/auditFallbackReadPosts';
 import { createAccessToken } from '../../services/jwt';
 import type { AuthContext } from '../../middleware/auth';
 import { createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
@@ -49,9 +50,9 @@ const mwEnd = indexSource.indexOf('\n});', methodAt) + 2;
 if (helpersStart < 0 || helpersEnd < helpersStart || methodAt < 0) {
   throw new Error('index.ts layout changed: cannot locate the fallback audit middleware');
 }
-const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId',
+const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId', 'READ_ONLY_POST_PATHS',
   transpile(`${indexSource.slice(helpersStart, helpersEnd)}\nreturn ${indexSource.slice(mwStart, mwEnd)};`),
-)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId) as MiddlewareHandler;
+)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId, READ_ONLY_POST_PATHS) as MiddlewareHandler;
 
 // A mutating route that writes no audit of its own and whose org is not in
 // the URL — the shape of a partner-level config write (catalog, templates) or

@@ -36,7 +36,7 @@ This is the fully guided path. It needs a whole-machine snapshot that Breeze mar
 ### 1. Get the media
 
 <Steps>
-1. Open **Backup → Device Backup → Recovery Bootstrap**. The **Boot media** list shows the current release's `breeze-recovery-linux-amd64.iso` and `breeze-recovery-linux-arm64.iso` with their SHA-256 checksums. The same files are attached to each [GitHub release](https://github.com/LanternOps/breeze/releases) and served by your Breeze server at `/download/recovery-iso/linux/<arch>`.
+1. Open **Backup → Device Backup → Recovery Bootstrap**. The **Bootable recovery media** list, below the **Bare-metal recovery** panel, shows the current release's `breeze-recovery-linux-amd64.iso` and `breeze-recovery-linux-arm64.iso` with their SHA-256 checksums. The same files are attached to each [GitHub release](https://github.com/LanternOps/breeze/releases) and served by your Breeze server at `/download/recovery-iso/linux/<arch>`.
 2. Write the ISO to a USB stick (`dd if=breeze-recovery-linux-amd64.iso of=/dev/sdX bs=4M status=progress`, Rufus in DD mode, or balenaEtcher), or attach it as a virtual DVD to a VM.
 3. Keep the media current. The server enforces a minimum media version at code exchange, so an ISO from an older release is refused with `This recovery media (vX) is older than the server requires (vY); download the current ISO.`
 </Steps>
@@ -50,7 +50,7 @@ The media is a Debian live system with the `breeze-backup` binary and nothing el
 2. Choose the **Device identity**:
    - **Original device** — the rebuilt machine keeps its machine ID, hostname and agent enrollment, and the recovery completes when it checks in for the first time. Use this to bring the same device back on repaired or identical hardware.
    - **New device** — the machine ID is regenerated, the hostname gets a `-restored` suffix and the agent identity is stripped, so it enrolls as a brand-new device if you install an agent. Use this for rehearsals, VMs, or when the original is still in service.
-3. Click **Create recovery code**. The code (`XXX-XXX-XXX`) is shown once, expires after **15 minutes**, and can be used **once**. Create it right before you boot the media.
+3. Click **Create recovery code**. The code (`XXX-XXX-XXX`) is shown once, expires after **15 minutes**, and can be used **once**. Create it right before you boot the media. The code stays on the page until you leave the tab or click **Close this code and create another**, which clears it and starts an empty form for the next machine.
 </Steps>
 
 <Aside type="note">
@@ -128,7 +128,7 @@ Use this mode on Windows and macOS, on Linux machines whose layout is not bare-m
 3. Configure the recovery:
    - **Snapshot** — the single backup to recover from (one snapshot per token)
    - **Token lifetime** — how long the token remains valid, 1–168 hours
-   - **Restore type** — Full, Selective, or Bare Metal
+   - **Restore type** — Full, Selective, or Bare metal. It starts as one that the chosen snapshot allows: Bare metal needs a snapshot marked **Bare-metal restorable**; for any other snapshot choose Full or Selective
    - **Target configuration** — optional JSON stored on the token. Its `targetPaths` object maps an original file or folder to a location on the recovery machine, for example `{"targetPaths": {"/home": "/restore/home"}}` — see [Path mappings](#path-mappings). Any other shape (such as a list) is refused when the token is created.
 4. Click **Generate Token**.
 5. The token is displayed **once**. Copy it immediately — it's stored as a SHA-256 hash and cannot be retrieved later.

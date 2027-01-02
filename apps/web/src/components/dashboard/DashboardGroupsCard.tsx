@@ -12,6 +12,7 @@ import { dashboardGroupsInScope } from './dashboardGroupCounts';
 import { removeFromDashboard } from '../../lib/dashboardGroups';
 import { ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { useOrgStore } from '../../stores/orgStore';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 
@@ -41,6 +42,7 @@ const FRAME = 'rounded-lg border bg-card p-5 shadow-xs';
 export default function DashboardGroupsCard({ groups, counts, currentOrgId, onGroupsChanged, onRetry }: DashboardGroupsCardProps) {
   const { t } = useTranslation('common');
   const organizations = useOrgStore((s) => s.organizations);
+  const opens = useOpensRecords();
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [removing, setRemoving] = useState<string | null>(null);
   const [reReadAsked, setReReadAsked] = useState(false);
@@ -194,7 +196,7 @@ export default function DashboardGroupsCard({ groups, counts, currentOrgId, onGr
                 <div className="mt-0.5 flex flex-col gap-1 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
                   {group.ownerScope === 'partner' && <AllOrgsBadge groupId={group.id} />}
                   {currentOrgId === null && group.orgId && (
-                    <EntityLink kind="org" id={group.orgId} name={orgName(group.orgId)} tone="muted" />
+                    <EntityLink kind="org" id={opens.org ? group.orgId : ''} name={orgName(group.orgId)} tone="muted" />
                   )}
                   {evaluatedAt && <span>{t('dashboard.groups.evaluated', { time: formatRelativeTime(evaluatedAt) })}</span>}
                 </div>

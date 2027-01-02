@@ -221,7 +221,7 @@ describe('OrganizationRecordPage — happy path', () => {
     const user = userEvent.setup();
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-overview-stat-devices')).toBeTruthy());
-    const stat = screen.getByTestId('org-overview-stat-devices');
+    const stat = screen.getByTestId('org-overview-stat-devices-link');
     expect(stat.tagName).toBe('A');
     expect(stat).toHaveAttribute('href', '#devices');
     await user.click(stat);
@@ -371,7 +371,7 @@ describe('OrganizationRecordPage — happy path', () => {
     });
     // The Devices page's pickers and dialogs read in the record's org too (#14310).
     await waitFor(() => {
-      for (const path of ['/orgs/sites?', '/device-groups?orgId=', '/agent-versions/effective?']) {
+      for (const path of ['/orgs/sites?', '/device-groups?ownerScope=all', '/agent-versions/effective?']) {
         expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
       }
     });
@@ -573,16 +573,38 @@ describe('OrganizationRecordPage — merge and restore', () => {
       [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status: 'archived', archived: true }),
     });
 
-  it('says after Restore that the organization was restored, and sends one request for two presses', async () => {
-    archivedWith(() => json({ ok: true }));
+  it('says after Restore what still has to be done, as the list does, and sends one request for two presses', async () => {
+    archivedWith(() => json({ status: 'active', recreateRequired: ['Agents that completed the archive uninstall must be re-enrolled.'] }));
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     const button = await screen.findByTestId('org-record-restore');
     act(() => {
       button.click();
       button.click();
     });
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Acme Dental was restored.' })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success',
+      message: "Acme Dental restored — status: Active. Before it's fully usable again: Agents that completed the archive uninstall must be re-enrolled.",
+    })));
     expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
+  });
+
+  it('says after Restore that an organization came back as suspended', async () => {
+    archivedWith(() => json({ status: 'suspended', recreateRequired: [] }));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success',
+      message: 'Acme Dental restored — status: Suspended. It was suspended before being archived, so it has been restored as suspended — resolve that before it resumes normal access.',
+    })));
+  });
+
+  it.each([
+    ['its permanent deletion has started', { error: 'Organization is already purging and can no longer be restored' }, 410, /^This organization is already being permanently deleted/],
+    ['the sign-in has no second factor', { error: 'MFA required', code: 'MFA_REQUIRED' }, 403, /^Restoring organizations requires multi-factor/],
+  ])('gives the reason of the list when Restore is refused because %s', async (_name, body, status, message) => {
+    archivedWith(() => json(body, status));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(message) })));
   });
 
   it('says that the result of a restore without an answer is not known, and reads the record again', async () => {
@@ -774,7 +796,7 @@ describe('OrganizationRecordPage — permission gating', () => {
     });
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-overview-stat-devices')).toBeTruthy());
-    expect(screen.getByTestId('org-overview-stat-devices').tagName).not.toBe('A');
+    expect(screen.getByTestId('org-overview-stat-devices').querySelector('a')).toBeNull();
   });
 
   it('falls back to Overview when the hash names a tab this user cannot see', async () => {

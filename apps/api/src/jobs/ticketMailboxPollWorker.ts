@@ -17,8 +17,16 @@ import {
   seedGmailCursor,
   updateHistoryCursor,
   setGmailMailboxStatus,
+  listConnectedImapMailboxes,
+  isConnectedImapMailboxCurrent,
+  seedImapCursor,
+  updateImapCursor,
+  setImapMailboxStatus,
+  recordImapTransientPollFailure,
   type ConnectedGmailMailbox,
   type GmailMailboxSnapshot,
+  type ConnectedImapMailbox,
+  type ImapMailboxSnapshot,
 } from '../services/ticketMailbox/connectionService';
 import { getMailboxToken } from '../services/ticketMailbox/mailboxToken';
 import {
@@ -53,12 +61,23 @@ import {
   GmailHistoryExpiredError,
 } from '../services/ticketMailbox/googleMailboxClient';
 import { normalizeGmailMessage, isAddressedToMailbox } from '../services/ticketMailbox/normalizeGmailMessage';
+import { getImapDestination } from '../services/ticketMailbox/imapDestination';
+import { pollImapMailbox, ImapPollError, type ImapPollResult } from '../services/ticketMailbox/imapPollClient';
+import {
+  normalizeImapMessage,
+  isAddressedToImapMailbox,
+  parseImapMessageSource,
+  MAX_IMAP_MESSAGE_BYTES,
+} from '../services/ticketMailbox/normalizeImapMessage';
+import { decryptSecret } from '../services/secretCrypto';
+import { columnAad, encryptedColumnRegistry } from '../services/encryptedColumnRegistry';
 import { getInboundMailboxSession } from '../services/googleClient';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { loadGoogleConnection, decryptConnectionKey } from '../services/googleHelpers';
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { acceptInboundEmail } from '../services/inboundEmail/intake';
 import { runInboundIntakePass } from '../services/inboundEmail/intakeRun';
+import type { NormalizedInboundEmail } from '../services/inboundEmail/types';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'ticket-mailbox-poll';
@@ -656,6 +675,176 @@ async function reconcileGmailAfterExpiry(
   }
 }
 
+// The app password is sealed with the column AAD bound to the connection id
+// (imapConnection.connectImapMailbox seals it), so the sweep re-derives the
+// same AAD to open it.
+const imapPasswordSpec = encryptedColumnRegistry.find(
+  (entry) => entry.table === 'ticket_mailbox_connections' && entry.column === 'imap_password_encrypted',
+);
+if (!imapPasswordSpec) {
+  throw new Error('IMAP mailbox password is missing from the encrypted column registry');
+}
+
+/** Messages one IMAP mailbox ingests per sweep. The cursor advances only past
+ * the messages actually fetched, so a capped sweep leaves the rest for the
+ * next tick. */
+const IMAP_SWEEP_MESSAGE_LIMIT = 50;
+
+/**
+ * Process one connected IMAP mailbox (#10952 phase 2). Read-only IMAP
+ * (fetchAll with no bodyPart flags): nothing is marked read, and the cursor is
+ * the folder's UIDVALIDITY plus the highest imported UID. The first sweep
+ * seeds the cursor below the folder's current highest UID and imports nothing;
+ * later sweeps fetch the UIDs above the cursor, re-check the generation before
+ * every store, and advance the cursor only after the batch is stored
+ * (compare-and-swap). A UIDVALIDITY the server reports that differs from the
+ * stored one means the folder's UIDs were recycled: the row pauses at
+ * 'rebaseline_required' until an operator re-baselines it from the settings
+ * card.
+ */
+async function sweepOneImap(c: ConnectedImapMailbox): Promise<void> {
+  const snapshot: ImapMailboxSnapshot = { id: c.id, partnerId: c.partnerId, consentAttemptId: c.consentAttemptId };
+
+  if (!await isConnectedImapMailboxCurrent(snapshot)) return;
+
+  // Open the app password with the column's AAD. A decrypt fault is a key or
+  // config problem, not an IMAP one: report and leave the mailbox connected so
+  // the next sweep retries (same posture as the Gmail credential load).
+  let password: string | null;
+  try {
+    password = decryptSecret(c.imapPasswordEncrypted, { aad: columnAad(imapPasswordSpec!, c.id) });
+  } catch (err) {
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error('[mailboxPoll] imap password decrypt failed; will retry next sweep', { id: c.id });
+    return;
+  }
+  if (!password) {
+    console.error('[mailboxPoll] imap password could not be read; will retry next sweep', { id: c.id });
+    return;
+  }
+
+  // Host allowlist: the operator may have dropped the host from
+  // TICKET_MAILBOX_IMAP_ALLOWED_HOSTS. A config fault, not mailbox health —
+  // report and retry next sweep rather than stamp a terminal status.
+  let destination: ReturnType<typeof getImapDestination>;
+  try {
+    destination = getImapDestination(c.imapHost);
+  } catch (err) {
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error('[mailboxPoll] imap host no longer allowed; will retry next sweep', { id: c.id, host: c.imapHost });
+    return;
+  }
+
+  const seeded = c.imapUidValidity === null || c.imapLastUid === null;
+  let result: ImapPollResult;
+  try {
+    result = await pollImapMailbox(destination, {
+      username: c.imapUsername,
+      password,
+      folder: c.imapFolder,
+      afterUid: seeded ? 0 : c.imapLastUid!,
+      // A seed sweep reads folder metadata only: the poll client fetches no
+      // messages for an empty UID set.
+      limit: seeded ? 0 : IMAP_SWEEP_MESSAGE_LIMIT,
+    });
+  } catch (err) {
+    if (err instanceof ImapPollError) {
+      if (err.kind === 'auth') {
+        await setImapMailboxStatus(snapshot, 'reauth_required', errMsg(err));
+      } else {
+        // Transient: cursor not advanced, the mailbox stays connected, and the
+        // failure counts on its health.
+        await recordImapTransientPollFailure(snapshot, new Date());
+      }
+      return;
+    }
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error('[mailboxPoll] sweepOneImap poll crashed', { id: c.id });
+    return;
+  }
+
+  // UIDs recycled under the stored cursor: nothing above the old cursor can be
+  // trusted. Pause for an operator re-baseline (the settings card offers the
+  // one action).
+  if (!seeded && result.uidValidity !== c.imapUidValidity) {
+    await setImapMailboxStatus(
+      snapshot,
+      'rebaseline_required',
+      `folder UIDVALIDITY changed from ${c.imapUidValidity} to ${result.uidValidity}; the folder's UIDs were recycled`,
+    );
+    return;
+  }
+
+  if (seeded) {
+    // Park the cursor below the folder's current highest UID: mail already in
+    // the folder is pre-connection (the eligibility floor would drop it
+    // anyway); only mail arriving from now on is imported. A losing race on a
+    // never-seeded row returns false and goes incremental on the next read.
+    await seedImapCursor(snapshot, result.uidValidity, Math.max(result.uidNext - 1, 0));
+    return;
+  }
+
+  const expectedUidValidity = c.imapUidValidity!;
+  const expectedLastUid = c.imapLastUid!;
+  let lastMessageAt: Date | null = null;
+  let newLastUid = expectedLastUid;
+  for (const msg of result.messages) {
+    // Over the cap: refused BEFORE parsing (the normalizer buffers the whole
+    // source in memory). The skip is a decision, so the cursor moves past it.
+    if (msg.source.length > MAX_IMAP_MESSAGE_BYTES) {
+      console.info('[mailboxPoll] imap message skipped: over the size cap', { id: c.id, uid: msg.uid });
+      newLastUid = msg.uid;
+      continue;
+    }
+    // Pre-connection mail is never ticketed (the eligibility floor, exact-ms).
+    // A missing INTERNALDATE passes the floor, like the Gmail path.
+    const floorMs = c.eligibleAfter?.getTime() ?? null;
+    if (floorMs != null && msg.internalDate != null && msg.internalDate.getTime() < floorMs) {
+      newLastUid = msg.uid;
+      continue;
+    }
+    // Delivered-To gate (same rule as Gmail): a message addressed elsewhere is
+    // left in the folder and the cursor advances past it. A self-hosted MTA may
+    // stamp no Delivered-To at all, and then the message is accepted.
+    // Parsing degrades instead of throwing (the normalizeGmailMessage posture):
+    // a source mailparser cannot read cannot pass the gate either, so it is
+    // skipped with the exception captured, and the cursor moves past it — a
+    // poison message must not wedge the whole mailbox. A STORE fault still
+    // propagates below: the cursor never advances past mail that was not
+    // recorded (the no-loss policy the Gmail path follows).
+    let normalized: NormalizedInboundEmail;
+    try {
+      const parsed = await parseImapMessageSource(msg.source);
+      if (!isAddressedToImapMailbox(parsed.headerLines, c.mailboxAddress)) {
+        console.info('[mailboxPoll] imap message skipped: not delivered to the support mailbox', { id: c.id, uid: msg.uid });
+        newLastUid = msg.uid;
+        continue;
+      }
+      normalized = await normalizeImapMessage(msg, c.partnerId, c.mailboxAddress, c.id, expectedUidValidity);
+    } catch (err) {
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      console.error('[mailboxPoll] imap message skipped: source could not be parsed', { id: c.id, uid: msg.uid });
+      newLastUid = msg.uid;
+      continue;
+    }
+    // Revalidate the generation immediately before storing.
+    if (!await isConnectedImapMailboxCurrent(snapshot)) return;
+    await acceptInboundEmail(normalized, {
+      provider: 'imap',
+      connectionId: c.id,
+      partnerId: c.partnerId,
+      tenantId: null,
+      consentAttemptId: c.consentAttemptId,
+    });
+    newLastUid = msg.uid;
+    if (msg.internalDate && (!lastMessageAt || msg.internalDate > lastMessageAt)) lastMessageAt = msg.internalDate;
+  }
+
+  // Advance the cursor ONLY after the batch is stored, and only if it is still
+  // at the UIDVALIDITY/UID this sweep started from (compare-and-swap).
+  await updateImapCursor(snapshot, expectedUidValidity, expectedLastUid, newLastUid, new Date(), lastMessageAt);
+}
+
 export async function runMailboxSweep(): Promise<void> {
   // Oldest attempt first (listConnectedMailboxes orders by last_poll_attempt_at),
   // under one deadline for the whole Microsoft 365 pass (#8308).
@@ -727,6 +916,20 @@ export async function runMailboxSweep(): Promise<void> {
     } catch (err) {
       captureException(err instanceof Error ? err : new Error(String(err)));
       console.error('[mailboxPoll] sweepOneGmail crashed', { id: c.id });
+    }
+  });
+
+  const imapConnections = await listConnectedImapMailboxes();
+  // Sequential, unlike the Gmail lanes: the poll client owns one TLS connection
+  // and its own deadline per mailbox, and a partner's IMAP mailboxes usually
+  // live on the same server — concurrency would buy little and cost socket and
+  // pool pressure.
+  await runWithConcurrency(imapConnections, 1, async (c) => {
+    try {
+      await sweepOneImap(c);
+    } catch (err) {
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      console.error('[mailboxPoll] sweepOneImap crashed', { id: c.id });
     }
   });
 }

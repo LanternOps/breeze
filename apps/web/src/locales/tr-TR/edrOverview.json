@@ -1,0 +1,20 @@
+{
+  "title": "Sağlayıcı durumu",
+  "endpoints": "Uç noktalar",
+  "unhealthy": "Sağlıksız",
+  "unmapped": "Eşlemesi olmayan müşteriler",
+  "stale": "Eşitlemesi eski olan müşteriler",
+  "failed": "Eşitlemesi başarısız olan müşteriler",
+  "pending": "İlk eşitlemesi bekleyen müşteriler",
+  "lastSync": "Son eşitleme",
+  "never": "Hiçbir zaman",
+  "connection": {
+    "connected": "Bağlı",
+    "error": "Hata",
+    "reauth_required": "Yeniden oturum açın"
+  },
+  "partial": "Breeze, bu sağlayıcıların bulduğu her şeye sahip olmayabilir.",
+  "denied": "Diğer EDR sağlayıcılarının durumuna erişiminiz yok.",
+  "loadFailed": "Diğer EDR sağlayıcılarının durumu yüklenemedi.",
+  "open": "Bu sağlayıcıları EDR sayfasında aç"
+}

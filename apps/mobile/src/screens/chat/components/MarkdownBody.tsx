@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import Markdown, { type RenderRules } from 'react-native-markdown-display';
 
@@ -23,7 +23,9 @@ interface Props {
 // - Headings: stepped down from Display so they don't compete with the
 //   approval-card register elsewhere in the app.
 // - HR rules suppressed per the brief — they read as visual gunk on small screens.
-export function MarkdownBody({ content, streaming }: Props) {
+// Memoized on its text: catching up after a dropped stream replaces every
+// message object, and an unchanged text must not be parsed again.
+export const MarkdownBody = memo(function MarkdownBody({ content, streaming }: Props) {
   const theme = useApprovalTheme('dark');
   const displayContent = streaming ? sanitizeStreamingMarkdown(content) : content;
 
@@ -278,4 +280,4 @@ export function MarkdownBody({ content, streaming }: Props) {
       {displayContent}
     </Markdown>
   );
-}
+});

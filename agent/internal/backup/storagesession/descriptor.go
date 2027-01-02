@@ -73,6 +73,9 @@ const (
 	CapabilityList      = "list"
 	CapabilityDelete    = "delete"
 	CapabilityResume    = "resume"
+	// CapabilityManifestSegments is optional: the server reads a manifest
+	// stored in parts, so one above its single-object limit can be published.
+	CapabilityManifestSegments = "manifest_segments_v1"
 
 	// ScopeSnapshotWrite is the scope of a write session. A read session
 	// carries no scope.

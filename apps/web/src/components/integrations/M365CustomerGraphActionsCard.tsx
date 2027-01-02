@@ -24,6 +24,7 @@ import { showToast } from "../shared/Toast";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { M365ConfirmTenantPanel, M365ConsentSteps } from "./M365ConfirmTenantPanel";
 import { parseOnboardingAvailability } from "./m365ConsentSummary";
 import type { M365ConsentStepSummary, M365OnboardingAvailability } from "./m365ConsentSummary";
@@ -52,6 +53,7 @@ const STABLE_ERROR_CODES = [
   "conditional_access_blocked",
   "consent_provider_error",
   "user_consent_blocked",
+  "admin_roles_claim_missing",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",
@@ -458,7 +460,14 @@ export default function M365CustomerGraphActionsCard({
   const preflightId = useId();
   // Keeps the connection it was opened for; an organization switch closes it.
   const [disconnectQuestion, setDisconnectQuestion] = useState<{ scope: OrgGeneration; connection: Connection } | null>(null);
-  const canWrite = can("organizations", "write");
+  const mayWrite = can("organizations", "write");
+  // A tenant belongs to the whole organization: with a limit to some sites the card shows its state and offers nothing. The step above it says why.
+  const siteLimited = useSiteLimit() === "limited" && mayWrite;
+  const canWrite = mayWrite && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, disconnectQuestion !== null || preflightScope !== null, () => {
+    setDisconnectQuestion(null);
+    setPreflightScope(null);
+  });
   const isCurrent = useCallback((target: OrgGeneration) => scopeRef.current === target, []);
 
   const load = useCallback(async (target: OrgGeneration) => {
@@ -822,7 +831,7 @@ export default function M365CustomerGraphActionsCard({
         </p>
       )}
 
-      {showConfirmTenant && orgId && (
+      {showConfirmTenant && orgId && !siteLimited && (
         <M365ConfirmTenantPanel
           key={orgId}
           apiBase="/m365/customer-graph-actions/connections/consent"
@@ -901,7 +910,7 @@ export default function M365CustomerGraphActionsCard({
                   );
                 })}
               </ul>
-              <button
+              {!siteLimited && <button
                 type="button"
                 onClick={startUpgradeConsent}
                 disabled={!canWrite || !data.onboardingEnabled || action !== null}
@@ -909,7 +918,7 @@ export default function M365CustomerGraphActionsCard({
               >
                 {action === "upgrade" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                 {t("m365CustomerGraphActions.v2.upgradeAction")}
-              </button>
+              </button>}
             </div>
           )}
 
@@ -984,7 +993,7 @@ export default function M365CustomerGraphActionsCard({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+          {!siteLimited && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               ref={preflightTriggerRef}
               type="button"
@@ -1009,7 +1018,7 @@ export default function M365CustomerGraphActionsCard({
               </>
             )}
             {!canWrite && <p className="text-sm text-muted-foreground">{t("m365CustomerGraphActions.actions.permissionRequired")}</p>}
-          </div>
+          </div>}
 
           {preflightOpen && (
             <div

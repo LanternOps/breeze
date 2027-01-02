@@ -9,7 +9,7 @@ import { useRef, useState, type RefObject } from 'react';
 import type { WebPage } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { describePort } from '../../discovery/portCatalog';
-import type { OpenPortEntry } from '../../discovery/DiscoveredAssetList';
+import type { OpenPortEntry } from '../../networkAssets/assetTypes';
 import { Section } from './primitives';
 import { PORT_KIND_LABEL_KEYS } from './format';
 import { ProxyConnectPopover } from './ProxyConnectPopover';

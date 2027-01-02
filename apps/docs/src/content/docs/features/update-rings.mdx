@@ -34,6 +34,8 @@ Devices are assigned to rings through the **Configuration Policy** system, not d
 4. Breeze resolves the assignments and counts how many devices each ring covers. These counts are shown in the ring list.
 </Steps>
 
+A ring that no configuration policy uses installs nothing. The ring list and the ring's editor say so, with a link to the policies, for administrators with access to all organizations.
+
 <Aside>
   A single device can be covered by multiple configuration policies. If a device matches assignments for more than one ring, the ring with the lowest `ringOrder` takes priority. Because a ring belongs to the partner, the same ring can be assigned to devices in any of your organizations through their configuration policies.
 </Aside>

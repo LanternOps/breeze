@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -45,8 +46,8 @@ async function renderRow(row: ReturnType<typeof entry>) {
       : { data: [] }),
   }) as unknown as Response);
   render(<AuditLogViewer />);
-  const tr = (await screen.findByText(`Person ${row.id}`)).closest('tr')!;
-  const column = screen.getAllByRole('columnheader').findIndex((header) => header.textContent === 'Result');
+  const tr = (await tableScreen.findByText(`Person ${row.id}`)).closest('tr')!;
+  const column = tableScreen.getAllByRole('columnheader').findIndex((header) => header.textContent === 'Result');
   return { tr, resultCell: within(tr).getAllByRole('cell')[column]! };
 }
 

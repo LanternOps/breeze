@@ -514,7 +514,7 @@ describe('ingestSoftwareInventoryReport group re-evaluation (#10497)', () => {
     if (!legacy) execute.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     const tx = {
       ...inventoryDiffTx(previous.map((row) => typeof row === 'string' ? { name: row, version: '1', vendor: null } : row)),
-      execute: execute.mockResolvedValueOnce([])
+      execute: execute.mockResolvedValueOnce([]).mockResolvedValueOnce([])
         .mockResolvedValueOnce([{
           latest_observation_id: null,
           latest_received_at: null,

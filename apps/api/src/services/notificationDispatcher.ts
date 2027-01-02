@@ -38,7 +38,7 @@ import {
   type PushoverConfig,
   type AlertSeverity
 } from './notificationSenders';
-import { sendSmsNotification, type SmsChannelConfig } from './notificationSenders/smsSender';
+import { sendSmsNotification, type SendResult, type SmsChannelConfig } from './notificationSenders/smsSender';
 import type { BreezeEvent } from './eventBus';
 import { decryptNotificationChannelConfig } from './notificationChannelSecrets';
 import { applyPartnerPushoverDefaults, readPartnerPushoverDefaults } from './partnerPushoverDefaults';
@@ -95,6 +95,8 @@ export interface SendNotificationJobData {
   alertId: string;
   channelId: string;
   escalationStep?: number;
+  /** SMS numbers an earlier attempt of this job already texted; retries skip them. */
+  deliveredPhoneNumbers?: string[];
   /** When the escalation step was due. Absent on jobs of earlier versions; the worker then takes it from the job. */
   dueAt?: string;
 }
@@ -142,7 +144,7 @@ export function createNotificationWorker(): Worker<NotificationJobData> {
           // duration, on every alert notification fleet-wide.
           return await processSendNotification(job.data.escalationStep ? { ...job.data, dueAt: stepDueAt(job) } : job.data, {
             attemptsMade: job.attemptsMade ?? 0, attempts: job.opts?.attempts ?? 1,
-          });
+          }, (data) => job.updateData(data));
 
         case 'escalation-user': {
           // Background entry point establishes the same context as process-alert.
@@ -613,6 +615,7 @@ export async function processSendNotification(
   data: SendNotificationJobData,
   /** Unknown (called without a job): treated as the only try. */
   attempt: SendAttempt = { attemptsMade: 0, attempts: 1 },
+  saveJobData?: (data: SendNotificationJobData) => Promise<void>,
 ): Promise<{
   success: boolean;
   channelType: string;
@@ -846,9 +849,12 @@ export async function processSendNotification(
     }
     if (redis) {
       const rateKey = `notify:${alert.orgId}:${channel.type}`;
-      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300); // 60 per 5 min
+      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300, 1, { refundOnReject: true }); // 60 per 5 min; a send that waits does not count
       if (!rateLimitResult.allowed) {
         console.warn(`[NotificationDispatcher] Rate limited for ${channel.type} channel in org ${alert.orgId}. Remaining: ${rateLimitResult.remaining}`);
+        // The regular pass (services/alertNotices/recovery.ts) queues it again
+        // when the limit has room, under its own rules: not once the alert is
+        // taken, closed or more than an hour old (#16032).
         // Update pending record to reflect rate limiting — guarded by the
         // same claim CAS as every other terminal write on this row (#4085):
         // two concurrent attempts can share one row id after the
@@ -858,7 +864,7 @@ export async function processSendNotification(
         // and re-send.
         if (notificationRecord?.id) {
           const [written] = await db.update(alertNotifications)
-            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited', dueAt: null })
+            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited', dueAt: rateLimitResult.resetAt })
             .where(buildAlertNotificationClaimCas(notificationRecord.id))
             .returning();
           if (!written) {
@@ -1027,10 +1033,21 @@ export async function processSendNotification(
           channelConfig as SmsChannelConfig,
           alertForSend,
           device,
-          org
+          org,
+          data.deliveredPhoneNumbers
         );
         success = smsResult.success;
         error = smsResult.error;
+        retryable = smsResult.retryable;
+        if (!success && smsResult.delivered?.length) {
+          // A failed save only means the next attempt texts these numbers again.
+          await saveJobData?.({
+            ...data,
+            deliveredPhoneNumbers: [...(data.deliveredPhoneNumbers ?? []), ...smsResult.delivered]
+          }).catch((err) => console.error(
+            `[NotificationDispatcher] Could not save delivered SMS numbers for alert ${data.alertId} channel ${channel.id}:`, err
+          ));
+        }
         break;
 
       case 'slack':
@@ -1297,8 +1314,9 @@ export async function sendSmsChannelNotification(
   config: SmsChannelConfig,
   alert: typeof alerts.$inferSelect & Partial<AlertSubject>,
   device: typeof devices.$inferSelect | undefined,
-  org: typeof organizations.$inferSelect | undefined
-): Promise<{ success: boolean; error?: string }> {
+  org: typeof organizations.$inferSelect | undefined,
+  alreadyDelivered?: string[]
+): Promise<Pick<SendResult, 'success' | 'error' | 'delivered' | 'retryable'>> {
   const dashboardUrl = process.env.DASHBOARD_URL
     ? `${process.env.DASHBOARD_URL}/alerts/${alert.id}`
     : undefined;
@@ -1313,11 +1331,13 @@ export async function sendSmsChannelNotification(
     occurredAt: alert.triggeredAt,
     dashboardUrl,
     orgName: org?.name
-  });
+  }, alreadyDelivered);
 
   return {
     success: smsResult.success,
-    error: smsResult.error
+    error: smsResult.error,
+    delivered: smsResult.delivered,
+    retryable: smsResult.retryable
   };
 }
 

@@ -205,6 +205,29 @@ describe('backupHealthReadModel against real policies', () => {
     expect(await jobStatus()).toBe('failed');
   });
 
+  runDb('shows the size of the last restorable run, not what a stopped, failed or running one planned (#14381)', async () => {
+    const fx = await seedFixture();
+    const row = async (deviceId: string) => (await withDbAccessContext(fx.orgContext, () =>
+      listBackupHealthRows({ orgIds: [fx.org.id] }, { page: { limit: 50 } })
+    )).rows.find((r) => r.key === `breeze:${deviceId}`);
+    const run = (deviceId: string, status: 'cancelled' | 'failed' | 'running' | 'partial', minutes: number, totalSize: number) =>
+      withSystemDbAccessContext(async () => {
+        const at = new Date(Date.now() + minutes * 60_000);
+        await db.insert(backupJobs).values({ orgId: fx.org.id, configId: fx.configId, deviceId, status, startedAt: at, createdAt: at, totalSize });
+      });
+
+    for (const [i, [status, shown]] of ([['cancelled', 'interrupted'], ['failed', 'failed'], ['running', 'in_progress']] as const).entries()) {
+      await run(fx.deviceOneId, status, i + 1, 8_000_000_000);
+      expect(await row(fx.deviceOneId)).toMatchObject({ status: shown, usedBytes: 1024 });
+    }
+    await run(fx.deviceOneId, 'partial', 10, 2048);
+    expect(await row(fx.deviceOneId)).toMatchObject({ usedBytes: 2048 });
+
+    // Nothing restorable: no size, instead of a planned one.
+    await run(fx.deviceTwoId, 'cancelled', 1, 8_000_000_000);
+    expect(await row(fx.deviceTwoId)).toMatchObject({ status: 'interrupted', usedBytes: null });
+  });
+
   runDb('reads one open seed under org RLS and uses the shortest active device grace', async () => {
     const fx = await seedFixture();
     const now = new Date('2026-12-14T00:00:00Z');

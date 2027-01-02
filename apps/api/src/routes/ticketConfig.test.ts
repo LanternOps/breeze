@@ -66,6 +66,7 @@ vi.mock('../services/auditEvents', () => ({
 
 import { ticketConfigRoutes } from './ticketConfig';
 import { TicketConfigServiceError } from '../services/ticketConfigService';
+import { TicketServiceError } from '../services/ticketService';
 
 const ADMIN_PERMS = { permissions: [{ resource: '*', action: '*' }] };
 const STATUS_ID = '3f2f1d8e-1111-4222-8333-444455556666';
@@ -421,6 +422,16 @@ describe('POST /ticket-config/email-inbound/:id/convert', () => {
     });
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe('ORG_NOT_ACCESSIBLE');
+  });
+  it('answers 409 with the code when the service desk is off', async () => {
+    permsRef.current = ADMIN_PERMS;
+    serviceMocks.convertEmailInbound.mockRejectedValue(new TicketServiceError('turned off', 409, 'service_management_off'));
+    const res = await ticketConfigRoutes.request(`/email-inbound/${INBOUND_ID}/convert`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orgId: ORG_ID }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'turned off', code: 'service_management_off' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
   it('surfaces INBOUND_ROW_NO_SENDER as 400 with code', async () => {
     permsRef.current = ADMIN_PERMS;

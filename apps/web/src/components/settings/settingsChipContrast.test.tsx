@@ -5,8 +5,9 @@ import '@/lib/i18n';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+const api = vi.hoisted(() => ({ fetch: vi.fn<(url: string) => Promise<Response>>(() => new Promise(() => {})) }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(() => new Promise<Response>(() => {})),
+  fetchWithAuth: api.fetch,
   useAuthStore: Object.assign(
     (sel: (s: { tokens: null }) => unknown) => sel({ tokens: null }),
     { getState: () => ({ tokens: null }) },
@@ -125,8 +126,15 @@ const apiKey: ApiKey = {
   status: 'active', expiresAt: '2030-01-01', rateLimit: null, source: 'mcp_provisioning',
 };
 
+/** The API keys page with this key; the list reads it itself. */
+async function renderKey(over: Partial<ApiKey> = {}) {
+  api.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ ...apiKey, ...over }], pagination: { page: 1, limit: 50, total: 1 } })));
+  render(<ApiKeyList onView={() => {}} />);
+  return within(await screen.findByTestId('api-keys-table'));
+}
+
 /** A header, an option or a role name can have the same text as a chip. */
-const chip = (text: string) => screen.getAllByText(text).find((el) => el.className.includes('rounded-full'))!;
+const chip = (text: string, scope: Pick<typeof screen, 'getAllByText'> = screen) => scope.getAllByText(text).find((el) => el.className.includes('rounded-full'))!;
 
 describe('chips of the users, roles and API keys pages clear 4.5:1 in both themes', () => {
   it.each([
@@ -165,15 +173,14 @@ describe('chips of the users, roles and API keys pages clear 4.5:1 in both theme
     ['active', 'Active'],
     ['revoked', 'Revoked'],
     ['expired', 'Expired'],
-  ])('API key status: %s', (status, label) => {
-    render(<ApiKeyList apiKeys={[{ ...apiKey, status }]} />);
-    expectReadable(chip(label));
+  ])('API key status: %s', async (status, label) => {
+    expectReadable(chip(label, await renderKey({ status })));
   });
 
-  it('API key origin and tool areas', () => {
-    render(<ApiKeyList apiKeys={[apiKey]} />);
-    expectReadable(screen.getByTitle(/bootstrap/i));
-    expectReadable(screen.getByTestId('api-key-mcp-domains-k'));
+  it('API key origin and tool areas', async () => {
+    const table = await renderKey();
+    expectReadable(table.getByTitle(/bootstrap/i));
+    expectReadable(table.getByTestId('api-key-mcp-domains-k'));
   });
 });
 

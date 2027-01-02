@@ -19,9 +19,9 @@
  * stop commands are sent.
  *
  * Audit: the row route's `backup.job.cancel`, one per cancelled job, with the
- * request's `details.batchId`. The cancel hands it back inside the job's
- * transaction and `runBulkItems`' onItemCommitted writes it right after that
- * transaction commits, before the next job starts (#14729): a request that
+ * request's `details.batchId`. `runBulkItems`' onItemCommitted sends the stop
+ * (#14784) and writes the audit right after the job's transaction commits,
+ * before the next job starts (#14729): a request that
  * stops partway leaves an audit row for every job it already cancelled, and a
  * refused or failed job, including one whose commit fails, writes none.
  */
@@ -38,8 +38,8 @@ import {
   requireScope,
   type AuthContext,
 } from '../../middleware/auth';
-import { writeRouteAuditAsync, type RouteAuditInput } from '../../services/auditEvents';
-import { cancelBackupJob, type BackupJobCancelRefusal } from '../../services/backupJobCancel';
+import { writeRouteAuditAsync } from '../../services/auditEvents';
+import { cancelBackupJob, stopCancelledBackupJob, type BackupJobCancelRefusal, type CancelledBackupJob } from '../../services/backupJobCancel';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
 
@@ -85,35 +85,43 @@ jobsBulkRoutes.post(
     if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
-    const pendingAudits = new Map<string, RouteAuditInput>();
+    const cancelledJobs = new Map<string, CancelledBackupJob>();
+    const stopNotSent = new Set<string>();
     const result: BackupJobBulkResult = await runBulkItems<string, BackupJobBulkCode>(
       dbAccessContextFromAuth(auth),
       parsed.data.ids,
       (jobId) => jobId,
-      async (jobId, batchId) => {
+      async (jobId) => {
         const outcome = await cancelBackupJob({
           orgId,
           jobId,
           permissions,
-          userId: auth.user?.id,
-          audit: (event) => { pendingAudits.set(jobId, event); },
           cancelledIsUnchanged: true,
-          auditDetails: { batchId },
         });
         if (!outcome.ok) throw new BulkItemRefusal<BackupJobBulkCode>(REFUSAL_CODE[outcome.reason]);
         if (outcome.alreadyCancelled) return { outcome: 'unchanged' };
-        return outcome.stopSignalNotSent
-          ? { outcome: 'succeeded', code: 'STOP_SIGNAL_NOT_SENT' }
-          : { outcome: 'succeeded' };
+        cancelledJobs.set(jobId, outcome);
+        return { outcome: 'succeeded' };
       },
       {
-        onItemCommitted: async (jobId, itemResult) => {
-          const audit = pendingAudits.get(jobId);
-          pendingAudits.delete(jobId);
-          if (audit && itemResult.outcome === 'succeeded') await writeRouteAuditAsync(c, audit);
+        // #14784: the device is told to stop only once its cancel is committed.
+        onItemCommitted: async (jobId, itemResult, batchId) => {
+          const cancelled = cancelledJobs.get(jobId);
+          cancelledJobs.delete(jobId);
+          if (!cancelled || itemResult.outcome !== 'succeeded') return;
+          const { stopSignalNotSent } = await stopCancelledBackupJob({
+            cancelled,
+            userId: auth.user?.id,
+            audit: (event) => writeRouteAuditAsync(c, event),
+            auditDetails: { batchId },
+          });
+          if (stopSignalNotSent) stopNotSent.add(jobId);
         },
       },
     );
+    for (const item of result.results) {
+      if (stopNotSent.has(item.id)) item.code = 'STOP_SIGNAL_NOT_SENT';
+    }
     return c.json(result);
   },
 );

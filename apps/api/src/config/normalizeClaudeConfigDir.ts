@@ -4,7 +4,7 @@
 // `CLAUDE_CONFIG_DIR: ${CLAUDE_CONFIG_DIR:-}`, so an operator who leaves it
 // unset hands the API `CLAUDE_CONFIG_DIR=""` (set, but empty). Breeze's own
 // resolver (`resolveProjectsDir`) treats that as "use ~/.claude", but the
-// Agent SDK (verified in 0.3.296) derives its config dir with
+// Agent SDK (0.3.296 to 0.3.323, no longer in 0.3.358) derived its config dir with
 // `process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')`: `??`, not `||`,
 // so "" survives and becomes the RELATIVE path "projects". `deleteSession` then
 // fails with "not found in any project directory", the nightly transcript

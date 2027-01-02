@@ -296,6 +296,16 @@ describe('ContactsCard portal access', () => {
     expect(postsTo('/invite-contacts')[0].body).toEqual({ contactIds: ['c-none'] });
   });
 
+  it('a new order takes the ticks away, as a change of page does', async () => {
+    mockApi();
+    await renderCard();
+    fireEvent.click(await screen.findByTestId('org-contacts-select-c-none'));
+    expect(screen.getByTestId('org-contacts-portal-bulk-give')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('org-contacts-sort-name'));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-portal-bulk-give')).toBeNull());
+    expect(await screen.findByTestId('org-contacts-select-c-none')).not.toBeChecked();
+  });
+
   it('select-all selects every row on the page', async () => {
     mockApi();
     await renderCard();

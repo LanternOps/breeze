@@ -4,6 +4,7 @@
  * WorkspaceSessionChips), the generic "Device" chip (Gate B #9), and an
  * "open elsewhere" label when the other surface holds the conversation.
  */
+import { readAs } from '@/__tests__/readerSettings';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -199,5 +200,20 @@ describe('what a row and the list say', () => {
   it('says nothing about an end that was not reached', () => {
     renderList({ rows: [row('a')] });
     expect(screen.queryByTestId('ai-conversation-truncated')).toBeNull();
+  });
+});
+
+describe('AiConversationList — the day of a conversation', () => {
+  readAs();
+
+  it('is written in the language of the console', () => {
+    renderList({ rows: [row('a')] });
+    expect(rowEl('a')).toHaveTextContent('20.10.2026');
+  });
+
+  it('says Unknown when it cannot be read', () => {
+    renderList({ rows: [row('a', { createdAt: 'soon' })] });
+    expect(rowEl('a')).toHaveTextContent('Unknown');
+    expect(rowEl('a')).not.toHaveTextContent('Invalid Date');
   });
 });

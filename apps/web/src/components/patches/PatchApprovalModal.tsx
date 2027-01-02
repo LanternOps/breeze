@@ -15,7 +15,7 @@ export type PatchApprovalAction = 'approve' | 'decline' | 'defer';
 
 type PatchApprovalModalProps = {
   open: boolean;
-  patch?: Patch | null;
+  patch?: Pick<Patch, 'id' | 'title'> & { approvalStatus?: string } | null;
   ringId?: string | null;
   /** Name of the selected ring, for the confirm message (ring approvals span all organizations). */
   ringName?: string | null;
@@ -438,12 +438,14 @@ export default function PatchApprovalModal({
         // and applies to every organization; never name a single org or a count.
         ringId
           ? t(
-              /* i18n-dynamic */ (ringDeviceCount ?? 1) === 1
-                ? 'patchApprovalModal.confirm.messageRingOne'
-                : 'patchApprovalModal.confirm.messageRingMany',
+              /* i18n-dynamic */ ringDeviceCount == null
+                ? 'patchApprovalModal.confirm.messageRingUncounted'
+                : ringDeviceCount === 1
+                  ? 'patchApprovalModal.confirm.messageRingOne'
+                  : 'patchApprovalModal.confirm.messageRingMany',
               {
                 patch: patch.title,
-                count: ringDeviceCount ?? 1,
+                count: ringDeviceCount ?? undefined,
                 ring: ringName ?? t('patchApprovalModal.confirm.selectedRing'),
               }
             )

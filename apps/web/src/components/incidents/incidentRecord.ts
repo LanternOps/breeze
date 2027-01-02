@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import type { IncidentFindingLink } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import type { CreateIncidentInput, IncidentSeverity, IncidentStatus } from '@/lib/incidents';
@@ -59,6 +60,11 @@ export interface IncidentRecord {
   timeline: TimelineEntry[];
   actions: ActionEntry[];
   evidence: EvidenceEntry[];
+  /**
+   * The finding it was promoted from. Null when there is none, when it is gone or
+   * when the viewer may not see it; absent from a server that does not say.
+   */
+  finding?: IncidentFindingLink | null;
 }
 
 export type T = TFunction<'common'>;

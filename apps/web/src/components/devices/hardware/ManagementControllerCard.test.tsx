@@ -55,3 +55,13 @@ it.each(Object.entries(catalogs))('defines every BMC key in %s', (_path, catalog
     expect(catalog.hardwareHealth?.[key]?.trim().length, key).toBeGreaterThan(0);
   }
 });
+
+it('writes the time of the last report the German way when the console is German', () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    render(<ManagementControllerCard component={{ ...bmc(), lastSeenAt: '2026-09-27T10:00:00.000Z' }} />);
+    expect(screen.getByTestId('hardware-management-controller-card')).toHaveTextContent(/27\.9\.2026, \d{2}:\d{2}:\d{2}/);
+  } finally {
+    localStorage.clear();
+  }
+});

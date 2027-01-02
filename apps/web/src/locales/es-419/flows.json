@@ -71,12 +71,19 @@
     "schedule": "Programación",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "Un inicio que esta versión no reconoce"
   },
   "detail": {
     "back": "Volver a los flujos",
     "trigger": "Disparador",
     "inputs": "Entradas",
+    "inputType": {
+      "string": "Texto",
+      "number": "Número",
+      "boolean": "Sí o no",
+      "uuid": "Identificador"
+    },
     "steps": "Pasos",
     "version": "Revisión {{version}}",
     "quietPeriod": "Período de espera: {{duration}}",
@@ -98,6 +105,7 @@
     "slug": "Identificador"
   },
   "step": {
+    "numbered": "Paso {{n}}: {{what}}",
     "tool": "Herramienta",
     "tier": "Nivel {{tier}}",
     "approval": "Aprobación",
@@ -125,7 +133,7 @@
     },
     "notify": {
       "channel": "Canal: {{channel}}",
-      "openDelivery": "Abrir la configuración de entrega"
+      "chooseScope": "(elija {{scope}} en el encabezado para abrirlo)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -313,9 +321,30 @@
   "runDetail": {
     "title": "Ejecución del flujo",
     "object": "ejecución del flujo",
-    "back": "Volver a las ejecuciones",
     "awaitingApproval": "Esta ejecución está en pausa hasta que alguien apruebe un paso.",
     "openApprovals": "Abrir aprobaciones",
+    "openRequest": "Abrir la solicitud",
+    "openRequestOfItem": "Abrir la solicitud de {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "¿Cancelar esta ejecución de {{flow}}?",
+      "message": "La ejecución para {{org}} se detiene y no se puede continuar. Lo que hicieron sus pasos no se deshace.",
+      "done": "Ya terminados",
+      "underWay": "En curso",
+      "notStarted": "Aún no iniciados",
+      "none": "Ninguno",
+      "mayFinish": "Es posible que lo que este paso hace ahora aún termine.",
+      "requestWithdrawn": "Si su solicitud de aprobación sigue abierta, se retira. Una acción ya aprobada aún puede terminar.",
+      "keep": "Mantener la ejecución",
+      "meanwhile": "Un paso puede comenzar o terminar antes de que la ejecución se detenga.",
+      "requested": "Cancelación solicitada. La ejecución aún no está cancelada."
+    },
+    "again": {
+      "button": "Iniciar de nuevo",
+      "hint": "Inicia una nueva ejecución del flujo tal como está ahora. Esta ejecución queda como está.",
+      "hintInputs": "Las entradas se ingresan de nuevo.",
+      "readFailed": "No se pudo comprobar si este flujo se puede iniciar de nuevo.",
+      "orgUnavailable": "La organización de la ejecución anterior no está disponible. Elija la organización para la nueva ejecución."
+    },
     "error": {
       "step_failed": "Un paso falló.",
       "rejected": "Un aprobador rechazó un paso.",
@@ -365,11 +394,26 @@
       },
       "input": "Entrada",
       "output": "Salida",
+      "records": {
+        "script": "Script ejecutado:",
+        "devices": {
+          "all": "Dispositivos:",
+          "sent": "Enviado a:",
+          "failed": "No se pudo enviar a:",
+          "skipped": "Omitidos, sin conexión:",
+          "leftOut": "Omitidos, ventana de mantenimiento:",
+          "sentOrLeftOut": "Enviado a, u omitidos por una ventana de mantenimiento:"
+        },
+        "more": "y {{number}} más; consulte los datos de abajo",
+        "none": "Ninguno"
+      },
       "truncated": "La salida se acortó porque era demasiado grande.",
       "notReached": "No alcanzado",
       "pending": "Pendiente",
       "item": "Elemento {{index}}",
-      "approver": "Aprobador: {{id}}",
+      "approver": "Aprobado por {{name}}",
+      "approverSelf": "Aprobado por usted",
+      "approverUnknown": "Aprobado por otro usuario (nombre no disponible)",
       "attempt": "Intento {{n}}",
       "show": "Mostrar detalles",
       "hide": "Ocultar detalles",
@@ -378,14 +422,13 @@
       "pruned": "La política de retención eliminó los detalles.",
       "redacted": "Los detalles del paso no están disponibles con su nivel de acceso.",
       "aiUsage": "IA: {{input}} de entrada, {{output}} de salida (tokens), {{cost}}",
+      "costBelow": "menos de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Ejecución no encontrada.",
     "alreadyTerminal": "Esta ejecución ya terminó.",
     "loadFailed": "No se pudo cargar esta ejecución.",
-    "retry": "Reintentar",
     "version": "Revisión {{version}} (publicación {{seq}})",
-    "org": "Organización: {{org}}",
     "waitingUntil": "En espera hasta {{time}}",
     "queuedNote": "En cola. Esperando un espacio de ejecución libre.",
     "paused": "Actualizaciones en vivo en pausa.",
@@ -403,7 +446,8 @@
     "runCancelled": "Ejecución cancelada",
     "draftSaved": "Borrador guardado",
     "draftDeleted": "Borrador eliminado",
-    "saved": "Flujo guardado"
+    "saved": "Flujo guardado",
+    "cancelRequested": "Cancelación solicitada"
   },
   "disable": {
     "title_one": "Desactivar flujo",
@@ -889,6 +933,7 @@
     "notFormShaped": "El formulario no puede mostrar todo lo de este documento, así que aquí es de solo lectura. Edita el documento en su lugar.",
     "openDocument": "Abrir el documento",
     "validateFailed": "No se pudo comprobar el documento: {{message}}",
+    "validateNoReason": "el servidor no indicó el motivo",
     "conflict": "Otra persona guardó este flujo mientras lo editabas. Tus cambios siguen aquí. Recarga para obtener la versión más reciente; al recargar se descartan tus cambios.",
     "reload": "Recargar",
     "saveInvalid": "El flujo no se guardó porque el documento tiene errores. Corrige los problemas indicados y vuelve a guardar.",

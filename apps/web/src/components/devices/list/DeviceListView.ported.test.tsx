@@ -222,6 +222,7 @@ beforeEach(() => {
   window.localStorage.clear();
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` },
   } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
 });
@@ -1115,7 +1116,7 @@ describe('ported: entity links (ui-flow W03)', () => {
     serve([summary(1)]);
     renderView();
     expect(await (await tbl()).findByTestId('org-record-link')).toHaveAttribute('href', '/organizations/org-1');
-    expect(inTable().getByTestId('site-record-link')).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(inTable().getByTestId('site-record-link')).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('links the hostname to the device page', async () => {

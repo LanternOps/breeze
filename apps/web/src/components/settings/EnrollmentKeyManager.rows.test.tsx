@@ -21,6 +21,11 @@ vi.mock('../../stores/auth', () => {
     useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state()), { getState: state }),
   };
 });
+// The phone cards draw every row a second time; here the table is enough.
+vi.mock('../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
@@ -40,29 +45,30 @@ const row = (id: string, orgId: string) => ({
   id, orgId, siteId: 's-1', siteName: 'HQ', name: `Key ${id}`, shortCode: `CODE${id}`, usageCount: 0, maxUsage: 5,
   expiresAt: EXPIRES, createdBy: null, createdAt: '2026-05-01T10:00:00Z',
 });
+const keys = (count: number) => Array.from({ length: count }, (_, i) => row(String(i + 1), A));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const fetchMock = vi.mocked(fetchWithAuth);
 const params = (url: string) => new URL(url, 'http://x').searchParams;
 
 let rows: ReturnType<typeof row>[];
-let limit: number;
-let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number } | undefined>;
+let defaultsOf: Record<string, { deviceCount: number; ttlMinutes: number; maxTtlMinutes?: number } | undefined>;
 let sites: object[];
 const lists = () => fetchMock.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/enrollment-keys?'));
 
 beforeEach(() => {
+  window.location.hash = '';
   vi.clearAllMocks();
   session.scope = 'partner';
   session.granted = ['*:*'];
   store.state = { currentOrgId: null, organizations: [{ id: A, name: 'Acme Dental' }, { id: B, name: 'Brightside Law' }], enrollmentDefaults: null };
   rows = [row('1', A), row('2', B)];
-  limit = 50;
   defaultsOf = {};
   sites = [{ id: 's-1', name: 'HQ' }];
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.startsWith('/enrollment-keys?')) {
       const page = Number(params(url).get('page'));
+      const limit = Number(params(url).get('limit'));
       return json({ data: rows.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: rows.length } });
     }
     if (init?.method === 'DELETE') {
@@ -83,6 +89,11 @@ async function openPage() {
   await screen.findByText('Key 1');
   return view;
 }
+/** Opens the menu of a key's row and presses an action in it. */
+async function rowAction(name: string, action: string | RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
 async function openCreate() {
   await openPage();
   fireEvent.click(screen.getByRole('button', { name: 'Create Key' }));
@@ -93,7 +104,7 @@ const noClipboard = () => vi.stubGlobal('navigator', { ...navigator, clipboard: 
 describe('EnrollmentKeyManager — the site of a key', () => {
   it('leads to the site', async () => {
     await openPage();
-    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(within(screen.getByTestId('key-site-1')).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', '/sites/s-1');
   });
 
   it('is plain text for someone who may not open sites', async () => {
@@ -105,13 +116,18 @@ describe('EnrollmentKeyManager — the site of a key', () => {
 });
 
 describe('EnrollmentKeyManager — the download menu of a key', () => {
+  const menuOf = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+    return screen.findByRole('menu');
+  };
+  const itemsOf = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((item) => item.textContent);
+
   it('opens outside the table, which would cut it off, and leads to the window for the platform', async () => {
     await openPage();
-    fireEvent.click(screen.getByTestId('key-download-2'));
-    const menu = await screen.findByRole('menu');
+    const menu = await menuOf('Key 2');
     expect(menu.closest('.overflow-x-auto')).toBeNull();
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Windows (.msi)', 'macOS (.zip)']);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'macOS (.zip)' }));
+    expect(itemsOf(menu)).toEqual(['Download for Windows (.msi)', 'Download for macOS (.zip)', 'Rotate', 'Delete']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Download for macOS (.zip)' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Key 2');
   });
 
@@ -121,8 +137,7 @@ describe('EnrollmentKeyManager — the download menu of a key', () => {
   ])('is not offered for %s', async (_what, change) => {
     rows[0] = { ...rows[0]!, ...change } as (typeof rows)[number];
     await openPage();
-    expect(screen.queryByTestId('key-download-1')).toBeNull();
-    expect(screen.getByTestId('key-download-2')).toBeInTheDocument();
+    expect(itemsOf(await menuOf('Key 1'))).toEqual(['Rotate', 'Delete']);
   });
 });
 
@@ -137,12 +152,12 @@ describe('EnrollmentKeyManager — rows', () => {
     store.state.currentOrgId = A;
     const { unmount } = await openPage();
     expect(screen.queryByTestId('key-org-1')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /^Organization/ })).toBeNull();
     unmount();
     store.state.currentOrgId = null;
     await openPage();
     expect(screen.getByTestId('key-org-1')).toHaveTextContent('Acme Dental');
-    expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^Organization/ })).toBeInTheDocument();
   });
 
   it('says at what time a key expires', async () => {
@@ -153,23 +168,24 @@ describe('EnrollmentKeyManager — rows', () => {
   it('offers nothing that changes a key without organizations:write', async () => {
     session.granted = ['organizations:read'];
     await openPage();
-    for (const name of ['Create Key', 'Delete expired', 'Download pre-configured installer', 'Rotate', 'Delete']) {
+    for (const name of ['Create Key', 'Delete expired', 'Actions for Key 1']) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
   });
 
   it('goes to the page before when the last key of the last page is deleted, and keeps the list on screen', async () => {
-    limit = 1;
+    rows = keys(26);
+    window.location.hash = '#size=25';
     await openPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByText('Key 2');
-    expect(screen.queryByText('Loading enrollment keys...')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('Key 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('Key 26');
+    await rowAction('Key 26', 'Delete');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Key 26');
     fireEvent.click(screen.getByRole('button', { name: 'Delete Key' }));
     expect(await screen.findByText('Key 1')).toBeInTheDocument();
     expect(screen.queryByText(/No enrollment keys found/)).toBeNull();
     expect(params(lists().at(-1)!).get('page')).toBe('1');
+    expect(screen.queryByText('Key 26')).toBeNull();
   });
 
   it('an empty list with expired keys hidden does not say that there are none', async () => {
@@ -200,14 +216,14 @@ describe('EnrollmentKeyManager — create', () => {
 
   it('shows the defaults of the organization of the form', async () => {
     store.state.currentOrgId = A;
-    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60 };
-    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440 };
+    store.state.enrollmentDefaults = { deviceCount: 10, ttlMinutes: 60, maxTtlMinutes: 525600 };
+    defaultsOf[B] = { deviceCount: 7, ttlMinutes: 1440, maxTtlMinutes: 525600 };
     await openCreate();
     expect(screen.getByPlaceholderText('10 (org default)')).toBeInTheDocument();
     chooseOrg(B);
     expect(screen.queryByPlaceholderText('10 (org default)')).toBeNull();
     expect(await screen.findByPlaceholderText('7 (org default)')).toBeInTheDocument();
-    expect(screen.getByText('Leave blank for 1 day (org default).')).toBeInTheDocument();
+    expect(screen.getByText('Leave blank for 1 day (org default). At most 365 days from now.')).toBeInTheDocument();
   });
 
   it('names no number as the default of an organization when it was not read', async () => {
@@ -221,7 +237,7 @@ describe('EnrollmentKeyManager — create', () => {
 
   it.each([
     ['partner', `/organizations/${B}#sites`],
-    ['organization', '/settings/sites'],
+    ['organization', '/sites'],
   ])('"Create a site" opens the sites of that organization (%s)', async (scope, href) => {
     session.scope = scope;
     sites = [];
@@ -245,17 +261,18 @@ describe('EnrollmentKeyManager — create', () => {
   });
 
   it('drops the answer for a page that was left again', async () => {
-    limit = 1;
+    rows = keys(26);
+    window.location.hash = '#size=25';
     await openPage();
     let late = (_: Response) => {};
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    rows = [row('3', A)];
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    rows = [row('103', A)];
     fireEvent.click(screen.getByTestId('hide-expired-toggle'));
-    await screen.findByText('Key 3');
-    await act(async () => late(json({ data: [row('2', B)], pagination: { page: 2, limit: 1, total: 2 } })));
-    expect(screen.getByText('Key 3')).toBeInTheDocument();
-    expect(screen.queryByText('Key 2')).toBeNull();
+    await screen.findByText('Key 103');
+    await act(async () => late(json({ data: [row('26', B)], pagination: { page: 2, limit: 25, total: 26 } })));
+    expect(screen.getByText('Key 103')).toBeInTheDocument();
+    expect(screen.queryByText('Key 26')).toBeNull();
   });
 
   it('Escape in a filled form asks first', async () => {

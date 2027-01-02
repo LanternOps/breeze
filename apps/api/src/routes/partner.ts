@@ -8,6 +8,7 @@ import { authMiddleware, requirePermission, requireScope } from '../middleware/a
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../services/permissions';
 import { summarizeActiveContractMrrByOrg } from '../services/contractMrr';
 import { getEmailService } from '../services/email';
+import { configuredPartnerTimezone } from '../services/portal/timezone';
 import { ENTITLEMENTS, ENTITLEMENT_KEYS } from '@breeze/shared';
 import { EntitlementResolutionError, getEntitlements, type ResolvedEntitlements } from '../services/entitlements';
 
@@ -77,7 +78,7 @@ partnerRoutes.get('/me', async (c) => {
   // pinned-by-id lookup does not widen which partner is legible.
   const [partner] = await readWithPartnerAxisVisibility(() =>
     db
-      .select({ id: partners.id, name: partners.name, slug: partners.slug, status: partners.status, settings: partners.settings })
+      .select({ id: partners.id, name: partners.name, slug: partners.slug, status: partners.status, timezone: partners.timezone, settings: partners.settings })
       .from(partners)
       .where(eq(partners.id, resolvedPartnerId))
       .limit(1)
@@ -91,6 +92,9 @@ partnerRoutes.get('/me', async (c) => {
   return c.json({
     ...partner,
     settings: undefined,
+    // What a new schedule starts with (#15049). Null when the partner never set
+    // one: the column alone cannot say that, its default is 'UTC'.
+    timezone: configuredPartnerTimezone(partner.timezone, settings),
     statusMessage: (settings.statusMessage as string) ?? null,
     statusActionUrl: (settings.statusActionUrl as string) ?? null,
     statusActionLabel: (settings.statusActionLabel as string) ?? null,

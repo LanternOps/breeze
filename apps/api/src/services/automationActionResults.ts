@@ -1,5 +1,5 @@
 import type { RemediationTrigger } from '@breeze/shared';
-import { and, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, gt, inArray, isNull, ne, notInArray, sql, type SQL } from 'drizzle-orm';
 import {
   db,
   getCurrentDbAccessContext,
@@ -387,8 +387,36 @@ async function recordMonitorEpisodeOutcomes(
   }
 }
 
+/**
+ * True while a device other than `deviceId` has an open row and an unfinished
+ * action, so a full reconcile could only leave the run `running`. A row left
+ * stale by a crash or a failed reconcile after a dispatch commit has no
+ * unfinished action, so it never holds off the full pass that repairs it.
+ */
+async function otherDeviceInFlight(runId: string, deviceId: string): Promise<boolean> {
+  const rows = await db.select({ id: automationRunDeviceResults.id })
+    .from(automationRunDeviceResults)
+    .where(and(
+      eq(automationRunDeviceResults.runId, runId),
+      ne(automationRunDeviceResults.deviceId, deviceId),
+      inArray(automationRunDeviceResults.status, ['pending', 'running']),
+      exists(db.select({ one: sql`1` }).from(automationActionResults).where(and(
+        eq(automationActionResults.runId, automationRunDeviceResults.runId),
+        eq(automationActionResults.deviceId, automationRunDeviceResults.deviceId),
+        notInArray(automationActionResults.status, [...TERMINAL]),
+      ))),
+    )).limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * With `changedDeviceId`, only that device's row is rewritten while the run
+ * cannot end yet. Every other case, including the run's end, reads and
+ * rewrites every device.
+ */
 async function reconcileInCurrentContext(
   runId: string,
+  changedDeviceId?: string,
   provisionalTimeoutRepair?: ProvisionalTimeoutRepair,
 ): Promise<Publication[]> {
   const [run] = await db.select({
@@ -423,6 +451,9 @@ async function reconcileInCurrentContext(
     ));
   }
 
+  const onlyDeviceId = changedDeviceId && run.status === 'running'
+    && await otherDeviceInFlight(runId, changedDeviceId) ? changedDeviceId : undefined;
+
   const actionRows = await db.select({
     id: automationActionResults.id,
     deviceId: automationActionResults.deviceId,
@@ -433,7 +464,10 @@ async function reconcileInCurrentContext(
     output: automationActionResults.output,
     error: automationActionResults.error,
     completedAt: automationActionResults.completedAt,
-  }).from(automationActionResults).where(eq(automationActionResults.runId, runId));
+  }).from(automationActionResults).where(and(
+    eq(automationActionResults.runId, runId),
+    onlyDeviceId ? eq(automationActionResults.deviceId, onlyDeviceId) : undefined,
+  ));
   if (actionRows.length === 0) return [];
 
   const byDevice = new Map<string, typeof actionRows>();
@@ -454,7 +488,10 @@ async function reconcileInCurrentContext(
       status: automationRunDeviceResults.status,
     })
       .from(automationRunDeviceResults)
-      .where(eq(automationRunDeviceResults.runId, runId)))
+      .where(and(
+        eq(automationRunDeviceResults.runId, runId),
+        onlyDeviceId ? eq(automationRunDeviceResults.deviceId, onlyDeviceId) : undefined,
+      )))
       .map((row) => [row.deviceId, row.status] as const),
   );
 
@@ -485,6 +522,20 @@ async function reconcileInCurrentContext(
     if (updated.length !== 1) {
       throw new Error(`Automation action result has no parent device result for run=${runId} device=${deviceId}`);
     }
+  }
+
+  if (onlyDeviceId) {
+    const countOf = (status: AutomationDeviceResultStatus) =>
+      sql<number>`(count(*) FILTER (WHERE ${automationRunDeviceResults.status} = ${status}))::int`;
+    const [counts] = await db.select({
+      devicesTargeted: sql<number>`count(*)::int`,
+      devicesSucceeded: countOf('success'),
+      devicesFailed: countOf('failed'),
+      devicesCancelled: countOf('cancelled'),
+    }).from(automationRunDeviceResults).where(eq(automationRunDeviceResults.runId, runId));
+    await db.update(automationRuns).set({ ...counts, completedAt: null })
+      .where(and(eq(automationRuns.id, runId), eq(automationRuns.status, 'running')));
+    return [];
   }
 
   const deviceRows = await db.select({
@@ -732,7 +783,7 @@ export async function recordAutomationActionDispatch(input: {
     const changed = await db.update(automationActionResults).set({ ...patch, updatedAt: new Date() })
       .where(and(...stateCas(row))).returning({ id: automationActionResults.id });
     if (changed.length === 0) return { changed: false, publications: [] as Publication[] };
-    return { changed: true, publications: await reconcileInCurrentContext(input.runId) };
+    return { changed: true, publications: await reconcileInCurrentContext(input.runId, input.deviceId) };
   });
   await publishAll(result.publications);
   return result.changed;
@@ -1097,16 +1148,22 @@ export async function applyAutomationActionTerminal(input: {
       : undefined;
     return {
       changed: true,
-      publications: await reconcileInCurrentContext(row.runId, provisionalTimeoutRepair),
+      publications: await reconcileInCurrentContext(row.runId, row.deviceId, provisionalTimeoutRepair),
     };
   });
   await publishAll(result.publications);
   return result.changed;
 }
 
-/** `publish: false` settles a run long past its time without announcing its outcome. */
-export async function reconcileAutomationRun(runId: string, options: { publish?: boolean } = {}): Promise<void> {
-  const publications = await inDeliberateSystemContext(() => reconcileInCurrentContext(runId));
+/**
+ * `publish: false` settles a run long past its time without announcing its
+ * outcome. Pass `changedDeviceId` when only that device's actions changed.
+ */
+export async function reconcileAutomationRun(
+  runId: string,
+  options: { publish?: boolean; changedDeviceId?: string } = {},
+): Promise<void> {
+  const publications = await inDeliberateSystemContext(() => reconcileInCurrentContext(runId, options.changedDeviceId));
   if (options.publish !== false) await publishAll(publications);
 }
 

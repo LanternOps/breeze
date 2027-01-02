@@ -6,6 +6,8 @@ import {
   alertFilterSupports,
   devicePartOf,
   normalizeAlertFilter,
+  showsStaleCounted,
+  toggleStaleCounted,
   withDevicePart,
 } from './alertFilterQuery';
 
@@ -172,4 +174,26 @@ it('holds AI noise as false however an editor writes it', () => {
   expect(normalizeAlertFilter(and(is('aiNoise', 'false')))).toEqual(and(is('aiNoise', false)));
   const same = and(is('status', 'active'));
   expect(normalizeAlertFilter(same)).toBe(same);
+});
+
+describe('the number of stale alerts in the strip', () => {
+  const STALE = is('stale', 'true');
+  const OPEN = isIn('status', ['active', 'acknowledged']);
+
+  it.each<[string, FilterConditionGroup | null, FilterConditionGroup]>([
+    ['no filter', null, and(STALE)],
+    ['a severity, which stays', and(is('severity', 'high')), and(is('severity', 'high'), STALE)],
+    ['a finished status', and(is('status', 'resolved')), and(OPEN, STALE)],
+    ['one of the open statuses', and(is('status', 'active'), STALE), and(OPEN, STALE)],
+  ])('a press shows what it counts, from %s', (_name, from, to) => {
+    expect(showsStaleCounted(from)).toBe(false);
+    const next = toggleStaleCounted(from);
+    expect(next).toEqual(to);
+    expect(showsStaleCounted(next)).toBe(true);
+  });
+
+  it('a second press takes only the stale condition out', () => {
+    expect(toggleStaleCounted(and(OPEN, is('severity', 'high'), STALE))).toEqual(and(OPEN, is('severity', 'high')));
+    expect(toggleStaleCounted(and(STALE))).toBeNull();
+  });
 });

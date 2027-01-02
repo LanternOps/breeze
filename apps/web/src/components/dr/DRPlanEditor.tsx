@@ -9,7 +9,7 @@ import {
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { useScrollToError } from '../../lib/scrollToError';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { isAbsoluteRebuildPath } from '../../lib/rebuildPaths';
 import { randomUuid } from '../../lib/randomUuid';
@@ -19,10 +19,14 @@ import DRPlanGroupCard, {
   REBUILD_WAIT_TIMEOUT_MAX,
   REBUILD_OUTPUT_DIR_MAX_LENGTH,
   REBUILD_WAIT_TIMEOUT_MIN,
+  lacksRecoverySource,
   normalizeDRStepType,
   type DRGroupForm,
 } from './DRPlanGroupCard';
+import { gotNoAnswer, isAnswerLost, suppressLostAnswerToast } from './drAnswer';
+import { dependenciesToClear, inRunOrder, laterDependency, writeOrder, type StoredOrder } from './drPlanOrder';
 import { useTranslation } from 'react-i18next';
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, StateRegion, type LoadError } from '../shared/states';
 import '../../lib/i18n';
 
 type DRPlanDetails = {
@@ -121,7 +125,7 @@ function groupFields(group: DRGroupForm, sequence: number | undefined, dependsOn
     sequence,
     dependsOnGroupId,
     devices: group.deviceIds,
-    estimatedDurationMinutes: group.estimatedDurationMinutes ? Number(group.estimatedDurationMinutes) : null,
+    estimatedDurationMinutes: numberOrNull(group.estimatedDurationMinutes),
     restoreConfig: restoreConfigFromGroup(group),
   };
 }
@@ -162,19 +166,80 @@ function keepsHiddenHost(group: DRGroupForm): boolean {
   return group.rebuildHostWithheld === true && group.stepType === 'BARE_METAL_REBUILD' && !group.rebuildHostDeviceId;
 }
 
+type PlanStatus = 'draft' | 'active' | 'archived';
+
+/** Reads the plan as it is stored, with its groups in the order they run. Throws a `LoadError`, or what went wrong. */
+async function readStoredPlan(planId: string): Promise<{ plan: DRPlanDetails; groups: DRGroupForm[] }> {
+  const response = await fetchWithAuth(`/dr/plans/${planId}`);
+  if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+  const payload = await response.json();
+  const plan = (payload?.data ?? payload) as DRPlanDetails;
+  // Without its groups the form would offer to save the plan without them.
+  if (!isRecord(plan) || !Array.isArray(plan.groups)) throw new Error('Plan read returned no groups');
+  return { plan, groups: inRunOrder(plan.groups.map(loadedGroupToForm)) };
+}
+
+/** What was sent to make a group, to know it again when the answer was lost. */
+type SentGroup = { name: string; devices: string };
+const sentGroup = (group: DRGroupForm): SentGroup => ({
+  name: group.name.trim(),
+  devices: [...new Set(group.deviceIds.map((id) => id.toLowerCase()))].sort().join(),
+});
+
+/**
+ * After a write without an answer: the groups the form knows, as they are stored
+ * now, and the ids of groups it sent that were made all the same. A group that
+ * somebody else has added is in neither, so that this save leaves it alone.
+ */
+function matchStoredGroups(
+  read: DRGroupForm[],
+  form: DRGroupForm[],
+  known: DRGroupForm[],
+  sent: ReadonlyMap<string, SentGroup>,
+): { stored: DRGroupForm[]; madeIds: Map<string, string> } {
+  const keys = new Map([...known, ...form].flatMap((group) => (group.id ? [[group.id, group.localId] as const] : [])));
+  const madeIds = new Map<string, string>();
+  for (const group of form) {
+    const was = group.id ? undefined : sent.get(group.localId);
+    if (!was) continue;
+    const made = read.find((entry) => !keys.has(entry.id!)
+      && sentGroup(entry).name === was.name && sentGroup(entry).devices === was.devices);
+    if (!made) continue;
+    keys.set(made.id!, group.localId);
+    madeIds.set(group.localId, made.id!);
+  }
+  return {
+    stored: read.flatMap((group) => (keys.has(group.id!) ? [{ ...group, localId: keys.get(group.id!)! }] : [])),
+    madeIds,
+  };
+}
+
 type DRPlanEditorProps = {
   open: boolean;
   planId: string | null;
   onClose: () => void;
   onSaved: () => void;
   /**
-   * #6382: a save is a plan write followed by one write per group, so a group
-   * that the server rejects leaves earlier writes committed. The editor stays
-   * open on the error, but the caller's list is already stale — this asks it to
-   * refetch. Optional so existing callers keep their shape.
+   * #6382: saving changes to a plan is a plan write followed by one write per
+   * group, so a group that the server rejects leaves earlier writes committed.
+   * The editor stays open on the error, but the caller's list is already stale —
+   * this asks it to refetch, without closing or remounting the editor. A new plan
+   * is one request and never partial.
    */
   onPartialSave?: () => void;
 };
+
+/** What the form was filled for when no plan is being edited. */
+const NEW_PLAN = 'new';
+
+/** An emptied field is sent as null, which clears it; an omitted one would keep the old value. */
+function textOrNull(value: string): string | null {
+  return value.trim() || null;
+}
+
+function numberOrNull(value: string): number | null {
+  return value.trim() ? Number(value) : null;
+}
 
 function createLocalId() {
   return randomUuid();
@@ -206,11 +271,24 @@ export default function DRPlanEditor({
   const [description, setDescription] = useState('');
   const [rpoTargetMinutes, setRpoTargetMinutes] = useState('60');
   const [rtoTargetMinutes, setRtoTargetMinutes] = useState('240');
-  const [status, setStatus] = useState<'draft' | 'active' | 'archived'>('draft');
+  /** The status as it is stored: only a change of it is sent. */
+  const [storedStatus, setStoredStatus] = useState<string>();
+  const [status, setStatus] = useState<PlanStatus>('draft');
+  /** Whether the status was chosen here since it was last read or saved. */
+  const statusChosen = useRef(false);
+  // A write got no answer, so what is stored is not known until it is read again.
+  const storedUnknown = useRef(false);
+  const sentGroups = useRef(new Map<string, SentGroup>());
+  /** A plan made in this form whose groups are still to be saved: the next save goes on with it. */
+  const [madePlanId, setMadePlanId] = useState<string | null>(null);
   const [groups, setGroups] = useState<DRGroupForm[]>([createEmptyGroup()]);
   const [groupReadiness, setGroupReadiness] = useState<Record<string, boolean>>({});
   const [originalGroups, setOriginalGroups] = useState<DRGroupForm[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Which plan the form holds. The form and Save exist only while it is the plan
+  // being edited, so one plan's values are never shown or saved under another.
+  const [formFor, setFormFor] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   // A fresh object per failure, so useScrollToError re-scrolls when the same
   // message repeats (#6494), and only after the banner has rendered (#12860).
@@ -223,52 +301,50 @@ export default function DRPlanEditor({
     if (error?.field === 'name') nameInputRef.current?.focus({ preventScroll: true });
   }, [error]);
 
-  const isEdit = !!planId;
+  const savedPlanId = planId ?? madePlanId;
+  const isEdit = !!savedPlanId;
+
+  const formTarget = planId ?? NEW_PLAN;
+  const formReady = open && formFor === formTarget;
 
   useEffect(() => {
+    setFormFor(null);
+    setLoadError(null);
+    setError(undefined);
+    setMadePlanId(null);
+    statusChosen.current = false;
+    storedUnknown.current = false;
+    sentGroups.current.clear();
     if (!open) return;
     let cancelled = false;
 
+    if (!planId) {
+      setName('');
+      setDescription('');
+      setStatus('draft');
+      setRpoTargetMinutes('60');
+      setRtoTargetMinutes('240');
+      setGroups([createEmptyGroup()]);
+      setOriginalGroups([]);
+      setFormFor(NEW_PLAN);
+      return;
+    }
+
     const load = async () => {
       try {
-        setLoading(true);
-        setError(undefined);
-
-        const planPromise = planId ? fetchWithAuth(`/dr/plans/${planId}`) : null;
-        const planResponse = planPromise ? await planPromise : null;
-
-        if (planResponse) {
-          if (!planResponse.ok) throw new Error('Failed to load plan details');
-          const planPayload = await planResponse.json();
-          const plan = (planPayload?.data ?? planPayload) as DRPlanDetails;
-          const nextGroups = Array.isArray(plan.groups)
-            ? plan.groups.sort((a, b) => a.sequence - b.sequence).map(loadedGroupToForm)
-            : [];
-
-          if (!cancelled) {
-            setName(plan.name ?? '');
-            setDescription(plan.description ?? '');
-            setStatus((plan.status as 'draft' | 'active' | 'archived') ?? 'draft');
-            setRpoTargetMinutes(plan.rpoTargetMinutes ? `${plan.rpoTargetMinutes}` : '');
-            setRtoTargetMinutes(plan.rtoTargetMinutes ? `${plan.rtoTargetMinutes}` : '');
-            setGroups(nextGroups.length > 0 ? nextGroups : [createEmptyGroup()]);
-            setOriginalGroups(nextGroups);
-          }
-        } else if (!cancelled) {
-          setName('');
-          setDescription('');
-          setStatus('draft');
-          setRpoTargetMinutes('60');
-          setRtoTargetMinutes('240');
-          setGroups([createEmptyGroup()]);
-          setOriginalGroups([]);
-        }
+        const { plan, groups: nextGroups } = await readStoredPlan(planId);
+        if (cancelled) return;
+        setName(plan.name ?? '');
+        setDescription(plan.description ?? '');
+        setStoredStatus(plan.status);
+        setStatus((plan.status as PlanStatus) ?? 'draft');
+        setRpoTargetMinutes(plan.rpoTargetMinutes ? `${plan.rpoTargetMinutes}` : '');
+        setRtoTargetMinutes(plan.rtoTargetMinutes ? `${plan.rtoTargetMinutes}` : '');
+        setGroups(nextGroups.length > 0 ? nextGroups : [createEmptyGroup()]);
+        setOriginalGroups(nextGroups);
+        setFormFor(planId);
       } catch (err) {
-        if (!cancelled) {
-          setError({ message: err instanceof Error ? err.message : 'Failed to load plan editor' });
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLoadError(loadErrorFromThrown(err));
       }
     };
 
@@ -276,7 +352,7 @@ export default function DRPlanEditor({
     return () => {
       cancelled = true;
     };
-  }, [open, planId]);
+  }, [open, planId, loadAttempt]);
 
   const selectedDeviceCount = useMemo(
     () => new Set(groups.flatMap((group) => group.deviceIds)).size,
@@ -285,6 +361,17 @@ export default function DRPlanEditor({
 
   const updateGroup = (localId: string, updater: (group: DRGroupForm) => DRGroupForm) => {
     setGroups((prev) => prev.map((group) => (group.localId === localId ? updater(group) : group)));
+  };
+
+  // A group that depended on the removed one is left without a dependency.
+  const removeGroup = (localId: string) => {
+    setGroups((prev) =>
+      prev.length === 1
+        ? [createEmptyGroup()]
+        : prev
+            .filter((item) => item.localId !== localId)
+            .map((item) => (item.dependsOnGroupKey === localId ? { ...item, dependsOnGroupKey: null } : item))
+    );
   };
 
   const moveGroup = (index: number, direction: -1 | 1) => {
@@ -296,7 +383,10 @@ export default function DRPlanEditor({
       next.splice(nextIndex, 0, moved);
       return next.map((group, currentIndex) => {
         const priorIds = new Set(next.slice(0, currentIndex).map((item) => item.localId));
-        return priorIds.has(group.dependsOnGroupKey ?? '') ? group : { ...group, dependsOnGroupKey: null };
+        if (priorIds.has(group.dependsOnGroupKey ?? '')) return group;
+        // One that was wrong before the move stays, and the card goes on saying so.
+        if (laterDependency(prev, prev.indexOf(group))) return group;
+        return { ...group, dependsOnGroupKey: null };
       });
     });
   };
@@ -324,6 +414,17 @@ export default function DRPlanEditor({
     }
     if (groups.some((group) => !group.stepType)) {
       fail(t('dRPlanEditor.chooseAStepTypeForEachGroup'));
+      return;
+    }
+    // #11822: such a step is refused at every start. A stored one that this
+    // save does not change stays savable, so the plan can still be renamed or archived.
+    const withoutSource = groups.find((group) => {
+      if (!lacksRecoverySource(group)) return false;
+      const stored = originalGroups.find((entry) => entry.localId === group.localId);
+      return !stored || stored.stepType !== group.stepType;
+    });
+    if (withoutSource) {
+      fail(t('dRPlanEditor.groupHasNoRecoverySource', { group: withoutSource.name.trim() }));
       return;
     }
     if (
@@ -365,15 +466,12 @@ export default function DRPlanEditor({
       );
       return;
     }
-    // The step configuration is stored as a whole, and this one would go out
-    // without its host.
-    const missingHost = groups.find((group) => {
-      const stored = originalGroups.find((entry) => entry.localId === group.localId);
-      return keepsHiddenHost(group) && !!stored
-        && JSON.stringify(restoreConfigFromGroup(group)) !== JSON.stringify(restoreConfigFromGroup(stored));
-    });
-    if (missingHost) {
-      fail(t('dRPlanEditor.rebuildHostNotShown', { group: missingHost.name.trim() }));
+    const waiting = groups.findIndex((_group, index) => laterDependency(groups, index));
+    if (waiting !== -1) {
+      fail(t('dRPlanEditor.dependencyRunsLater', {
+        group: groups[waiting]!.name.trim(),
+        dependency: laterDependency(groups, waiting)!.name.trim(),
+      }));
       return;
     }
     if (groups.some((group) => groupReadiness[group.localId] !== true)) {
@@ -381,87 +479,199 @@ export default function DRPlanEditor({
       return;
     }
 
-    // #6382: a save spans N+1 requests and cannot be rolled back from here, so
-    // track whether anything landed. On a mid-sequence failure the operator is
-    // told the save was partial and the caller refetches — the old code left the
-    // plan list showing a stale name beside a "save failed" message.
-    let wroteSomething = false;
-    try {
-      setSaving(true);
-      let activePlanId = planId;
-      const planBody = {
-        name: name.trim(),
-        description: description.trim() || undefined,
-        rpoTargetMinutes: rpoTargetMinutes ? Number(rpoTargetMinutes) : undefined,
-        rtoTargetMinutes: rtoTargetMinutes ? Number(rtoTargetMinutes) : undefined,
-        ...(isEdit ? { status } : {}),
-      };
+    const planBody = {
+      name: name.trim(),
+      description: textOrNull(description),
+      rpoTargetMinutes: numberOrNull(rpoTargetMinutes),
+      rtoTargetMinutes: numberOrNull(rtoTargetMinutes),
+    };
+    const friendly = (code: string) =>
+      (code === 'group_dependency_runs_later' ? t('dRPlanEditor.dependencyRefused') : undefined);
 
-      if (activePlanId) {
-        await runAction({
-          request: () =>
-            fetchWithAuth(`/dr/plans/${activePlanId}`, {
-              method: 'PATCH',
-              body: JSON.stringify(planBody),
-            }),
-          errorFallback: 'Failed to update plan',
-        });
-        wroteSomething = true;
-      } else {
-        const payload = await runAction<{ data?: { id?: string }; id?: string }>({
+    // A new plan and its groups are one request and one transaction: a refusal
+    // leaves nothing behind, so saving the same form after one makes the one plan.
+    if (!savedPlanId) {
+      try {
+        setSaving(true);
+        const made = await runAction<{ id: string; groups?: unknown }>({
           request: () =>
             fetchWithAuth('/dr/plans', {
               method: 'POST',
-              body: JSON.stringify(planBody),
+              body: JSON.stringify({
+                ...planBody,
+                groups: groups.map((group, index) => {
+                  // No group has an id yet, so the predecessor is named by its position.
+                  const { dependsOnGroupId: _none, ...fields } = groupFields(group, index, null);
+                  const dependsOnIndex = groups.findIndex((item) => item.localId === group.dependsOnGroupKey);
+                  return { ...fields, dependsOnIndex: dependsOnIndex >= 0 ? dependsOnIndex : null };
+                }),
+              }),
             }),
           errorFallback: 'Failed to create plan',
+          suppressErrorToast: suppressLostAnswerToast,
+          friendly,
+          parseSuccess: (payload) => {
+            const row = isRecord(payload) && isRecord(payload.data) ? payload.data : payload;
+            if (!isRecord(row) || typeof row.id !== 'string') throw new Error('plan without an id');
+            return { id: row.id, groups: row.groups };
+          },
         });
-        activePlanId = payload?.data?.id ?? payload?.id ?? null;
-        wroteSomething = true;
+        // An older server makes the plan and drops the groups it was sent.
+        if (!Array.isArray(made.groups) || made.groups.length !== groups.length) {
+          for (const group of groups) sentGroups.current.set(group.localId, sentGroup(group));
+          storedUnknown.current = true;
+          setStoredStatus('draft');
+          setOriginalGroups([]);
+          setMadePlanId(made.id);
+          fail(t('dRPlanEditor.groupsNotSaved'));
+          onPartialSave?.();
+          return;
+        }
+        showToast({ type: 'success', message: 'Recovery plan created.' });
+        onSaved();
+      } catch (err) {
+        if (gotNoAnswer(err)) {
+          fail(t('dRPlanEditor.createUnanswered'));
+          onPartialSave?.();
+        } else {
+          fail(err instanceof Error ? err.message : 'Failed to create plan');
+        }
+      } finally {
+        setSaving(false);
       }
+      return;
+    }
 
-      if (!activePlanId) throw new Error('Plan ID was not returned by the server');
+    // What the save compares with. It follows every write, so that a save that
+    // stops halfway is followed by one that sends only what is still missing.
+    let form = groups;
+    let known = originalGroups;
+    let statusThere = storedStatus;
+    let statusWanted: string = status;
+    const keepForm = (next: DRGroupForm[]) => { form = next; setGroups(next); };
+    const keepKnown = (next: DRGroupForm[]) => { known = next; setOriginalGroups(next); };
 
-      const persistedIds = new Map<string, string>();
-      originalGroups.forEach((group) => {
-        if (group.id) persistedIds.set(group.localId, group.id);
+    setSaving(true);
+    if (storedUnknown.current) {
+      try {
+        const { plan, groups: read } = await readStoredPlan(savedPlanId);
+        const { stored, madeIds } = matchStoredGroups(read, form, known, sentGroups.current);
+        keepForm(form.map((group) => (madeIds.has(group.localId) ? { ...group, id: madeIds.get(group.localId) } : group)));
+        keepKnown(stored);
+        statusThere = plan.status;
+        setStoredStatus(plan.status);
+        // A status nobody chose here is not a change, whatever it is by now.
+        if (!statusChosen.current) {
+          statusWanted = plan.status;
+          setStatus(plan.status as PlanStatus);
+        }
+        storedUnknown.current = false;
+        sentGroups.current.clear();
+      } catch (err) {
+        fail([t('dRPlanEditor.storedUnread'), loadErrorFromThrown(err)?.message].filter(Boolean).join(' '));
+        setSaving(false);
+        return;
+      }
+    }
+
+    // The step configuration is stored as a whole, and this one would go out
+    // without its host.
+    const missingHost = form.find((group) => {
+      const stored = known.find((entry) => entry.localId === group.localId);
+      return keepsHiddenHost(group) && !!stored
+        && JSON.stringify(restoreConfigFromGroup(group)) !== JSON.stringify(restoreConfigFromGroup(stored));
+    });
+    if (missingHost) {
+      fail(t('dRPlanEditor.rebuildHostNotShown', { group: missingHost.name.trim() }));
+      setSaving(false);
+      return;
+    }
+
+    // #6382: saving changes spans N+1 requests and cannot be rolled back from
+    // here, so track what landed. On a mid-sequence failure the operator is told
+    // the save was partial and the caller refetches.
+    let wroteSomething = false;
+    /** For every write of this save: one that got no answer leaves the stored plan unknown. */
+    const answers = {
+      friendly,
+      suppressErrorToast: (...answer: Parameters<typeof suppressLostAnswerToast>) => {
+        const lost = suppressLostAnswerToast(...answer);
+        if (lost) storedUnknown.current = true;
+        return lost;
+      },
+    };
+    const patchGroup = async (group: DRGroupForm, changes: Partial<GroupFields>) => {
+      await runAction({
+        ...answers,
+        request: () =>
+          fetchWithAuth(`/dr/plans/${savedPlanId}/groups/${group.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(changes),
+          }),
+        errorFallback: `Failed to update group "${group.name}"`,
       });
+    };
+    try {
+      await runAction({
+        ...answers,
+        request: () =>
+          fetchWithAuth(`/dr/plans/${savedPlanId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ ...planBody, ...(statusWanted !== statusThere && { status: statusWanted }) }),
+          }),
+        errorFallback: 'Failed to update plan',
+      });
+      wroteSomething = true;
+      setStoredStatus(statusWanted);
+      statusChosen.current = false;
 
-      const { numbers, renumbered } = groupSequences(groups, originalGroups);
-      // A save can stop halfway. `originalGroups` follows what is stored, so the
-      // next save compares with that; a half-written order is numbered again.
-      if (renumbered) {
-        setOriginalGroups((prev) => prev.map((group) => ({ ...group, sequence: undefined })));
+      // Ids of the groups in this form that exist, by form key. A removed group is
+      // not among them, so nothing keeps depending on it.
+      const writtenIds = new Map(form.flatMap((group) => (group.id ? [[group.localId, group.id] as const] : [])));
+      const keyOfId = new Map([...known, ...form].flatMap((group) => (group.id ? [[group.id, group.localId] as const] : [])));
+      const { numbers, renumbered } = groupSequences(form, known);
+      const order = new Map(known.map((group): [string, StoredOrder] => [group.localId, {
+        sequence: group.sequence ?? 0,
+        dependsOnGroupKey: group.dependsOnGroupKey && (keyOfId.get(group.dependsOnGroupKey) ?? null),
+      }]));
+      const toClear = dependenciesToClear(form, numbers, order);
+      for (const index of toClear) order.get(form[index]!.localId)!.dependsOnGroupKey = null;
+      const inOrder = writeOrder(form, numbers, order);
+      // A save can stop halfway. `known` follows what is stored, so the next save
+      // compares with that; a half-written order is numbered again.
+      let compared = known;
+      if (renumbered) keepKnown(known.map((group) => ({ ...group, sequence: undefined })));
+
+      for (const index of toClear) {
+        const group = form[index]!;
+        await patchGroup(group, { dependsOnGroupId: null });
+        const cleared = (entry: DRGroupForm) => (entry.id === group.id ? { ...entry, dependsOnGroupKey: null } : entry);
+        compared = compared.map(cleared);
+        keepKnown(known.map(cleared));
       }
 
-      for (let index = 0; index < groups.length; index += 1) {
-        const group = groups[index]!;
-        const dependencyId = group.dependsOnGroupKey
-          ? persistedIds.get(group.dependsOnGroupKey) ?? null
-          : null;
+      for (const index of inOrder) {
+        const group = form[index]!;
         const sequence = numbers[index]!;
-        const fields = groupFields(group, sequence, dependencyId);
+        const fields = groupFields(
+          group,
+          sequence,
+          (group.dependsOnGroupKey && writtenIds.get(group.dependsOnGroupKey)) || null,
+        );
+        // As it is stored: the dependency by its id.
+        const written = { ...group, sequence, dependsOnGroupKey: fields.dependsOnGroupId };
 
         if (group.id) {
-          persistedIds.set(group.localId, group.id);
-          const changes = changedFields(fields, originalGroups.find((entry) => entry.id === group.id));
+          const changes = changedFields(fields, compared.find((entry) => entry.id === group.id));
           if (Object.keys(changes).length === 0) continue;
-          await runAction({
-            request: () =>
-              fetchWithAuth(`/dr/plans/${activePlanId}/groups/${group.id}`, {
-                method: 'PATCH',
-                body: JSON.stringify(changes),
-              }),
-            errorFallback: `Failed to update group "${group.name}"`,
-          });
-          wroteSomething = true;
-          setOriginalGroups((prev) =>
-            prev.map((entry) => (entry.id === group.id ? { ...group, sequence } : entry))
-          );
+          await patchGroup(group, changes);
+          keepKnown(known.map((entry) => (entry.id === group.id ? written : entry)));
         } else {
-          const payload = await runAction<{ data?: { id?: string }; id?: string }>({
+          sentGroups.current.set(group.localId, sentGroup(group));
+          const id = await runAction<string>({
+            ...answers,
             request: () =>
-              fetchWithAuth(`/dr/plans/${activePlanId}/groups`, {
+              fetchWithAuth(`/dr/plans/${savedPlanId}/groups`, {
                 method: 'POST',
                 body: JSON.stringify({
                   ...fields,
@@ -470,51 +680,56 @@ export default function DRPlanEditor({
                 }),
               }),
             errorFallback: `Failed to create group "${group.name}"`,
+            parseSuccess: (payload) => {
+              const row = isRecord(payload) && isRecord(payload.data) ? payload.data : payload;
+              if (!isRecord(row) || typeof row.id !== 'string') throw new Error('group without an id');
+              return row.id;
+            },
           });
-          wroteSomething = true;
-          const createdId = payload?.data?.id ?? payload?.id;
-          if (createdId) persistedIds.set(group.localId, createdId);
+          sentGroups.current.delete(group.localId);
+          writtenIds.set(group.localId, id);
+          keepForm(form.map((entry) => (entry.localId === group.localId ? { ...entry, id } : entry)));
+          keepKnown([...known, { ...written, id }]);
         }
       }
 
-      const removedGroups = originalGroups.filter(
-        (group) => group.id && !groups.some((current) => current.id === group.id)
+      // Last group first and one at a time: the server refuses to remove a group
+      // another one still depends on, and a group only depends on earlier ones.
+      // Every failure is reported, not just the first.
+      const removalFailures: unknown[] = [];
+      const removedGroups = known.filter(
+        (group) => group.id && !form.some((current) => current.id === group.id)
       );
-      // The removals run concurrently, so `Promise.all` would report only the
-      // first rejection and drop the rest — the operator would fix one group
-      // and be surprised by the next. Settle them all and report every failure.
-      const removalResults = await Promise.allSettled(
-        removedGroups.map(async (group) => {
+      for (const group of removedGroups.reverse()) {
+        try {
           await runAction({
-            request: () =>
-              fetchWithAuth(`/dr/plans/${activePlanId}/groups/${group.id}`, {
-                method: 'DELETE',
-              }),
+            ...answers,
+            request: async () => {
+              const response = await fetchWithAuth(`/dr/plans/${savedPlanId}/groups/${group.id}`, { method: 'DELETE' });
+              // Already gone, for one because the answer to an earlier try was lost.
+              return response.status === 404 ? new Response('{}', { status: 200 }) : response;
+            },
             errorFallback: `Failed to remove group "${group.name}"`,
           });
-          wroteSomething = true;
-        })
-      );
-      const removalFailures = removalResults.flatMap((result) =>
-        result.status === 'rejected'
-          ? [result.reason instanceof Error ? result.reason.message : String(result.reason)]
-          : []
-      );
-      if (removalFailures.length > 0) throw new Error(removalFailures.join(' '));
+          keepKnown(known.filter((entry) => entry.id !== group.id));
+        } catch (err) {
+          removalFailures.push(err);
+        }
+      }
+      const unanswered = removalFailures.find(gotNoAnswer);
+      if (unanswered) throw unanswered;
+      if (removalFailures.length > 0) {
+        throw new ActionError(removalFailures.map((err) => (err instanceof Error ? err.message : String(err))).join(' '), 400);
+      }
 
-      showToast({
-        type: 'success',
-        message: isEdit ? 'Recovery plan saved.' : 'Recovery plan created.',
-      });
+      showToast({ type: 'success', message: 'Recovery plan saved.' });
       onSaved();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save plan';
-      if (wroteSomething) {
-        fail(t('dRPlanEditor.partialSaveFailure', { message }));
-        onPartialSave?.();
-      } else {
-        fail(message);
-      }
+      if (gotNoAnswer(err)) fail(t('dRPlanEditor.saveUnanswered'));
+      else if (wroteSomething) fail(t('dRPlanEditor.partialSaveFailure', { message }));
+      else fail(message);
+      if (wroteSomething || storedUnknown.current) onPartialSave?.();
     } finally {
       setSaving(false);
     }
@@ -522,22 +737,28 @@ export default function DRPlanEditor({
     description,
     groups,
     groupReadiness,
-    isEdit,
     name,
     onPartialSave,
     onSaved,
     originalGroups,
-    planId,
     rpoTargetMinutes,
     rtoTargetMinutes,
+    savedPlanId,
     status,
+    storedStatus,
     t,
   ]);
+
+  // A save goes on after the dialog is gone, and its outcome would then land on
+  // whichever plan is opened next.
+  const close = () => {
+    if (!saving) onClose();
+  };
 
   return (
     <Dialog
       open={open}
-      onClose={saving ? () => {} : onClose}
+      onClose={close}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop
@@ -551,12 +772,18 @@ export default function DRPlanEditor({
           <p className="text-sm text-muted-foreground">
             {t('dRPlanEditor.defineRecoveryObjectivesSequenceGroupsAndAssignDevices')} </p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+        <button
+          type="button"
+          onClick={close}
+          disabled={saving}
+          aria-label={t('common:actions.close')}
+          className="rounded-md p-1 hover:bg-muted disabled:opacity-50"
+        >
           <X className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
+      <StateRegion label={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'} className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
         {error && (
           <div
             ref={errorRef}
@@ -566,7 +793,14 @@ export default function DRPlanEditor({
           </div>
         )}
 
-        {loading ? (
+        {loadError ? (
+          <ErrorState
+            testId="dr-plan-load-failed"
+            title={t('dRPlanEditor.loadFailed')}
+            message={loadError.message}
+            onRetry={loadError.retryable ? () => setLoadAttempt((attempt) => attempt + 1) : undefined}
+          />
+        ) : !formReady ? (
           <div className="py-12 text-center">
             <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
             <p className="mt-3 text-sm text-muted-foreground">{t('dRPlanEditor.loadingPlanEditor')}</p>
@@ -641,7 +875,10 @@ export default function DRPlanEditor({
                     <select
                       id="dr-plan-status"
                       value={status}
-                      onChange={(event) => setStatus(event.target.value as 'draft' | 'active' | 'archived')}
+                      onChange={(event) => {
+                        statusChosen.current = true;
+                        setStatus(event.target.value as PlanStatus);
+                      }}
                       className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     >
                       <option value="draft">{t('dRPlanEditor.draft')}</option>
@@ -678,15 +915,10 @@ export default function DRPlanEditor({
                       index={index}
                       total={groups.length}
                       dependencyOptions={groups.slice(0, index)}
+                      laterDependency={laterDependency(groups, index)}
                       onChange={(updater) => updateGroup(group.localId, updater)}
                       onMove={(direction) => moveGroup(index, direction)}
-                      onRemove={() =>
-                        setGroups((prev) =>
-                          prev.length === 1
-                            ? [createEmptyGroup()]
-                            : prev.filter((item) => item.localId !== group.localId)
-                        )
-                      }
+                      onRemove={() => removeGroup(group.localId)}
                       onCanSubmitChange={(canSubmit) =>
                         setGroupReadiness((current) =>
                           current[group.localId] === canSubmit
@@ -701,17 +933,21 @@ export default function DRPlanEditor({
             </section>
           </>
         )}
-      </div>
+      </StateRegion>
 
       <div className="flex shrink-0 items-center justify-between border-t px-6 py-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <Layers3 className="h-4 w-4 text-primary" />
-          {t('dRPlanEditor.groupCount', { count: groups.length })} {t('dRPlanEditor.covering')} {t('dRPlanEditor.uniqueDeviceCount', { count: selectedDeviceCount })}
+          {formReady && (
+            <>
+              {t('dRPlanEditor.groupCount', { count: groups.length })} {t('dRPlanEditor.covering')} {t('dRPlanEditor.uniqueDeviceCount', { count: selectedDeviceCount })}
+            </>
+          )}
         </div>
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={saving}
             className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
@@ -719,7 +955,7 @@ export default function DRPlanEditor({
           <button
             type="button"
             onClick={handleSave}
-            disabled={loading || saving || groups.some((group) => groupReadiness[group.localId] !== true)}
+            disabled={!formReady || saving || groups.some((group) => groupReadiness[group.localId] !== true)}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

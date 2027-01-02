@@ -264,6 +264,57 @@ describe('enforceIpAllowlist', () => {
     expect(vi.mocked(mod.withSystemDbAccessContext)).toHaveBeenCalledTimes(1);
   });
 
+  describe('warm cache', () => {
+    const row = (...cidrs: string[]) => [{ settings: { security: { ipAllowlist: cidrs } } }];
+    const enforce = (partnerId: string) => enforceIpAllowlist(c, { partnerId, isPlatformAdmin: false });
+    let openContext: any;
+
+    beforeEach(async () => {
+      openContext = vi.mocked((await import('../db')).withSystemDbAccessContext);
+      openContext.mockClear();
+      clearPartnerAllowlistCache('warm-a');
+      clearPartnerAllowlistCache('warm-b');
+      serviceMocks.getTrustedClientIpOrUndefined.mockReturnValue('10.1.2.3');
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('answers without opening a DB context, and keeps partners apart', async () => {
+      limit.mockResolvedValueOnce(row('10.0.0.0/8')).mockResolvedValueOnce(row('192.0.2.0/24'));
+      for (let pass = 0; pass < 2; pass += 1) {
+        expect(await enforce('warm-a')).toEqual({ decision: 'allow' });
+        expect(await enforce('warm-b')).toEqual({ decision: 'deny', reason: 'not_in_list' });
+      }
+      expect(openContext).toHaveBeenCalledTimes(2);
+      expect(serviceMocks.writeAuditEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it('a cached empty list is a hit', async () => {
+      limit.mockResolvedValueOnce(row());
+      await enforce('warm-a');
+      expect(await enforce('warm-a')).toEqual({ decision: 'skip', reason: 'empty_list' });
+      expect(openContext).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to the DB at 30 s, and a failed read then throws instead of serving the old list', async () => {
+      vi.useFakeTimers();
+      limit.mockResolvedValueOnce(row('10.0.0.0/8')).mockRejectedValueOnce(new Error('db down'));
+      await enforce('warm-a');
+      vi.advanceTimersByTime(29_999);
+      expect(await enforce('warm-a')).toEqual({ decision: 'allow' });
+      expect(openContext).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await expect(enforce('warm-a')).rejects.toThrow('db down');
+      expect(openContext).toHaveBeenCalledTimes(2);
+    });
+
+    it('an invalidation applies to the very next request', async () => {
+      limit.mockResolvedValueOnce(row('10.0.0.0/8')).mockResolvedValueOnce(row('192.0.2.0/24'));
+      expect(await enforce('warm-a')).toEqual({ decision: 'allow' });
+      clearPartnerAllowlistCache('warm-a');
+      expect(await enforce('warm-a')).toEqual({ decision: 'deny', reason: 'not_in_list' });
+    });
+  });
+
   it('skips without reading the allowlist when partnerId is null', async () => {
     const decision = await enforceIpAllowlist(c, {
       partnerId: null,

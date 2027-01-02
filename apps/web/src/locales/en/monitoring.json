@@ -238,6 +238,7 @@
       "site": "Site",
       "noSite": "No site",
       "sitesFailed": "Could not load sites.",
+      "noSiteToTest": "You have no site in this organization, so there is no alert to test.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
       "skipped": "Skipped {{name}}: {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Legacy alert rules",
     "description": "Standalone alert rules that are not managed by a monitor. Convert them to get responses, delivery and escalation in one place.",
     "empty": "No standalone alert rules need conversion.",
+    "object": "legacy alert rules",
+    "searchScope": "Search alert rules by name, template or organization",
     "columns": {
       "name": "Name",
       "template": "Template",
@@ -545,6 +548,8 @@
       "device": "Device"
     },
     "convert": "Convert to monitor",
+    "convertNamed": "Convert to monitor: {{name}}",
+    "partnerWideLocked": "This rule applies to every organization. Only a person with access to all of them can convert it.",
     "converted": "Converted",
     "notConvertible": "This rule's conditions cannot be expressed as a single monitor.",
     "systemManaged": "System-managed rule. Breeze raises this alert itself, so there is nothing to convert.",
@@ -554,9 +559,17 @@
     },
     "truncated": "Not every rule is listed. Convert the rules shown here, then open this list again to see the rest."
   },
+  "ruleLists": {
+    "filterNotHere": "This list can only be filtered by one severity and one status at a time.",
+    "cut": "Not every built-in alert is listed. Select an organization to see all of its own.",
+    "noneInPart": "None of the rules that were read match. Not every rule was read.",
+    "sortCut": "Only a part of the rules was read, so they cannot be sorted."
+  },
   "builtInRules": {
     "title": "Built-in alerts",
     "description": "Alerts Breeze raises itself. Switch one off to stop that alert for its organization; alerts already open stay open until you resolve them.",
+    "object": "built-in alerts",
+    "searchScope": "Search built-in alerts by name or organization",
     "columns": {
       "name": "Name",
       "organization": "Organization",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Devices",
+    "count": "Devices ({{formatted}})",
+    "countAtLeast": "Devices ({{formatted}} or more)",
+    "limit": "This list may not be complete: at most {{formatted}} devices are checked for a monitor, and there are more that it can cover. The numbers here are of the listed devices only.",
+    "unavailable": "Removed or not available",
+    "unavailableTitle": "Removed or not available ({{formatted}})",
+    "unavailableHint": "The monitor still has a state for these devices. No action can be run on them.",
+    "orgUnknown": "organization not known",
     "columns": {
-      "device": "Device",
       "enabled": "Enabled",
       "overrides": "Overrides",
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "noneOfFirst": "None of the first {{formatted}} devices is covered by this monitor. There are more devices that were not checked.",
     "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Activity",
     "columns": {
-      "device": "Device",
       "state": "State",
       "openSince": "Open since",
       "episodesInWindow": "Episodes in window",
@@ -613,13 +632,18 @@
       "success": "Escalation reset",
       "error": "Failed to reset escalation"
     },
-    "empty": {
-      "title": "No activity yet",
-      "body": "This monitor hasn't evaluated any device yet."
+    "filters": {
+      "search": "Search devices by name or site",
+      "responsesPaused": "Responses paused",
+      "notHere": "The devices of a monitor cannot be filtered by this"
     },
     "loadFailed": "The activity of this monitor could not be loaded.",
+    "factsFailed": "The status, OS and site of the devices could not be loaded. No action can be run on them until then.",
+    "orgsFailed": "The organizations of the devices could not be loaded.",
     "episodes": {
       "title": "Episodes",
+      "titleOf": "Episodes on {{device}}",
+      "show": "Show episodes",
       "empty": "No episodes on this device yet.",
       "loadFailed": "The episodes of this device could not be loaded.",
       "openAlert": "Open the alert",
@@ -827,6 +851,7 @@
           "sync_disabled": "Time synchronization is disabled",
           "sync_stale": "No recent successful synchronization",
           "correction_refused": "Time correction was refused",
+          "clock_offset": "Device clock is wrong",
           "timezone_mismatch": "Timezone differs from expected",
           "policy_not_applied": "Time policy was not applied",
           "policy_conflict_gpo": "Group Policy controls time settings"
@@ -874,21 +899,12 @@
     },
     "filters": {
       "allSites": "All sites",
-      "allStates": "All printers",
-      "search": "Search printers",
       "clear": "Clear filters",
-      "site": "Filter by site",
-      "state": "Filter by state"
+      "site": "Filter by site"
     },
     "columns": {
       "printer": "Printer",
-      "organization": "Organization",
-      "site": "Site",
-      "supplies": "Supplies",
-      "lowest": "Lowest",
-      "runsOut": "Runs out",
-      "pages30d": "Pages, 30 days",
-      "lastReading": "Last reading"
+      "site": "Site"
     },
     "state": {
       "notMonitored": "Not monitored",

@@ -58,6 +58,25 @@ describe('backup tabs with all organizations in view', () => {
     expect(screen.queryByTestId('org-required-state')).toBeNull();
   });
 
+  it.each([ALL, ONE])('asks before another tab or another address drops the text typed in a profile', async (scope) => {
+    state.scope = scope;
+    session.user = { permissions: [{ resource: '*', action: '*' }] };
+    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify({
+      data: [{ id: 'p1', orgId: 'org-1', partnerId: null, name: 'Server', selections: {}, isActive: true, inUseByPolicies: 0 }],
+    })));
+    window.location.hash = '#profiles&profile=p1';
+    render(<BackupDashboard />);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Typed' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Overview/ }));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Typed');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    window.location.hash = '#profiles';
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Typed');
+  });
+
   it.each([ALL, ONE])('says that access is missing on a tab the role cannot read, and asks for nothing', async (scope) => {
     state.scope = scope;
     session.user = { permissions: [{ resource: 'devices', action: 'read' }] };

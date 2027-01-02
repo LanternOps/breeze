@@ -94,8 +94,7 @@
         "builtin": "integrierter Standard",
         "legacy": "Alarmregel"
       }
-    },
-    "refreshFailed": "Diese Warnung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Alarmseite öffnen",
@@ -110,7 +109,6 @@
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
     "alertRule": "Alarmregel",
-    "managedInConfigurationPolicies": "Verwaltet in Konfigurationsrichtlinien",
     "triggered": "Ausgelöst",
     "acknowledged": "Anerkannt",
     "by": "von",
@@ -201,6 +199,8 @@
     "dismissPermanently": "Endgültig verwerfen",
     "clearSelection": "Auswahl aufheben",
     "selectAllAlerts": "Wählen Sie alle Warnungen aus",
+    "selectNewestMatching": "Die neuesten {{max}} von {{total}} Treffern auswählen",
+    "selectMatchingFailed": "Die übrigen Alarme konnten nicht ausgewählt werden. Nur diese Seite ist ausgewählt.",
     "device": "Gerät",
     "title": "Titel",
     "severity": "Schweregrad",
@@ -229,6 +229,7 @@
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
+    "createTicketFor": "Ticket erstellen: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
@@ -497,6 +498,9 @@
     "failedBulkAction": "{{action}} Warnungen konnten nicht erstellt werden",
     "skippedCount": "{{count}} übersprungen",
     "failedCount": "{{count}} fehlgeschlagen",
+    "changedCount": "{{count}} ausgelassen: von jemand anderem geändert",
+    "bulkNothingSent": "Es wurde nichts gesendet: Diese Alarme wurden inzwischen von jemand anderem geändert.",
+    "bulkCheckFailed": "Es wurde nichts gesendet: Breeze konnte nicht prüfen, ob sich die Alarme geändert haben. Versuchen Sie es erneut.",
     "noAlertsBulkActioned": "Keine Warnungen {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
@@ -520,6 +524,9 @@
     "bulkLeftOut_one": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
     "bulkLeftOut_other": "{{count}} Alarme werden ausgelassen: Sie haben sich seit der Rückfrage geändert oder sind nicht mehr in der Liste.",
     "bulkNoneLeft": "Keiner dieser Alarme ist noch so wie bei der Rückfrage. Es gibt nichts zu bestätigen.",
+    "bulkOtherPages": "{{count}} davon ist nicht auf dieser Seite.",
+    "bulkOtherPages_one": "{{count}} davon ist nicht auf dieser Seite.",
+    "bulkOtherPages_other": "{{count}} davon sind nicht auf dieser Seite.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt.",
@@ -583,6 +590,7 @@
     "routing": {
       "everythingElse": "Alles andere",
       "everythingElseHint": "Fängt jede Warnung ab, auf die keine Zeile darüber passt. Kanäle leeren für „nur Posteingang“.",
+      "defaultNotShown": "Wohin diese Alarme gehen, sehen nur Personen, deren Zugriff nicht auf einige Standorte beschränkt ist.",
       "inboxOnly": "Nur Posteingang",
       "deletedChannel": "Gelöschter Kanal",
       "noLiveChannels": "Keine vorhandenen Kanäle",
@@ -603,6 +611,7 @@
       "editDefault": "„Alles andere“ bearbeiten",
       "priority": "Priorität (niedriger läuft zuerst)",
       "leaveEmptyForAll": "Leer lassen, um alle zu treffen",
+      "siteMissing": "Wählen Sie mindestens einen Ihrer Standorte aus.",
       "defaultSaved": "Zeile „Alles andere“ gespeichert",
       "failedToSaveDefault": "Zeile „Alles andere“ konnte nicht gespeichert werden",
       "deleteConfirm": "Weiterleitungsregel „{{name}}“ löschen?",
@@ -621,6 +630,7 @@
       "occurrenceLimit": "Eine Richtlinie darf höchstens 50 Benachrichtigungen senden.",
       "new": "Neue Eskalationsrichtlinie",
       "edit": "Eskalationsrichtlinie bearbeiten",
+      "view": "Eskalationsrichtlinie ansehen",
       "emptyTitle": "Noch keine Eskalationsrichtlinien",
       "emptyDescription": "Eine Richtlinie sendet Folgebenachrichtigungen, solange eine Warnung unbestätigt bleibt.",
       "steps": "Schritte",
@@ -817,26 +827,13 @@
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
     "openTicketNoNumberWarning": "Dieser Alarm hat bereits ein offenes Ticket. Ein weiteres ist erlaubt, kann aber doppelte Arbeit verursachen.",
-    "subject": "Betreff",
-    "description": "Beschreibung",
-    "priority": "Priorität",
-    "category": "Kategorie",
-    "none": "Keine",
-    "categoriesCouldnTBeLoaded": "Kategorien konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
     "cancel": "Abbrechen",
     "failedToCreateTicket": "Ticket konnte nicht erstellt werden",
     "ticketCreatedWithNumber": "Ticket {{ticket}} erstellt",
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen",
-    "priorityOption": {
-      "low": "Niedrig",
-      "normal": "Normal",
-      "high": "Hoch",
-      "urgent": "Dringend"
-    }
+    "createTicket": "Ticket erstellen"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",
@@ -847,6 +844,8 @@
     "channelTypeLocked": "Der Typ eines Kanals kann nicht geändert werden. Erstellen Sie stattdessen einen neuen Kanal.",
     "emailConfiguration": "E-Mail-Konfiguration",
     "addRecipient": "Empfänger hinzufügen",
+    "recipientNumber": "Empfänger {{number}}",
+    "phoneNumber": "Telefonnummer {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Slack-Konfiguration",
     "webhookUrl": "Webhook URL",
@@ -1123,6 +1122,8 @@
     "endSuppression": "Unterdrückung beenden",
     "endSuppressionFor": "Unterdrückung beenden: {{title}}",
     "endSuppressionHint": "Unterdrückung beenden; der Alarm ist dann wieder offen",
+    "changeSuppression": "Unterdrückung ändern",
+    "changeSuppressionHint": "Ein anderes Ende für die Unterdrückung wählen",
     "suppressionEnded": "„{{title}}“ wird nicht mehr unterdrückt",
     "suppressionEndedStatus": "„{{title}}“ wird nicht mehr unterdrückt. Status: {{status}}",
     "suppressedUntil": "Unterdrückt bis {{date}}",

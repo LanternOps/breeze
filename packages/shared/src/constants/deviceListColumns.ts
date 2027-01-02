@@ -3,7 +3,7 @@
 // apps/web/src/components/devices/columnVisibility.ts (same order); a web test
 // keeps the two equal.
 
-import { deviceFactField } from '../deviceFacts';
+import { deviceFactFamilyOfSort } from '../deviceFacts';
 import { BASELINE_FACT_SORT_KEYS } from '../deviceFacts/baseline';
 import { CIS_FACT_SORT_KEYS } from '../deviceFacts/cis';
 import { ONEDRIVE_FACT_SORT_KEYS } from '../deviceFacts/onedrive';
@@ -281,8 +281,8 @@ const AGENT_COLUMN_SORT_KEYS: ReadonlySet<string> = new Set(DEVICE_LIST_CLASS_SO
  * Whether a page of `cls` rows can be ordered by `key`. Agents also take
  * `custom.<key>` and projection keys (the API refuses a projection key whose
  * projection the request does not include). With `factSorts`, class `all` also
- * takes the sort key of a device fact; network and manual rows have none and
- * come last.
+ * takes the sort keys of the device fact families; network and manual rows have
+ * no such value and come last.
  */
 export function deviceListSortKeyAllowed(
   cls: 'agent' | 'network' | 'manual' | 'all',
@@ -293,6 +293,6 @@ export function deviceListSortKeyAllowed(
     if (!isDeviceListSortKey(key)) return false;
     return !(DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key) || AGENT_COLUMN_SORT_KEYS.has(key);
   }
-  if (cls === 'all' && opts?.factSorts && deviceFactField(key)?.sortKey === key) return true;
+  if (cls === 'all' && opts?.factSorts && deviceFactFamilyOfSort(key) !== undefined) return true;
   return (DEVICE_LIST_CLASS_SORT_KEYS[cls] as readonly string[]).includes(key);
 }

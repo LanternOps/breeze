@@ -3,9 +3,12 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ORG_IMPORT_CAPABLE_PSA_PROVIDERS, PSA_PROVIDERS } from '@breeze/shared';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaConnectionList from './PsaConnectionList';
+import { psaRow, psaRowAction } from './psaListTestKit';
+import { useAuthStore } from '../../stores/auth';
 
 const fetchWithAuthMock = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 
@@ -40,6 +43,7 @@ async function fetchCompanies(body: unknown = { rows: PREVIEW_ROWS, truncated: f
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
 });
 
 describe('PsaCompanyImport provider capability gate', () => {
@@ -76,7 +80,7 @@ describe('PsaCompanyImport provider capability gate', () => {
     expect(screen.getByTestId('psa-company-import-modal')).toBeInTheDocument();
   });
 
-  it('offers the list action only for capable connections', () => {
+  it('offers the list action only for capable connections', async () => {
     render(
       <PsaConnectionList
         connections={[
@@ -88,17 +92,20 @@ describe('PsaCompanyImport provider capability gate', () => {
       />,
     );
     // Two rows rendered, but only the ConnectWise one gets the action.
-    expect(screen.getAllByTestId('psa-connection-edit')).toHaveLength(2);
-    expect(screen.getAllByTestId('psa-connection-import-companies')).toHaveLength(1);
+    expect(psaRowAction(await psaRow('Jira Prod'), 'Edit')).not.toBeNull();
+    expect(psaRowAction(await psaRow('Jira Prod'), 'Import companies')).toBeNull();
+    expect(psaRowAction(await psaRow('Acme CW'), 'Import companies')).not.toBeNull();
   });
 
-  it('renders no list action at all when the host passes no handler', () => {
+  it('renders no list action at all when the host passes no handler', async () => {
     render(
       <PsaConnectionList
         connections={[{ id: 'c-cw', provider: 'connectwise', name: 'Acme CW', status: 'active' }]}
       />,
     );
-    expect(screen.queryByTestId('psa-connection-import-companies')).toBeNull();
+    const row = await psaRow('Acme CW');
+    expect(psaRowAction(row, 'Import companies')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
   });
 });
 

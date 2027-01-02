@@ -123,6 +123,7 @@ vi.mock('../db/schema', () => ({
     previousWatchdogTokenExpiresAt: 'devices.previousWatchdogTokenExpiresAt',
     orgId: 'devices.orgId',
     status: 'devices.status',
+    updateAttemptLastAt: 'devices.updateAttemptLastAt',
     lastSeenAt: 'devices.lastSeenAt',
     updatedAt: 'devices.updatedAt',
     siteId: 'devices.siteId',
@@ -5633,7 +5634,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(settled).toBe(1);
     // The open keeps 'updating' (agentPresenceLifecycle.integration runs it on Postgres).
     expect(sets[0]).toEqual({ status: expect.anything(), lastSeenAt: expect.any(Date), updatedAt: expect.any(Date) });
-    expect(sqlText(sets[0]!.status)).toContain("= 'updating' THEN");
+    expect(sqlText(sets[0]!.status)).toMatch(/= 'updating' AND .*update_?attempt_?last_?at.*interval '1 millisecond' THEN/i);
 
     // A failed answer, then the same lease: it never lapsed.
     presenceRenewMock.mockResolvedValueOnce({ result: 'error' });

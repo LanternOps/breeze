@@ -62,7 +62,8 @@ vi.mock('../db', () => {
     return state.executeResults.shift() ?? [];
   });
   db.transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  return { db, runOutsideDbContext: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() };
+  const runAfterDbContextCommit = (_label: string, work: () => unknown) => { void work(); };
+  return { db, runAfterDbContextCommit, runOutsideDbContext: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() };
 });
 // #8972 W0: writers lock the ticket row first; the helper has its own tests, so here it
 // echoes the ticket back (same org as the fixtures) and records the id.

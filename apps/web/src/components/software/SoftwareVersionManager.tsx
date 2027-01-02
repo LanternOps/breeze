@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -272,6 +272,7 @@ export default function SoftwareVersionManager({
   packageManagers = [],
   onBusyChange,
 }: SoftwareVersionManagerProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -298,6 +299,12 @@ export default function SoftwareVersionManager({
     current: string;
   } | null>(null);
   const [promoting, setPromoting] = useState(false);
+  const [deleteQuestion, setDeleteQuestion] = useState<{
+    catalogId: string;
+    versionId: string;
+    version: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   // A cancelled upload still has to end; leaving loses nothing any more.
   const [cancelled, setCancelled] = useState(false);
@@ -305,7 +312,7 @@ export default function SoftwareVersionManager({
   const [unclearAdd, setUnclearAdd] = useState<AddAttempt | null>(null);
   const attemptRef = useRef<AddAttempt | null>(null);
   const mountedRef = useRef(true);
-  const busy = (saving && !cancelled) || promoting;
+  const busy = (saving && !cancelled) || promoting || deleting;
   useUnsavedGuard(busy, i18n.t("policies:software.softwareVersionManager.leaveMeaning"));
   useEffect(() => {
     onBusyChange?.(busy);
@@ -696,6 +703,37 @@ export default function SoftwareVersionManager({
     } finally {
       setPromoting(false);
       setLatestQuestion(null);
+    }
+    // Also after a refusal: the list may have changed under the question.
+    void fetchVersions({ quiet: true });
+  };
+  const confirmDelete = async () => {
+    if (!deleteQuestion || deleting) return;
+    const { catalogId: askedCatalogId, versionId, version } = deleteQuestion;
+    const errorFallback = i18n.t(
+      "policies:software.softwareVersionManager.failedToDeleteVersion",
+    );
+    setDeleting(true);
+    try {
+      await runAction({
+        request: () =>
+          fetchWithAuth(
+            `/software/catalog/${askedCatalogId}/versions/${versionId}`,
+            { method: "DELETE" },
+          ),
+        errorFallback,
+        successMessage: i18n.t(
+          "policies:software.softwareVersionManager.versionDeleted",
+          { version },
+        ),
+      });
+      setVersions((current) => current.filter((entry) => entry.id !== versionId));
+      setSelectedVersionId((current) => (current === versionId ? latestId : current));
+    } catch (err) {
+      handleActionError(err, errorFallback);
+    } finally {
+      setDeleting(false);
+      setDeleteQuestion(null);
     }
     // Also after a refusal: the list may have changed under the question.
     void fetchVersions({ quiet: true });
@@ -1110,10 +1148,11 @@ export default function SoftwareVersionManager({
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-version`} className="text-xs font-semibold uppercase text-muted-foreground">
                 {i18n.t("policies:software.softwareVersionManager.version")}
               </label>
               <input
+                id={`${fieldId}-version`}
                 ref={versionInputRef}
                 type="text"
                 value={formState.version}
@@ -1138,12 +1177,13 @@ export default function SoftwareVersionManager({
               )}
             </div>
             <div>
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-architecture`} className="text-xs font-semibold uppercase text-muted-foreground">
                 {i18n.t(
                   "policies:software.softwareVersionManager.architecture",
                 )}
               </label>
               <select
+                id={`${fieldId}-architecture`}
                 value={formState.architecture}
                 onChange={(event) =>
                   setFormState((prev) => ({
@@ -1255,10 +1295,10 @@ export default function SoftwareVersionManager({
           </div>
 
           <div className="mt-4">
-            <label className="text-xs font-semibold uppercase text-muted-foreground">
+            <span id={`${fieldId}-supportedOS`} className="text-xs font-semibold uppercase text-muted-foreground">
               {i18n.t("policies:software.softwareVersionManager.supportedOS")}
-            </label>
-            <div className="mt-2 flex items-center gap-4">
+            </span>
+            <div role="group" aria-labelledby={`${fieldId}-supportedOS`} className="mt-2 flex items-center gap-4">
               {[
                 i18n.t("policies:software.softwareVersionManager.windows"),
                 i18n.t("policies:software.softwareVersionManager.macOS"),
@@ -1522,12 +1562,13 @@ export default function SoftwareVersionManager({
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                  <label htmlFor={`${fieldId}-releaseNotes`} className="text-xs font-semibold uppercase text-muted-foreground">
                     {i18n.t(
                       "policies:software.softwareVersionManager.releaseNotes",
                     )}
                   </label>
                   <textarea
+                    id={`${fieldId}-releaseNotes`}
                     value={formState.notes}
                     onChange={(event) =>
                       setFormState((prev) => ({
@@ -1761,7 +1802,7 @@ export default function SoftwareVersionManager({
                         </button>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
                       {!readOnly && (
                       <button
                         type="button"
@@ -1772,6 +1813,30 @@ export default function SoftwareVersionManager({
                       >
                         {i18n.t("common:actions.edit")}
                       </button>
+                      )}
+                      {!readOnly && canDeploy && entry.id !== latestId && (
+                        <button
+                          type="button"
+                          data-testid={`version-delete-${entry.id}`}
+                          disabled={saving || partnerWriteBlocked || editingVersionId === entry.id}
+                          title={
+                            partnerWriteBlocked
+                              ? i18n.t(
+                                  "policies:software.softwareVersionManager.partnerWideRequiresFullAccess",
+                                )
+                              : undefined
+                          }
+                          onClick={() =>
+                            setDeleteQuestion({
+                              catalogId,
+                              versionId: entry.id,
+                              version: versionName(entry),
+                            })
+                          }
+                          className="ml-4 text-sm font-medium text-destructive hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+                        >
+                          {i18n.t("common:actions.delete")}
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -1910,6 +1975,28 @@ export default function SoftwareVersionManager({
             </p>
           )}
         </ConfirmDialog>
+      )}
+      {deleteQuestion && (
+        <ConfirmDialog
+          open
+          variant="destructive"
+          onClose={() => {
+            if (!deleting) setDeleteQuestion(null);
+          }}
+          onConfirm={() => void confirmDelete()}
+          isLoading={deleting}
+          title={i18n.t(
+            "policies:software.softwareVersionManager.deleteVersionQuestion",
+            { version: deleteQuestion.version },
+          )}
+          message={i18n.t(
+            "policies:software.softwareVersionManager.deleteVersionMeaning",
+            { ...deleteQuestion, name: packageName ?? deleteQuestion.catalogId },
+          )}
+          confirmLabel={i18n.t("common:actions.delete")}
+          confirmTestId="version-delete-confirm-submit"
+          dialogTestId="version-delete-confirm"
+        />
       )}
     </StateRegion>
   );

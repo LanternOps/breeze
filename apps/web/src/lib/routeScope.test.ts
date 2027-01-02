@@ -78,15 +78,14 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/patches')).toBe('org-or-all');
     expect(getRouteScope('/scripts/abc/executions')).toBe('org-or-all');
     expect(getRouteScope('/scripts')).toBe('catalog');
-    expect(getRouteScope('/discovery')).toBe('org-required');
-    expect(getRouteScope('/monitoring')).toBe('org-required');
+    expect(getRouteScope('/backup')).toBe('org-required');
     expect(getRouteScope('/settings/organizations')).toBe('partner-settings');
     expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-required');
     // #9794: the Sites list and a site's detail work fleet-wide or in one org,
     // not as MSP-level settings (which would hide the fleet scope line).
-    expect(getRouteScope('/settings/sites')).toBe('org-or-all');
-    expect(getRouteScope('/settings/sites/abc')).toBe('org-or-all');
-    expect(getRouteScope('/settings/sites/abc/extra')).toBe('partner-settings');
+    expect(getRouteScope('/sites')).toBe('org-or-all');
+    expect(getRouteScope('/sites/abc')).toBe('org-or-all');
+    expect(getRouteScope('/sites/abc/')).toBe('org-or-all');
     expect(getRouteScope('/settings/users')).toBe('partner-settings');
     expect(getRouteScope('/integrations')).toBe('partner-settings');
     expect(getRouteScope('/remote/terminal/dev-1')).toBe('device');
@@ -101,9 +100,15 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/operator/')).toBe('org-or-all');
   });
 
-  it('the printers page works with all orgs selected', () => {
+  it('Discovery works with all orgs selected; its other tabs ask for one themselves (#15691)', () => {
+    expect(getRouteScope('/discovery')).toBe('org-or-all');
+    expect(getRouteScope('/discovery/')).toBe('org-or-all');
+  });
+
+  it('Monitoring and the printers page work with all orgs selected; Results asks for one itself (#15691)', () => {
     expect(getRouteScope('/monitoring/printers')).toBe('org-or-all');
-    expect(getRouteScope('/monitoring')).toBe('org-required');
+    expect(getRouteScope('/monitoring')).toBe('org-or-all');
+    expect(getRouteScope('/monitoring/')).toBe('org-or-all');
   });
 
   it('classifies the organization RECORD as its own kind (#5075) — it pins its org from the URL', () => {

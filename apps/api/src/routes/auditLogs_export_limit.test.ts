@@ -77,6 +77,7 @@ vi.mock('../db/schema', () => ({
     resourceName: 'resourceName', details: 'details',
   },
   users: { id: 'id', name: 'name', email: 'email' },
+  organizations: { id: 'id', name: 'name', type: 'type' },
   devices: { agentId: 'agentId', hostname: 'hostname', displayName: 'displayName', siteId: 'siteId' },
 }));
 
@@ -167,8 +168,8 @@ describe('audit export line limit', () => {
   });
 
   it.each([
-    ['the default columns', undefined, true, 15],
-    ['no details', undefined, false, 14],
+    ['the default columns', undefined, true, 17],
+    ['no details', undefined, false, 16],
     ['three columns, and the correction that follows a result', ['id', 'result', 'details'], true, 4],
     ['a column that is left out', ['id', 'action', 'details'], false, 3],
     ['one column', ['id'], true, 1],

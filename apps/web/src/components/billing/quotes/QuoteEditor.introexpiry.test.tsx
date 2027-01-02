@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteEditor from './QuoteEditor';
+import { UnsavedDraft } from '../shared/draftWork';
 import { utcToday } from './QuoteIntroFields';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -181,12 +182,15 @@ describe('QuoteEditor — Valid until + intro notes (#9859)', () => {
 
   it('a failed expiry save names "Valid until" to the Send gate', async () => {
     fetchMock.mockImplementation(async () => json({ error: 'boom' }, false, 500));
-    const onUnsavedEditsChange = vi.fn();
-    render(<QuoteEditor detail={draftDetail()} onChanged={vi.fn()} onUnsavedEditsChange={onUnsavedEditsChange} />);
+    render(
+      <UnsavedDraft question="Leave?">
+        {({ refused }) => <><output data-testid="refused">{refused?.name}</output><QuoteEditor detail={draftDetail()} onChanged={vi.fn()} /></>}
+      </UnsavedDraft>,
+    );
     const date = screen.getByTestId('quote-expiry-date') as HTMLInputElement;
     fireEvent.change(date, { target: { value: '2099-11-30' } });
     fireEvent.blur(date);
-    await waitFor(() => expect(onUnsavedEditsChange).toHaveBeenLastCalledWith('Valid until'));
+    await waitFor(() => expect(screen.getByTestId('refused')).toHaveTextContent('Valid until'));
     expect(date.value).toBe('2099-11-30');
   });
 
@@ -214,13 +218,16 @@ describe('QuoteEditor — Valid until + intro notes (#9859)', () => {
 
   it('a failed save keeps the draft, toasts, and names the field to the Send gate', async () => {
     fetchMock.mockImplementation(async () => json({ error: 'boom' }, false, 500));
-    const onUnsavedEditsChange = vi.fn();
-    render(<QuoteEditor detail={draftDetail()} onChanged={vi.fn()} onUnsavedEditsChange={onUnsavedEditsChange} />);
+    render(
+      <UnsavedDraft question="Leave?">
+        {({ refused }) => <><output data-testid="refused">{refused?.name}</output><QuoteEditor detail={draftDetail()} onChanged={vi.fn()} /></>}
+      </UnsavedDraft>,
+    );
     const textarea = screen.getByTestId('quote-intro-notes') as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'Draft intro' } });
     fireEvent.blur(textarea);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(textarea.value).toBe('Draft intro');
-    await waitFor(() => expect(onUnsavedEditsChange).toHaveBeenLastCalledWith('Intro notes'));
+    await waitFor(() => expect(screen.getByTestId('refused')).toHaveTextContent('Intro notes'));
   });
 });

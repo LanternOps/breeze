@@ -40,6 +40,8 @@ export interface RemoteAccessSettings {
   //     (operator-initiated, lower risk).
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Black out the device's wallpaper while a remote desktop session is live.
+  blankWallpaper: boolean;
   enableProxy: boolean;
   defaultAllowedPorts: number[];
   autoEnableProxy: boolean;
@@ -494,6 +496,7 @@ export async function checkRemoteAccess(
  */
 export interface DesktopSessionPolicy {
   clipboard: { hostToViewer: boolean; viewerToHost: boolean };
+  blankWallpaper: boolean;
   idleTimeoutMinutes: number;
   maxSessionDurationHours: number;
 }
@@ -508,6 +511,7 @@ export interface DesktopSessionPolicy {
 // clipboard/lifetime knobs.
 const FAILSAFE_DESKTOP_POLICY: DesktopSessionPolicy = {
   clipboard: { hostToViewer: false, viewerToHost: false },
+  blankWallpaper: true,
   idleTimeoutMinutes: 5,
   maxSessionDurationHours: 8,
 };
@@ -534,6 +538,7 @@ export async function resolveDesktopSessionPolicy(deviceId: string): Promise<Des
       hostToViewer: clamped.clipboardHostToViewer,
       viewerToHost: clamped.clipboardViewerToHost,
     },
+    blankWallpaper: clamped.blankWallpaper,
     idleTimeoutMinutes: clamped.idleTimeoutMinutes,
     maxSessionDurationHours: clamped.maxSessionDurationHours,
   };

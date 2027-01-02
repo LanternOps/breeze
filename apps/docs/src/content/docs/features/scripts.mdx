@@ -56,7 +56,7 @@ Because they run as SYSTEM, both see machine-wide printers only; per-user connec
 
 A **script bundle** is a versioned JSON file that carries whole script libraries between Breeze instances — or in from another RMM — including the metadata that makes a library a library: parameters, category, tags, timeout, run-as level, and exit-code severity mappings.
 
-**Export:** on the Scripts page, click **Export**, select the scripts to include, and download the bundle as a `.json` file. Bundles are portable by design: they contain no organization, partner, or user identifiers, and system-library scripts export as ordinary scripts.
+**Export:** on the Scripts page, click **Export**, select the scripts to include (at most 200 in one bundle), and download the bundle as a `.json` file. Bundles are portable by design: they contain no organization, partner, or user identifiers, and system-library scripts export as ordinary scripts.
 
 **Import:** click **Import bundle** and upload either:
 
@@ -174,28 +174,35 @@ Scripts can be set up to request a Windows System Restore checkpoint before they
 Navigate to **Fleet → Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
 
 - **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname. A run that still waits for its device counts by the time it was asked for. The status is looked for in all runs; search, time range and sorting look at the page on screen.
-- **Sort columns.** Click column headers (Script, Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
-- **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information. The reason of a run that failed or timed out is also on its row.
-- **Run again.** Click **Run again** on a row to run the script on the same device (see below).
-- **Stop several runs.** Tick the runs and click **Stop runs**. Only runs that have not ended can be ticked, and only on the page of the list that is on screen. One question names the devices and the number of runs, and afterwards one message says how many runs were asked to stop, how many stopped or had already ended, how many could not be stopped and why, and how many gave no answer. A run that its device has not received yet will not run; an offline device is asked if it comes back online within 2 hours. This needs the `scripts:execute` permission.
+- **Sort columns.** Click column headers (Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
+- **View details.** Click **View details** on a row to open the detail view with full stdout, stderr, exit code, error messages, timing information and the parameter values of the run. The reason of a run that failed or timed out is also on its row.
+- **Stop a run.** Open the menu of a row and choose **Stop**. The question says what happens to a run that has started, to one that waits, and to an offline device.
+- **Run again.** Open the menu of a row and choose **Run again** to run the script on the same device (see below).
+- **Stop several runs.** Tick the runs and click **Stop runs**. It works here and on the **Scripts** tab of a device. Only runs that can still be stopped can be ticked, and only on the page of the list that is on screen. One question says how many runs will be stopped and names their devices (on a device: their scripts), and afterwards one message says how many runs were asked to stop, how many stopped or had already ended, how many could not be stopped and why, and how many gave no answer. A run that its device has not received yet will not run; an offline device is asked if it comes back online within 2 hours. This needs the `scripts:execute` permission.
 - **Share a view.** The page, the filters, the sorting and the open run are in the address, so a copied link opens the same view.
-- **Paginate.** Results are paginated with 50 per page by default.
+- **Paginate.** Results are paginated with 50 per page by default. Choose 10, 25, 50 or 100 below the list.
 
 ### Script Execution History on a device
 
-Each device also has its own history. Open a device from **Devices & Assets** and select the **Scripts** tab, titled **Script Execution History**. It lists every script run reported for that device, regardless of who started it.
+Each device also has its own history. Open a device from **Devices & Assets** and select the **Scripts** tab, titled **Script Execution History**. It lists the newest 50 script runs of that device, regardless of who started them. It is the same list as the history of a script: the same statuses, row menu and detail view.
 
 - **Scripts view.** A toggle switches between **Latest per script** (one row per script, showing its most recent run and a run count) and **All runs** (every execution, newest first).
-- **Columns.** Script, Status, Started, Completed and Duration; the latest-per-script view also shows Last run and Last output.
-- **Queued runs show when they expire (v0.133.0).** A run still waiting to reach its device (for example, an offline device) shows **Expires** and a relative time under its status, in both views; hover it for the exact time. A run whose delivery deadline has passed reads **Expired**. The line goes away once the command reaches the device. See [Troubleshooting](#troubleshooting) for the 7-day delivery deadline.
-- **Execution Details.** Click a row to see the run context, start and completion times, duration, exit code, and the full standard output and standard error, each with a copy-to-clipboard button. A run with no output shows **No output**.
-- **Run again.** Open an execution and click **Run again** to rerun that script on this device (see below). After a single-device run, Breeze brings you back to this tab with the new execution highlighted.
+- **Columns.** **All runs** shows Script, Status, Started, Completed and Duration. **Latest per script** shows Script, Status, Last run and Last output; click the arrow beside a script to see its older runs.
+- **Queued runs show when they expire (v0.133.0).** A run still waiting to reach its device (for example, an offline device) shows **Expires** and a relative time under its status, in both views; hover it for the exact time. A run whose delivery deadline has passed reads **Failed**, says that the device did not pick it up in time, and can no longer be stopped. The line goes away once the command reaches the device. See [Troubleshooting](#troubleshooting) for the 7-day delivery deadline.
+- **Execution Details.** Click **View details** on a row to see the run context, the parameter values, start and completion times, duration, exit code, and the full standard output and standard error, each with a copy-to-clipboard button. A run with no output shows **No output**.
+- **Stop runs.** Stop one run from its row menu, or tick several and click **Stop runs**, as on the history of a script.
+- **Run again.** Choose **Run again** in the menu of a row, or open an execution and click **Run again**, to rerun that script on this device (see below). You stay on this tab and the list is read again, so the new run appears in it. Its details do not open by themselves; click **View details** on it.
 
 ### Run again
 
-Click **Run again** on the row of a past execution on the script's execution history, or open any past execution and click **Run again** there. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
+Choose **Run again** in the row menu of a past execution, on the script's execution history or on the device, or open any past execution and click **Run again** there. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
 
-After the run is dispatched, a single-device re-run takes you to that device's **Scripts** tab with the new execution highlighted, so you can watch it finish in context. A multi-device run leaves you on the execution history. When some of the devices are refused, the Run window stays open with the reason for each of them.
+What happens after the run is dispatched depends on where you started it:
+
+- **From a script's execution history**, a run on one device takes you to that device's **Scripts** tab and opens the details of the new run, so you can watch it finish. A run on several devices leaves you on the execution history.
+- **From the Scripts tab of a device**, you stay there and the list is read again. The new run appears in the list; its details do not open.
+
+When some of the devices are refused, the Run window stays open with the reason for each of them.
 
 ---
 
@@ -905,7 +912,7 @@ All script endpoints require authentication and the appropriate permission scope
 
 | Method | Path | Permission | Description |
 |--------|------|------------|-------------|
-| GET | `/scripts` | `scripts:read` | List scripts with filters (`?orgId=&category=&osType=&language=&search=&includeSystem=true&page=&limit=`) |
+| GET | `/scripts` | `scripts:read` | List scripts with filters (`?orgId=&category=&osType=&language=&search=&includeSystem=true&includeContent=false&page=&limit=`) |
 | GET | `/scripts/system-library` | `scripts:read` | List all system scripts available for import |
 | POST | `/scripts/import/:id` | `scripts:write` | Clone a system script into the caller's organization |
 | GET | `/scripts/:id` | `scripts:read` | Get a single script by ID |

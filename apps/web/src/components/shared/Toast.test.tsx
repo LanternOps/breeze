@@ -352,6 +352,41 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
   });
 
+  const showWithAction = (extra: Partial<Parameters<typeof showToast>[0]>) => {
+    render(<ToastContainer />);
+    const onClick = vi.fn();
+    act(() => { showToast({ type: 'warning', message: 'the message', duration: 0, action: { label: 'Show', onClick }, ...extra }); });
+    const buttons = within(screen.getByTestId('toast')).getAllByRole('button');
+    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message') };
+  };
+
+  it('with a detail the action stands under the text, before the dismiss button, and works as elsewhere', () => {
+    const { onClick, buttons, action, text } = showWithAction({ detail: 'the detail' });
+    expect(text).toContainElement(action);
+    expect(screen.getByText('the detail').compareDocumentPosition(action)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // A row of its own that starts at the left edge.
+    expect(action.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toBe(action);
+    expect(buttons.map((button) => button.tabIndex)).toEqual([0, 0]);
+    act(() => { action.click(); });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('without a detail the action stays beside the text', () => {
+    const { buttons, action, text } = showWithAction({});
+    expect(text).not.toContainElement(action);
+    expect(action.parentElement).toBe(screen.getByTestId('toast'));
+    expect(buttons[0]).toBe(action);
+  });
+
+  it('the detail is shown whole: nothing clamps it', () => {
+    showWithAction({ detail: 'the detail' });
+    expect(screen.getByText('the detail').className).not.toMatch(/line-clamp|truncate/);
+  });
+
   it('a toast without an action renders no action button', () => {
     render(<ToastContainer />);
     act(() => { showToast({ type: 'warning', message: 'plain' }); });

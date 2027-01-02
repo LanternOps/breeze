@@ -38,19 +38,22 @@ const CAUSES_WITH_LABEL: Partial<Record<BackupFailureCause, DisplayCategory>> = 
 export function BackupFailureCategoryHint({
   category,
   cause,
+  hint,
   className,
 }: {
   category: DisplayCategory;
   /** #11768: the finer cause, when the API knows one; its hint replaces the category's. */
   cause?: BackupFailureCause | null;
+  /** Replaces both, for a finding that is not one cause. */
+  hint?: string;
   className?: string;
 }) {
   const { t } = useTranslation('backup');
   return (
     <p className={cn('text-xs text-muted-foreground', className)}>
-      {cause
+      {hint ?? (cause
         ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
-        : t(/* i18n-dynamic */ `failureCategory.${category}.hint`)}{' '}
+        : t(/* i18n-dynamic */ `failureCategory.${category}.hint`))}{' '}
       <a href={TROUBLESHOOTING_URL} target="_blank" rel="noopener noreferrer" className="underline">
         {t('failureCategory.troubleshootingLink')}
       </a>

@@ -1,5 +1,4 @@
 import { isPrivateCheckpoint } from './backupSeedProtection';
-import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -37,7 +36,7 @@ import {
   getGithubReleaseVersion,
   getPairedBinariesVersion,
 } from './binarySource';
-import { verifyGithubReleaseArtifactBuffer } from './releaseArtifactManifest';
+import { sha256HexOfFile, verifyGithubReleaseArtifactFile } from './releaseArtifactManifest';
 import { getReleaseSourceRepository } from './releaseSource';
 import {
   getCurrentRecoverySigningKey,
@@ -95,10 +94,6 @@ function buildStorageKey(namespace: string, artifactId: string, fileName: string
   return normalizedPrefix ? `${normalizedPrefix}/${base}` : base;
 }
 
-function sha256Hex(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex');
-}
-
 /** Largest backup binary the download accepts: about 9× the current ~56 MB binaries. */
 const BACKUP_BINARY_MAX_BYTES = 512 * 1024 * 1024;
 
@@ -151,9 +146,9 @@ export async function resolveBackupBinary(
     const sourceRef = `github-release:v${version}`;
     await downloadFile(getGithubBackupUrl(platform, architecture), destinationPath);
 
-    const verifiedAsset = await verifyGithubReleaseArtifactBuffer({
+    const verifiedAsset = await verifyGithubReleaseArtifactFile({
       assetName: fileName,
-      assetBuffer: await readFile(destinationPath),
+      assetPath: destinationPath,
       manifestUrl: getGithubReleaseArtifactManifestUrl(),
       signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
       expectedRepository: getReleaseSourceRepository(),
@@ -915,7 +910,7 @@ export async function buildRecoveryMediaArtifact(artifactId: string, claimedAt: 
     await writeFile(join(bundleDir, 'README.txt'), readme);
     await writeFile(join(bundleDir, 'bootstrap.json'), JSON.stringify(bootstrapConfig, null, 2));
 
-    const binaryChecksum = sha256Hex(await readFile(binaryTargetPath));
+    const binaryChecksum = await sha256HexOfFile(binaryTargetPath);
     await writeFile(
       join(bundleDir, 'CHECKSUM.txt'),
       `${binaryChecksum}  ${artifact.platform === 'windows' ? 'breeze-backup.exe' : 'breeze-backup'}\n`
@@ -923,8 +918,7 @@ export async function buildRecoveryMediaArtifact(artifactId: string, claimedAt: 
 
     const archivePath = join(workingDir, getArchiveFileName(artifact.platform, artifact.architecture));
     await createBundleArchive(bundleDir, archivePath);
-    const archiveBuffer = await readFile(archivePath);
-    const archiveChecksum = sha256Hex(archiveBuffer);
+    const archiveChecksum = await sha256HexOfFile(archivePath);
     const checksumPath = join(workingDir, getBundleChecksumFileName());
     await writeFile(
       checksumPath,

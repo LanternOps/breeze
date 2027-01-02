@@ -107,10 +107,11 @@ func (r *runPhases) send() {
 	}
 }
 
-func (r *runPhases) finish() {
+func (r *runPhases) finish() string {
 	if r.visible != "" {
 		log.Info("Backup phase ended", "jobId", r.jobID, "phase", r.visible, "duration", time.Since(r.started).String())
 	}
+	return r.visible
 }
 
 // Each pass has one producer. Only throttled updates take the reporting

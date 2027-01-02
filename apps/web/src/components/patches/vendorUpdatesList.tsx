@@ -25,6 +25,7 @@ import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import { OEM_VENDOR_NAMES } from '../devices/vendorUpdatesApi';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ListColumn } from '../shared/list/types';
 import { listClassFromHash } from '../devices/list/DeviceListView';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
@@ -265,11 +266,12 @@ export const VENDOR_UPDATES_DEFAULT_COLUMNS: readonly string[] = [
   'oemLastSuccess',
 ];
 
-const dash = <span className="text-muted-foreground">–</span>;
+/** A network or manual row has no vendor updates. */
+const NOT_APPLICABLE = <MissingValue reason="notApplicable" />;
 
 function stateCell(row: DeviceRow, t: T): ReactNode {
   const projection = oemUpdateProjection(row);
-  if (!projection) return dash;
+  if (!projection) return NOT_APPLICABLE;
   const state = rowState(projection);
   return (
     <div>
@@ -293,11 +295,11 @@ function stateCell(row: DeviceRow, t: T): ReactNode {
 
 function timeCell(row: DeviceRow, key: 'lastAttemptAt' | 'lastSuccessAt', testId: string, t: T): ReactNode {
   const projection = oemUpdateProjection(row);
-  if (!projection) return dash;
+  if (!projection) return NOT_APPLICABLE;
   const at = projection[key];
   return (
     <span className="whitespace-nowrap text-muted-foreground" data-testid={`vendor-updates-${row.id}-${testId}`}>
-      {at ? formatDateTime(at) : t('patches:vendorUpdates.never')}
+      {at ? formatDateTime(at, { fallback: '' }) || <MissingValue reason="unknown" /> : t('patches:vendorUpdates.never')}
     </span>
   );
 }
@@ -317,10 +319,13 @@ export function vendorUpdatesColumns(t: T): ListColumn<DeviceRow>[] {
         return lane ? OEM_VENDOR_NAMES[lane] : null;
       },
       cell: (row) => {
-        const lane = oemUpdateProjection(row)?.lane;
+        const projection = oemUpdateProjection(row);
+        if (!projection) return NOT_APPLICABLE;
+        const { lane } = projection;
         return (
           <span className="text-muted-foreground" data-testid={`vendor-updates-${row.id}-lane`}>
-            {lane ? OEM_VENDOR_NAMES[lane] : '–'}
+            {/* No vendor tool is offered to the device (also when its maker is not known), or that is still being evaluated. */}
+            {lane ? OEM_VENDOR_NAMES[lane] : <MissingValue reason={projection.pendingRefresh ? 'notReported' : 'notApplicable'} />}
           </span>
         );
       },

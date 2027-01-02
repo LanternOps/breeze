@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../stores/auth';
+import { i18n } from '@/lib/i18n';
 import { runAction } from './runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from './authScope';
@@ -31,8 +32,8 @@ export function createCannedResponse(input: {
 }): Promise<CannedResponse> {
   return runAction<CannedResponse>({
     request: () => fetchWithAuth('/ticket-response-templates', { method: 'POST', body: JSON.stringify(input) }),
-    successMessage: 'Canned response created',
-    errorFallback: 'Failed to create canned response',
+    successMessage: i18n.t('settings:cannedResponsesCard.created'),
+    errorFallback: i18n.t('settings:cannedResponsesCard.createFailed'),
     parseSuccess: (d) => (d as { data: CannedResponse }).data,
     onUnauthorized: UNAUTHORIZED,
   });
@@ -44,8 +45,8 @@ export function updateCannedResponse(
 ): Promise<CannedResponse> {
   return runAction<CannedResponse>({
     request: () => fetchWithAuth(`/ticket-response-templates/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-    successMessage: 'Canned response saved',
-    errorFallback: 'Failed to save canned response',
+    successMessage: i18n.t('settings:cannedResponsesCard.saved'),
+    errorFallback: i18n.t('settings:cannedResponsesCard.saveFailed'),
     parseSuccess: (d) => (d as { data: CannedResponse }).data,
     onUnauthorized: UNAUTHORIZED,
   });
@@ -54,8 +55,8 @@ export function updateCannedResponse(
 export function deleteCannedResponse(id: string): Promise<void> {
   return runAction<void>({
     request: () => fetchWithAuth(`/ticket-response-templates/${id}`, { method: 'DELETE' }),
-    successMessage: 'Canned response deleted',
-    errorFallback: 'Failed to delete canned response',
+    successMessage: i18n.t('settings:cannedResponsesCard.deleted'),
+    errorFallback: i18n.t('settings:cannedResponsesCard.deleteFailed'),
     parseSuccess: () => undefined,
     onUnauthorized: UNAUTHORIZED,
   });

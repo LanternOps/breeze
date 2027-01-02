@@ -6,10 +6,10 @@ import { jsonError } from '../lib/jsonError';
 import { mergedPreferences, preferencesWithinCap, SERVER_OWNED_PREFERENCE_KEYS } from '../services/userPreferencesSql';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { and, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { users, partnerUsers, roles, organizations, partners, ticketPushPreferences } from '../db/schema';
+import { emailVerificationTokens, users, partnerUsers, roles, organizations, partners, ticketPushPreferences } from '../db/schema';
 import { PUSHOVER_USER_KEY_PATTERN, sealPushoverUserKey } from '../services/ticketPushover';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import {
@@ -27,6 +27,7 @@ import {
   PERMISSIONS
 } from '../services/permissions';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
+import { getServiceManagementMode, type ServiceManagementMode } from '../services/serviceManagement';
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import {
   getScopeContext,
@@ -142,6 +143,37 @@ const updateOrgAccessSchema = z.object({
 
 // --- Users ---
 
+/**
+ * Whether the link of the caller's own pending email change can still be opened.
+ * The link's row holds its own end, so its lifetime is not repeated here; the
+ * conditions are those `consumeVerificationToken` redeems the link by.
+ *
+ * System context because the table's SELECT policy is on the partner axis, which
+ * an organization session does not have. `userId` is the signed-in user, never
+ * input, and only the existence of the link leaves this function.
+ */
+async function hasOpenEmailChangeLink(userId: string, pendingEmail: string): Promise<boolean> {
+  const rows = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: emailVerificationTokens.id })
+        .from(emailVerificationTokens)
+        .innerJoin(users, eq(users.id, emailVerificationTokens.userId))
+        .where(and(
+          eq(emailVerificationTokens.userId, userId),
+          eq(emailVerificationTokens.purpose, 'email_change'),
+          eq(emailVerificationTokens.email, pendingEmail.toLowerCase()),
+          eq(emailVerificationTokens.emailEpoch, users.emailEpoch),
+          isNull(emailVerificationTokens.consumedAt),
+          isNull(emailVerificationTokens.supersededAt),
+          gt(emailVerificationTokens.expiresAt, new Date())
+        ))
+        .limit(1)
+    )
+  );
+  return rows.length > 0;
+}
+
 // Get current user's profile (no special permissions needed - just auth)
 userRoutes.get('/me', async (c) => {
   const auth = c.get('auth');
@@ -171,6 +203,9 @@ userRoutes.get('/me', async (c) => {
       setupCompletedAt: users.setupCompletedAt,
       passwordChangedAt: users.passwordChangedAt,
       preferences: users.preferences,
+      // Answered only while the link can still be opened, see below.
+      pendingEmail: users.pendingEmail,
+      pendingEmailRequestedAt: users.pendingEmailRequestedAt,
       // #4018: selected ONLY to derive the `hasPassword` boolean below. It is
       // destructured OUT of the spread that builds this response, so the hash
       // itself is never serialized — asserted by users.test.ts.
@@ -186,7 +221,10 @@ userRoutes.get('/me', async (c) => {
 
   // Never spread `user` directly into the response from here on: it carries the
   // password hash. `userWithoutSecrets` is the only safe shape.
-  const { passwordHash, totpEnrolled, ...userWithoutSecrets } = user;
+  const { passwordHash, totpEnrolled, pendingEmail, pendingEmailRequestedAt, ...userWithoutSecrets } = user;
+
+  // A pending address whose link has run out waits for nothing.
+  const emailChangeOpen = pendingEmail ? await hasOpenEmailChangeLink(auth.user.id, pendingEmail) : false;
 
   const requiresSetup = userRequiresSetup(user);
 
@@ -200,17 +238,26 @@ userRoutes.get('/me', async (c) => {
   // row out and silently leave partnerDefaultLocale null for the majority of
   // logins. auth.partnerId comes from the verified JWT, never client input, so
   // escalating this single hard-scoped-by-id lookup is safe.
+  //
+  // The Service Management mode is read in the same context for the same
+  // reason: the web hides the service desk of a partner that turned it off, and
+  // organization users cannot ask GET /orgs/partners/me. Only the mode is
+  // answered, nothing else of the partner. For an organization session the
+  // token's partnerId is the partner that owns the organization.
   let partnerDefaultLocale: SupportedLocale | null = null;
+  let serviceManagementMode: ServiceManagementMode | undefined;
   if (auth.partnerId) {
     const partnerId = auth.partnerId;
-    const [partner] = await runOutsideDbContext(() =>
-      withSystemDbAccessContext(() =>
-        db
+    const partner = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(async () => {
+        const [row] = await db
           .select({ settings: partners.settings })
           .from(partners)
           .where(eq(partners.id, partnerId))
-          .limit(1)
-      )
+          .limit(1);
+        serviceManagementMode = await getServiceManagementMode(partnerId);
+        return row;
+      })
     );
     const language = (partner?.settings as { language?: unknown } | null | undefined)?.language;
     partnerDefaultLocale =
@@ -243,6 +290,9 @@ userRoutes.get('/me', async (c) => {
 
   return c.json({
     ...userWithoutSecrets,
+    // The requested address that waits for its link. `email` stays the one in force.
+    pendingEmail: emailChangeOpen ? pendingEmail : null,
+    pendingEmailRequestedAt: emailChangeOpen ? pendingEmailRequestedAt : null,
     // #4018: whether a password step-up is even possible for this account.
     // False for an SSO-provisioned (JIT) user, which has no password — the web
     // auth store carries this through so UI that today says "set up MFA and
@@ -255,6 +305,8 @@ userRoutes.get('/me', async (c) => {
     orgId: auth.orgId,
     scope: auth.scope,
     partnerDefaultLocale,
+    // Absent for a session without a partner; the web counts that as 'native'.
+    serviceManagementMode,
     permissions: userPerms?.permissions ?? [],
     // Whether this person is limited to a set of sites, so the web can leave
     // out actions for the whole organization. An empty set is a limit too. From
@@ -686,6 +738,8 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
   // recorded.
   let pendingEmailOut: string | undefined;
   let pendingEmailRequestedAt: Date | undefined;
+  // Only a mail to the NEW address that the mail service took counts as sent.
+  let verificationSent = false;
   if (pendingNewEmail) {
     pendingEmailRequestedAt = new Date();
     const { rawToken } = await requestPendingEmailChange({
@@ -701,6 +755,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
     if (emailService) {
       // To the NEW address: prove you control it.
       await emailService.sendVerificationEmail({ to: pendingNewEmail, name: updated.name ?? undefined, verificationUrl, purpose: 'auth.email_change_verify' })
+        .then(() => { verificationSent = true; })
         .catch((err: unknown) => { console.error('[users] pending-email verification send failed', err); captureException(err); });
       // To the OLD (still-authoritative) address: a change was REQUESTED. Fires
       // at INITIATION, not only on completion — the owner of the address being
@@ -768,7 +823,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
     // "confirm your new address" state rather than optimistically swapping.
     pendingEmail: pendingEmailOut,
     pendingEmailRequestedAt,
-    verificationSent: !!pendingEmailOut
+    verificationSent
   });
 });
 

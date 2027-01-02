@@ -10,7 +10,11 @@
     "nextDue": "Próximo vencimento",
     "lastDelivered": "Última entrega",
     "status": "Status",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "entregas do serviço",
+    "search": "Buscar por nome ou descrição",
+    "searchWithContract": "Buscar por nome, descrição ou contrato",
+    "oneStatus": "Esta lista aceita um status por vez."
   },
   "cadence": {
     "monthly": "Mensal",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "Nenhum",
     "autoEvidenceHelp": "A evidência é gerada no dia de vencimento e se torna visível para o cliente quando a ocorrência é entregue.",
     "autoEvidenceEmpty": "Ainda não há tipos de relatório de evidência gerenciados disponíveis.",
+    "autoEvidenceTypes": "Tipos de relatório",
+    "autoEvidenceOwnReports": "Relatórios desta organização",
+    "autoEvidenceTarget": "Executa “{{name}}”, que esta organização já possui.",
+    "autoEvidenceTargetNew": "Esta organização ainda não tem um relatório deste tipo. Ele é criado ao salvar.",
+    "autoEvidenceLoadFailed": "Não foi possível carregar os relatórios desta organização. Você ainda pode escolher um tipo de relatório.",
     "owner": "Responsável",
     "ticketCategory": "Categoria do chamado",
     "portalVisible": "Exibir no portal do cliente",
@@ -286,12 +295,10 @@
     "collision": "Nada foi movido. Estes nomes já existem no contrato de destino: {{names}}"
   },
   "bulk": {
-    "select": "Selecionar {{name}}",
-    "selectAll": "Selecionar todas as entregas",
-    "count_one": "{{count}} selecionada",
-    "count_other": "{{count}} selecionadas",
     "reschedule": "Reagendar selecionadas",
-    "clear": "Limpar",
+    "dialogTitle": "Reagendar entregas",
+    "explain_one": "A ocorrência aberta mais antiga desta entrega recebe a nova data de vencimento:",
+    "explain_other": "A ocorrência aberta mais antiga de cada uma destas {{count}} entregas recebe a nova data de vencimento:",
     "newDate": "Nova data de vencimento",
     "done_one": "{{count}} ocorrência reagendada",
     "done_other": "{{count}} ocorrências reagendadas",

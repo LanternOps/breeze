@@ -53,14 +53,14 @@ const timeFormatOptions = [
 ];
 
 const localeOptions = [
-  { value: 'en' as const, labelKey: 'language.englishLabel', defaultLabel: 'English', descriptionKey: 'language.englishDescription', defaultDescription: 'English (United States)' },
-  { value: 'pt-BR' as const, labelKey: 'language.ptBRLabel', defaultLabel: 'Português (Brasil)', descriptionKey: 'language.ptBRDescription', defaultDescription: 'Portuguese (Brazil)' },
-  { value: 'es-419' as const, labelKey: 'language.es419Label', defaultLabel: 'Español (Latinoamérica)', descriptionKey: 'language.es419Description', defaultDescription: 'Spanish (Latin America)' },
-  { value: 'fr-FR' as const, labelKey: 'language.frFRLabel', defaultLabel: 'Français (France)', descriptionKey: 'language.frFRDescription', defaultDescription: 'French (France)' },
-  { value: 'fr-CA' as const, labelKey: 'language.frCALabel', defaultLabel: 'Français (Canada)', descriptionKey: 'language.frCADescription', defaultDescription: 'French (Canada)' },
-  { value: 'de-DE' as const, labelKey: 'language.deDELabel', defaultLabel: 'Deutsch (Deutschland)', descriptionKey: 'language.deDEDescription', defaultDescription: 'German (Germany)' },
-  { value: 'it-IT' as const, labelKey: 'language.itITLabel', defaultLabel: 'Italiano (Italia)', descriptionKey: 'language.itITDescription', defaultDescription: 'Italian (Italy)' },
-  { value: 'tr-TR' as const, labelKey: 'language.trTRLabel', defaultLabel: 'Türkçe (Türkiye)', descriptionKey: 'language.trTRDescription', defaultDescription: 'Turkish (Türkiye)' },
+  { value: 'en' as const, labelKey: 'language.englishLabel', descriptionKey: 'language.englishDescription' },
+  { value: 'pt-BR' as const, labelKey: 'language.ptBRLabel', descriptionKey: 'language.ptBRDescription' },
+  { value: 'es-419' as const, labelKey: 'language.es419Label', descriptionKey: 'language.es419Description' },
+  { value: 'fr-FR' as const, labelKey: 'language.frFRLabel', descriptionKey: 'language.frFRDescription' },
+  { value: 'fr-CA' as const, labelKey: 'language.frCALabel', descriptionKey: 'language.frCADescription' },
+  { value: 'de-DE' as const, labelKey: 'language.deDELabel', descriptionKey: 'language.deDEDescription' },
+  { value: 'it-IT' as const, labelKey: 'language.itITLabel', descriptionKey: 'language.itITDescription' },
+  { value: 'tr-TR' as const, labelKey: 'language.trTRLabel', descriptionKey: 'language.trTRDescription' },
 ];
 
 /**
@@ -168,7 +168,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
 
     try {
       setIsSavingAppearance(true);
-      const saved = await saveUserPreferences(toSave, 'Failed to save theming preferences');
+      const saved = await saveUserPreferences(toSave, t('themingSettings.failedToSaveThemingPreferences'));
       const resolved = resolveAppearance(saved);
       setThemePreference(resolved.theme);
       setDensityPreference(resolved.density);
@@ -299,15 +299,13 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium" data-testid="theming-language-legend">
-            {t('language.title', { defaultValue: 'Language' })}
+            {t('language.title')}
           </legend>
           <p className="text-xs text-muted-foreground">
-            {t('language.description', {
-              defaultValue: 'Language for the Breeze console. More languages coming — contributions welcome.',
-            })}
+            {t('language.description')}
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {localeOptions.map(({ value, labelKey, defaultLabel, descriptionKey, defaultDescription }) => (
+            {localeOptions.map(({ value, labelKey, descriptionKey }) => (
               <button
                 key={value}
                 type="button"
@@ -320,9 +318,9 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 }`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{t(/* i18n-dynamic */ labelKey, { defaultValue: defaultLabel })}</span>
+                  <span className="block font-medium">{t(/* i18n-dynamic */ labelKey)}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {t(/* i18n-dynamic */ descriptionKey, { defaultValue: defaultDescription })}
+                    {t(/* i18n-dynamic */ descriptionKey)}
                   </span>
                 </span>
                 {localePreference === value && <Check className="h-4 w-4 shrink-0" />}

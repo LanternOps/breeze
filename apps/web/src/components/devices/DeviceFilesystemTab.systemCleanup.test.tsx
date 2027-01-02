@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import DeviceFilesystemTab from './DeviceFilesystemTab';
@@ -21,9 +22,10 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // panel's own behaviour: that the tab actually renders it. The panel's
 // behaviour is covered by SystemCleanupPanel.test.tsx.
 vi.mock('./filesystem/SystemCleanupPanel', () => ({
-  default: ({ deviceId }: { deviceId: string }) => (
-    <div data-testid="system-cleanup-panel-mounted">{deviceId}</div>
-  ),
+  default: function Panel({ deviceId }: { deviceId: string }) {
+    const [readFor] = useState(deviceId);
+    return <div data-testid="system-cleanup-panel-mounted" data-read-for={readFor}>{deviceId}</div>;
+  },
 }));
 
 describe('DeviceFilesystemTab — system cleanup mount', () => {
@@ -31,5 +33,12 @@ describe('DeviceFilesystemTab — system cleanup mount', () => {
     render(<DeviceFilesystemTab deviceId="dev-42" osType="linux" />);
     const mounted = await screen.findByTestId('system-cleanup-panel-mounted');
     expect(mounted).toHaveTextContent('dev-42');
+  });
+
+  it('starts anew for another device: what was read and ticked for the former one is gone', async () => {
+    const { rerender } = render(<DeviceFilesystemTab deviceId="dev-42" osType="linux" />);
+    await screen.findByTestId('system-cleanup-panel-mounted');
+    rerender(<DeviceFilesystemTab deviceId="dev-43" osType="linux" />);
+    expect(await screen.findByTestId('system-cleanup-panel-mounted')).toHaveAttribute('data-read-for', 'dev-43');
   });
 });

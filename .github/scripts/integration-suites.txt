@@ -163,6 +163,7 @@ suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
 suite automation sources apps/api/src/services/softwareDeploymentResult.ts
 suite automation sources apps/api/src/services/deviceInstallBoundary/index.ts
+suite automation sources apps/api/src/services/devicePolicySetBatch.ts
 
 # ── backup ──
 suite backup tests apps/api/src/__tests__/integration/backup[!a-z0-9]*
@@ -243,6 +244,11 @@ suite device sources apps/api/src/services/orgMerge.ts
 suite device sources apps/api/src/services/orgMergeRegistry.ts
 suite device sources apps/api/src/services/partnerServicePrincipalKeys.ts
 suite device sources apps/api/src/services/patchInstallAttemptSql.ts
+# #15191: devicePatchCompliance runs the worker and reports through the agent route.
+suite device sources apps/api/src/jobs/patchComplianceWorker.ts
+suite device sources apps/api/src/routes/agents/patches.ts
+suite device sources apps/api/src/services/patchCompliance/*
+suite device sources apps/api/src/services/patchEligibility.ts
 
 # ── flow ──
 suite flow tests apps/api/src/__tests__/integration/flow[!a-z0-9]*
@@ -527,6 +533,7 @@ suite software sources apps/api/src/services/deviceOwnershipEpoch.ts
 suite software sources apps/api/src/services/orgMerge.ts
 suite software sources apps/api/src/routes/reports.ts
 suite software sources apps/api/src/services/aiToolsExportDatasets.ts
+suite software sources apps/api/src/services/portal/softwareInventoryReadModel.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*

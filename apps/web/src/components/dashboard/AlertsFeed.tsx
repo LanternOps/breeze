@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { usePermissions } from '../../lib/permissions';
 import AlertActionDialogs from '../alerts/AlertActionDialogs';
 import { useAlertActions, type ActionableAlert } from '../alerts/useAlertActions';
@@ -58,6 +59,7 @@ export default function AlertsFeed({
 }) {
   const { t } = useTranslation(['common', 'alerts']);
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   // What an action made of an alert, until the feed is read again.
   const [changed, setChanged] = useState<{ of: AlertsFeedData | null; status: Record<string, string> }>({ of: null, status: {} });
   const actions = useAlertActions<ActionableAlert>({
@@ -264,7 +266,7 @@ export default function AlertsFeed({
                     ) : (
                       <EntityLink
                         kind="device"
-                        id={isDeviceAlert(alert) ? alert.deviceId ?? '' : ''}
+                        id={isDeviceAlert(alert) && can('devices', 'read') ? alert.deviceId ?? '' : ''}
                         name={alert.deviceHostname || t('states.unknown')}
                         tone="muted"
                       />
@@ -272,7 +274,7 @@ export default function AlertsFeed({
                     {showOrg && alert.orgName && (
                       <>
                         {' · '}
-                        <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" />
+                        <EntityLink kind="org" id={opens.org ? alert.orgId ?? '' : ''} name={alert.orgName} tone="muted" />
                       </>
                     )}
                     {status !== 'active' && (

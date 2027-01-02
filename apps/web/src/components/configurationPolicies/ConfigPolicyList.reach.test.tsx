@@ -7,6 +7,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
+import { inTable, ROW } from './policyListTestUtils';
 
 // Device counts in the policy list (#12467, plan W02c P4).
 
@@ -49,7 +50,7 @@ describe('ConfigPolicyList device counts', () => {
     const { rerender } = render(<ConfigPolicyList policies={all.slice(0, 10)} total={27} page={1} pageSize={25} />);
     await waitFor(() => expect(reachCalls()).toHaveLength(1));
     expect(askedIds(reachCalls()[0]!)).toHaveLength(10);
-    const rows = screen.getAllByTestId('config-policy-row');
+    const rows = inTable.getAllByTestId(ROW);
     await waitFor(() => expect(within(rows[0]!).getByTestId('config-policy-applies-to-reach')).toHaveTextContent('1 device'));
     expect(within(rows[1]!).getByTestId('config-policy-applies-to-reach')).toHaveTextContent('At least 2 devices');
 
@@ -71,15 +72,15 @@ describe('ConfigPolicyList device counts', () => {
     fetchWithAuth.mockImplementation(failure);
     render(<ConfigPolicyList policies={policies(3)} pageSize={25} />);
     await waitFor(() => expect(reachCalls()).toHaveLength(1));
-    expect(screen.getAllByTestId('config-policy-row')).toHaveLength(3);
+    expect(inTable.getAllByTestId(ROW)).toHaveLength(3);
     expect(screen.queryByTestId('config-policy-applies-to-reach')).toBeNull();
-    expect(screen.getAllByTestId('config-policy-applies-to-cell')[0]).toHaveTextContent('Acme');
+    expect(inTable.getAllByTestId('config-policy-applies-to-cell')[0]).toHaveTextContent('Acme');
     const notice = await screen.findByTestId('config-policies-reach-failed');
-    expect(screen.getAllByTestId('config-policy-applies-to-reach-unknown')).toHaveLength(3);
+    expect(inTable.getAllByTestId('config-policy-applies-to-reach-unknown')).toHaveLength(3);
     expect(screen.queryByText(/0 devices/)).toBeNull();
     fetchWithAuth.mockImplementation(read);
     await user.click(within(notice).getByRole('button'));
-    await waitFor(() => expect(screen.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(3));
+    await waitFor(() => expect(inTable.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(3));
     expect(reachCalls()).toHaveLength(2);
     expect(screen.queryByTestId('config-policies-reach-failed')).toBeNull();
     expect(screen.queryByTestId('config-policy-applies-to-reach-unknown')).toBeNull();
@@ -98,15 +99,15 @@ describe('ConfigPolicyList device counts', () => {
       jsonResponse({ data: Object.fromEntries(ids.map((pid) => [pid, { direct: 5, throughChildren: 0, organizations: 1 }])) });
     fetchWithAuth.mockImplementation(async (url: string) => answer(new URL(url, 'http://x').searchParams.get('ids')!.split(',')));
     const { rerender } = render(<ConfigPolicyList policies={two} pageSize={25} />);
-    await waitFor(() => expect(screen.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(2));
+    await waitFor(() => expect(inTable.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(2));
 
     // The second policy is no longer readable.
     answer = (ids) => jsonResponse({ data: { [ids[0]!]: { direct: 6, throughChildren: 0, organizations: 1 } } });
     rerender(<ConfigPolicyList policies={[two[0]!]} pageSize={25} />);
-    await waitFor(() => expect(screen.getByTestId('config-policy-applies-to-reach')).toHaveTextContent('6 devices'));
+    await waitFor(() => expect(inTable.getByTestId('config-policy-applies-to-reach')).toHaveTextContent('6 devices'));
     rerender(<ConfigPolicyList policies={two} pageSize={25} />);
     await waitFor(() => expect(reachCalls()).toHaveLength(3));
-    await waitFor(() => expect(screen.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(1));
+    await waitFor(() => expect(inTable.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(1));
 
     // A failed read drops the page's counts rather than keeping old ones.
     answer = () => jsonResponse({ error: 'boom' }, 500);

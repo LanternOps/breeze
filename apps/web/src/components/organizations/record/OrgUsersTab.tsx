@@ -263,6 +263,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
               users={rows}
               owner="organization"
               currentUserId={currentUserId}
+              listId="organization.users"
               linkDevices={false}
               editLabel={t('orgRecord.users.changeRole.title')}
               onInvite={canInvite ? openInvite : undefined}

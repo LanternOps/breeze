@@ -109,7 +109,6 @@
     "remoteTerminal": "Terminalsitzung starten",
     "remoteTools": "Remote-Tools",
     "remoteVncTunnel": "VNC-Remote-Desktop",
-    "reportsBuilder": "Berichtsersteller",
     "reportsAdhoc": "Ad-hoc-Bericht",
     "reportsDetailEdit": "Bericht bearbeiten",
     "reports": "Berichte",
@@ -385,12 +384,6 @@
   },
   "alertsCorrelationsPage": {
     "description": "Prüfen Sie gruppierte Warnmeldungsvorfälle, gemeinsame Nachweise und RCA auf Abruf."
-  },
-  "reportsBuilderPage": {
-    "breadcrumbReports": "Berichte",
-    "breadcrumbBuilder": "Ersteller",
-    "heading": "Berichtsersteller",
-    "description": "Erstellen, planen und verteilen Sie Berichte mit Live-Vorschauen."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Berichte",

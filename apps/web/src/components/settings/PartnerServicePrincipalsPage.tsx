@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
-import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -23,21 +22,16 @@ import {
   partnerServicePrincipalScopeI18nKey,
 } from '@breeze/shared';
 import { useDiscardGuard } from './useDiscardGuard';
+import PrincipalKeys, { dateTime, isPast, shownStatus, type PrincipalKey } from './PrincipalKeys';
+import { useSortedPages } from './useSortedPages';
+import { UserLink } from '../remote/UserLink';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 
 // The scope registry, task-named presets and scope ordering live in
 // @breeze/shared (#8173) so this dialog cannot drift from the API's allowlist.
 const READ_SCOPES = PARTNER_SERVICE_PRINCIPAL_READ_SCOPES;
 const AVAILABLE_SCOPES = PARTNER_SERVICE_PRINCIPAL_SCOPES;
-
-type PrincipalKey = {
-  id: string;
-  name: string;
-  keyPrefix: string;
-  status: 'active' | 'revoked';
-  expiresAt: string | null;
-  rateLimit: number;
-  lastUsedAt?: string | null;
-};
 
 type Principal = {
   id: string;
@@ -69,12 +63,6 @@ const EMPTY_DRAFT: PrincipalDraft = {
 // The limits of a new key's rate limit in the API's issueKeySchema.
 const RATE_LIMIT_MIN = 1;
 const RATE_LIMIT_MAX = 10000;
-
-const isPast = (iso: string | null) => iso !== null && new Date(iso).getTime() <= Date.now();
-/** The API stores no "expired": it refuses an active principal or key once its expiry is past. */
-const shownStatus = ({ status, expiresAt }: Pick<Principal | PrincipalKey, 'status' | 'expiresAt'>) =>
-  status === 'active' && isPast(expiresAt) ? 'expired' : status;
-const dateTime = (iso: string) => formatDateTime(iso, { dateStyle: 'medium', timeStyle: 'short' });
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -209,6 +197,8 @@ export default function PartnerServicePrincipalsPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  const list = useSortedPages({ rows: principals, testId: 'service-principals', valueOf: { name: (principal: Principal) => principal.name, expires: (principal: Principal) => (principal.expiresAt ? Date.parse(principal.expiresAt) : null) } });
 
   // UX only: the API enforces ownership. These helpers just keep the page
   // from offering actions that can only come back 403.
@@ -453,7 +443,12 @@ export default function PartnerServicePrincipalsPage() {
     {failure}
 
     {principals.length === 0 && <p className="rounded border p-6 text-center text-muted-foreground">{t('partnerServicePrincipals.empty')}</p>}
-    {principals.map((principal) => <section key={principal.id} data-focus-row={principal.id} className="rounded-lg border bg-card p-5">
+    {principals.length > 1 && <ListSortSelect
+      {...list.sortSelect}
+      options={[{ key: 'name', label: t('partnerServicePrincipals.name') }, { key: 'expires', label: t('partnerServicePrincipals.expiresAt') }]}
+      className="max-w-sm"
+    />}
+    {list.pageRows.map((principal) => <section key={principal.id} data-focus-row={principal.id} className="rounded-lg border bg-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="font-semibold">{principal.name}</h2><p className="text-sm text-muted-foreground">{principal.description}</p><span data-testid={`principal-status-${principal.id}`} className="text-xs uppercase">{t(/* i18n-dynamic */ `partnerServicePrincipals.statuses.${shownStatus(principal)}`)}</span>
           <p className="mt-1 text-xs text-muted-foreground" data-testid={`principal-expiry-${principal.id}`}>{principal.expiresAt === null
@@ -461,7 +456,9 @@ export default function PartnerServicePrincipalsPage() {
             : isPast(principal.expiresAt)
               ? t('partnerServicePrincipals.expiredOn', { date: dateTime(principal.expiresAt) })
               : t('partnerServicePrincipals.expiresOn', { date: dateTime(principal.expiresAt) })}</p>
-          <p className="mt-1 text-xs text-muted-foreground" data-testid={`principal-owner-${principal.id}`}>{t('partnerServicePrincipals.owner')}: <span className="text-foreground">{ownerName(principal)}</span></p>
+          <p className="mt-1 text-xs text-muted-foreground" data-testid={`principal-owner-${principal.id}`}>{t('partnerServicePrincipals.owner')}: {principal.owner?.name
+            ? <UserLink id={principal.owner.id} name={principal.owner.name} />
+            : <span className="text-foreground">{ownerName(principal)}</span>}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1" data-testid={`principal-scopes-${principal.id}`}>
             <span className="text-xs text-muted-foreground">{t('partnerServicePrincipals.scopes')}:</span>
             {principal.scopes.length === 0
@@ -476,14 +473,12 @@ export default function PartnerServicePrincipalsPage() {
           <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={(event) => openIssue(principal, event.currentTarget)}>{t('partnerServicePrincipals.issueKey')}</button></span>
         </div>}
       </div>
-      <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="whitespace-nowrap py-2 pr-4">{t('partnerServicePrincipals.keyName')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.prefix')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.status')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.expiry')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.lastUsed')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.rateLimit')}</th>{canManage && <th className="whitespace-nowrap text-right">{t('partnerServicePrincipals.actions')}</th>}</tr></thead><tbody>
-        {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2 pr-4">{key.name}</td><td className="pr-4 font-mono">{key.keyPrefix}…</td><td className="pr-4">{t(/* i18n-dynamic */ `partnerServicePrincipals.keyStatuses.${shownStatus(key)}`)}</td>
-          <td className="pr-4">{key.expiresAt ? dateTime(key.expiresAt) : t('partnerServicePrincipals.neverExpires')}</td>
-          <td className="pr-4">{key.lastUsedAt ? dateTime(key.lastUsedAt) : t('partnerServicePrincipals.neverUsed')}</td>
-          <td className="pr-4">{t('partnerServicePrincipals.perHour', { limit: formatNumber(key.rateLimit) })}</td>
-          {canManage && <td className="space-x-2 whitespace-nowrap text-right">{key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td>}</tr>)}
-      </tbody></table></div>
+      <PrincipalKeys
+        principal={principal}
+        actions={canManage ? (key) => key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></> : undefined}
+      />
     </section>)}
+    {list.pager && <ListPager {...list.pager} />}
 
     {editing && <Dialog open onClose={editGuard.requestClose} dismissOnBackdrop={false} title={editing === 'new' ? t('partnerServicePrincipals.create') : t('partnerServicePrincipals.edit')} labelledBy="principal-dialog-title"><div data-testid="principal-dialog" className="flex max-h-[calc(100vh-4rem)] flex-col gap-4 p-6">
       <div data-testid="principal-dialog-body" className="min-h-0 flex-1 space-y-4 overflow-y-auto">

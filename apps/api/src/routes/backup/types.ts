@@ -168,10 +168,17 @@ export type BackupVerification = {
   createdAt: string;
 };
 
+/**
+ * A risk with the number of its `message` in a field of its own, so that the page can say the sentence in
+ * another language: how many, how many days, or how many minutes. Stored factors from before have none of them.
+ */
 export type RecoveryRiskFactor = {
   code: string;
   severity: 'low' | 'medium' | 'high';
   message: string;
+  count?: number;
+  days?: number;
+  minutes?: number;
 };
 
 export type RecoveryReadiness = {

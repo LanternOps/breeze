@@ -1,6 +1,7 @@
 /**
- * Sorting of a table whose rows are all loaded, for `SortableTh` headers. A
- * list that is read page by page sorts on the server instead.
+ * Sorting of a table, for `SortableTh` headers. `sortRows` is for rows that are
+ * all loaded; a list that is read page by page sorts on the server instead and
+ * sends `addSortParams`.
  *
  * In the address a sort is one value: `name`, or `-name` for descending.
  */
@@ -21,6 +22,25 @@ export function formatTableSort(sort: TableSort<string> | null): string {
 export function nextTableSort<K extends string>(current: TableSort<K> | null, key: K): TableSort<K> | null {
   if (current?.key !== key) return { key, direction: 'asc' };
   return current.direction === 'asc' ? { key, direction: 'desc' } : null;
+}
+
+/** Props of a `SortableTh`, by key and label. */
+export const sortColumns = <K extends string>(sort: TableSort<K> | null, onPress: (key: K) => void, testId: string) =>
+  (key: K, label: string) => ({
+    label,
+    sortKey: key,
+    activeSort: sort?.key ?? null,
+    direction: sort?.direction ?? ('asc' as const),
+    onSort: onPress,
+    namespace: 'common',
+    testId: `${testId}-sort-${key}`,
+  });
+
+/** For a route that takes `sort` and `order`. Without a sort the server's own order holds. */
+export function addSortParams(params: URLSearchParams, sort: TableSort<string> | null): void {
+  if (!sort) return;
+  params.set('sort', sort.key);
+  params.set('order', sort.direction);
 }
 
 /** For `ListSortSelect`, which stands in for the headers on cards. */

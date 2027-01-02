@@ -14,6 +14,7 @@ import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
+import { DeviceGroupUsage } from "./DeviceGroupUsage";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -52,6 +53,7 @@ import { GroupExecutionNotice } from "../filters/GroupExecutionNotice";
 import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
 import { usePermissions } from "@/lib/permissions";
 import { useOrgStore } from "@/stores/orgStore";
+import { useDialogReturnFocus } from "@/hooks/useDialogReturnFocus";
 import { useScopeChange } from "@/hooks/useScopeChange";
 
 type OSType = "windows" | "macos" | "linux";
@@ -234,9 +236,6 @@ function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGrou
 export default function DeviceGroupsPage() {
   const { t } = useTranslation("devices");
   const dashboard = useDashboardGroups();
-  // Static catalog + org/partner custom fields (#8843): the rule builder's
-  // field picker and the card's condition chips both draw from it.
-  const filterFields = useDeviceFilterFields();
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   const [ownerFilter, setOwnerFilter] = useHashState<GroupOwnerScope | "all">("all", (hash) => {
     const owner = new URLSearchParams(hash).get("owner");
@@ -260,6 +259,13 @@ export default function DeviceGroupsPage() {
     replaceUrl(`${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
   };
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  // Static catalog + org/partner custom fields (#8843), and the names of the device
+  // facts the cards' rules hold (#15690): the condition chips draw from it.
+  const cardRules = useMemo<FilterConditionGroup>(
+    () => ({ operator: "AND", conditions: groups.flatMap((group) => group.filterConditions ?? []) }),
+    [groups],
+  );
+  const filterFields = useDeviceFilterFields(null, { alsoName: cardRules });
   const visibleGroups = useMemo(
     () => groups.filter((group) =>
       (ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter) &&
@@ -326,7 +332,10 @@ export default function DeviceGroupsPage() {
   }, [devices]);
 
 
+  // An older answer never replaces a newer one.
+  const groupsRead = useRef(0);
   const fetchGroups = useCallback(async () => {
+    const read = ++groupsRead.current;
     try {
       setLoading(true);
       setError(undefined);
@@ -341,10 +350,10 @@ export default function DeviceGroupsPage() {
       }
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
-      setGroups(nextGroups);
+      if (read === groupsRead.current) setGroups(nextGroups);
       return nextGroups;
     } catch (err) {
-      setError(
+      if (read === groupsRead.current) setError(
         err instanceof Error
           ? err.message
           : t("deviceGroupsPage.failedToFetchDeviceGroups"),
@@ -357,14 +366,16 @@ export default function DeviceGroupsPage() {
   // A re-read that keeps the list on screen (no loading state): after a
   // Refresh finishes, or a save that wrote part of its change.
   const reloadGroupsQuietly = useCallback(async () => {
+    const read = ++groupsRead.current;
     try {
       const response = await fetchWithAuth("/device-groups?includeMemberships=true&ownerScope=all");
-      if (!response.ok) return false;
-      setGroups(asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup));
+      if (!response.ok) return read !== groupsRead.current;
+      const nextGroups = asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup);
+      if (read === groupsRead.current) setGroups(nextGroups);
       return true;
     } catch {
       // The list on screen stays; the next full load shows any error.
-      return false;
+      return read !== groupsRead.current;
     }
   }, []);
   const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
@@ -526,8 +537,15 @@ export default function DeviceGroupsPage() {
    */
   const reassignTargets = selectedGroup ? otherStaticGroups(selectedGroup, groups) : [];
 
+  const asksDelete = modalMode === "delete" && selectedGroup !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
+  /** The group of the open question; none once the organization at the top changed. */
+  const askedGroup = useRef<DeviceGroup | null>(null);
+  askedGroup.current = asksDelete ? selectedGroup : null;
+
   const handleConfirmDelete = async () => {
     if (!selectedGroup) return;
+    const stillAsked = () => askedGroup.current === selectedGroup;
     const target = reassignTargets.find((group) => group.id === deleteReassignGroupId);
     setSubmitting(true);
     setFormError(undefined);
@@ -539,7 +557,9 @@ export default function DeviceGroupsPage() {
       if (target) {
         const added = await addDevicesToGroup({ ...selectedGroup, deviceCount: getGroupDeviceCount(selectedGroup) }, target);
         if (added.status === "stopped") {
-          setFormError(added.message);
+          // The question is another organization's by now: the reason is told apart from it.
+          if (stillAsked()) setFormError(added.message);
+          else if (added.message) showToast({ type: "error", message: added.message });
           if (added.changed) void reloadGroupsQuietly();
           return;
         }
@@ -581,12 +601,17 @@ export default function DeviceGroupsPage() {
         },
       });
 
-      await fetchGroups();
-      handleCloseModal();
+      // The question and the group go at once; the list is read behind them.
+      if (stillAsked()) handleCloseModal();
+      setGroups((shown) => shown.filter((group) => group.id !== selectedGroup.id));
+      const unread = t("deviceGroupsPage.failedToFetchDeviceGroups");
+      void reloadGroupsQuietly().then((read) => {
+        setError((shown) => (!read ? unread : shown === unread ? undefined : shown));
+      });
     } catch (err) {
       if (unknown) {
         showToast({ type: "warning", message: t("deviceGroupsPage.deleteNotKnown", { name: selectedGroup.name }) });
-        handleCloseModal();
+        if (stillAsked()) handleCloseModal();
         void reloadGroupsQuietly();
         return;
       }
@@ -595,7 +620,7 @@ export default function DeviceGroupsPage() {
       // ActionErrors, and the dialog keeps the reason beside the confirm.
       if (err instanceof ActionError && err.status === 401) return;
       const reason = err instanceof Error ? err.message : t("deviceGroupsPage.failedToDeleteGroup");
-      setFormError(target && reassigned > 0
+      if (stillAsked()) setFormError(target && reassigned > 0
         ? t("deviceGroupsPage.reassign.addedNotDeleted", { name: selectedGroup.name, target: target.name, reason: withoutFullStop(reason) })
         : reason);
     } finally {
@@ -751,7 +776,7 @@ export default function DeviceGroupsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t("deviceGroupsPage.deviceGroups2")}
         description={t("deviceGroupsPage.organizeDevicesIntoStaticAndDynamic")}
@@ -815,6 +840,7 @@ export default function DeviceGroupsPage() {
                         name: group.name,
                         owner: ownerName(group),
                         partnerWide: group.ownerScope === "partner",
+                        orgId: group.orgId,
                       })),
                   )
                 }
@@ -918,8 +944,11 @@ export default function DeviceGroupsPage() {
                       />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-lg font-semibold">
-                            {group.name}
+                          <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
+                            {/* Text where the count below is: the list would show one customer's devices only. */}
+                            {isPartner && currentOrgId ? group.name : (
+                              <a href={deviceGroupDevicesHref(group.id)} className={ENTITY_LINK_CLASS}>{group.name}</a>
+                            )}
                           </h2>
                           <span className="rounded-full border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                             {group.type === "dynamic"
@@ -1194,6 +1223,7 @@ export default function DeviceGroupsPage() {
               ))}
             </select>
           </div>}
+          <DeviceGroupUsage groupId={selectedGroup.id} />
           <DeviceGroupReportUsage groupId={selectedGroup.id} />
           {formError && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

@@ -72,20 +72,11 @@ const stoppedTooLongAgo = (row: Row, now: Date) => row.status === 'sending' && !
   && row.nextAttemptAt.getTime() <= now.getTime() - STOPPED_NOTICE_MAX_AGE_MS;
 const HELD_ERROR = 'EmailSendHeldError';
 /**
- * How long a held notice keeps being retried (#12249), measured from its FIRST
- * hold: one UTC day plus the retry spread. Past it the notice is parked
- * `failed`. From the first hold rather than creation because the outbox has
- * no creation timestamp (#12283).
+ * How long a held notice keeps being retried (#12249), measured from when it
+ * was queued (#12283), like the ticket and report senders: one UTC day plus the
+ * retry spread. Past it the notice is parked `failed`.
  */
 const BILLING_NOTICE_HELD_MAX_AGE_MS = 26 * 60 * 60 * 1000;
-
-/** The first-hold time a previous hold wrote into last_error, or null. */
-function parseHeldSince(lastError: string | null): Date | null {
-  const prefix = `${HELD_ERROR} since=`;
-  if (!lastError?.startsWith(prefix)) return null;
-  const at = new Date(lastError.slice(prefix.length));
-  return Number.isFinite(at.getTime()) ? at : null;
-}
 function reportFailure(row: Row, phase: string, _error: unknown): void {
   // Transport/handler messages may contain bearer URLs. Keep only safe identity
   // and a bounded phase; never persist or capture the raw exception message.
@@ -187,8 +178,6 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
       return rows;
     }));
     for (let row of claimed) {
-      // Read before the renewal below overwrites last_error (#12249).
-      const heldSince = parseHeldSince(row.lastError);
       try {
         if (!row.sentAt) {
           const validate = validators.get(row.kind);
@@ -271,19 +260,16 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
         if (isEmailSendHeldError(error)) {
           // #12249: held, not failed. Nothing went out on either lane. Retry at
           // the held error's retryAt, not the transport backoff, give back the
-          // attempt the claim took, and do not report each hold to Sentry. The
-          // row has no creation time (#12283), so the maximum age runs from the
-          // first hold, carried in last_error across holds.
-          const since = heldSince ?? new Date();
-          const decision = heldSendDecision(error, { firstAttemptAt: since, maxAgeMs: BILLING_NOTICE_HELD_MAX_AGE_MS });
+          // attempt the claim took, and do not report each hold to Sentry.
+          const decision = heldSendDecision(error, { firstAttemptAt: row.createdAt, maxAgeMs: BILLING_NOTICE_HELD_MAX_AGE_MS });
           if (decision.action === 'drop') {
             logHeldSendDropped('billingNoticeOutbox', error, {
-              billing_notice_id: row.id, billing_notice_kind: row.kind, org_id: row.orgId, held_since: since.toISOString(),
+              billing_notice_id: row.id, billing_notice_kind: row.kind, org_id: row.orgId, queued_at: row.createdAt.toISOString(),
             });
             reportFailure(row, 'held_past_max_age', undefined);
           }
           try { await scope(() => db.update(billingNoticeOutbox).set(decision.action === 'reschedule'
-            ? { status: 'pending', nextAttemptAt: decision.at, attempts: Math.max(0, row.attempts - 1), lastError: `${HELD_ERROR} since=${since.toISOString()}` }
+            ? { status: 'pending', nextAttemptAt: decision.at, attempts: Math.max(0, row.attempts - 1), lastError: HELD_ERROR }
             : { status: 'failed', lastError: HELD_ERROR }).where(owns(row))); }
           catch (persistError) { reportFailure(row, 'retry_persistence', persistError); }
           counts.failed++;

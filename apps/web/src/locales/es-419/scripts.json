@@ -46,6 +46,12 @@
       "everyMinute": "cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
+      "everyDayAt": "Todos los días a las {{times}}",
+      "onWeekdays": "Cada {{days}} a las {{times}}",
+      "onMonthDay": "El día {{day}} de cada mes a las {{times}}",
+      "onMonthDays": "Los días {{days}} de cada mes a las {{times}}",
+      "exceptShortMonths": "{{schedule}}, salvo en los meses que no tienen ese día",
+      "skippingMissingDays": "{{schedule}}; se omiten los días que un mes no tiene",
       "timezone": "Zona horaria: {{timezone}}",
       "quickPresets": "Preajustes rápidos:",
       "presets": {
@@ -246,12 +252,14 @@
     },
     "title": "Trabajos",
     "summary": "{{shown}} de {{total}} trabajos",
+    "object": "trabajos",
+    "sortCut": "Solo se leyó una parte de los trabajos, por lo que no se pueden ordenar.",
     "searchPlaceholder": "Buscar trabajos...",
     "filters": {
       "allTriggers": "Todos los desencadenantes",
-      "allStatus": "Todo el estado",
       "triggerLabel": "Disparador",
-      "statusLabel": "Estado"
+      "statusLabel": "Estado",
+      "notHere": "Esta lista solo se puede filtrar por un estado a la vez."
     },
     "trigger": {
       "schedule": "Cronograma",
@@ -263,7 +271,7 @@
       "trigger": "Desencadenador",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron trabajos. Intente ajustar su búsqueda o filtros.",
+    "empty": "Aquí todavía no hay trabajos.",
     "read": {
       "reading": "Leyendo los trabajos: {{read}} de {{total}} hasta ahora.",
       "limit": "Los {{read}} trabajos modificados más recientemente, de {{total}}. La búsqueda, las pestañas y los filtros solo miran en estos.",
@@ -276,21 +284,16 @@
       "emptyPart": "No hay coincidencias en los {{read}} trabajos leídos. Puede haber alguna en los demás."
     },
     "partnerWideTitle": "Trabajo de todo el socio: se aplica a todas las organizaciones",
+    "partnerWideLocked": "Este trabajo se aplica a todas las organizaciones. Solo una persona con acceso a todas puede cambiarlo o ejecutarlo.",
     "allOrgs": "En todo el socio",
     "managedByAgent": "Gestionada por un agente de IA",
     "managedByAgentHint": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar.",
+    "runDisabled": "Este trabajo está deshabilitado. Habilítelo para ejecutarlo.",
     "never": "Nunca",
     "actions": {
-      "runNow": "Ejecutar ahora",
       "runHistory": "Historial de ejecución",
       "runNowNamed": "Ejecutar «{{name}}» ahora",
-      "editNamed": "Editar «{{name}}»",
-      "moreNamed": "Más acciones para «{{name}}»",
       "enabledNamed": "«{{name}}» está habilitado"
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "movedToFlows": "{{formatted}} más movidos a Flujos",
     "movedToFlows_one": "{{formatted}} más movido a Flujos",
@@ -445,13 +448,11 @@
     "title": "Trabajos",
     "description": "Trabajos programados, bajo demanda, por webhook y por eventos.",
     "actions": {
-      "new": "Nuevo trabajo",
-      "deleting": "Eliminando..."
+      "new": "Nuevo trabajo"
     },
     "deleteDialog": {
       "title": "Eliminar trabajo",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "Esta acción no se puede deshacer."
+      "message": "¿Eliminar «{{name}}»? Esta acción no se puede deshacer."
     },
     "tabs": {
       "ariaLabel": "Tipos de trabajo",
@@ -463,6 +464,7 @@
     },
     "run": {
       "started": "Se inició la ejecución de “{{name}}”.",
+      "noDevices": "“{{name}}” no se ejecutó en ningún dispositivo: su destino no tiene ninguno en este momento.",
       "starting": "Iniciando…",
       "view": "Ver ejecución",
       "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
@@ -529,17 +531,20 @@
       "queued": "El script está en cola para enviarse al dispositivo",
       "queuedAwaitingPickup": "Ninguna sesión activa del agente lo ha recogido todavía. El script se entregará cuando el agente del dispositivo se reporte de nuevo.",
       "deviceOffline": "El dispositivo está sin conexión. El script se entregará cuando se vuelva a conectar.",
+      "notPickedUp": "El dispositivo no recogió esta ejecución a tiempo.",
       "cancelling": "Detención solicitada; esperando confirmación del dispositivo.",
       "cancelled": "El script se detuvo en el dispositivo",
       "cancelledBeforeDelivery": "Cancelado antes de llegar al dispositivo: no se ejecutó nada"
     },
     "fields": {
       "startedAt": "Comenzó en",
+      "requestedAt": "Solicitado el",
       "duration": "Duración",
       "durationNotRun": "No se ejecutó",
       "exitCode": "Código de salida",
       "completedAt": "Completado en",
-      "runAs": "Contexto de ejecución"
+      "runAs": "Contexto de ejecución",
+      "parameters": "Parámetros"
     },
     "status": {
       "running": "En ejecución...",
@@ -592,22 +597,25 @@
     "headers": {
       "script": "Script",
       "started": "Iniciado",
+      "completed": "Terminado",
       "duration": "Duración",
-      "exitCode": "Código de salida"
+      "exitCode": "Código de salida",
+      "lastOutput": "Última salida"
     },
     "empty": "No se encontraron ejecuciones. Intente ajustar sus filtros.",
+    "noneYet": "Este script aún no se ha ejecutado.",
+    "object": "ejecuciones de scripts",
     "requested": "Solicitada {{time}}",
+    "expires": "Vence {{when}}",
     "pageOnly": {
       "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
       "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalles",
-      "runAgainOn": "Ejecutar de nuevo en {{device}}",
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
-      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
       "confirmStopOnDevice": "Está a punto de detener {{script}} en {{device}}.",
       "stopRules": "Una ejecución que el dispositivo aún no ha recibido no se ejecutará. En los demás casos, Breeze le pide al dispositivo que la detenga, lo que puede tardar unos segundos. A un dispositivo sin conexión se le pide si vuelve a conectarse en un plazo de 2 horas. \"Detener inmediatamente\" omite el período de gracia: el dispositivo finaliza el proceso en cuanto recibe la solicitud."
     },
@@ -620,10 +628,11 @@
       "title_one": "¿Detener {{count}} ejecución?",
       "title_other": "¿Detener {{count}} ejecuciones?",
       "message": "Está a punto de detener {{script}} en estos dispositivos.",
+      "messageOnDevice": "Está a punto de detener estos scripts en {{device}}.",
       "states": "En ejecución: {{running}}. En espera del dispositivo: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
       "hasEnded": "Esta ejecución ha terminado.",
-      "noneOpen": "Ninguna ejecución de esta página se puede detener ya.",
       "result": "Detención de {{script}}: {{result}}",
+      "resultOnDevice": "Detención de ejecuciones en {{device}}: {{result}}",
       "asked_one": "Detención solicitada para {{count}} ejecución.",
       "asked_other": "Detención solicitada para {{count}} ejecuciones.",
       "stopped_one": "{{count}} detenida.",
@@ -713,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Eliminar categoría",
-      "description": "Esto eliminará la categoría y sus subcategorías. Los scripts permanecerán pero no estarán categorizados."
+      "message": "¿Eliminar «{{name}}» y sus subcategorías? Los scripts se conservan, pero quedan sin categoría."
     },
     "status": {
       "active": "Activo",
@@ -836,6 +845,15 @@
       "partiallyAdmitted": "Algunos dispositivos fueron admitidos y puestos en cola. Revise los objetivos restantes.",
       "rejected": "No se admitió ningún dispositivo. Revise los motivos a continuación.",
       "queued": "En cola",
+      "notQueued": {
+        "excluded": "Excluido",
+        "suppressed": "Omitido",
+        "denied": "Rechazado"
+      },
+      "judged": {
+        "excluded": "El servidor dejó este dispositivo fuera de la ejecución",
+        "suppressed": "El servidor omitió este dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo no encontrado o inaccesible",
         "site_access_denied": "No tienes acceso al sitio de este dispositivo",
@@ -878,6 +896,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "En {{formatted}} dispositivo no se sabe si el script llegó y no se vuelve a enviar",
+      "deliveryUnknown_other": "En {{formatted}} dispositivos no se sabe si el script llegó y no se vuelve a enviar",
       "runsWhenOnline": "Se ejecutará cuando el dispositivo esté en línea",
       "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos no están en línea: el script se ejecutará ahí cuando lo estén",
       "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos no está en línea: el script se ejecutará ahí cuando lo esté",
@@ -901,6 +921,7 @@
       "tooManyGroups": "Una ejecución puede apuntar a un máximo de {{max}} grupos.",
       "countingMembers": "Contando miembros...",
       "countFailed": "No se pudieron contar los miembros de los grupos seleccionados. El servidor verifica el límite al ejecutar.",
+      "detailsFailed": "No se pudo leer cuáles de estos dispositivos coinciden con el sistema operativo del script y cuáles están sin conexión.",
       "summaryUnique": "{{count}} dispositivo(s) único(s) en los grupos seleccionados",
       "summaryCompatible": "{{count}} pueden ejecutar este script (sistema operativo compatible)",
       "summaryOffline": "{{count}} de ellos están sin conexión y se ejecutarán cuando el dispositivo esté en línea",
@@ -910,6 +931,7 @@
       "warningsTitle": "Notas del servidor",
       "confirmDescription": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
       "confirmDescriptionOffline": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión se ejecutan cuando vuelvan a estar en línea.",
+      "confirmDescriptionUnknown": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y los dispositivos sin conexión se ejecutan cuando vuelvan a estar en línea.",
       "confirmMembers": "Ahora mismo hay {{count}} dispositivo(s) único(s) en estos grupos; la pertenencia se vuelve a leer al confirmar.",
       "confirmMembersUnknown": "Aún no se conoce la cantidad de dispositivos; la pertenencia se lee al confirmar.",
       "errors": {
@@ -930,11 +952,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "No se pudo recuperar el script",
-      "fetchExecutions": "No se pudieron recuperar las ejecuciones",
       "openRun": "No se pudo abrir la ejecución de este enlace.",
       "execute": "No se pudo ejecutar el script"
     },
-    "loading": "Cargando ejecuciones...",
     "actions": {
       "backToScripts": "Volver a scripts",
       "runScript": "Ejecutar secuencia de comandos"
@@ -1255,8 +1275,7 @@
     "bulkDescription": "Seleccione los scripts y luego elija las etiquetas que desea aplicar.",
     "deleteDialog": {
       "title": "Eliminar etiqueta",
-      "confirmPrefix": "Eliminar el",
-      "confirmSuffix": "¿etiqueta? Esto lo eliminará de todos los scripts."
+      "message": "¿Eliminar la etiqueta «{{name}}»? Se quitará de todos los scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1359,8 +1378,6 @@
     "importButton": "Importar paquete",
     "exportTitle": "Exportar paquete de scripts",
     "exportDescription": "Selecciona scripts para descargarlos como un paquete JSON portátil.",
-    "selectAll": "Seleccionar todo",
-    "clearSelection": "Borrar selección",
     "exportSelected": "Exportar {{count}} seleccionados",
     "exportEmpty": "No hay scripts disponibles para exportar.",
     "incomplete": "Esta lista no está completa: muestra {{shown}} scripts y hay más. “Seleccionar todo” toma solo los scripts que se muestran.",
@@ -1458,12 +1475,10 @@
     "evidenceErased": "Evidencia de revisión eliminada"
   },
   "scriptProposalDetail": {
-    "loading": "Cargando…",
     "loadError": "No se pudo cargar esta propuesta.",
     "object": "propuesta de script",
     "pageName": "Propuesta de script",
     "evidenceErased": "La evidencia de revisión de esta propuesta fue eliminada (la organización de origen se fusionó o venció su período de retención). La ejecución del script resultante sigue visible en el historial del dispositivo.",
-    "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
     "reviewSummaryLabel": "Resumen del revisor",
     "savedScript": "Guardado en la biblioteca",
@@ -1484,10 +1499,6 @@
     "noDevices": "Ningún dispositivo objetivo que puedas ver.",
     "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos objetivo que puedes ver. Puede haber otros.",
     "deviceUnnamed": "Dispositivo sin nombre",
-    "riskLow": "Bajo",
-    "riskMedium": "Medio",
-    "riskHigh": "Alto",
-    "riskCritical": "Crítico",
     "reviewInApprovals": "Revisar en Aprobaciones",
     "status": {
       "proposed": "Pendiente de revisión",

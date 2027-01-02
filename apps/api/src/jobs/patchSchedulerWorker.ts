@@ -27,10 +27,11 @@ import { attachWorkerObservability } from './workerObservability';
 import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
 import { isReadOnlySqlError } from '../db/readOnlyDatabase';
 import {
-  checkDeviceMaintenanceWindow,
+  maintenanceWindowStatusOf,
   resolvePatchPolicyWinnersForDevices,
   type PatchPolicyWinner,
 } from '../services/featureConfigResolver';
+import { resolveMaintenanceSettingsForDevices } from '../services/maintenanceWindowBatch';
 import {
   enqueuePatchJob,
   selectStaleScheduledJobIds,
@@ -484,6 +485,29 @@ async function keepDevicesThisPolicyWins(
   return { kept, skippedByWinner };
 }
 
+/** Devices per maintenance read: one batch of resolveMaintenanceSettingsForDevices, so a context stays short. */
+const MAINTENANCE_READ_CHUNK = 500;
+
+/**
+ * The devices no maintenance window holds back from patching now, nor at
+ * `lateSlot` when given. Each chunk is read in its OWN short context, so no
+ * pooled connection is held across the whole device set (#1105/#1896). A failed
+ * read throws: only a device the read leaves out counts as having no window.
+ */
+async function keepDevicesFreeToPatch(deviceIds: string[], lateSlot: Date | null): Promise<string[]> {
+  const free: string[] = [];
+  for (let i = 0; i < deviceIds.length; i += MAINTENANCE_READ_CHUNK) {
+    const chunk = deviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
+    const settings = await runWithSystemDbAccess(() => resolveMaintenanceSettingsForDevices(chunk));
+    const instants = [new Date(), ...(lateSlot ? [lateSlot] : [])];
+    free.push(...chunk.filter((id) => !instants.some((at) => {
+      const window = maintenanceWindowStatusOf(settings.get(id) ?? null, at);
+      return window.active && window.suppressPatching;
+    })));
+  }
+  return free;
+}
+
 async function loadDeviceSchedulingContexts(deviceIds: string[]): Promise<DeviceSchedulingContext[]> {
   if (deviceIds.length === 0) return [];
 
@@ -736,22 +760,10 @@ async function scanAndCreateJobs(): Promise<{
           continue;
         }
 
-        // Per-device maintenance check: each lookup is its OWN short context so
-        // this loop never holds one pooled connection across the whole device
-        // set (#1105/#1896 conn-hold). checkDeviceMaintenanceWindow is DB-backed.
         // A late occurrence also needs its own minute to have been free: a
         // window that held patching back then is not made up for afterwards.
         const late = isLateSlot(group.slot, now);
-        const eligibleDeviceIds: string[] = [];
-        for (const deviceId of closestDeviceIds) {
-          const maintenance = await runWithSystemDbAccess(() => checkDeviceMaintenanceWindow(deviceId));
-          if (maintenance.active && maintenance.suppressPatching) continue;
-          if (late) {
-            const atSlot = await runWithSystemDbAccess(() => checkDeviceMaintenanceWindow(deviceId, group.slot));
-            if (atSlot.active && atSlot.suppressPatching) continue;
-          }
-          eligibleDeviceIds.push(deviceId);
-        }
+        const eligibleDeviceIds = await keepDevicesFreeToPatch(closestDeviceIds, late ? group.slot : null);
 
         if (eligibleDeviceIds.length === 0) {
           continue;

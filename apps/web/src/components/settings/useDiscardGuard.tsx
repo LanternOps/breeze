@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -24,6 +24,8 @@ export function useDiscardGuard({ dirty, busy = false, onClose, question }: Disc
 } {
   const { t } = useTranslation('settings');
   const [asking, setAsking] = useState(false);
+  // Nothing is left to lose: the question goes, and does not come back with the next text.
+  useEffect(() => { if (!dirty) setAsking(false); }, [dirty]);
 
   return {
     requestClose: () => {

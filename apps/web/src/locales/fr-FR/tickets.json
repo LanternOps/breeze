@@ -64,7 +64,7 @@
     },
     "clockPaused": "L’horloge s’est arrêtée alors que le ticket était {{status}}.",
     "status": {
-      "onHold": "En attente",
+      "onHold": "Suspendu",
       "pending": "En attente"
     }
   },
@@ -82,19 +82,16 @@
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",
     "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvrir",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
+    "newestMatching": "Les {{shown}} tickets les plus récents sur {{count}} correspondants sont affichés.",
+    "olderFailed": "Les tickets plus anciens n’ont pas pu être chargés.",
+    "refreshFailed": "La liste n’a pas pu être actualisée.",
+    "incomplete": "Des tickets ont changé pendant la lecture de la liste. Elle est peut-être incomplète.",
+    "showMore": "Afficher plus",
+    "searchLabel": "Rechercher dans les tickets de cet appareil",
+    "statusFilter": {
+      "any": "Tous les statuts",
+      "allOpen": "Tous les tickets ouverts",
+      "allClosed": "Tous les tickets fermés"
     }
   },
   "ticketQueueList": {
@@ -119,7 +116,7 @@
       "new": "Nouveau",
       "open": "Ouvrir",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -222,7 +219,7 @@
       "new": "Nouveau",
       "open": "Ouvrir",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -521,7 +518,7 @@
       "new": "Nouveau",
       "open": "Ouvrir",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -531,25 +528,30 @@
       "viewClosed": "Afficher les tickets fermés"
     },
     "bulk": {
-      "assignToAria": "Assignation en bloc à",
-      "assignTo": "Assigner à...",
+      "fieldAria": "Champ à modifier",
+      "field": "Modifier…",
+      "valueAria": "Nouvelle valeur : {{field}}",
+      "value": "Choisir…",
       "unassign": "Désattribuer",
-      "setStatusAria": "Statut de l’ensemble en vrac",
-      "setStatus": "Statut...",
-      "chooseFirst": "Choisissez d’abord une personne ou un statut.",
+      "chooseFirst": "Choisissez d’abord un champ et sa nouvelle valeur.",
       "tooMany": "{{max}} tickets au maximum peuvent être modifiés à la fois.",
       "running": "La dernière modification est encore en cours.",
       "loading": "La liste est encore en cours de chargement.",
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si les tickets ont été modifiés. Vérifiez-les avant de réessayer.",
       "updateFailed": "La mise à jour en masse a échoué. Réessayez.",
       "deleteFailed": "La suppression massive a échoué. Réessayez.",
-      "updatedPast": "Mise à jour",
+      "updatedPast": "mis à jour",
       "deletedPast": "supprimé",
       "reasonCount": "{{count}} {{reason}}",
       "reasonCount_one": "{{count}} {{reason}}",
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} sauté{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}} : {{outcome}}",
+      "allUnchanged_one": "Le ticket a déjà cette valeur. Rien n’a été modifié.",
+      "allUnchanged_other": "Les {{count}} tickets ont déjà cette valeur. Rien n’a été modifié.",
+      "allMerged": "Rien n’a été supprimé : un ticket fusionné ne peut pas être restauré, il est donc laissé de côté.",
+      "categoryRefused": "Cette catégorie ne peut plus être utilisée. Aucun ticket n’a été modifié. Rechargez la page et choisissez une autre catégorie.",
       "failedSuffix": ", {{failed}} échoué",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -557,23 +559,48 @@
         "invalidTransition": "Changement de statut invalide",
         "assigneeNotFound": "assigné non trouvé",
         "assigneeWrongPartner": "Le Césari appartient à un autre partenaire",
+        "categoryNotFound": "catégorie introuvable",
+        "categoryWrongPartner": "la catégorie appartient à un autre partenaire",
         "concurrentModification": "modifié par quelqu’un d’autre",
         "ticketPartnerUnresolvable": "partenaire de ticket insoluble",
+        "ticketMerged": "fusionné dans un autre ticket",
+        "unchanged": "déjà à cette valeur",
+        "assigneeNotEligible": "la personne ne peut pas travailler sur le ticket",
         "other": "Autres erreurs"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Fermer {{count}} ticket ?",
-      "title_other": "Fermer {{count}} tickets ?",
-      "message_one": "{{count}} d’entre eux a des étapes de liste de contrôle non terminées.",
-      "message_other": "{{count}} d’entre eux ont des étapes de liste de contrôle non terminées.",
-      "confirm": "Fermer quand même"
+    "bulkQuestion": {
+      "close_one": "Fermer {{count}} ticket ?",
+      "close_other": "Fermer {{count}} tickets ?",
+      "status_one": "Passer le statut de {{count}} ticket à {{status}} ?",
+      "status_other": "Passer le statut de {{count}} tickets à {{status}} ?",
+      "assign_one": "Assigner {{count}} ticket à {{name}} ?",
+      "assign_other": "Assigner {{count}} tickets à {{name}} ?",
+      "unassign_one": "Retirer l’assignation de {{count}} ticket ?",
+      "unassign_other": "Retirer l’assignation de {{count}} tickets ?",
+      "priority_one": "Passer la priorité de {{count}} ticket à {{priority}} ?",
+      "priority_other": "Passer la priorité de {{count}} tickets à {{priority}} ?",
+      "category_one": "Passer la catégorie de {{count}} ticket à {{category}} ?",
+      "category_other": "Passer la catégorie de {{count}} tickets à {{category}} ?",
+      "noCategory_one": "Retirer la catégorie de {{count}} ticket ?",
+      "noCategory_other": "Retirer la catégorie de {{count}} tickets ?",
+      "type_one": "Passer le type de {{count}} ticket à {{type}} ?",
+      "type_other": "Passer le type de {{count}} tickets à {{type}} ?",
+      "targetsAgain": "Pour les tickets encore ouverts et sans première réponse, les objectifs de réponse et de résolution sont recalculés, sauf ceux fixés à la main.",
+      "targetsStay": "Les objectifs de réponse et de résolution ne changent pas.",
+      "openSteps_one": "{{count}} d’entre eux a des étapes de liste de contrôle non terminées.",
+      "openSteps_other": "{{count}} d’entre eux ont des étapes de liste de contrôle non terminées.",
+      "unchanged_one": "{{count}} autre ticket a déjà cette valeur et reste tel quel.",
+      "unchanged_other": "{{count}} autres tickets ont déjà cette valeur et restent tels quels.",
+      "closeAnyway": "Fermer quand même"
     },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} ticket ?",
       "title_one": "Supprimer {{count}} ticket ?",
       "title_other": "Supprimer {{count}} tickets ?",
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
+      "merged_one": "{{count}} ticket fusionné est laissé de côté, car un ticket fusionné ne peut pas être restauré.",
+      "merged_other": "{{count}} tickets fusionnés sont laissés de côté, car un ticket fusionné ne peut pas être restauré.",
       "confirm": "Supprimer les tickets"
     },
     "rowDeleteDialog": {
@@ -617,7 +644,7 @@
       "new": "Nouveau",
       "open": "Ouvrir",
       "pending": "En attente",
-      "on_hold": "En attente",
+      "on_hold": "Suspendu",
       "resolved": "Résolu",
       "closed": "Fermé"
     },
@@ -827,8 +854,8 @@
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",
-      "setPending": "Mise en attente",
-      "putOnHold": "Mettez-le en attente"
+      "setPending": "Mettre en attente",
+      "putOnHold": "Suspendre"
     },
     "description": {
       "empty": "Aucune description.",

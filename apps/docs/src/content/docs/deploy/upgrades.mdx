@@ -461,9 +461,9 @@ Rollback is the reverse: stop, `mv data/postgres data/postgres-18-failed`, `mv d
 
 #### Download a fresh Compose file
 
-`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script takes Docker volumes unless you set `BREEZE_SETUP_STORAGE_MODE=local` for that run.
+`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script keeps the storage that the install has.
 
-If you forget this and `.env` sets `COMPOSE_FILE`, the script stops before it starts anything, and puts the old files back. Without `COMPOSE_FILE` it does not notice: Postgres starts on the Docker volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
+If you choose Docker volumes by mistake, the script stops before it starts anything and puts the old files back, as long as the container `breeze-postgres` still exists: it compares where that container has its data. Scripts of Breeze 0.134 and older do not do this without `COMPOSE_FILE` in `.env`, and take Docker volumes with `-y`. Postgres then starts on an empty volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
 
 ### Managed Postgres
 
@@ -538,6 +538,15 @@ docker compose config --quiet
 ```
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
+
+### Unreleased: index for automatic disk scans
+
+The server upgrade adds one index to `device_commands`, in `2027-03-05-110000-device-commands-filesystem-scan-idx.sql`:
+
+| Change | Required action |
+|---|---|
+| The index is built with `CREATE INDEX CONCURRENTLY`. Command inserts and updates continue, but the build waits for transactions that are already open, and the new API does not start until it has finished. | Do not upgrade while a `pg_dump` or another long transaction is running. |
+| If the build is interrupted, the next start stops with `idx_device_commands_filesystem_scan build left an INVALID index`. | Run `DROP INDEX CONCURRENTLY public.idx_device_commands_filesystem_scan;`, then start the API again. |
 
 ### Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`
 

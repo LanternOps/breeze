@@ -28,6 +28,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 type TrashViewProps = {
   deviceId: string;
@@ -439,7 +440,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
       {/* Trash table */}
       <div className="flex-1 overflow-auto">
         <table className="min-w-full divide-y divide-gray-700">
-          <thead className="bg-muted/40 sticky top-0">
+          <thead className={STICKY_TABLE_HEAD}>
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="w-10 px-4 py-3">
                 <input

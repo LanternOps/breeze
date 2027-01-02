@@ -93,10 +93,16 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Deferred until *date*** | A technician deferred the patch. No scheduled run installs it before that date. **Deferred until somebody decides** means the deferral has no date. |
 | **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
 | **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
+| **Held** or **Held until *date*** | The version is [held](#holding-a-version), so no scheduled run installs it. The line under the badge says why. |
+| **Breeze advisory** or **Breeze advisory until *date*** | Breeze advises against the version, so no scheduled run installs it. The date is when the advisory expires. |
+
+Excluded patches do not count as pending: the total and the number beside each list show them on their own, for example **12 pending, 8 excluded**. A failed install and an update that waits for a restart always count. Turn on **Hide excluded** above the lists to see only what is still pending; the page keeps showing how many patches are hidden. If Breeze cannot evaluate the ring, every patch counts and nothing can be hidden.
 
 Hover over a badge to see which ring made the decision. The line under **Patch Controls** names the ring for the whole device, or says that none is linked.
 
-The **Install** button on a row still needs a manual approval. A patch that the ring auto-approves is installed by the next scheduled run, not by **Install**. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
+The **Install** button on a row installs a patch that is **Approved** or **Auto-approved**, without waiting for the next scheduled run. A patch that is deferred, excluded or pending approval stays blocked. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
+
+A row marked **Pending Approval** has an **Approve** button for those who may approve patches. It opens the same review as the Patches page. The decision counts for the update ring that the device follows, on every device in it, or for all organizations when the device follows no ring; the confirmation says which. After it, **Install** works on the row.
 
 ---
 
@@ -299,7 +305,7 @@ The hold applies to every organization under your partner account, in patch jobs
   In v0.134.0, agents refuse every version of the package while one version of it is held, also a newer one. Release the hold when a good version is out.
 </Aside>
 
-To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**.
+To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**. On the device's **Software** tab, choose **Update** and then **Update anyway**.
 
 Everyone who can read devices sees the list. Holding and releasing need the permission to run actions on devices (`devices:execute`), access to all organizations, and a session signed in with two-factor authentication.
 
@@ -375,7 +381,7 @@ To act on the devices behind one patch, click its number of devices on the **Pat
 
 When the selection is over the limit, the action is disabled and says why: narrow the filter or select fewer devices. Both actions need `devices:execute` and an MFA-verified session. **Install patches** is unavailable on a row with no approved patches to install.
 
-**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. Approved patches that are deferred for a device are named in the same way, and the job records them as **skipped** with the reason `deferred_by_decision`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
+**Install patches** takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. Approved patches that are deferred for a device are named in the same way, and the job records them as **skipped** with the reason `deferred_by_decision`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
 
 Skipped devices join no job:
 
@@ -632,6 +638,8 @@ Breeze ships no desktop helper for Linux, so the agent draws the restart dialog 
 This covers every restart Breeze schedules on Linux: post-patch restarts and restarts triggered by a maintenance window's [Reboot if a reboot is pending](/features/maintenance-windows/#rebooting-devices-with-a-pending-reboot) setting. A maintenance-window restart can't be postponed past the end of its window.
 
 **What a technician sees.** The device page shows a **Restart scheduled** badge (or **Restarting**, once the scheduled time has passed) whenever a restart is booked; hovering it shows what requested the restart — a patch installation, a maintenance window, or a technician — along with the scheduled time and deadline. When the resolved deferral budget for that restart is greater than zero, a second badge shows **Postponed N of M**, present from the moment the restart is scheduled (starting at `Postponed 0 of M`) rather than only after the first postponement; a restart with deferral off instead shows a **Cannot be postponed** badge. Neither deferral badge appears for a device running an agent built before this reporting existed, since that agent never sends a deferral budget at all.
+
+**Cancelling it.** Next to the badge, **Cancel restart** stops a restart that is still ahead, whatever asked for it. It needs the right to run commands on devices and a device that is online. The badge goes with the device's next report. Updates that need a restart keep waiting for one, and Breeze can book another later, for example after the next patch run or in a maintenance window.
 
 The settings that control all of this — `rebootAllowDeferral`, `rebootMaxDeferrals`, `rebootDeferralMinutes` — live on the Patch feature of a [Configuration Policy](#patch-scheduling-via-configuration-policies) (see [Patch settings fields](#patch-settings-fields) above) and default to **off**.
 

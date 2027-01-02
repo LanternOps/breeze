@@ -55,7 +55,7 @@ test.describe('config policy unsaved-changes guard (#12622)', () => {
     // Leave: one more confirm, and the sidebar page opens with no beforeunload prompt.
     leave = true;
     await sitesLink.click();
-    await page.waitForURL(/\/settings\/sites$/, { timeout: 30_000 });
+    await page.waitForURL((url) => url.pathname === '/sites', { timeout: 30_000 });
     expect(dialogs).toEqual(['confirm', 'confirm']);
   });
 
@@ -88,7 +88,7 @@ test.describe('config policy unsaved-changes guard (#12622)', () => {
     await policies.railItem('warranty').click();
     await expect(toggle).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('nav-section-fleet-management').getByTestId('nav-sites').click();
-    await page.waitForURL(/\/settings\/sites$/, { timeout: 30_000 });
+    await page.waitForURL((url) => url.pathname === '/sites', { timeout: 30_000 });
     await step(-1);
     await expect(toggle).toBeVisible({ timeout: 30_000 });
     const edited = (await toggle.getAttribute('aria-checked')) === 'true' ? 'false' : 'true';
@@ -112,7 +112,7 @@ test.describe('config policy unsaved-changes guard (#12622)', () => {
 
     leave = true;
     await askedOnce(() => step(1));
-    await expect(page).toHaveURL(/\/settings\/sites$/);
+    await expect(page).toHaveURL((url) => url.pathname === '/sites');
     await expect(toggle).toHaveCount(0);
   });
 

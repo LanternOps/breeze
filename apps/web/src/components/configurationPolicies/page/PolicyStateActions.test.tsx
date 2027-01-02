@@ -12,6 +12,14 @@ vi.mock('@/lib/authScope', () => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// The allowlist question has its own suite (useAllowlistConfirm.test.tsx); here no software policy is linked.
+const softwareLink = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
+vi.mock('../../software/allowlistReach', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../software/allowlistReach')>()),
+  readPolicySoftwareLink: softwareLink,
+  readAllowlistRisk: vi.fn(async () => ({ uninstalls: true, unread: false, name: 'Approved apps', titles: 1 })),
+  readDirectImpact: vi.fn(async () => ({ count: 3, atLeast: false })),
+}));
 
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
@@ -106,6 +114,17 @@ describe('PolicyStateActions (plan W03c F3)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await i18n.changeLanguage('en');
+  });
+
+  it('Activate asks before a default-deny allowlist reaches devices, and Cancel writes nothing (#3381)', async () => {
+    softwareLink.mockResolvedValueOnce('sw-1');
+    const { onChanged } = renderActions();
+    fireEvent.click(screen.getByTestId('config-policy-activate'));
+    expect(await screen.findByTestId('allowlist-confirm-effect')).toHaveTextContent('from up to 3 devices');
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.getByTestId('config-policy-activate')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(patchBodies()).toEqual([]);
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('Activate states its reach and patches status', async () => {
@@ -300,7 +319,7 @@ describe('the state actions in the shared record header (#14904)', () => {
     choose('config-policy-archive');
     expect(screen.getByTestId('config-policy-archive')).toHaveTextContent('The policy state is being changed.');
     fireEvent.click(screen.getByTestId('config-policy-activate'));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     answer(res(200, { id: 'pol-1', status: 'active' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith('active'));
     expect(screen.getByTestId('config-policy-activate')).not.toHaveAttribute('aria-disabled');

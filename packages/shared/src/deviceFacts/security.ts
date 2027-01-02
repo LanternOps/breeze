@@ -1,3 +1,4 @@
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from '../constants/deviceListSecurityStatus';
 import { FACT_ENUM, FACT_IS, FACT_KNOWN, FACT_NUMBER } from './operators';
 import type { DeviceFactFamilyDefinition } from './types';
 
@@ -9,12 +10,13 @@ const PROVIDERS = [
 
 /**
  * The security report and the escrowed recovery key. The sort keys stay in
- * `constants/deviceListSecurityStatus.ts`, beside those of the page fields
- * (status, risk level, last scan, definitions date) that are no facts.
+ * `constants/deviceListSecurityStatus.ts`; those of the page fields (status,
+ * risk level, last scan, definitions date) are the family's too, though no facts.
  */
 export const SECURITY_FACTS: DeviceFactFamilyDefinition = {
   family: 'security',
   projection: 'securityStatus',
+  sortKeys: DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
   groupUse: true,
   fields: [
     { key: 'securityStatus.reported', label: 'Security report', type: 'boolean', operators: FACT_IS, alwaysKnown: true },

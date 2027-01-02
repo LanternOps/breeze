@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import {
   normalizeSendingDomain, senderDisplayNameSchema, senderLocalPartSchema,
   type SenderIdentityDto, type SendingDomainDto, type SendingDomainProviderId,
@@ -14,6 +14,8 @@ import {
 } from '../../db/schema';
 import type { PartnerTrustState } from '../../db/schema/orgs';
 import { enqueueSyncDomain } from '../../jobs/sendingDomainsWorker';
+import { chosenOrder, textOrder } from '../../utils/listSort';
+import { escapeLike } from '../../utils/sql';
 import { evaluateCapabilityContinuationForState } from '../partnerTrust';
 import { rateLimiter } from '../rate-limit';
 import { getRedis } from '../redis';
@@ -475,16 +477,57 @@ export async function deleteSenderIdentity(input: { partnerId: string; stream: P
 // the caller has already passed platformAdminMiddleware + requireMfa().
 // ---------------------------------------------------------------------------
 
-export async function listAllSendingDomains(opts: { limit: number }): Promise<Array<SendingDomainDto & { partnerId: string; partnerName: string }>> {
+type AdminSendingDomain = SendingDomainDto & { partnerId: string; partnerName: string };
+
+const toAdminDto = (r: { domain: typeof partnerSendingDomains.$inferSelect; partnerName: string }): AdminSendingDomain =>
+  ({ ...toDomainDto(r.domain), partnerId: r.domain.partnerId, partnerName: r.partnerName });
+
+export async function listAllSendingDomains(opts: { limit: number }): Promise<AdminSendingDomain[]> {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const rows = await db
       .select({ domain: partnerSendingDomains, partnerName: partners.name })
       .from(partnerSendingDomains)
       .innerJoin(partners, eq(partners.id, partnerSendingDomains.partnerId))
-      .orderBy(desc(partnerSendingDomains.statusChangedAt))
+      .orderBy(desc(partnerSendingDomains.statusChangedAt), desc(partnerSendingDomains.id))
       .limit(opts.limit);
-    return rows.map((r) => ({ ...toDomainDto(r.domain), partnerId: r.domain.partnerId, partnerName: r.partnerName }));
+    return rows.map(toAdminDto);
   }, 'sendingDomainsAdminList'));
+}
+
+export interface AdminSendingDomainPage {
+  limit: number;
+  offset: number;
+  /** Part of the domain or of the partner's name. */
+  search?: string;
+  /** Not by the metrics: they are a partner's, read after the page. */
+  sort?: 'partner' | 'domain' | 'status';
+  order?: 'asc' | 'desc';
+}
+
+/** One page of `listAllSendingDomains`, and how many domains match over all pages. */
+export async function pageAllSendingDomains(opts: AdminSendingDomainPage): Promise<{ data: AdminSendingDomain[]; total: number }> {
+  const pattern = opts.search ? `%${escapeLike(opts.search)}%` : null;
+  const matches = pattern ? or(ilike(partnerSendingDomains.domain, pattern), ilike(partners.name, pattern)) : undefined;
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const [counted] = await db
+      .select({ total: count() })
+      .from(partnerSendingDomains)
+      .innerJoin(partners, eq(partners.id, partnerSendingDomains.partnerId))
+      .where(matches);
+    const rows = await db
+      .select({ domain: partnerSendingDomains, partnerName: partners.name })
+      .from(partnerSendingDomains)
+      .innerJoin(partners, eq(partners.id, partnerSendingDomains.partnerId))
+      .where(matches)
+      .orderBy(...chosenOrder({
+        partner: textOrder(partners.name),
+        domain: textOrder(partnerSendingDomains.domain),
+        status: sql`${partnerSendingDomains.status}::text`,
+      }, opts), desc(partnerSendingDomains.statusChangedAt), desc(partnerSendingDomains.id))
+      .limit(opts.limit)
+      .offset(opts.offset);
+    return { data: rows.map(toAdminDto), total: counted?.total ?? 0 };
+  }, 'sendingDomainsAdminPage'));
 }
 
 export interface SendingPartnerMetricsDto {
@@ -515,14 +558,25 @@ const ZERO_METRICS: SendingPartnerMetricsDto = Object.freeze({
  * be scanned, and two domains of the same partner would fetch the same window
  * twice.
  */
-export async function listAllSendingDomainsWithMetrics(
-  opts: { limit: number },
-): Promise<Array<SendingDomainDto & { partnerId: string; partnerName: string; metrics: SendingPartnerMetricsDto }>> {
-  // SEQUENTIAL, not Promise.all: each call opens its own
-  // withSystemDbAccessContext transaction, so running them concurrently pins
-  // three pooled connections per admin GET (this request's plus both children)
-  // instead of two — the shape that hangs at concurrency >= pool size.
-  const domains = await listAllSendingDomains(opts);
+export async function listAllSendingDomainsWithMetrics(opts: { limit: number }): Promise<AdminSendingDomainWithMetrics[]> {
+  return withWindowMetrics(await listAllSendingDomains(opts));
+}
+
+/** `pageAllSendingDomains` with the same metrics, at the same cost whatever the page. */
+export async function pageAllSendingDomainsWithMetrics(
+  opts: AdminSendingDomainPage,
+): Promise<{ data: AdminSendingDomainWithMetrics[]; total: number }> {
+  const { data, total } = await pageAllSendingDomains(opts);
+  return { data: await withWindowMetrics(data), total };
+}
+
+type AdminSendingDomainWithMetrics = AdminSendingDomain & { metrics: SendingPartnerMetricsDto };
+
+// Called AFTER the domain read, not beside it in a Promise.all: each of the two
+// opens its own withSystemDbAccessContext transaction, so running them
+// concurrently pins three pooled connections per admin GET (this request's plus
+// both children) instead of two — the shape that hangs at concurrency >= pool size.
+async function withWindowMetrics(domains: AdminSendingDomain[]): Promise<AdminSendingDomainWithMetrics[]> {
   const windowStats = await loadAllPartnerSendingWindowStats();
   const byPartner = new Map(windowStats.map((s) => [s.partnerId, s]));
   return domains.map((domain) => {

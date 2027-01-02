@@ -59,10 +59,11 @@ func listRegistryKeysOS(hive, path string, startTime time.Time) CommandResult {
 		}
 
 		keys = append(keys, RegistryKey{
-			Name:        name,
-			Path:        childPath,
-			SubKeyCount: subkeyCount,
-			ValueCount:  valueCount,
+			Name:         name,
+			Path:         childPath,
+			SubKeyCount:  subkeyCount,
+			ValueCount:   valueCount,
+			LastModified: registryLastModified(subkey),
 		})
 
 		subkey.Close()
@@ -77,6 +78,16 @@ func listRegistryKeysOS(hive, path string, startTime time.Time) CommandResult {
 	}
 
 	return NewSuccessResult(response, time.Since(startTime).Milliseconds())
+}
+
+// registryLastModified is empty when Windows does not say: the answer is worth
+// having without the time.
+func registryLastModified(key registry.Key) string {
+	info, err := key.Stat()
+	if err != nil {
+		return ""
+	}
+	return registryTimeText(info.ModTime())
 }
 
 func listRegistryValuesOS(hive, path string, startTime time.Time) CommandResult {
@@ -130,10 +141,11 @@ func listRegistryValuesOS(hive, path string, startTime time.Time) CommandResult 
 
 	values, sanitizeTruncated := sanitizeRegistryValues(values)
 	response := RegistryValuesResponse{
-		Values:    values,
-		Path:      path,
-		Hive:      hive,
-		Truncated: truncated || sanitizeTruncated,
+		LastModified: registryLastModified(key),
+		Values:       values,
+		Path:         path,
+		Hive:         hive,
+		Truncated:    truncated || sanitizeTruncated,
 	}
 
 	return NewSuccessResult(response, time.Since(startTime).Milliseconds())

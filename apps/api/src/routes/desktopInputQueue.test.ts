@@ -16,6 +16,7 @@ function setup() {
   const link = { state: 'ready' as DesktopInputLink, accepts: true };
   const onRefusing = vi.fn();
   const onError = vi.fn();
+  const onLateClick = vi.fn();
   const queue = new DesktopInputQueue<Ev>({
     link: () => link.state,
     send: (event) => {
@@ -24,9 +25,10 @@ function setup() {
       return true;
     },
     onRefusing,
+    onLateClick,
     onError,
   });
-  return { queue, sent, link, onRefusing, onError };
+  return { queue, sent, link, onRefusing, onLateClick, onError };
 }
 
 const press = (n: number): Ev => ({ type: 'key_press', key: `k${n}` });
@@ -253,6 +255,24 @@ describe('DesktopInputQueue', () => {
         expect(sent).toEqual([...Array.from({ length: 500 }, (_, i) => press(i)), { type: 'mouse_up', x: 1 }]);
       });
 
+    it('tells the viewer about skipped clicks once, and not about wheel steps (#15126)', () => {
+      const { queue, sent, onLateClick, onRefusing } = setup();
+      const lateBehindPaste = (...events: Ev[]) => {
+        for (let i = 0; i < 500; i++) queue.offer(press(i));
+        for (const event of events) queue.offer(event);
+        vi.advanceTimersByTime(20_000);
+      };
+      lateBehindPaste({ type: 'wheel' }, { type: 'mouse_scroll' });
+      expect(onLateClick).not.toHaveBeenCalled();
+      lateBehindPaste(...click(1), ...click(2));
+      expect(onLateClick).toHaveBeenCalledTimes(1);
+      // The next one is news again.
+      lateBehindPaste(...click(3));
+      expect(onLateClick).toHaveBeenCalledTimes(2);
+      expect(sent.some((e) => e.type === 'mouse_down')).toBe(false);
+      expect(onRefusing).not.toHaveBeenCalled();
+    });
+
     it('sends a click that waited less than the limit', () => {
       const { queue, sent } = setup();
       for (let i = 0; i < DESKTOP_INPUT_BUCKET_CAPACITY + 60; i++) queue.offer(press(i));
@@ -269,6 +289,7 @@ describe('DesktopInputQueue', () => {
       link: () => 'ready',
       send: () => { if (fail) throw new Error('boom'); return true; },
       onRefusing: () => undefined,
+      onLateClick: () => undefined,
       onError,
     });
     for (let i = 0; i < 100; i++) queue.offer(press(i));

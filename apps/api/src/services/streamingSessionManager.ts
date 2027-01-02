@@ -2442,8 +2442,10 @@ export class StreamingSessionManager {
             // W05 (spike constraint 5): what actually ran — the served model and
             // applied options from the turn's OUTCOME, never the request — then
             // persisted so a reload shows exactly what was published.
+            // A turn that failed before any output was answered by no model (#15863).
             if (!topologyTurn) {
-              await this.publishTurnModel(session, turnBinding, turnDisplay, turn.outcome);
+              const answered = sawOutput || turn.outcome.refused || (resultMsg.subtype === 'success' && !isErrorResult);
+              await this.publishTurnModel(session, turnBinding, turnDisplay, answered ? turn.outcome : null);
             }
 
             // #10428 (W05): the Wisp turn-end hooks (wisp/turnEnd.ts). The cheap
@@ -2825,18 +2827,19 @@ export class StreamingSessionManager {
 
   /**
    * W05 (spike constraint 5): publish the turn's `turn_model` and persist it as
-   * ai_sessions.last_turn_model. Provenance is informative: a failure here is
+   * ai_sessions.last_turn_model. Without an outcome (no model answered) both
+   * are null, so that no earlier turn's model stands under this one. Provenance is informative: a failure here is
    * reported loudly but never fails the turn (`done` still follows).
    */
   private async publishTurnModel(
     session: ActiveSession,
     binding: TurnBinding,
     display: TurnDisplay,
-    outcome: TurnOutcome,
+    outcome: TurnOutcome | null,
   ): Promise<void> {
     let turnModel;
     try {
-      turnModel = await describeTurnModel({ binding, outcome, display });
+      turnModel = outcome && await describeTurnModel({ binding, outcome, display });
     } catch (err) {
       captureException(err);
       console.error('[StreamingSessionManager] Failed to describe the turn model:', safeErrorMessage(err));

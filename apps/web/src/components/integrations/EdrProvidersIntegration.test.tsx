@@ -14,6 +14,7 @@ vi.mock("../../stores/auth", () => ({
     selector({ user: { canManagePartnerWide } }),
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
+vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (selector: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
     selector({ organizations: [{ id: "org-1", name: "Acme" }] }),
@@ -338,7 +339,7 @@ describe("EdrProvidersIntegration", () => {
     expect(within(modal).getByTestId("edr-test-reauth-hint")).toBeInTheDocument();
   });
 
-  it("is fully read-only without canManagePartnerWide, even when reauth is required", async () => {
+  it("without canManagePartnerWide the connection and its tenants are read-only, even when reauth is required; an endpoint can be linked", async () => {
     canManagePartnerWide = false;
     connections = [conn({ status: "reauth_required" })];
     overrides = (url) => {
@@ -368,7 +369,7 @@ describe("EdrProvidersIntegration", () => {
     expect(screen.queryByTestId("edr-connection-save")).toBeNull();
     expect(screen.queryByTestId("edr-tenant-select-ten-1")).toBeNull();
     expect(screen.queryByTestId("edr-tenant-apply-ten-1")).toBeNull();
-    expect(screen.queryByTestId("edr-endpoint-device-ep-1")).toBeNull();
-    expect(screen.queryByTestId("edr-endpoint-link-ep-1")).toBeNull();
+    // PUT /edr/endpoints/:id/link asks for devices:write and the device's organization, not for the partner.
+    expect(screen.getByTestId("edr-endpoint-link-ep-1")).toBeInTheDocument();
   });
 });

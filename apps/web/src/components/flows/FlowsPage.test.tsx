@@ -173,6 +173,12 @@ describe('FlowsPage — a flow with several triggers (#13824)', () => {
     render(<FlowsPage />);
     expect((await screen.findAllByText('Schedule, Event')).length).toBeGreaterThan(0);
   });
+
+  it('says that this version does not know a start, not its raw word (#15671)', async () => {
+    api.listFlows.mockResolvedValue({ flows: [flow({ triggerTypes: ['schedule', 'once'] })], total: 1 });
+    render(<FlowsPage />);
+    expect((await screen.findAllByText('Schedule, A start this version does not know')).length).toBeGreaterThan(0);
+  });
 });
 
 describe('FlowsPage — the shared list (#14661)', () => {

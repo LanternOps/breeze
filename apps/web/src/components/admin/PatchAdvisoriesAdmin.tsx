@@ -1,30 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldAlert } from 'lucide-react';
 import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { usePageHistory } from '@/lib/usePageHistory';
 import {
   activatePatchAdvisory,
-  AdvisoryListError,
+  AdvisoryListRefused,
   listPatchAdvisories,
   setPatchAdvisoryPublishApproval,
   withdrawPatchAdvisory,
   type AdminPatchAdvisory,
+  type AdvisoryQuery,
+  type AdvisorySort,
+  type AdvisoryState,
 } from '@/lib/api/patchAdvisories';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import AccessDenied from '../shared/AccessDenied';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { ObjectList, type ActionTargets, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
+import { EmptyState, loadErrorFromThrown, MissingValue } from '../shared/states';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../lib/i18n';
-
-type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
 
 /** The server's floor for a withdrawal reason (`withdrawBodySchema`). */
 const REASON_MIN = 3;
 const REASON_MAX = 500;
-const TH_CLASS = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+const SEARCH_MAX = 255;
+const DEFAULT_COLUMNS = ['package', 'version', 'severity', 'state', 'partners', 'devices', 'expires'];
+
+const nameOf = (row: AdminPatchAdvisory) => `${row.packageId} ${row.version}`;
+
+const toServerQuery = ({ page, pageSize, search, filter, sort }: ListQueryState): AdvisoryQuery => ({
+  limit: pageSize,
+  offset: (page - 1) * pageSize,
+  search: search.trim() || undefined,
+  state: (valueOfField(filter, 'state') as AdvisoryState | null) ?? undefined,
+  ...(sort && { sort: sort.key as AdvisorySort, order: sort.dir }),
+});
 
 /**
  * Platform review of instance patch advisories (#14129, spec §9 and §11). Platform admins only:
@@ -36,76 +54,85 @@ const TH_CLASS = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-w
  * answers 403 `MFA_REQUIRED` otherwise, which is explained, not treated as "not a platform admin".
  */
 export default function PatchAdvisoriesAdmin() {
+  usePageHistory();
   const { t } = useTranslation('admin');
-  const [rows, setRows] = useState<AdminPatchAdvisory[]>([]);
-  const [loadState, setLoadState] = useState<LoadState>('loading');
+  const [unauthorized, setUnauthorized] = useState(false);
   const [busy, setBusy] = useState(false);
-  // A reload after a change failed: the rows on screen are the last good read.
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const loaded = useRef(false);
+  // Another number reads the page on screen again, in place.
+  const [refreshToken, setRefreshToken] = useState(0);
   const inFlight = useRef(false);
+  // After a change the actions wait until the rows were read again: the ones on screen show the state before it.
+  const rowsAreOld = useRef(false);
   const mounted = useRef(true);
-  const readSeq = useRef(0);
+  // The rows on screen, for an action that gets an id.
+  const shown = useRef(new Map<string, AdminPatchAdvisory>());
   const [confirmActivate, setConfirmActivate] = useState<AdminPatchAdvisory | null>(null);
   const [confirmPublish, setConfirmPublish] = useState<AdminPatchAdvisory | null>(null);
   const [withdrawing, setWithdrawing] = useState<AdminPatchAdvisory | null>(null);
   const [reason, setReason] = useState('');
 
-  const load = useCallback(async () => {
-    const seq = ++readSeq.current;
+  const load = useCallback(async (query: AdvisoryQuery, signal: AbortSignal) => {
+    // A read that began before the change says nothing about it.
+    const afterChange = rowsAreOld.current;
     try {
-      const list = await listPatchAdvisories();
-      if (!mounted.current || seq !== readSeq.current) return;
-      loaded.current = true;
-      setRows(list);
-      setRefreshFailed(false);
-      setLoadState('ready');
+      const page = await listPatchAdvisories(query, signal);
+      if (!signal.aborted) shown.current = new Map(page.rows.map((row) => [row.id, row]));
+      return page;
     } catch (err) {
-      if (!mounted.current || seq !== readSeq.current) return;
-      if (loaded.current && !(err instanceof AdvisoryListError && err.kind === 'unauthorized')) {
-        setRefreshFailed(true);
-        return;
+      if (err instanceof AdvisoryListRefused) {
+        if (!signal.aborted) setUnauthorized(true);
+        throw { kind: 'forbidden', message: '', retryable: false };
       }
-      setLoadState(err instanceof AdvisoryListError && err.kind === 'unauthorized' ? 'unauthorized' : 'error');
+      const failure = loadErrorFromThrown(err);
+      throw failure && { ...failure, message: t('patchAdvisories.loadFailed') };
+    } finally {
+      if (afterChange && !signal.aborted) {
+        rowsAreOld.current = false;
+        setBusy(false);
+      }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     mounted.current = true;
-    void load();
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, []);
+
+  const readAgain = () => {
+    rowsAreOld.current = true;
+    setRefreshToken((n) => n + 1);
+  };
 
   const friendly = (code: string): string | undefined =>
     code === 'MFA_REQUIRED' ? t('patchAdvisories.errors.mfaRequired') : undefined;
 
   // One mutation at a time. Returns true when it went through.
   const run = async (request: () => Promise<Response>, successMessage: string, errorFallback: string): Promise<boolean> => {
-    if (inFlight.current) return false;
+    if (inFlight.current || rowsAreOld.current) return false;
     inFlight.current = true;
     setBusy(true);
     try {
       await runAction({ request, errorFallback, successMessage, friendly });
-      await load();
+      readAgain();
       return true;
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return false; // auth redirect handles it
       if (err instanceof ActionError && err.status === 403 && err.code !== 'MFA_REQUIRED') {
-        if (mounted.current) setLoadState('unauthorized');
+        if (mounted.current) setUnauthorized(true);
         return false;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
       // 409: another admin changed the row first. Show what it is now, and drop the dialog on it.
       if (err instanceof ActionError && err.status === 409) {
         if (mounted.current) setWithdrawing(null);
-        await load();
+        readAgain();
       }
       return false;
     } finally {
       inFlight.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current && !rowsAreOld.current) setBusy(false);
     }
   };
 
@@ -139,26 +166,82 @@ export default function PatchAdvisoriesAdmin() {
     setWithdrawing(row);
   };
 
-  if (loadState === 'unauthorized') {
+  const columns = useMemo<ListColumn<AdminPatchAdvisory>[]>(() => {
+    // The counts are computed for the rows of one page, so the server has no order of them.
+    const countsNotSortable = t('patchAdvisories.sortNotHere');
+    return [
+      { id: 'package', label: t('patchAdvisories.columns.package'), locked: true, card: 'title', sortKey: 'package', cell: (row) => <span className="break-words font-medium">{row.packageId}</span> },
+      { id: 'version', label: t('patchAdvisories.columns.version'), sortKey: 'version', cell: (row) => <span className="break-all font-mono text-xs">{row.version}</span> },
+      {
+        id: 'severity', label: t('patchAdvisories.columns.severity'), sortKey: 'severity',
+        cell: (row) => <span data-testid={`patch-advisory-severity-${row.id}`}>{t(/* i18n-dynamic */ `patchAdvisories.severity.${row.severity}`)}</span>,
+      },
+      {
+        id: 'state', label: t('patchAdvisories.columns.state'), sortKey: 'state',
+        cell: (row) => (
+          <div data-testid={`patch-advisory-state-${row.id}`}>
+            {t(/* i18n-dynamic */ `patchAdvisories.state.${row.state}`)}
+            {row.state === 'withdrawn' && row.withdrawalReason && (
+              <span className="block break-words text-xs text-muted-foreground">{row.withdrawalReason}</span>
+            )}
+            {row.publishState === 'approved' && (
+              <span className="block text-xs text-muted-foreground" data-testid={`patch-advisory-published-${row.id}`}>
+                {t('patchAdvisories.publishedLabel')}
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'partners', label: t('patchAdvisories.columns.partners'), sortDisabledReason: countsNotSortable,
+        cell: (row) => <span data-testid={`patch-advisory-partners-${row.id}`}>{row.counts.partners}</span>,
+      },
+      {
+        id: 'devices', label: t('patchAdvisories.columns.devices'), sortDisabledReason: countsNotSortable,
+        cell: (row) => <span data-testid={`patch-advisory-devices-${row.id}`}>{row.counts.devices}</span>,
+      },
+      {
+        id: 'expires', label: t('patchAdvisories.columns.expires'), sortKey: 'expires',
+        cell: (row) => <span data-testid={`patch-advisory-expires-${row.id}`}>{row.expiresAt ? formatDate(row.expiresAt) : <MissingValue reason="none" />}</span>,
+      },
+    ];
+  }, [t]);
+
+  const fields = useMemo(() => patchAdvisoryFilterFields(t), [t]);
+  const supports = useMemo(() => oneValuePerField({ state: ADVISORY_STATES }, t('patchAdvisories.filterNotHere')), [t]);
+
+  const onRow = (act: (row: AdminPatchAdvisory) => unknown) => async (targets: ActionTargets<AdvisoryQuery>) => {
+    const row = targets.mode === 'ids' ? shown.current.get(targets.ids[0] ?? '') : undefined;
+    if (row) await act(row);
+  };
+  const common = { appliesTo: () => true as const, surfaces: ['row' as const], blockedReason: busy ? t('patchAdvisories.busy') : undefined };
+  const named = (row: AdminPatchAdvisory) => ({ packageId: row.packageId, version: row.version });
+  const actions: ObjectAction<AdminPatchAdvisory, AdvisoryQuery>[] = [
+    {
+      ...common, id: 'activate', label: t('patchAdvisories.activate'), primary: true,
+      accessibleName: (row) => t('patchAdvisories.activateRow', named(row)),
+      visibleFor: (row) => row.state === 'candidate',
+      run: onRow(setConfirmActivate),
+    },
+    {
+      ...common, id: 'publish', label: t('patchAdvisories.publish'),
+      visibleFor: (row) => row.origin === 'instance' && row.state === 'active' && row.publishState === 'none',
+      run: onRow(setConfirmPublish),
+    },
+    {
+      ...common, id: 'unpublish', label: t('patchAdvisories.unpublish'),
+      visibleFor: (row) => row.publishState === 'approved',
+      run: onRow((row) => setApproval(row, false)),
+    },
+    {
+      ...common, id: 'withdraw', label: t('patchAdvisories.withdraw'), confirm: 'destructive',
+      visibleFor: (row) => row.state === 'active',
+      run: onRow(openWithdraw),
+    },
+  ];
+
+  if (unauthorized) {
     return <AccessDenied testId="patch-advisories-unauthorized" message={t('patchAdvisories.unauthorized')} />;
-  }
-  if (loadState === 'loading' && rows.length === 0) {
-    return <p className="py-12 text-center text-sm text-muted-foreground" role="status" data-testid="patch-advisories-loading">{t('patchAdvisories.loading')}</p>;
-  }
-  if (loadState === 'error') {
-    return (
-      <div className="rounded-lg border bg-card p-6 text-center shadow-xs" data-testid="patch-advisories-error">
-        <p className="text-sm text-muted-foreground">{t('patchAdvisories.loadFailed')}</p>
-        <button
-          type="button"
-          data-testid="patch-advisories-retry"
-          onClick={() => { setLoadState('loading'); void load(); }}
-          className="mt-3 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
   }
 
   const trimmedReason = reason.trim();
@@ -175,109 +258,31 @@ export default function PatchAdvisoriesAdmin() {
         {t('patchAdvisories.note')}
       </p>
 
-      {refreshFailed && (
-        <p className="text-sm text-muted-foreground" role="status" data-testid="patch-advisories-refresh-failed">{t('patchAdvisories.refreshFailed')}</p>
-      )}
-
-      {rows.length === 0 ? (
-        <p className="rounded-lg border bg-card px-6 py-10 text-center text-sm text-muted-foreground shadow-xs" data-testid="patch-advisories-empty">
-          {t('patchAdvisories.empty')}
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-          <table className="w-full text-sm">
-            <thead className="border-b bg-muted/40">
-              <tr>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.package')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.version')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.severity')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.state')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.partners')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.devices')}</th>
-                <th className={TH_CLASS}>{t('patchAdvisories.columns.expires')}</th>
-                <th className={`${TH_CLASS} text-right`}><span className="sr-only">{t('patchAdvisories.columns.actions')}</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.map((row) => (
-                <tr key={row.id} data-testid={`patch-advisory-row-${row.id}`}>
-                  <td className="px-4 py-3 font-medium">{row.packageId}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{row.version}</td>
-                  <td className="px-4 py-3" data-testid={`patch-advisory-severity-${row.id}`}>
-                    {t(/* i18n-dynamic */ `patchAdvisories.severity.${row.severity}`)}
-                  </td>
-                  <td className="px-4 py-3" data-testid={`patch-advisory-state-${row.id}`}>
-                    {t(/* i18n-dynamic */ `patchAdvisories.state.${row.state}`)}
-                    {row.state === 'withdrawn' && row.withdrawalReason && (
-                      <span className="block text-xs text-muted-foreground">{row.withdrawalReason}</span>
-                    )}
-                    {row.publishState === 'approved' && (
-                      <span className="block text-xs text-muted-foreground" data-testid={`patch-advisory-published-${row.id}`}>
-                        {t('patchAdvisories.publishedLabel')}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3" data-testid={`patch-advisory-partners-${row.id}`}>{row.counts.partners}</td>
-                  <td className="px-4 py-3" data-testid={`patch-advisory-devices-${row.id}`}>{row.counts.devices}</td>
-                  <td className="px-4 py-3" data-testid={`patch-advisory-expires-${row.id}`}>
-                    {row.expiresAt ? formatDate(row.expiresAt) : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {row.state === 'candidate' && (
-                      <button
-                        type="button"
-                        data-testid={`patch-advisory-activate-${row.id}`}
-                        disabled={busy}
-                        aria-label={t('patchAdvisories.activateRow', { packageId: row.packageId, version: row.version })}
-                        onClick={() => setConfirmActivate(row)}
-                        className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('patchAdvisories.activate')}
-                      </button>
-                    )}
-                    {row.origin === 'instance' && row.state === 'active' && row.publishState === 'none' && (
-                      <button
-                        type="button"
-                        data-testid={`patch-advisory-publish-${row.id}`}
-                        disabled={busy}
-                        aria-label={t('patchAdvisories.publishRow', { packageId: row.packageId, version: row.version })}
-                        onClick={() => setConfirmPublish(row)}
-                        className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('patchAdvisories.publish')}
-                      </button>
-                    )}
-                    {row.publishState === 'approved' && (
-                      <button
-                        type="button"
-                        data-testid={`patch-advisory-unpublish-${row.id}`}
-                        disabled={busy}
-                        aria-label={t('patchAdvisories.unpublishRow', { packageId: row.packageId, version: row.version })}
-                        onClick={() => void setApproval(row, false)}
-                        className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('patchAdvisories.unpublish')}
-                      </button>
-                    )}
-                    {row.state === 'active' && (
-                      <button
-                        type="button"
-                        data-testid={`patch-advisory-withdraw-${row.id}`}
-                        disabled={busy}
-                        aria-label={t('patchAdvisories.withdrawRow', { packageId: row.packageId, version: row.version })}
-                        onClick={() => openWithdraw(row)}
-                        className="h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {t('patchAdvisories.withdraw')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ObjectList<AdminPatchAdvisory, AdvisoryQuery>
+        listId="patch-advisories"
+        label={t('patchAdvisories.title')}
+        object={t('patchAdvisories.object')}
+        columns={columns}
+        defaultColumns={DEFAULT_COLUMNS}
+        source={{ kind: 'server', toServerQuery, load, supports }}
+        refreshToken={refreshToken}
+        getRowId={(row) => row.id}
+        getRowLabel={nameOf}
+        rowSelection={false}
+        actions={actions}
+        states={{ empty: <EmptyState title={t('patchAdvisories.empty')} testId="patch-advisories-empty" /> }}
+        toolbar={(list) => (
+          <FilterBar
+            state={list}
+            fields={fields}
+            supports={supports}
+            search={{ scope: t('patchAdvisories.search'), maxLength: SEARCH_MAX, wait: false }}
+            advanced={false}
+            testId="patch-advisories-filter"
+          />
+        )}
+        testId="patch-advisories"
+      />
 
       <ConfirmDialog
         open={confirmActivate !== null}

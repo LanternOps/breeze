@@ -32,6 +32,8 @@ beforeEach(() => {
   listAssignableMock.mockReset();
 });
 
+const partnerRequiresSso = vi.hoisted(() => vi.fn(async (_partnerId: string) => false));
+vi.mock('./auth/ssoPolicy', () => ({ partnerRequiresSso }));
 vi.mock('../services', () => ({}));
 
 // #13578 — the own-organization read gate resolves an organization user's
@@ -2227,6 +2229,33 @@ describe('org routes', () => {
 
         expect(res.status).toBe(200);
       });
+    });
+  });
+
+  describe('GET /orgs/partners/me — ssoRequired (#13413)', () => {
+    async function read(settings: Record<string, unknown>) {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'partner-123', name: 'P', settings }]) }),
+        }),
+      } as any);
+      const res = await app.request('/orgs/partners/me');
+      expect(res.status).toBe(200);
+      return res.json();
+    }
+
+    it('says whether single sign-on is enforced while MFA is not required', async () => {
+      partnerRequiresSso.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      expect(await read({ security: { requireMfa: false } })).toMatchObject({ ssoRequired: true });
+      expect(await read({})).toMatchObject({ ssoRequired: false });
+      expect(partnerRequiresSso).toHaveBeenCalledWith('partner-123');
+    });
+
+    it('does not ask when MFA is required', async () => {
+      partnerRequiresSso.mockClear();
+      expect(await read({ security: { requireMfa: true } })).not.toHaveProperty('ssoRequired');
+      expect(partnerRequiresSso).not.toHaveBeenCalled();
     });
   });
 

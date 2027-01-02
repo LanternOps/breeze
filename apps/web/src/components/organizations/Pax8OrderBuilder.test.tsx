@@ -13,7 +13,8 @@ import {
 } from './pax8OrderUi';
 import Pax8OrderBuilder from './Pax8OrderBuilder';
 import type { Pax8OrderBundle } from '../../lib/api/pax8Orders';
-import { getProductDependencies, getProvisionDetails, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
+import { addPax8OrderLine, getProductDependencies, getProvisionDetails, listPax8Products, preflightPax8Order, submitPax8Order } from '../../lib/api/pax8Orders';
+import { useAuthStore } from '../../stores/auth';
 import es419 from '../../locales/es-419/settings.json';
 import { i18n, loadLocale } from '../../lib/i18n';
 
@@ -25,11 +26,14 @@ vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
     submitPax8Order: vi.fn(),
     getProvisionDetails: vi.fn(),
     getProductDependencies: vi.fn(),
+    listPax8Products: vi.fn(),
+    addPax8OrderLine: vi.fn(),
   };
 });
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.mocked(listPax8Products).mockImplementation(async () => new Response(JSON.stringify({ data: [product], pagination: { total: 1 } })));
   await i18n.changeLanguage('en');
 });
 
@@ -68,6 +72,35 @@ function orderBundle({
     })),
   };
 }
+
+describe('an order that came from a quote', () => {
+  const signIn = (permissions: { resource: string; action: string }[]) =>
+    useAuthStore.setState({ user: { id: 'u1', permissions } as never });
+  const shown = (more: Partial<Pax8OrderBundle['order']> = {}) => {
+    const bundle = orderBundle({ source: 'quote' });
+    render(<Pax8OrderBuilder bundle={{ ...bundle, order: { ...bundle.order, ...more } }} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
+  };
+  afterEach(() => useAuthStore.setState({ user: null }));
+
+  it('names the quote and leads to it', () => {
+    signIn([{ resource: 'quotes', action: 'read' }]);
+    shown({ sourceQuoteNumber: 'Q-2027-0042' });
+    expect(screen.getByRole('link', { name: 'Q-2027-0042' })).toHaveAttribute('href', '/billing/quotes/quote-1');
+  });
+
+  it('shows the number without a link to a person who may not read quotes', () => {
+    signIn([]);
+    shown({ sourceQuoteNumber: 'Q-2027-0042' });
+    expect(screen.getByText('Q-2027-0042')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Q-2027-0042' })).toBeNull();
+  });
+
+  it('says only where it came from when the server gives no number', () => {
+    signIn([{ resource: 'quotes', action: 'read' }]);
+    shown();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});
 
 describe('Pax8 provisioning details', () => {
   it('renders Single-Value fields with exactly the Pax8 possible values', () => {
@@ -229,24 +262,16 @@ describe('Pax8 order mutation affordances', () => {
     }));
     render(<Pax8OrderBuilder bundle={orderBundle({ source: 'quote' })} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
 
-    expect(screen.queryByTestId('pax8-product-select')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pax8-product-picker')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remove line/i })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /edit details/i }));
     expect(await screen.findByTestId('pax8-staged-line-editor')).toBeInTheDocument();
   });
 
-  it('says that only the first products are listed when the list is full', () => {
-    const products = Array.from({ length: 200 }, (_, n) => ({ ...product, pax8ProductId: `p-${n}`, catalogItemId: `c-${n}` }));
-    const { rerender } = render(<Pax8OrderBuilder bundle={orderBundle()} products={products} onReload={vi.fn()} onBack={vi.fn()} />);
-    expect(screen.getByTestId('pax8-products-shown')).toHaveTextContent('Only the first 200 products by name are listed.');
-    rerender(<Pax8OrderBuilder bundle={orderBundle()} products={products.slice(1)} onReload={vi.fn()} onBack={vi.fn()} />);
-    expect(screen.queryByTestId('pax8-products-shown')).not.toBeInTheDocument();
-  });
-
   it('keeps add and remove controls for mutable direct orders', () => {
     render(<Pax8OrderBuilder bundle={orderBundle()} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
 
-    expect(screen.getByTestId('pax8-product-select')).toBeInTheDocument();
+    expect(screen.getByTestId('pax8-product-picker')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /remove line/i })).toBeEnabled();
   });
 
@@ -279,7 +304,7 @@ describe('Pax8 order mutation affordances', () => {
     render(<Pax8OrderBuilder bundle={orderBundle({ status: 'ready', submitStates: ['pending'] })} products={[product]} onReload={vi.fn()} onBack={vi.fn()} />);
 
     expect(screen.getByTestId('pax8-submit')).toBeEnabled();
-    expect(screen.queryByTestId('pax8-product-select')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pax8-product-picker')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remove line/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /edit details/i })).not.toBeInTheDocument();
   });
@@ -297,6 +322,34 @@ describe('Pax8 order mutation affordances', () => {
 
     expect(screen.queryByTestId('pax8-reconcile')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pax8-submit')).not.toBeInTheDocument();
+  });
+});
+
+describe('Pax8 product choice on an order', () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+  it('orders a product that only the search finds, and keeps its name while another search runs', async () => {
+    const far = { ...product, pax8ProductId: 'prod-far', catalogItemId: 'cat-far', catalogName: 'Zeta Backup', catalogSku: 'ZB-1' };
+    vi.mocked(listPax8Products).mockImplementation(async (query) => json(query?.search === 'zeta'
+      ? { data: [far], pagination: { total: 1 } } : { data: [product], pagination: { total: 230 } }));
+    vi.mocked(getProvisionDetails).mockImplementation(async () => json({ data: [] }));
+    vi.mocked(getProductDependencies).mockImplementation(async () => json({ data: { commitments: [] } }));
+    vi.mocked(addPax8OrderLine).mockImplementation(async () => json({ data: { id: 'line-9' } }));
+    render(<Pax8OrderBuilder bundle={orderBundle({ submitStates: [] })} products={[]} onReload={vi.fn()} onBack={vi.fn()} />);
+
+    await userEvent.click(screen.getByTestId('pax8-product-picker-trigger'));
+    await userEvent.type(screen.getByTestId('pax8-product-picker-search'), 'zeta');
+    await userEvent.click(await screen.findByTestId('pax8-product-picker-option-prod-far'));
+    expect(screen.getByTestId('pax8-product-picker-trigger')).toHaveTextContent('Zeta Backup · ZB-1');
+
+    // Opened again, the list is the first page once more: the choice is not on it.
+    await userEvent.click(screen.getByTestId('pax8-product-picker-trigger'));
+    await screen.findByTestId('pax8-product-picker-option-prod-1');
+    expect(screen.getByTestId('pax8-product-picker-trigger')).toHaveTextContent('Zeta Backup · ZB-1');
+    await userEvent.click(await screen.findByTestId('pax8-add-product'));
+    expect(addPax8OrderLine).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      pax8ProductId: 'prod-far', catalogItemId: 'cat-far',
+    }));
   });
 });
 

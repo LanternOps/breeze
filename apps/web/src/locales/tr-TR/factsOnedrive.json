@@ -1,0 +1,33 @@
+{
+  "family": "OneDrive",
+  "columns": {
+    "signedIn": "OneDrive oturumu",
+    "filesOnDemandOn": "İsteğe Bağlı Dosyalar",
+    "kfmRedirected": "Klasör yedekleme",
+    "mountedCount": "Bağlı kitaplıklar",
+    "entitledCount": "Atanan kitaplıklar",
+    "driftCount": "Kitaplık sapmaları",
+    "lastReportedAt": "Son OneDrive raporu"
+  },
+  "fields": {
+    "signedIn": "OneDrive oturumu",
+    "filesOnDemandOn": "İsteğe Bağlı Dosyalar",
+    "kfmRedirected": "Yönlendirilen klasörler",
+    "mountedCount": "Bağlı kitaplıklar",
+    "entitledCount": "Atanan kitaplıklar",
+    "driftCount": "Kitaplık sapmaları",
+    "lastReportedAt": "Son OneDrive raporu",
+    "kfmFolders": "Bulunan klasörler",
+    "kfmProtected": "Tüm klasörler korumalı",
+    "reported": "OneDrive raporu"
+  },
+  "values": {
+    "on": "Açık",
+    "off": "Kapalı",
+    "yes": "Evet",
+    "no": "Hayır",
+    "notReported": "Bildirilmedi",
+    "unknown": "Bilinmiyor",
+    "noneReported": "Bildirilen yok"
+  }
+}

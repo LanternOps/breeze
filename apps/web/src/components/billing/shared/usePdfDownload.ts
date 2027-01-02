@@ -27,10 +27,31 @@ export interface UsePdfDownload {
  * Download an access-controlled PDF: authed fetch → blob → object URL → anchor
  * click → revoke. A bare `<a href>`/`<a download>` would 401 (no Bearer header),
  * so we fetch the bytes ourselves. One implementation for every billing surface
- * (quote header + preview, invoice detail + preview) so they can't drift in URL,
- * filename, 401 handling, or error copy. `downloading` guards double-submit and
- * drives the button's disabled/label state.
+ * (quote header + preview, invoice detail + preview, a row of the signed
+ * agreements) so they can't drift in URL, filename, 401 handling, or error copy.
+ * It never rejects: a failure is told to the person.
  */
+export async function downloadPdf({ path, filename, errorMessage, onResponse }: UsePdfDownloadOptions): Promise<void> {
+  try {
+    const res = await fetchWithAuth(path);
+    if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
+    if (!res.ok) { handleActionError(new Error('pdf'), errorMessage); return; }
+    const override = onResponse?.(res);
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = override?.filename ?? filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    handleActionError(err, errorMessage);
+  }
+}
+
+/** `downloadPdf` for one button: `downloading` guards double-submit and drives its disabled/label state. */
 export function usePdfDownload({ path, filename, errorMessage, onResponse }: UsePdfDownloadOptions): UsePdfDownload {
   const [downloading, setDownloading] = useState(false);
 
@@ -38,21 +59,7 @@ export function usePdfDownload({ path, filename, errorMessage, onResponse }: Use
     if (downloading) return;
     setDownloading(true);
     try {
-      const res = await fetchWithAuth(path);
-      if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
-      if (!res.ok) { handleActionError(new Error('pdf'), errorMessage); return; }
-      const override = onResponse?.(res);
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = override?.filename ?? filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      handleActionError(err, errorMessage);
+      await downloadPdf({ path, filename, errorMessage, onResponse });
     } finally {
       setDownloading(false);
     }

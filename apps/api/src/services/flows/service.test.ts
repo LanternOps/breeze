@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../middleware/auth';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type { FlowValidationResult } from '@breeze/shared';
 
 // ── programmable drizzle fake: one queue per builder kind ───────────────────
@@ -494,6 +496,53 @@ describe('getFlow — W5 webhook block and usage (#5220 A5)', () => {
   it('the last admission refusal is reported for the banner', async () => {
     queues.select.push([row({ lastAdmissionRefusalAt: new Date('2027-03-03T00:00:00Z'), lastAdmissionRefusalCode: 'flow_monthly_cap_reached' })]);
     expect((await getFlow(auth(), FLOW_ID))?.flow.lastAdmissionRefusal).toEqual({ at: '2027-03-03T00:00:00.000Z', code: 'flow_monthly_cap_reached' });
+  });
+});
+
+describe('listFlows search', () => {
+  const dialect = new PgDialect();
+  const args = (rec: (typeof calls)[number], op: string) => rec.ops.find((o) => o.op === op)?.args ?? [];
+  const render = (value: unknown) => dialect.sqlToQuery(value as SQL);
+
+  it('does not count when the page shows how many there are, and counts under the same conditions when it is full', async () => {
+    calls.length = 0;
+    queues.select.push([{ ...row(), triggerTypes: ['manual'] }]);
+    expect(await listFlows(auth(), { search: 'x', limit: 2 })).toMatchObject({ total: 1 });
+    expect(calls).toHaveLength(1);
+    // A page past the end says nothing about the total.
+    queues.select.push([], [{ n: 7 }]);
+    expect(await listFlows(auth(), { search: 'x', limit: 2, offset: 20 })).toMatchObject({ flows: [], total: 7 });
+  });
+
+  it('counts and lists the flows whose name holds the text, wildcards taken as text', async () => {
+    calls.length = 0;
+    queues.select.push([{ ...row(), triggerTypes: ['manual'] }], [{ n: 3 }]);
+    expect((await listFlows(auth(), { search: ' 50%_a\\b ', limit: 1 })).total).toBe(3);
+    const [rows, count] = calls;
+    const where = render(args(count!, 'where')[0]);
+    expect(where.sql).toBe('"flows"."name" ilike $1');
+    expect(where.params).toEqual(['%50\\%\\_a\\\\b%']);
+    expect(render(args(rows!, 'where')[0])).toEqual(where);
+  });
+
+  it('puts the preferred organization first, then the match, name and id', async () => {
+    calls.length = 0;
+    queues.select.push([]);
+    await listFlows(auth(), { search: 'nightly', preferOrgId: ORG });
+    const order = args(calls[0]!, 'orderBy').map((term) => render(term).sql);
+    expect(order).toHaveLength(4);
+    expect(order[0]).toContain('"flows"."org_id" = ');
+    expect(order[1]).toContain('THEN 1 ELSE 2');
+    expect(order[2]).toBe('lower("flows"."name") asc');
+    expect(order[3]).toBe('"flows"."id" asc');
+  });
+
+  it.each([{}, { search: '  ' }, { preferOrgId: ORG }])('stays the newest first and unfiltered without a text (%j)', async (filter) => {
+    calls.length = 0;
+    queues.select.push([{ n: 0 }], []);
+    await listFlows(auth(), filter);
+    expect(args(calls[0]!, 'where')[0]).toBeUndefined();
+    expect(args(calls[1]!, 'orderBy').map((term) => render(term).sql)).toEqual(['"flows"."updated_at" desc', '"flows"."id" desc']);
   });
 });
 

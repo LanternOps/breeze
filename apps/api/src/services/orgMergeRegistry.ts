@@ -1083,6 +1083,7 @@ const REPOINT_TABLES: readonly string[] = [
   "device_network_isolations",
   "device_oem_policy_side",
   "device_oem_update_status",
+  "device_patch_compliance",
   "device_patches",
   "device_process_samples",
   "device_recovery_keys",

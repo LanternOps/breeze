@@ -28,8 +28,10 @@ Disaster Recovery (DR) plans let you define how to bring your systems back onlin
    - **Description** — operator notes explaining the plan's scope and assumptions
    - **RPO target** — maximum acceptable data loss in minutes
    - **RTO target** — maximum acceptable recovery time in minutes
-4. Click **Save**.
+4. Add the [recovery groups](#adding-recovery-groups) and click **Save plan**.
 </Steps>
+
+A new plan is saved together with its recovery groups: if one group is refused, nothing is saved and the form stays open with what you entered. To remove a description, a target, a dependency or a duration, empty the field and save.
 
 ---
 
@@ -38,14 +40,14 @@ Disaster Recovery (DR) plans let you define how to bring your systems back onlin
 Recovery groups define which devices to recover and in what order. Groups execute sequentially — group 1 completes before group 2 starts.
 
 <Steps>
-1. Open your DR plan.
-2. Click **Add Recovery Group**.
+1. Open the menu in the plan's row and choose **Edit**. For a new plan, stay in its form.
+2. Click **Add group**.
 3. Configure the group:
    - **Name** — e.g., "Domain Controllers", "Database Servers", "Application Tier"
    - **Devices** — select which devices belong to this group
    - **Step type** — how to restore each device in the group; see [Step Types](#step-types) below
    - **Sequence order** — execution priority (lower numbers run first)
-   - **Dependencies** — optionally set a group to depend on another group completing first
+   - **Dependencies** — optionally set a group to depend on another group completing first; that group has to run before it
 4. Repeat for each recovery tier.
 </Steps>
 
@@ -61,6 +63,8 @@ Every recovery group has one step type, which determines how its devices are res
 | Bare-metal rebuild (rebuild engine) | Runs the [rebuild engine](/backup/bare-metal-recovery/#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) against a rebuild host running the same platform as the snapshot. See [Bare-metal rebuild step](#bare-metal-rebuild-step) below. |
 
 Only the bare-metal rebuild step can run in a rehearsal. See [What can be rehearsed](#what-can-be-rehearsed).
+
+The bare-metal rebuild step uses each device's latest **Bare-metal restorable** snapshot. The other step types need a recovery source, such as a snapshot, and the plan editor cannot set one yet: it says so under the step type and does not save such a new group. Set the source through the [API](/backup/api-reference/), in the `payload` of the group's `restoreConfig`.
 
 <Aside type="caution" title="Steps never store credentials (v0.118.0+)">
   A step's restore settings cannot include a recovery token or storage credentials. Breeze resolves the storage destination from the snapshot when the step runs. Saving a step that includes one is rejected. Steps saved on an earlier release that stored one **fail when they run**; the v0.118.0 upgrade removes those keys, so open each such step and save it again.
@@ -78,7 +82,7 @@ The **bare-metal rebuild** step type behaves differently depending on the execut
 
 The **Wait timeout (minutes)** setting applies to all three execution types. It is how long each device's recovery may run before the step marks that device failed and cancels its recovery. For a failover or failback, this includes the time before someone boots the recovery media. The default is **1440** (24 hours), which is also the maximum. A whole-machine rebuild can take several hours: in testing, a Windows rebuild of about 133,000 files (20.6 GB) took over 5 hours. Steps saved on an earlier release stored the old default of **240** (4 hours) and keep it. On such a plan, a large rehearsal is cancelled at 4 hours, so open the step and raise the value.
 
-Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress.
+Each device recovers from its own latest snapshot marked **Bare-metal restorable**; a device with no such snapshot fails the step with a specific "no restorable snapshot" error rather than a generic one. During execution, the per-device recovery status is shown in the execution view, where you can also **Reissue code** (rotate an unused recovery code) or **Cancel recovery** for a device that's in progress. A reissued code stays on screen only while its recovery waits for it, and no longer than it is valid.
 
 ##### Rebuild host requirements
 
@@ -124,26 +128,45 @@ To rehearse the rest of the plan, move those groups to a plan of their own. Test
 ## Running a DR Plan
 
 <Steps>
-1. Open the plan and click **Execute**.
+1. On the **Plans** tab, click **Execute** in the plan's row.
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
-3. Confirm to start.
+3. The dialog names the plan, its number of devices and the type. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its number of devices, its groups and what each group's step does. A bare-metal rebuild group creates recoveries that wait for the recovery media and a code; the other steps run on the devices as soon as their group's turn comes. The dialog also says how many of the devices are offline. Check them, then type the plan's name to confirm.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
-5. To stop a running execution, click **Abort**. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
+5. To stop a running execution, open it and click **Abort execution**, then confirm. Restores and bare-metal rebuilds that a device has not received yet are cancelled. One that a device has already started goes on.
 </Steps>
 
-If a group can't start, the execution error names the specific missing prerequisite — for example, no restorable snapshot for a device, or no valid recovery source — instead of a generic error, so you know exactly what to fix before retrying.
+If no answer comes to a start, an abort or an archival, the console reads what the server has before it says anything: it opens the execution that was started, or offers the action again when it did not happen. If that cannot be read either, the dialog offers only **Check again**.
+
+Starting and aborting need the permission to execute on devices. A plan with a bare-metal rebuild group also needs the backup write permission. The console does not offer what your role does not allow.
+
+### Archiving a plan
+
+To put a plan away, open the menu in its row and choose **Archive**. An archived plan cannot be executed. Its past executions stay. To use it again, choose **Edit** and set its status back to **Draft** or **Active**.
+
+What you confirm is what runs. If anyone changes the plan or one of its groups after it was shown to you, the start is refused (`409`, `dr_plan_changed`) and nothing runs. Click **Continue** to see the plan as it is now.
+
+A script should do the same. Read the plan with `GET /dr/plans/:id`, check its groups, and send its `updatedAt` unchanged with the start:
+
+```json
+POST /dr/plans/:id/execute
+{ "executionType": "failover", "updatedAt": "2026-03-29T08:15:30.123Z" }
+```
+
+On `dr_plan_changed`, read and check the plan again before you retry; do not just repeat the request with a new `updatedAt`. The field is optional. Without it, the plan runs as it is at that moment.
+
+If a group can't start, the dialog stays open and names the specific missing prerequisite — for example, no restorable snapshot for a device, or no valid recovery source — instead of a generic error, so you know exactly what to fix before retrying.
 
 DR plan steps that restore a backup also follow the [restore integrity checks](/backup/restoring/#integrity-checks-on-restore): each target device needs a v0.120.0 or later agent, and a plan cannot restore a **Not verified** (unattested) snapshot, because that needs a technician's two-factor confirmation. Restore such a snapshot from the console instead.
 
 ### What an execution runs
 
-Each execution runs the recovery groups as they were when it started: their devices, sequence order, dependencies and restore configuration are saved with the execution, and later plan edits never change a queued or running execution.
+Each execution runs the recovery groups as they were when it started: their devices, sequence order, dependencies and restore configuration are saved with the execution, and later plan edits never change a queued or running execution. The execution view shows those saved groups and devices, not the plan's groups of today. For an older execution that saved none, it says so. The AI assistant answers the same groups.
 
 What is saved is the plan definition, not every object it refers to. Objects referenced by ID are resolved when each group starts: for a bare-metal rebuild step, each device's latest **Bare-metal restorable** snapshot; the storage destination of the backup configuration a restore reads from; and the authorization of each target device and source. A group that starts later in a run can therefore use a newer snapshot than existed when the execution began, and a device the initiating user can no longer reach stops the run.
 
 While an execution of a plan is pending or running, the plan and its recovery groups cannot be edited or archived, and the plan cannot be started again. The console shows an error, and the API returns `409` with the code `dr_plan_execution_in_progress`. Wait for the execution to finish, or abort it, then make the change or start the plan again.
 
-A recovery group can only depend on another group of the same plan (otherwise the API returns `400` with the code `invalid_group_dependency`). A group that another group depends on cannot be deleted until that dependency is changed or removed (`409`, `dr_plan_group_has_dependents`).
+A recovery group can only depend on another group of the same plan (otherwise the API returns `400` with the code `invalid_group_dependency`). That group must run before it: its sequence order cannot be higher, and groups with the same sequence order cannot depend on each other in a circle (`400`, `group_dependency_runs_later`). A plan saved with such a dependency on an earlier release can still be opened. The editor names the two groups, and the plan can be saved again once their order or the dependency is corrected. A group that another group depends on cannot be deleted until that dependency is changed or removed (`409`, `dr_plan_group_has_dependents`).
 
 When an AI assistant or API key asks to run a plan, a second person approves it. The approval covers every recovery group's devices, order, dependencies and restore configuration, not only the plan name. If the plan or any of its groups changes after approval, the run is refused (`dr_plan_changed`) and a new approval is needed.
 
@@ -176,11 +199,19 @@ The same happens when the command of a device was not collected in time or was c
 
 ### Viewing Execution History
 
-Past executions are listed on the plan detail page, showing:
-- Execution type (rehearsal/failover/failback)
+Past executions are listed on the **Executions** tab, newest first. When there are more than 100, click **Load more** to read the older ones. The list and the execution view show:
+- Execution type (rehearsal/failover/failback) and who started it
 - Start and end times
 - Status (running, completed, failed, aborted)
 - Per-group results
+
+Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The plan named in an execution leads back to that plan. The **Plans** tab has a search by name and description, and a status filter.
+
+Both lists can be sorted by a column header, and you choose the columns under **Columns**. Breeze keeps your order, columns and page size for you. The executions can be sorted once all of them are loaded: while older ones are left, click **Load more** first. An order you chose before, or one from a link, waits until then: the page says so, lists the executions newest first, and applies the order once all are loaded. The tab, the filters, the order, the page and the open execution are part of the page address, so you can bookmark or share them. A link opens at its page, also when another filter was shown before. Choosing another filter in the page takes you to the first page.
+
+While an execution runs, the page refreshes by itself. It pauses while the browser tab is hidden. If a refresh fails, also for a single execution that still runs, the page says how old the list is. After three failed attempts it stops and says so, and it goes on once a refresh works.
+
+When an execution ends early, a group that was under way reads **Stopped** and a group that was never sent reads **Not run**. An execution of v0.134.0 or earlier that ended while a group was being sent can read **Unknown, may have started**: a device may have received the work, so check the devices. Work already sent to a device may go on after the execution has stopped.
 
 ---
 

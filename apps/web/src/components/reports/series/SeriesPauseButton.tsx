@@ -3,14 +3,15 @@ import { Pause, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
 import { updateSeries } from './seriesApi';
+import { useSeriesAccess } from './useSeriesAccess';
 import type { SeriesDetail } from './types';
 
 /**
  * Pause / Resume a whole series (coordinator ruling): PATCH { enabled }. W02
  * reconciles on the change and its worker gate skips every child of a disabled
- * series. Used on the list row and in the drill-down header.
+ * series. Used in the menu of the list row and in the drill-down header.
  */
-export function SeriesPauseButton({ detail, onChanged, testId }: { detail: SeriesDetail; onChanged: () => void; testId: string }) {
+export function useSeriesPause(detail: SeriesDetail, onChanged: () => void) {
   const { t } = useTranslation('reports');
   const [busy, setBusy] = useState(false);
   const { series } = detail;
@@ -34,14 +35,20 @@ export function SeriesPauseButton({ detail, onChanged, testId }: { detail: Serie
   };
 
   const label = enabled ? t('reports.series.list.actions.pause') : t('reports.series.list.actions.resume');
+  return { enabled, busy, toggle, label };
+}
+
+export function SeriesPauseButton({ detail, onChanged, testId }: { detail: SeriesDetail; onChanged: () => void; testId: string }) {
+  const { enabled, busy, toggle, label } = useSeriesPause(detail, onChanged);
+  const { writeReason } = useSeriesAccess();
   return (
     <button
       type="button"
       data-testid={testId}
       data-enabled={String(enabled)}
-      disabled={busy}
+      disabled={busy || writeReason !== null}
       onClick={() => void toggle()}
-      title={label}
+      title={writeReason ?? label}
       className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
     >
       {enabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}

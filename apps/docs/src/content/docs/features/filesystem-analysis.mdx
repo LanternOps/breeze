@@ -112,7 +112,7 @@ With `auto`, the API decides in this order:
 
 3. If no baseline has ever completed for this volume, a `baseline` scan is started.
 
-4. If the volume's disk usage has changed by more than 3% since its last baseline, a `baseline` scan is triggered.
+4. If the volume's disk usage has changed by more than 3 percentage points since its last complete baseline, a `baseline` scan is triggered. Incremental scans in between do not reset the comparison.
 
 5. Otherwise, if hot directories exist from the previous scan, an `incremental` scan targets only those.
 
@@ -122,16 +122,30 @@ Scan state is keyed by **(device, scan path)**. Scanning `D:\` no longer resets 
 
 ### Automatic scans
 
-When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. It does so at most once a day: a device that has had a scan of any kind in the last 24 hours gets no automatic one. A person can start a scan at any time.
+When a device reports a disk usage of 85% or more, the API queues a full `baseline` scan of the system volume by itself, with the trigger `threshold`. Normally that happens once a day: a scan of any kind in the last 24 hours, of any volume, is enough. A person can start a scan at any time.
 
-Self-hosted servers can change both values on the API:
+A full scan runs in steps of up to five minutes. A step that does not finish stores a checkpoint and starts the next one directly, so the steps of one scan follow each other without a pause until the scan is complete or has used up its continuations in a row (`FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS`).
+
+Two things start an automatic scan sooner than the interval, but never less than two hours after the last scan of the device ended:
+
+- **The last scan of the system volume stopped before it was complete**, for example because a step failed. The automatic scan continues from its checkpoint instead of starting again, also when a person started it. If the scan has used up its continuations in a row, it waits for the interval and then goes on. A checkpoint older than seven days is dropped and the scan starts new.
+- **The disk changed.** The used share of the system volume moved by 3 points or more, up or down, since the last complete scan. The API compares the figures of that volume in the device's disk inventory; if one is missing, it waits for the interval. Short (`incremental`) and unfinished scans do not change the stored figure.
+
+If a continuation, or a scan that started because the disk changed, fails, it is tried once more after two hours. After two failures in a row, and after any other failed scan, the device waits for the interval. While any scan of the device is queued or running, no automatic one is added.
+
+Automatic scans are always full scans, never `incremental`, so the page keeps showing the whole volume. They use 2 workers to stay out of the user's way, which makes them slower than a scan you start yourself.
+
+Self-hosted servers can change these values in `.env`:
 
 | Variable | Default | Range | Description |
 |----------|---------|-------|-------------|
 | `FILESYSTEM_ANALYSIS_DISK_THRESHOLD` | `85` | 50–100 | Disk usage in percent from which automatic scans start. |
-| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | Minutes without any scan before an automatic one starts. |
+| `FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES` | `1440` | 5–1440 | The interval: minutes without any scan after which an automatic one starts in any case. |
+| `FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS` | `200` | 1–5000 | How many times in a row an unfinished scan is continued by itself. |
 
-A value outside its range is ignored and the default applies.
+With an interval below two hours, the two hours still apply to a scan that stopped before it was complete: it is continued two hours after the last scan ended, not when the interval is over. A new scan from the root starts when the interval is over.
+
+An empty value, or one outside its range, is ignored and the default applies. Recreate the API container after a change.
 
 ### Resumable state
 
@@ -144,7 +158,7 @@ Long baseline scans checkpoint into `device_filesystem_scan_state`: which direct
 | `scanGeneration` | UUID | The command that owns the current scan; results from a superseded command are rejected. |
 | `lastRunMode` | string | `baseline` or `incremental`. |
 | `lastBaselineCompletedAt` | timestamp | When the last full baseline finished. |
-| `lastDiskUsedPercent` | real | Usage at the last baseline, used for the 3% rescan rule. |
+| `lastDiskUsedPercent` | real | Usage at the last complete baseline, used for the 3-point rescan rule. |
 | `checkpoint` | JSONB | Pending directories and depth information for resume. |
 | `aggregate` | JSONB | Accumulated results from completed subtrees. |
 | `hotDirectories` | JSONB | High-churn directories for incremental scans (up to 24). |
@@ -265,7 +279,7 @@ An incremental scan is merged into the volume's existing snapshot: summary count
 
 File cleanup is **select → confirm → execute → result**, inside the tab:
 
-1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes and "select all in category". The panel reads the selected volume's latest snapshot.
+1. The **Cleanup panel** shows category cards with byte totals and a candidate table sorted by size, with per-row checkboxes, one checkbox for all files, and "select all in category". Hold **Shift** to tick a range. One run takes at most 200 files. The panel reads the selected volume's latest snapshot.
 2. **Execute** opens a destructive confirmation naming the volume, the count and bytes, and the first paths. Recycle-bin and trash rows carry a note that their *contents* are deleted, not the folder.
 3. The request is pinned to the preview's `cleanupRunId`. The result panel reports reclaimed bytes and the `completed / skipped_locked / rejected / skipped_budget` counts; failures are listed in an amber list, never a green box.
 

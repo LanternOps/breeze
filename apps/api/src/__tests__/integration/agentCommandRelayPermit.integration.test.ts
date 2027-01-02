@@ -14,7 +14,15 @@ import './setup';
 import { randomUUID } from 'crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { claimRelaySend, markRelaySendComplete, RELAY_TRANSPORT_DEADLINE_MS } from '../../services/agentCommandRelay';
+import {
+  claimRelaySend,
+  earlierRelaySend,
+  markRelaySendComplete,
+  pollRelayAck,
+  releaseRelaySendClaim,
+  RELAY_TRANSPORT_DEADLINE_MS,
+  writeRelayAckPayload,
+} from '../../services/agentCommandRelay';
 import {
   openRelayPermit,
   relayPermitKey,
@@ -24,6 +32,7 @@ import {
 } from '../../services/agentCommandRelayPermit';
 import { encodeInstanceRecord, instanceOwnerKey } from '../../services/instanceRegistry';
 import { closeRedis, getRedis } from '../../services/redis';
+import { SERVER_FEATURES } from '../../services/serverFeatureNames';
 
 const OWNER = randomUUID();
 const AGENT = `agent-permit-${randomUUID().slice(0, 8)}`;
@@ -47,7 +56,7 @@ afterAll(() => closeRedis());
 describe('opening a permit', () => {
   it('reads a record that names features', async () => {
     const record = JSON.parse(encodeInstanceRecord('token')) as Record<string, unknown>;
-    expect(record.features).toEqual([]);
+    expect(record.features).toEqual(SERVER_FEATURES);
     await opened();
     await setOwner(JSON.stringify({ ...record, features: ['invented_feature'] }));
     await opened();
@@ -166,4 +175,31 @@ describe('taking and withdrawing', () => {
     expect(taken).toBeGreaterThan(20);
     expect(withdrawn).toBeGreaterThan(20);
   }, 30_000);
+});
+
+describe('a job that runs again (#15350)', () => {
+  it('sees how far its first run came', async () => {
+    const permit = await opened();
+    const command = randomUUID();
+    const earlier = () => earlierRelaySend(AGENT, command, permit.relayId);
+    expect(await earlier()).toBe('no');
+    expect(await claimRelaySend(AGENT, command, permit)).toBe('claimed');
+    expect(await earlier()).toBe('unknown');
+    await markRelaySendComplete(AGENT, command);
+    expect(await earlier()).toBe('sent');
+    // The claim was given back or is over: the permit still says that a run got this far.
+    const other = await opened();
+    const second = randomUUID();
+    await claimRelaySend(AGENT, second, other);
+    await releaseRelaySendClaim(AGENT, second);
+    expect(await earlierRelaySend(AGENT, second, other.relayId)).toBe('unknown');
+  });
+
+  it('cannot replace the first answer', async () => {
+    const relayId = randomUUID();
+    await writeRelayAckPayload(relayId, { status: 'sent', via: 'relay' });
+    await writeRelayAckPayload(relayId, { status: 'expired' });
+    expect(await pollRelayAck(relayId, 0)).toEqual({ status: 'sent', via: 'relay' });
+    expect(JSON.parse((await redis().get(`agent-relay-ack:${relayId}`))!)).toEqual({ status: 'sent', via: 'relay' });
+  });
 });

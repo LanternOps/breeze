@@ -80,6 +80,7 @@
     "networkOfOrg": "{{range}}, {{organization}}",
     "printerState": "Yazıcı durumu",
     "runsOutWithin": "Şu süre içinde bitiyor (gün)",
+    "notHere": "Bu liste buna göre filtrelenemez.",
     "searchPlaceholder": "Ad, ana bilgisayar adı, IP, MAC, üretici veya model ara",
     "searchPrintersPlaceholder": "Ad, kuruluş, konum, model, seri numarası veya IP ara"
   },

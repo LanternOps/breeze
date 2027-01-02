@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceListSecurityStatusProjection, DeviceSummary } from '@breeze/shared';
+import { type DeviceListSecurityStatusProjection, type DeviceSummary, type FilterCondition } from '@breeze/shared';
 
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+import { forgetDeviceFacts } from '../devices/facts/useDeviceFacts';
+import { decodeListFilter } from '../shared/list/listFilterCodec';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
@@ -19,7 +21,10 @@ vi.mock('@/lib/listPreferences', () => ({
 
 import PasswordPolicyPage, { PASSWORD_POLICY_TILES } from './PasswordPolicyPage';
 import { i18n, loadLocale } from '@/lib/i18n';
-import { COUNTS_URL, countsAnswer, countsCalls, notReportedFixture, securityStatusFixture } from './securityTestFixtures';
+import {
+  SECURITY_FILTER_KEYS,
+  COUNTS_URL, FACTS_URL, countsAnswer, countsCalls, factsNamed, factsNotFound, filterHash, listRequest, notReportedFixture, securityStatusFixture,
+} from './securityTestFixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'password-policy-list';
@@ -92,9 +97,9 @@ describe('PasswordPolicyPage on the shared device list', () => {
     expect(within(t).getByTestId(`password-admin-${uuid(2)}`)).toHaveTextContent('3');
 
     for (const [name, key] of [
-      ['Status', 'securityStatus.passwordPolicyCompliant'],
-      ['Local Accts', 'securityStatus.localAccounts'],
-      ['Admin Accts', 'securityStatus.adminAccounts'],
+      ['Password policy', 'securityStatus.passwordPolicyCompliant'],
+      ['Local accounts', 'securityStatus.localAccounts'],
+      ['Admin accounts', 'securityStatus.adminAccounts'],
     ]) {
       const header = within(await table()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
       fireEvent.click(within(header).getByRole('button'));
@@ -145,12 +150,20 @@ describe('PasswordPolicyPage on the shared device list', () => {
     }
   });
 
+  it('the active Unknown chip has the name and the words of the filter', async () => {
+    const server = serve();
+    render(<PasswordPolicyPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Unknown' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(1));
+    expect(within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.passwordPolicyCompliant'))
+      .toHaveTextContent(/^Password policy is unknown$/);
+  });
+
   it('a report with a setting nobody read and no failure is Unknown, never Non-compliant', async () => {
     serve({ rows: [device(9, { passwordPolicyCompliant: null })] });
     render(<PasswordPolicyPage />);
-    const pill = within(await table()).getByTestId(`password-compliant-${uuid(9)}`);
-    expect(pill).toHaveTextContent(/^Unknown$/);
-    expect(pill.className).toContain('bg-muted');
+    expect(within(await table()).getByTestId(`password-compliant-${uuid(9)}`)).toHaveTextContent(/^Unknown$/);
   });
 
   it('no compliance percentage when no device was measured', async () => {
@@ -358,5 +371,102 @@ describe('PasswordPolicyPage on the shared device list', () => {
     render(<PasswordPolicyPage />);
     expect(await screen.findByTestId('security-password-policy-denied')).toBeInTheDocument();
     expect(screen.queryByTestId('password-stat-total')).toBeNull();
+  });
+});
+
+describe('PasswordPolicyPage: links, "Open in Devices" and older servers (#15690)', () => {
+  beforeEach(() => forgetDeviceFacts());
+  const open = async (hash: string, facts = factsNotFound) => {
+    window.history.replaceState(null, '', `/security/password-policy${hash}`);
+    const server = serve({ other: facts });
+    render(<PasswordPolicyPage />);
+    await table();
+    return server;
+  };
+  const only = (...conditions: FilterCondition[]) => ({ filter: { operator: 'AND', conditions } });
+  const LINKS: Array<[string, Record<string, unknown>]> = [
+    ['', {}],
+    ['#class=agent', {}],
+    ...Object.values(PASSWORD_POLICY_TILES as Record<string, FilterCondition | null>).flatMap((tile): Array<[string, Record<string, unknown>]> => (tile ? [[filterHash(tile), only(tile)]] : [])),
+    ...([
+      { field: 'securityStatus.localAccounts', operator: 'greaterThan', value: 3 },
+      { field: 'securityStatus.adminAccounts', operator: 'notEquals', value: 1 },
+      { field: 'securityStatus.adminAccounts', operator: 'equals', value: 0 },
+      { field: 'securityStatus.passwordPolicyCompliant', operator: 'notEquals', value: true },
+    ] as FilterCondition[]).map((condition): [string, Record<string, unknown>] => [filterHash(condition), only(condition)]),
+    ['#q=host&sort=securityStatus.localAccounts.desc', { search: 'host', sort: { key: 'securityStatus.localAccounts', dir: 'desc' } }],
+    [`#details=${uuid(2)}`, {}],
+  ];
+
+  it.each([['an older server', factsNotFound], ['a server that names the facts', factsNamed]])('an old link gives the same request: %s', async (_name, facts) => {
+    for (const [hash, request] of LINKS) {
+      const server = await open(hash, facts);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      // One request, and exactly this one: no other devices, order or data.
+      expect(server.queries, hash).toEqual([listRequest(request)]);
+      cleanup();
+      forgetDeviceFacts();
+    }
+  }, 15_000);
+
+  it('saved columns, order and sort survive', async () => {
+    window.localStorage.setItem('breeze.list.u1.security.password-policy', JSON.stringify({
+      v: 1, pageSize: 100, sort: { key: 'securityStatus.adminAccounts', dir: 'desc' },
+      columns: ['adminAccounts', 'localAccounts', 'passwordPolicyCompliant', 'hostname'].map((id) => ({ id, visible: true })).concat({ id: 'os', visible: false }),
+    }));
+    const server = await open('');
+    expect(server.queries).toEqual([listRequest({ pageSize: 100, sort: { key: 'securityStatus.adminAccounts', dir: 'desc' } })]);
+    const headers = within(await table()).getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
+    expect(headers.slice(0, -1)).toEqual(['Admin accounts', 'Local accounts', 'Password policy', 'Device']);
+  });
+
+  it('Open in Devices carries filters and show=security', async () => {
+    const condition: FilterCondition = { field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 2 };
+    await open(`${filterHash(condition)}&q=web`, factsNamed);
+    const link = await screen.findByTestId(`${LIST}-open-in-devices`);
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    const params = new URLSearchParams(hash);
+    expect(path).toBe('/devices');
+    expect([params.get('class'), params.get('show'), params.get('q')]).toEqual(['agent', 'security', 'web']);
+    expect(decodeListFilter(params.get('filters')!)).toEqual({ operator: 'AND', conditions: [condition] });
+  });
+
+  it('without the answer the page still works: its columns, filters and tiles, and no link to a list that does not know them', async () => {
+    const server = await open('');
+    await waitFor(() => expect(server.calls.some((c) => c.url === FACTS_URL)).toBe(true));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(within(await table()).getAllByTestId(/^password-compliant-/)).toHaveLength(2);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    for (const key of SECURITY_FILTER_KEYS) expect(screen.getByTestId(`filter-add-field-${key}`), key).toBeInTheDocument();
+  });
+
+  it('an account count of 0, Unknown and Not reported look different', async () => {
+    serve({ rows: [
+      device(1, { localAccounts: 0, adminAccounts: 0 }),
+      device(2, { localAccounts: null, adminAccounts: null }),
+      summary(3, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: notReportedFixture() } }),
+    ] });
+    render(<PasswordPolicyPage />);
+    const t = await table();
+    for (const count of ['local', 'admin']) {
+      expect([1, 2, 3].map((n) => within(t).getByTestId(`password-${count}-${uuid(n)}`).textContent)).toEqual(['0', 'Unknown', 'Not reported']);
+    }
+  });
+
+  it.each([['localAccounts', 'Local accounts'], ['adminAccounts', 'Admin accounts']])('an account count is compared by what every server takes, "is unknown" left out: %s', async (field, label) => {
+    const operators = async (facts: typeof factsNamed) => {
+      await open(filterHash({ field: `securityStatus.${field}`, operator: 'greaterThan', value: 1 }), facts);
+      if (facts === factsNamed) await screen.findByTestId(`${LIST}-open-in-devices`);
+      fireEvent.click(screen.getByTestId(`filter-chip-securityStatus.${field}`));
+      const select = await screen.findByRole('combobox', { name: i18n.t('common:filterBar.operator', { field: label }) });
+      const offered = [...select.querySelectorAll('option')].map((option) => option.value);
+      cleanup();
+      forgetDeviceFacts();
+      return offered;
+    };
+    for (const facts of [factsNotFound, factsNamed]) {
+      expect(await operators(facts)).toEqual(['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals']);
+    }
   });
 });

@@ -30,6 +30,7 @@ type seedScaleSlice struct {
 	PublishSeconds                 float64
 	ManifestBytes                  int64
 	MemoryPassed, ManifestPassed   bool
+	seedScaleManifest
 }
 
 // The fake store retains just the current manifest, streamed to disk.
@@ -45,6 +46,13 @@ type scaleStore struct {
 	offset            int64
 }
 
+func (s *scaleStore) measurePublish() (err error) {
+	if s.workspace != "" && s.part == 0 && s.publishWorkspace == 0 {
+		s.publishWorkspace, err = seedScaleWorkspaceBytes(s.workspace)
+	}
+	return err
+}
+
 func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 	if path.Base(r.URL.Path) == "objects:resolve" {
 		s.resolves.Add(1)
@@ -52,12 +60,8 @@ func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Method == http.MethodPut && r.URL.Path == "/unpublished" {
 		// A small run can write and remove its entire spool between
 		// sampler ticks. Measure it while publication still holds it open.
-		if s.workspace != "" && s.part == 0 {
-			size, err := seedScaleWorkspaceBytes(s.workspace)
-			if err != nil {
-				return nil, errors.Join(err, r.Body.Close())
-			}
-			s.publishWorkspace = size
+		if err := s.measurePublish(); err != nil {
+			return nil, errors.Join(err, r.Body.Close())
 		}
 		// The writer sends parts sequentially. Rewind a retry to the same
 		// offset, even if the preceding PUT only wrote a prefix.
@@ -94,6 +98,24 @@ func (s *scaleStore) RoundTrip(r *http.Request) (*http.Response, error) {
 		}{io.TeeReader(r.Body, f), r.Body}
 		res, err := s.seedScaleTransport.RoundTrip(r)
 		s.published = seedScaleNow()
+		return res, errors.Join(err, f.Close())
+	}
+	if name, ok := strings.CutPrefix(r.URL.Path, "/part/"); ok && r.Method == http.MethodPut {
+		if err := s.measurePublish(); err != nil {
+			return nil, errors.Join(err, r.Body.Close())
+		}
+		if err := os.MkdirAll("parts", 0700); err != nil {
+			return nil, errors.Join(err, r.Body.Close())
+		}
+		f, err := os.Create(filepath.Join("parts", path.Base(name)))
+		if err != nil {
+			return nil, errors.Join(err, r.Body.Close())
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.TeeReader(r.Body, f), r.Body}
+		res, err := s.seedScaleTransport.RoundTrip(r)
 		return res, errors.Join(err, f.Close())
 	}
 	res, err := s.seedScaleTransport.RoundTrip(r)
@@ -217,7 +239,11 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 		quota = 2 * changeSeedScaleTree(t, count)
 		limit = count // leave room to exhaust the walk after the last upload
 	}
-	p := &scaleWriter{newParallelWriterID(t, store, id(ordinal)), store, limit}
+	var capabilities []string
+	if seedScaleSegments() {
+		capabilities = append(capabilities, storagesession.CapabilityManifestSegments)
+	}
+	p := &scaleWriter{newParallelWriterID(t, store, id(ordinal), capabilities...), store, limit}
 	stage := privateStreamStage(t, filepath.Dir(root))
 	m := seedFixtureManager(p, root, stage, id(ordinal))
 	m.config.Seed = &SeedConfig{ConfigID: "scale", Block: block}
@@ -236,7 +262,7 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	s := seedScaleSlice{Ordinal: ordinal}
 	store.workspace = filepath.Join(stage, ".breeze-file-spool")
 	s.seedScalePhase = measureSeedScalePhase(t, store.workspace, func() {
-		job, err := m.runWithPass(t.Context(), nil, &streamRun{})
+		job, err := m.runWithPass(t.Context(), nil, &streamRun{result: streamResult{limits: seedScaleLimits(t)}})
 		if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != wantKind ||
 			job.Snapshot.Coverage == nil || job.Snapshot.Coverage.Ordinal != ordinal ||
 			job.FilesBackedUp < count*min(ordinal, 3)/3 { // directory metadata can add entries
@@ -254,6 +280,15 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 		t.Fatal(err)
 	}
 	s.ManifestBytes = info.Size()
+	if s.ManifestBytes <= 1<<20 {
+		data, err := os.ReadFile("base.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if logical, err := s.read(data); err == nil {
+			s.ManifestBytes = logical
+		}
+	}
 	s.Uploads = int(store.uploads.Load())
 	s.ResolveCalls = int(store.resolves.Load())
 	if last := store.lastUpload.Load(); last != nil {
@@ -265,6 +300,7 @@ func measureSeedSlice(t *testing.T, count int) seedScaleResult {
 	r := seedScaleResult{
 		Pass: "seed", Files: count, BaseFiles: min(count, 2_000_000),
 		PeakHeapBytes: s.PeakHeapBytes, PeakRSSBytes: s.PeakRSSBytes, ManifestBytes: s.ManifestBytes,
+		seedScaleManifest: s.seedScaleManifest,
 	}
 	s.MemoryPassed = r.withinBudget()
 	s.ManifestPassed, s.HeapPassed, s.RSSPassed = r.ManifestPassed, r.HeapPassed, r.RSSPassed

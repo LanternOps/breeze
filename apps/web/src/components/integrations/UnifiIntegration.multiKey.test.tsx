@@ -4,6 +4,7 @@ import UnifiIntegration from "./UnifiIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
 }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));

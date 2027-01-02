@@ -28,7 +28,7 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { resolveAiCallerPermissions } from './aiToolsRestoreAuthorization';
 import { hasPermission, PERMISSIONS } from './permissions';
 import type { ToolExecutionContext } from './toolExecutionContext';
-import { drAnswerView } from './drExecutionView';
+import { drAnswerView, recordedDrExecutionGroups } from './drExecutionView';
 import {
   drGroupDeviceIds,
   proposedDrGroupDevicesDenial,
@@ -37,6 +37,7 @@ import {
 import {
   addDrPlanGroup,
   deleteDrPlanGroup,
+  DEPENDENCY_RUNS_LATER_MESSAGE,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
   GROUP_HAS_DEPENDENTS_MESSAGE,
@@ -233,6 +234,8 @@ function planWriteReply<T>(result: DrPlanWriteResult<T>, key: 'plan' | 'group'):
       return JSON.stringify({ error: PLAN_NOT_FOUND });
     case 'invalid_dependency':
       return JSON.stringify({ error: DEPENDS_ON_GROUP_DENIED });
+    case 'dependency_runs_later':
+      return JSON.stringify({ error: DEPENDENCY_RUNS_LATER_MESSAGE });
     case 'group_has_dependents':
       return JSON.stringify({ error: GROUP_HAS_DEPENDENTS_MESSAGE });
     // Same answer as execute_dr_plan refusing the plan.
@@ -377,7 +380,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'disaster recovery execution status, plan run history and execution details',
     definition: {
       name: 'get_dr_execution_status',
-      description: 'Get DR execution details for a specific execution or list executions for a plan.',
+      description: 'Get DR execution details for a specific execution or list executions for a plan. The details hold the groups recorded for that execution, not the current groups of the plan; groupsRecorded is false when none were recorded.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -404,29 +407,27 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         if (!execution) return JSON.stringify({ error: 'Execution not found or access denied' });
 
         const plan = await loadPlanWithAccess(execution.planId, auth);
-        const groups = plan
-          ? await db
-              .select()
-              .from(drPlanGroups)
-              .where(and(eq(drPlanGroups.planId, plan.id), orgWhere(auth, drPlanGroups.orgId) ?? sql`true`))
-              .orderBy(asc(drPlanGroups.sequence))
-          : [];
+        // As in routes/dr.ts: the groups this execution was started with, never
+        // those of the plan, which may have changed since.
+        const recordedGroups = recordedDrExecutionGroups(execution.results);
 
         // Authorize against the execution's OWN org: it is already org-gated by
         // `orgWhere` above, and unlike `getOrgId(auth)` it resolves for a
         // system-scope session too. Both helpers no-op for an unrestricted
         // ceiling, so this costs such a caller nothing.
         const [visible] = await filterReadableDrExecutions([execution], auth, execution.orgId);
-        if (!visible || !await drGroupsReadable(groups, auth, plan?.orgId ?? execution.orgId)) {
+        const recordedRefs = (recordedGroups ?? []).map((group) => ({ planId: execution.planId, devices: group.devices }));
+        if (!visible || !await drGroupsReadable(recordedRefs, auth, execution.orgId)) {
           return JSON.stringify({ error: 'Execution not found or access denied' });
         }
         // A missing plan is a dangling reference, not an authorization failure —
         // mirrors the HTTP twin in routes/dr.ts, which returns `plan: null`.
-        const view = await drAnswerView({ executions: [execution], groups }, auth);
+        const view = await drAnswerView({ executions: [execution] }, auth);
         return JSON.stringify({
           ...view.executions[0],
           plan: plan ?? null,
-          groups: view.groups,
+          groups: recordedGroups ?? [],
+          groupsRecorded: recordedGroups !== null,
         });
       }
 
@@ -610,7 +611,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
           rpoTargetMinutes: { type: 'number', description: 'RPO target in minutes' },
           rtoTargetMinutes: { type: 'number', description: 'RTO target in minutes' },
           sequence: { type: 'number', description: 'Execution order for a group' },
-          dependsOnGroupId: { type: 'string', description: 'Optional predecessor group UUID' },
+          dependsOnGroupId: { type: 'string', description: 'Optional predecessor group UUID. It must run before this group: its sequence is not higher' },
           devices: {
             type: 'array',
             items: { type: 'string' },

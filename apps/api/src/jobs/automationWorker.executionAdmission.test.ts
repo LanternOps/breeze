@@ -34,7 +34,6 @@ const {
   capturedProcessor,
   executeConfigPolicyAutomationRunMock,
   resolveWithPolicyMock,
-  resolveMaintenanceMock,
   recordRunMock,
   queueAddMock,
   isCronDueMock,
@@ -48,7 +47,6 @@ const {
   capturedProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
   executeConfigPolicyAutomationRunMock: vi.fn(),
   resolveWithPolicyMock: vi.fn(),
-  resolveMaintenanceMock: vi.fn(),
 }));
 
 vi.mock('bullmq', () => ({
@@ -80,6 +78,7 @@ vi.mock('../db', () => ({
   db: { select: selectMock, update: updateMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -115,7 +114,9 @@ vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(),
   resolveAutomationsForDevice: vi.fn(),
   resolveAutomationsForDeviceWithPolicy: (...a: unknown[]) => resolveWithPolicyMock(...(a as [])),
-  resolveMaintenanceConfigForDevice: (...a: unknown[]) => resolveMaintenanceMock(...(a as [])),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
+  resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
 vi.mock('../services/redis', () => ({
@@ -148,7 +149,10 @@ vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
 vi.mock('../services/automationQuietPeriod', async () =>
   (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
-vi.mock('../services/maintenanceWindowBatch', () => ({ checkDeviceMaintenanceWindows: vi.fn(async () => new Map()) }));
+vi.mock('../services/maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn(async () => new Map()),
+  resolveMaintenanceSettingsForDevices: vi.fn(async () => new Map()),
+}));
 vi.mock('../services/automationRunExecutionClaim', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/automationRunExecutionClaim')>()),
   claimConfigPolicyRunExecution: (...a: unknown[]) => claimRunExecutionMock(...(a as [])),
@@ -611,7 +615,6 @@ describe('schedule triggers bound the payload slot and scan time', () => {
       .mockReturnValueOnce(chain([{ id: 'fl' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: WIN }]))
       .mockReturnValue(chain([{ id: WIN }]));
-    resolveMaintenanceMock.mockResolvedValue(null);
     resolveWithPolicyMock.mockResolvedValue({ configPolicyId: POLICY, automations: [{ id: CPA }] });
     recordRunMock.mockResolvedValue({ runId: RUN, reused: false });
 

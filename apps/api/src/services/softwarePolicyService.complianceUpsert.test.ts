@@ -67,7 +67,7 @@ describe('upsertSoftwareComplianceStatuses — per-column non-clobber contract',
     await upsertSoftwareComplianceStatuses([baseInput(DEVICE_A)]);
 
     expect(captured).toHaveLength(1);
-    expect(statement(0).setKeys.sort()).toEqual(['lastChecked', 'status', 'violations']);
+    expect(statement(0).setKeys.sort()).toEqual(['inForceSince', 'lastChecked', 'outOfForceAt', 'status', 'violations']);
     expect(row(0, 0)).not.toHaveProperty('remediationStatus');
     expect(row(0, 0)).not.toHaveProperty('installRemediationStatus');
     expect(row(0, 0)).not.toHaveProperty('installRemediationAttempts');
@@ -79,7 +79,7 @@ describe('upsertSoftwareComplianceStatuses — per-column non-clobber contract',
     ]);
 
     expect(captured).toHaveLength(1);
-    expect(statement(0).setKeys.sort()).toEqual(['lastChecked', 'remediationStatus', 'status', 'violations']);
+    expect(statement(0).setKeys.sort()).toEqual(['inForceSince', 'lastChecked', 'outOfForceAt', 'remediationStatus', 'status', 'violations']);
   });
 
   it('writes installRemediationStatus WITHOUT touching remediationStatus', async () => {
@@ -89,7 +89,7 @@ describe('upsertSoftwareComplianceStatuses — per-column non-clobber contract',
 
     expect(captured).toHaveLength(1);
     expect(statement(0).setKeys.sort()).toEqual([
-      'installRemediationStatus', 'lastChecked', 'status', 'violations',
+      'inForceSince', 'installRemediationStatus', 'lastChecked', 'outOfForceAt', 'status', 'violations',
     ]);
     expect(row(0, 0).installRemediationStatus).toBe('skipped');
   });
@@ -116,8 +116,8 @@ describe('upsertSoftwareComplianceStatuses — per-column non-clobber contract',
     expect(captured).toHaveLength(2);
     const shapes = captured.map((c) => c.setKeys.sort().join(',')).sort();
     expect(shapes).toEqual([
-      'installRemediationAttempts,installRemediationStatus,lastChecked,status,violations',
-      'lastChecked,status,violations',
+      'inForceSince,installRemediationAttempts,installRemediationStatus,lastChecked,outOfForceAt,status,violations',
+      'inForceSince,lastChecked,outOfForceAt,status,violations',
     ]);
   });
 
@@ -127,5 +127,12 @@ describe('upsertSoftwareComplianceStatuses — per-column non-clobber contract',
     ]);
 
     expect(captured).toHaveLength(0);
+  });
+
+  it('a new row is in force since the pass read its devices, else since the check', async () => {
+    const decidedAt = new Date('2026-09-09T23:59:58.000Z');
+    await upsertSoftwareComplianceStatuses([{ ...baseInput(DEVICE_A), decidedAt }, baseInput(DEVICE_B)]);
+    expect(row(0, 0).inForceSince).toEqual(decidedAt);
+    expect(row(0, 1).inForceSince).toEqual(baseInput(DEVICE_B).checkedAt);
   });
 });

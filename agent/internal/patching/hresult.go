@@ -20,6 +20,7 @@ var knownHResults = map[int]hresultInfo{
 	0x80240008: {"WU_E_ITEMNOTFOUND", "the key for the item queried could not be found"},
 	0x80240010: {"WU_E_TOO_DEEP_RELATION", "update relationships too deep to evaluate"},
 	0x80240017: {"WU_E_NOT_APPLICABLE", "operation is not applicable to the current state"},
+	0x80240023: {"WU_E_EULAS_DECLINED", "the license terms for all updates were declined"},
 	0x80240024: {"WU_E_NO_SERVICE", "Windows Update service could not be contacted"},
 	0x80240028: {"WU_E_UNINSTALL_NOT_ALLOWED", "uninstall is not allowed for this update"},
 	0x8024002C: {"WU_E_BIN_SOURCE_ABSENT", "a delta-compressed update could not be installed because it required the source"},

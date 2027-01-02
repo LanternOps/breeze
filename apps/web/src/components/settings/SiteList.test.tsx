@@ -118,7 +118,7 @@ describe('SiteList', () => {
     fireEvent.click(open);
     return vi.waitFor(() => {
       expect(onSiteClick).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
-      expect(within(row('s1')).getByRole('link', { name: 'Site 1' })).toHaveAttribute('href', '/settings/sites/s1');
+      expect(within(row('s1')).getByRole('link', { name: 'Site 1' })).toHaveAttribute('href', '/sites/s1');
     });
   });
 

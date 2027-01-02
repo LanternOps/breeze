@@ -48,6 +48,8 @@ type Props = {
   labelAddon?: (key: (typeof COMPONENTS)[number]) => ReactNode;
   /** Partner view: the inheritance line under each component's select. */
   footer?: (key: (typeof COMPONENTS)[number]) => ReactNode;
+  /** The versions can only be read. */
+  disabled?: boolean;
 };
 
 const COMPONENTS = ['agent', 'watchdog'] as const;
@@ -71,6 +73,7 @@ export default function AgentVersionPinSelectors({
   inheritedPins,
   labelAddon,
   footer,
+  disabled = false,
 }: Props) {
   const { t } = useTranslation('settings');
   const idPrefix = useId();
@@ -158,6 +161,7 @@ export default function AgentVersionPinSelectors({
                 {labelAddon?.(key)}
               </div>
               <select
+                disabled={disabled}
                 id={selectId}
                 value={selectValue}
                 onChange={(e) => setPin(key, e.target.value)}

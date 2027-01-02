@@ -13,24 +13,28 @@ The system supports Windows, macOS, and Linux benchmarks at both Level 1 (essent
 
 ## Using the Console
 
-Open **CIS Benchmarks** from the Security section of the left sidebar. Summary cards at the top show fleet compliance, active baselines, and pending remediations, above three tabs:
+Open **CIS Benchmarks** from the Security section of the left sidebar. Summary cards at the top show fleet compliance, active baselines, and pending remediations, above three tabs. The numbers of active baselines and pending remediations open the lists they count:
 
 | Tab | What it shows |
 |-----|---------------|
-| **Compliance** | Every scanned device with its latest compliance score, the lowest first, searchable by device or baseline and filterable by OS |
-| **Baselines** | Configured baselines (benchmark, level, OS, schedule), searchable by name, with create/edit and an on-demand **Scan** action per baseline |
+| **Compliance** | Every scanned device with its latest compliance score, the lowest first, searchable by device or baseline and filterable by OS, baseline and score |
+| **Baselines** | Configured baselines (benchmark, level, OS, schedule), searchable by name and filterable by status, with create/edit and an on-demand **Trigger Scan** action per active baseline. The name opens the baseline with its failed checks |
 | **Remediations** | A log of remediation requests, searchable by check, device or baseline and filterable by status, with their approval/execution state |
 
 <Steps>
 1. From the **Baselines** tab, click **New Baseline**.
-2. Choose the OS type, CIS level (L1, L2, or Custom), and any check exclusions.
-3. Optionally set a scan schedule (interval or cron).
+2. Choose the OS type, CIS level (L1, L2, or Custom) and benchmark version.
+3. Optionally turn on scheduled scans and set the hours between them.
 4. Save, then click the **play** icon on the baseline row to trigger an immediate scan, or wait for the schedule.
 </Steps>
 
+Excluded checks are set [through the API](#creating-a-baseline). The form shows those a baseline has, and saving it keeps them.
+
 A partner-scope user can own a baseline **partner-wide** so it applies across every organization the partner manages.
 
-Requesting a remediation is API-only today (see [Remediation](#remediation) below). The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can reject their own request but not approve it.
+To request a remediation in the console, open a baseline from its name, open the devices of a failed check, select the devices and choose **Request remediation**. This needs the `devices:execute` permission and MFA, and changes nothing on a device until the request is approved. A device whose request for the check already waits for approval, or whose operating system the baseline is not for, is left out. The failed checks come from the results that have a score, at most the 100 with the lowest, and the page says so when there are more. A failed scan has no score, so its device is not among them. The [API](#requesting-remediation) takes several checks of one device in one request.
+
+The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can approve or reject their own request.
 
 ---
 
@@ -425,6 +429,8 @@ Authorization: Bearer <token>
 | `actionIds` | UUID[] | Yes | Remediation action IDs to approve or reject (1-500) |
 | `approved` | boolean | Yes | `true` to approve (queue for execution), `false` to reject (cancel) |
 | `note` | string | No | Approval or rejection note (max 1,000 chars) |
+
+The person who requested a fix can approve it. Approving needs the `devices:execute` permission, and MFA when your MFA policy requires it. The audit log entry lists the actions a person approved for themselves in `ownRequestActionIds`.
 
 **When approved:**
 - Status changes from `pending_approval` to `queued`

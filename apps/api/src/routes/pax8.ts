@@ -28,6 +28,15 @@ import {
 } from '../services/partnerWideAccess';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 import { escapeLike } from '../utils/sql';
+import { chosenOrder, listSortParams, textOrder } from '../utils/listSort';
+import { isPgUniqueViolation } from '../utils/pgErrors';
+import {
+  describeDisconnectedPax8,
+  disconnectPax8Integration,
+  lockReconnectablePax8,
+  openOrderMessage,
+  PAX8_NOT_CONNECTED,
+} from './pax8Disconnect';
 import { loadMappableOrgs } from '../services/mappableOrgs';
 import {
   buildPax8CompanySuggestions,
@@ -116,6 +125,8 @@ const companyBulkMapSchema = z.object({
     .refine((items) => new Set(items.map((item) => item.pax8CompanyId)).size === items.length, 'Duplicate company'),
 });
 
+const SUBSCRIPTION_SORTS = ['product', 'company', 'status', 'quantity', 'lastSeen'] as const;
+
 const subscriptionQuerySchema = z.object({
   partnerId: z.string().guid().optional(),
   integrationId: z.string().guid().optional(),
@@ -125,6 +136,7 @@ const subscriptionQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(100),
+  ...listSortParams(SUBSCRIPTION_SORTS),
 });
 
 const linkSchema = z.object({
@@ -202,27 +214,37 @@ pax8Routes.get('/integration', partnerScopes, readPerm, zValidator('query', inte
   const query = c.req.valid('query');
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
-  return c.json({ data: await findActiveIntegration(partner.partnerId) });
+  const integration = await findActiveIntegration(partner.partnerId);
+  if (integration) return c.json({ data: integration });
+  const disconnected = await describeDisconnectedPax8(partner.partnerId);
+  return c.json({ data: null, ...(disconnected ? { disconnected } : {}) });
 });
 
-pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidator('json', upsertIntegrationSchema), async (c) => {
-  const auth = c.get('auth');
-  const body = c.req.valid('json');
-  const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
-  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
-
+/** The save itself, in one transaction of its own. Unique index and lock settle what happens at the same moment. */
+async function storeConnection(
+  auth: AuthContext,
+  partnerId: string,
+  input: z.infer<typeof upsertIntegrationSchema>,
+): Promise<
+  | { refusal: string }
+  | { integration: typeof pax8Integrations.$inferSelect | undefined; change: 'create' | 'update' | 'reconnect' }
+> {
+  // Locked, so that this save cannot write back credentials that a disconnect erases.
   const [existing] = await db
     .select()
     .from(pax8Integrations)
-    .where(and(eq(pax8Integrations.partnerId, partner.partnerId), eq(pax8Integrations.isActive, true)))
-    .limit(1);
+    .where(and(eq(pax8Integrations.partnerId, partnerId), eq(pax8Integrations.isActive, true)))
+    .limit(1)
+    .for('update');
 
-  if (!existing && (!body.clientId || !body.clientSecret)) {
-    return c.json({ error: 'clientId and clientSecret are required when creating a Pax8 integration' }, 400);
+  if (!existing && (!input.clientId || !input.clientSecret)) {
+    return { refusal: 'clientId and clientSecret are required when creating a Pax8 integration' };
   }
 
-  const apiBaseUrl = body.apiBaseUrl ?? existing?.apiBaseUrl ?? DEFAULT_PAX8_API_BASE_URL;
-  const tokenUrl = body.tokenUrl ?? existing?.tokenUrl ?? DEFAULT_PAX8_TOKEN_URL;
+  // After a disconnect the same row is switched on again: the mapping hangs on it.
+  const previous = existing ? null : await lockReconnectablePax8(partnerId);
+  const apiBaseUrl = input.apiBaseUrl ?? (existing ?? previous)?.apiBaseUrl ?? DEFAULT_PAX8_API_BASE_URL;
+  const tokenUrl = input.tokenUrl ?? (existing ?? previous)?.tokenUrl ?? DEFAULT_PAX8_TOKEN_URL;
   const originChanged = existing && (
     urlOriginChanged(existing.apiBaseUrl, apiBaseUrl)
     || urlOriginChanged(existing.tokenUrl, tokenUrl)
@@ -230,50 +252,78 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
   const tokenConfigurationChanged = Boolean(existing && (
     existing.apiBaseUrl !== apiBaseUrl
     || existing.tokenUrl !== tokenUrl
-    || body.clientId !== undefined
-    || body.clientSecret !== undefined
+    || input.clientId !== undefined
+    || input.clientSecret !== undefined
   ));
-  if (originChanged && (!body.clientId || !body.clientSecret)) {
-    return c.json({
-      error: 'clientId and clientSecret must be re-entered when changing a Pax8 API or token origin',
-    }, 400);
+  if (originChanged && (!input.clientId || !input.clientSecret)) {
+    return { refusal: 'clientId and clientSecret must be re-entered when changing a Pax8 API or token origin' };
   }
 
-  const clientIdEncrypted = body.clientId ? encryptSecret(body.clientId) : existing?.clientIdEncrypted ?? null;
-  const clientSecretEncrypted = body.clientSecret ? encryptSecret(body.clientSecret) : existing?.clientSecretEncrypted ?? null;
+  const clientIdEncrypted = input.clientId ? encryptSecret(input.clientId) : existing?.clientIdEncrypted ?? null;
+  const clientSecretEncrypted = input.clientSecret ? encryptSecret(input.clientSecret) : existing?.clientSecretEncrypted ?? null;
   if (!clientIdEncrypted || !clientSecretEncrypted) {
-    return c.json({ error: 'Pax8 credentials are missing or could not be encrypted' }, 400);
+    return { refusal: 'Pax8 credentials are missing or could not be encrypted' };
   }
 
-  const webhookSecretEncrypted = body.webhookSecret !== undefined
-    ? encryptSecret(body.webhookSecret)
+  const webhookSecretEncrypted = input.webhookSecret !== undefined
+    ? encryptSecret(input.webhookSecret)
     : existing?.webhookSecretEncrypted ?? null;
   const payload = {
-    partnerId: partner.partnerId,
-    name: body.name,
+    partnerId,
+    name: input.name,
     clientIdEncrypted,
     clientSecretEncrypted,
     apiBaseUrl,
     tokenUrl,
     webhookSecretEncrypted,
-    isActive: body.isActive ?? existing?.isActive ?? true,
+    isActive: true,
     // A cached bearer token belongs to the endpoint/client tuple that minted
     // it. Clear it in the same row update so neither the test route nor a new
     // sync can carry an old tuple's token to a replacement API origin.
-    ...(tokenConfigurationChanged
+    ...(tokenConfigurationChanged || previous
       ? { accessTokenEncrypted: null, accessTokenExpiresAt: null }
       : {}),
     updatedAt: new Date(),
   };
 
-  const [integration] = existing
-    ? await db.update(pax8Integrations).set(payload).where(eq(pax8Integrations.id, existing.id)).returning()
-    : await db.insert(pax8Integrations).values({
-      ...payload,
-      createdBy: auth.user.id,
-      createdAt: new Date(),
-    }).returning();
+  if (existing) {
+    const [integration] = await db.update(pax8Integrations).set(payload).where(eq(pax8Integrations.id, existing.id)).returning();
+    return { integration, change: 'update' };
+  }
+  if (previous) {
+    const [integration] = await db.update(pax8Integrations)
+      .set({ ...payload, lastSyncStatus: null, lastSyncError: null })
+      .where(eq(pax8Integrations.id, previous.id))
+      .returning();
+    return { integration, change: 'reconnect' };
+  }
+  const [integration] = await db.insert(pax8Integrations).values({
+    ...payload,
+    createdBy: auth.user.id,
+    createdAt: new Date(),
+  }).returning();
+  return { integration, change: 'create' };
+}
 
+pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidator('json', upsertIntegrationSchema), async (c) => {
+  const auth = c.get('auth');
+  const body = c.req.valid('json');
+  const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
+  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+  if (body.isActive === false) {
+    return c.json({ error: 'Use POST /pax8/integration/disconnect to disconnect Pax8' }, 400);
+  }
+
+  let stored: Awaited<ReturnType<typeof storeConnection>>;
+  try {
+    // Committed when this returns, so the worker finds the connection it is asked to sync.
+    stored = await withAuthDbAccessContext(auth, () => storeConnection(auth, partner.partnerId, body));
+  } catch (err) {
+    if (!isPgUniqueViolation(err, 'pax8_integrations_partner_active_idx')) throw err;
+    return c.json({ error: 'Somebody else has just connected Pax8. Reload the page to see the connection.' }, 409);
+  }
+  if ('refusal' in stored) return c.json({ error: stored.refusal }, 400);
+  const { integration, change } = stored;
   if (!integration) return c.json({ error: 'Failed to persist Pax8 integration' }, 500);
 
   let syncJobId: string | null = null;
@@ -290,7 +340,7 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
 
   writeRouteAudit(c, {
     orgId: null,
-    action: existing ? 'pax8.integration.update' : 'pax8.integration.create',
+    action: `pax8.integration.${change}`,
     resourceType: 'pax8_integration',
     resourceId: integration.id,
     resourceName: integration.name,
@@ -309,10 +359,32 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
     lastSyncError: integration.lastSyncError,
     hasClientId: true,
     hasClientSecret: true,
-    hasWebhookSecret: Boolean(webhookSecretEncrypted),
+    hasWebhookSecret: Boolean(integration.webhookSecretEncrypted),
     syncJobId,
     ...(syncWarning ? { syncWarning } : {}),
-  }, existing ? 200 : 201);
+  }, change === 'update' ? 200 : 201);
+});
+
+pax8Routes.post('/integration/disconnect', partnerScopes, writePerm, requireMfa(), zValidator('query', integrationQuerySchema), async (c) => {
+  const auth = c.get('auth');
+  const partner = resolvePartnerId(auth, c.req.valid('query').partnerId);
+  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+
+  const outcome = await disconnectPax8Integration(auth, partner.partnerId);
+  if (outcome.status === 'order_open') {
+    return c.json({ error: openOrderMessage(outcome.order), code: 'PAX8_ORDER_OPEN', ...outcome.order }, 409);
+  }
+  if (outcome.status === 'disconnected') {
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'pax8.integration.disconnect',
+      resourceType: 'pax8_integration',
+      resourceId: outcome.integration.id,
+      resourceName: outcome.integration.name,
+      details: { partnerId: outcome.integration.partnerId },
+    });
+  }
+  return c.json({ success: true, changed: outcome.status === 'disconnected' });
 });
 
 pax8Routes.post('/integration/test', partnerScopes, writePerm, requireMfa(), zValidator('json', syncSchema), async (c) => {
@@ -321,7 +393,7 @@ pax8Routes.post('/integration/test', partnerScopes, writePerm, requireMfa(), zVa
   const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   const integration = await withAuthDbAccessContext(auth, () => findActiveIntegration(partner.partnerId, body.integrationId));
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   try {
     const { client } = await withAuthDbAccessContext(auth, () => createPax8ClientForIntegration(integration.id));
     // Pax8 is called with no transaction held: this route owns its DB context.
@@ -338,7 +410,7 @@ pax8Routes.post('/sync', partnerScopes, writePerm, requireMfa(), zValidator('jso
   const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   const integration = await findActiveIntegration(partner.partnerId, body.integrationId);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   try {
     const jobId = await enqueuePax8Sync(integration.id);
     writeRouteAudit(c, {
@@ -411,7 +483,7 @@ pax8Routes.post('/companies/map', partnerScopes, writePerm, requireMfa(), zValid
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   if (body.orgId && !auth.canAccessOrg(body.orgId)) return c.json({ error: 'Access to target organization denied' }, 403);
@@ -486,7 +558,7 @@ pax8Routes.post('/companies/map-bulk', partnerScopes, writePerm, requireMfa(), z
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
 
@@ -535,13 +607,23 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
   const query = c.req.valid('query');
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+  // The order that was used, so that a page can tell it from an older server, which ignores the question.
+  const ordered = query.sort ? { sort: query.sort, order: query.order ?? 'asc' } : {};
   const integration = await findActiveIntegration(partner.partnerId, query.integrationId);
-  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 } });
+  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 }, ...ordered });
 
-  const conditions: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
+  // What the search finds, whoever may see it; `visible` narrows that to the caller's rows.
+  const found: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
+  if (query.search) {
+    const pattern = `%${escapeLike(query.search)}%`;
+    found.push(sql`(${pax8SubscriptionSnapshots.productName} ilike ${pattern} or ${pax8SubscriptionSnapshots.vendorName} ilike ${pattern} or ${pax8CompanyMappings.pax8CompanyName} ilike ${pattern})`);
+  }
+  const unmapped = sql`${pax8SubscriptionSnapshots.orgId} is null`;
+  const visible: SQL[] = [];
+  let leavesOutUnmapped = false;
   if (query.orgId) {
     if (!auth.canAccessOrg(query.orgId)) return c.json({ error: 'Access to organization denied' }, 403);
-    conditions.push(eq(pax8SubscriptionSnapshots.orgId, query.orgId));
+    visible.push(eq(pax8SubscriptionSnapshots.orgId, query.orgId));
   } else if (!query.unmappedOnly) {
     // No specific orgId requested and not filtering to unmapped (NULL-org) rows:
     // apply the caller's org allowlist so a partner member cannot enumerate
@@ -549,14 +631,17 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     // outside their accessibleOrgIds. System-scope callers get undefined (no
     // filter), which is the intended "see all" behaviour for operators.
     const orgFilter = auth.orgCondition(pax8SubscriptionSnapshots.orgId);
-    if (orgFilter !== undefined) conditions.push(orgFilter);
+    if (orgFilter !== undefined) {
+      visible.push(orgFilter);
+      leavesOutUnmapped = true;
+    }
   }
-  if (query.unmappedOnly) conditions.push(sql`${pax8SubscriptionSnapshots.orgId} is null`);
-  if (query.search) {
-    const pattern = `%${escapeLike(query.search)}%`;
-    conditions.push(sql`(${pax8SubscriptionSnapshots.productName} ilike ${pattern} or ${pax8SubscriptionSnapshots.vendorName} ilike ${pattern} or ${pax8CompanyMappings.pax8CompanyName} ilike ${pattern})`);
-  }
+  if (query.unmappedOnly) visible.push(unmapped);
 
+  const companyOfSubscription = and(
+    eq(pax8SubscriptionSnapshots.integrationId, pax8CompanyMappings.integrationId),
+    eq(pax8SubscriptionSnapshots.pax8CompanyId, pax8CompanyMappings.pax8CompanyId),
+  );
   const readPage = (offset: number, limit: number) => db
     .select({
       id: pax8SubscriptionSnapshots.id,
@@ -585,25 +670,38 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
       total: sql<number>`count(*) over ()`,
     })
     .from(pax8SubscriptionSnapshots)
-    .leftJoin(pax8CompanyMappings, and(
-      eq(pax8SubscriptionSnapshots.integrationId, pax8CompanyMappings.integrationId),
-      eq(pax8SubscriptionSnapshots.pax8CompanyId, pax8CompanyMappings.pax8CompanyId),
-    ))
+    .leftJoin(pax8CompanyMappings, companyOfSubscription)
     .leftJoin(pax8ContractLineLinks, eq(pax8SubscriptionSnapshots.id, pax8ContractLineLinks.subscriptionSnapshotId))
     .leftJoin(contractLines, and(
       eq(pax8ContractLineLinks.contractLineId, contractLines.id),
       eq(pax8ContractLineLinks.orgId, contractLines.orgId),
       eq(pax8SubscriptionSnapshots.orgId, contractLines.orgId),
     ))
-    .where(and(...conditions))
+    .where(and(...found, ...visible))
     // The id breaks ties: one sync gives many rows the same time, and without it pages would overlap.
-    .orderBy(desc(pax8SubscriptionSnapshots.lastSeenAt), desc(pax8SubscriptionSnapshots.id))
+    .orderBy(...chosenOrder({
+      // A product and a company without a name are shown with their id.
+      product: textOrder(sql`coalesce(${pax8SubscriptionSnapshots.productName}, ${pax8SubscriptionSnapshots.productId}, ${pax8SubscriptionSnapshots.pax8SubscriptionId})`),
+      company: textOrder(sql`coalesce(${pax8CompanyMappings.pax8CompanyName}, ${pax8SubscriptionSnapshots.pax8CompanyId})`),
+      status: textOrder(pax8SubscriptionSnapshots.status),
+      // Where Pax8 reported no quantity, the column holds a 0 in its place.
+      quantity: sql`CASE WHEN ${pax8SubscriptionSnapshots.quantityKnown} THEN ${pax8SubscriptionSnapshots.quantity} END`,
+      lastSeen: pax8SubscriptionSnapshots.lastSeenAt,
+    }, query), desc(pax8SubscriptionSnapshots.lastSeenAt), desc(pax8SubscriptionSnapshots.id))
     .limit(limit)
     .offset(offset);
 
   const rows = await readPage((query.page - 1) * query.limit, query.limit);
   // A page past the end has no row to carry the count.
   const counted = rows[0] ?? (query.page > 1 ? (await readPage(0, 1))[0] : undefined);
+  // How many more the same search finds under `unmappedOnly`, so that the page can say what it leaves out.
+  const [leftOut] = leavesOutUnmapped
+    ? await db
+      .select({ total: sql<number>`count(*)` })
+      .from(pax8SubscriptionSnapshots)
+      .leftJoin(pax8CompanyMappings, companyOfSubscription)
+      .where(and(...found, unmapped))
+    : [];
 
   return c.json({
     data: rows.map(({ raw, total: _total, ...row }) => ({
@@ -612,6 +710,8 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     })),
     integrationId: integration.id,
     pagination: { page: query.page, limit: query.limit, total: Number(counted?.total ?? 0) },
+    ...(leftOut ? { unmappedTotal: Number(leftOut.total) } : {}),
+    ...ordered,
   });
 });
 
@@ -623,7 +723,7 @@ pax8Routes.post('/subscriptions/link', partnerScopes, writePerm, requireMfa(), z
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
 
@@ -668,7 +768,7 @@ pax8Routes.delete('/subscriptions/link', partnerScopes, writePerm, requireMfa(),
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
 
   // Authorize on the subscription snapshot's org (unlink keys on the
   // subscription, and the link row may already be gone, so there is no contract

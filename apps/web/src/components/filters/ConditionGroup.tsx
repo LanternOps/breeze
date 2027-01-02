@@ -118,6 +118,7 @@ export function ConditionGroup({
           </button>
           <span className="text-xs font-medium text-muted-foreground">{t('filters.group.match')}</span>
           <select
+            aria-label={t('filters.group.match')}
             value={value.operator}
             onChange={(e) => handleOperatorChange(e.target.value as 'AND' | 'OR')}
             className="h-7 py-0 rounded border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"

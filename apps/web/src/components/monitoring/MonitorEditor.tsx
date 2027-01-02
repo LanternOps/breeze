@@ -49,7 +49,7 @@ import MonitorConditionFields from './MonitorConditionFields';
 import NetworkCheckAssetBinding, { bindNetworkAsset, type NetworkAsset } from './NetworkCheckAssetBinding';
 import { RestartResponseFields } from './MonitorAuthoringFields';
 import DeployMonitorDialog from './DeployMonitorDialog';
-import MonitorDevicesTable from './MonitorDevicesTable';
+import MonitorDevicesLink from './MonitorDevicesLink';
 import MonitorActivityTab from './MonitorActivityTab';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
 import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
@@ -264,13 +264,14 @@ export interface MonitorEditorProps {
 type EditorTab = 'settings' | 'activity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EDITOR_TABS = ['settings', 'activity'] as const;
+const hashSegments = (hash: string): string[] => hash.replace(/^#/, '').split('&').filter(Boolean);
+/** `#<tab>&key=value…`, or the keys alone with the tab among them. */
 function editorHashParams(hash: string): URLSearchParams {
-  const raw = hash.replace(/^#/, '');
-  const first = raw.split('/')[0];
-  if (!raw.includes('=') && (first === 'settings' || first === 'activity')) {
-    return new URLSearchParams({ tab: first });
-  }
-  return new URLSearchParams(raw);
+  const [first = '', ...rest] = hashSegments(hash);
+  const tab = first.split('/')[0]!;
+  if (first.includes('=') || !(EDITOR_TABS as readonly string[]).includes(tab)) return new URLSearchParams(hashSegments(hash).join('&'));
+  return new URLSearchParams([`tab=${tab}`, ...rest].join('&'));
 }
 export function tabFromHash(hash: string): EditorTab | undefined {
   const params = editorHashParams(hash);
@@ -278,12 +279,16 @@ export function tabFromHash(hash: string): EditorTab | undefined {
   if (tab === 'settings' || tab === 'activity') return tab;
   return params.has('policy') ? 'settings' : undefined;
 }
+/** The other keys stay as they are written: what a new monitor starts from, and the filter of the device list. */
 export function editorHashForTab(hash: string, tab: EditorTab): string {
   const params = editorHashParams(hash);
-  if (!['policy', 'kind', 'assetId', 'checkType', 'target', 'serviceName', 'processName'].some(key => params.has(key))) return `#${tab}`;
-  params.set('tab', tab);
-  return `#${params.toString()}`;
+  const kept = hashSegments(hash).filter((segment) => segment.includes('=') && !segment.startsWith('tab='));
+  const isPrefill = ['policy', 'kind', 'assetId', 'checkType', 'target', 'serviceName', 'processName'].some((key) => params.has(key));
+  return `#${(isPrefill ? [...kept, `tab=${tab}`] : [tab, ...kept]).join('&')}`;
 }
+/** The Activity tab with every device of the monitor: without the filter of an earlier look at the list. */
+export const editorHashForAllDevices = (hash: string): string =>
+  editorHashForTab(`#${hashSegments(hash).filter((segment) => !/^devices(-list)?\./.test(segment)).join('&')}`, 'activity');
 export async function attachAfterCreate(
   monitorId: string,
   hash: string,
@@ -322,6 +327,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // Markup only — the submit path keeps reading `isPartnerScope` directly.
   const hydrated = useHydrated();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const allOrgs = useOrgStore((s) => s.allOrgs);
   const organizations = useOrgStore((s) => s.organizations);
 
   const [loading, setLoading] = useState(!isNew);
@@ -382,7 +388,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     setValue,
     getValues,
     reset,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, dirtyFields },
   } = methods;
 
   // What a new monitor opens with. Values filled in from the address or the asset join it,
@@ -416,6 +422,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // those callers AND when the partner has an external PSA bound. Any lookup
   // failure leaves `psaBoards` null and the select hidden.
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
+  // Whether the caller is a partner, and which organization is selected, is known
+  // only after the form was made (#15365): the default follows it until the
+  // person, or the asset the monitor is made for, chose the owner.
+  const ownerFromAsset = useRef(false);
+  const startOwner = canManagePartnerWide ? defaultOwnerScope : 'organization';
+  const ownerChosen = dirtyFields.ownerScope === true;
+  useEffect(() => {
+    if (!isNew || ownerFromAsset.current || ownerChosen || startValues.current.ownerScope === startOwner) return;
+    startWith({ ownerScope: startOwner });
+  }, [isNew, ownerChosen, startOwner, startWith]);
+  // In the All organizations view there is no organization for "this one" to mean.
+  const ownerOrgField = register('ownerScope');
+  const ownerOrgRef = useRef<HTMLInputElement | null>(null);
+  const noOwnerOrg = isNew && isPartnerScope && watchOwnerScope === 'organization'
+    && allOrgs === true && !currentOrgId && !prefillOrgId;
   const [psaBoards, setPsaBoards] = useState<Array<{ id: number; name: string }> | null>(null);
   const [psaLookupSettled, setPsaLookupSettled] = useState(false);
   const [psaBoardsUnavailable, setPsaBoardsUnavailable] = useState(false);
@@ -650,6 +671,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) return;
     let cancelled = false;
     setAssetPrefillError(false);
+    ownerFromAsset.current = true;
     startWith({ ownerScope: 'organization' });
     const initialCondition = getValues('condition');
     const initialBinding = [initialCondition.checkType, initialCondition.target, initialCondition.assetId];
@@ -695,10 +717,20 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     setHashTab(tab);
   };
 
+  const openAllDevices = () => {
+    window.location.hash = editorHashForAllDevices(window.location.hash);
+    setHashTab('activity');
+  };
+
   const onSubmit = async (values: MonitorFormValues) => {
     // Navigation can lag behind a successful create; never POST a second monitor.
     if (createdEditorUrl.current) {
       void navigateTo(createdEditorUrl.current);
+      return;
+    }
+    // Said beside the choice already: the server would only answer in its own words.
+    if (noOwnerOrg) {
+      ownerOrgRef.current?.focus();
       return;
     }
     setSaving(true);
@@ -969,7 +1001,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         )}
 
         {activeTab === 'activity' && !isNew && monitorId ? (
-          <MonitorActivityTab monitorId={monitorId} recurrenceThreshold={watch('recurrenceThreshold')} />
+          <MonitorActivityTab monitorId={monitorId} orgId={monitorOrgId} recurrenceThreshold={watch('recurrenceThreshold')} />
         ) : null}
 
         {activeTab === 'settings' && (
@@ -1082,9 +1114,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 {t('monitoring:editor.ownerScope.partner')}
               </label>
               <label className="flex items-center gap-2 text-sm">
-                <input type="radio" value="organization" {...register('ownerScope')} />
+                <input
+                  data-testid="monitor-editor-owner-org"
+                  type="radio"
+                  value="organization"
+                  aria-describedby={noOwnerOrg ? 'monitor-editor-owner-problem' : undefined}
+                  {...ownerOrgField}
+                  ref={(el) => { ownerOrgField.ref(el); ownerOrgRef.current = el; }}
+                />
                 {t('monitoring:editor.ownerScope.organization')}
               </label>
+              {noOwnerOrg && (
+                <p id="monitor-editor-owner-problem" data-testid="monitor-editor-owner-problem" role="alert" className="text-sm text-destructive">
+                  {t('monitoring:deploy.noOrgSelected')}
+                </p>
+              )}
             </fieldset>
           )}
 
@@ -1500,7 +1544,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   ))}
                 </ul>
               )}
-              <MonitorDevicesTable key={attachmentsVersion} monitorId={monitorId!} />
+              <MonitorDevicesLink key={attachmentsVersion} monitorId={monitorId!} onOpen={openAllDevices} />
             </section>
           )}
 

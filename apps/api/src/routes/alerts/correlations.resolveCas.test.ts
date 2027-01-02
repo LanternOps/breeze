@@ -339,9 +339,9 @@ describe('POST /correlations/:groupId/resolve — the shipped predicate (compile
     // in the id list regardless of status; admitting 'resolved'/'dismissed' turns
     // the CAS into a no-op. Either mutation changes this string or its params.
     expect(sql).toBe(
-      '("alerts"."id" in ($1, $2) and "alerts"."status" in ($3, $4, $5))'
+      '("alerts"."id" = ANY($1::uuid[]) and "alerts"."status" in ($2, $3, $4))'
     );
-    expect(params).toEqual([alertWin.id, alertLose.id, 'active', 'acknowledged', 'suppressed']);
+    expect(params).toEqual([[alertWin.id, alertLose.id], 'active', 'acknowledged', 'suppressed']);
   });
 });
 
@@ -358,7 +358,7 @@ describe('POST /correlations/:groupId/acknowledge — the shipped predicate (com
     // The acknowledge shape is a single equality, not the three-way resolvable
     // set — swapping in RESOLVABLE_ALERT_STATUSES here would let acknowledge
     // silently re-ack an already-suppressed alert.
-    expect(sql).toBe('("alerts"."id" in ($1, $2) and "alerts"."status" = $3)');
-    expect(params).toEqual([alertWin.id, alertLose.id, 'active']);
+    expect(sql).toBe('("alerts"."id" = ANY($1::uuid[]) and "alerts"."status" = $2)');
+    expect(params).toEqual([[alertWin.id, alertLose.id], 'active']);
   });
 });

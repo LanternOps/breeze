@@ -46,8 +46,8 @@ const ADDED_TABLES = [
   { table: 'public.network_topology', policies: 4 },
 ];
 const MIGRATIONS = path.join(__dirname, '../../../migrations');
-const PREVIOUS_LIST = '2027-03-05-120000-policy-predicate-canary-tables-6.sql';
-const THIS_LIST = '2027-03-05-130000-policy-predicate-canary-tables-7.sql';
+const PREVIOUS_LIST = '2027-03-05-160500-policy-predicate-canary-tables-6.sql';
+const THIS_LIST = '2027-03-06-123000-policy-predicate-canary-tables-7.sql';
 
 let scratch: ScratchDatabase;
 

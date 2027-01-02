@@ -1,20 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
-import { KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { TenantVariable } from '@breeze/shared';
+import { KeyRound, Lock, Plus } from 'lucide-react';
+import type { FilterFieldDefinition, TenantVariable } from '@breeze/shared';
 import { applyOrgId, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext, useJwtClaims } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
+import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { useListFilterHash, type ListFilterHashState } from '../shared/filter/useListFilterHash';
+import type { LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
+import type { QuickFilter } from '../shared/filter/types';
+import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from './useDiscardGuard';
+import { useUnlinkedSearch } from './useUnlinkedSearch';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -32,10 +42,42 @@ interface Draft {
 
 /** `chooseOrg`: no organization was selected when the form opened, so it asks for one. */
 type Editing = { id?: string; original?: TenantVariable; chooseOrg?: boolean; draft: Draft } | null;
-type ScopeFilter = 'all' | TenantVariable['ownerScope'];
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+const SCOPES = ['partner', 'organization'] as const satisfies readonly TenantVariable['ownerScope'][];
+const SCOPE_VALUES = { scope: SCOPES };
+const isScope = (value: string | undefined): value is TenantVariable['ownerScope'] => SCOPES.some((scope) => scope === value);
+/** Links of before held the scope in a key of its own; one that is not known shows every scope, as it did. */
+const LEGACY_FILTER_KEYS: LegacyFilterKeys = {
+  scope: ([value]) => (isScope(value) ? { field: 'scope', operator: 'equals', value } : undefined),
+};
+const LEGACY_SORT_KEYS = { key: 'key', scope: 'scope', description: 'description' };
+/** Never the value: an order by it would tell something about a secret. */
+const sortAllowed = (key: string) => key in LEGACY_SORT_KEYS;
+const COLUMNS = ['key', 'value', 'scope', 'description'];
+const variableId = (variable: TenantVariable) => variable.id;
+const variableKey = (variable: TenantVariable) => variable.key;
+
+const scopeLabelsOf = (t: TFunction) => ({ partner: t('tenantVariablesPage.editor.allOrgs'), organization: t('tenantVariablesPage.editor.thisOrg') });
+
+/** With one scope in view there is nothing to choose. */
+export function tenantVariableFilterFields(t: TFunction, oneScope = false): FilterFieldDefinition[] {
+  return oneScope ? [] : [{
+    key: 'scope', label: t('tenantVariablesPage.fields.scope'), category: 'variable', categoryLabel: t('tenantVariablesPage.title'),
+    type: 'enum', operators: ['equals'], enumValues: [...SCOPES], enumLabels: scopeLabelsOf(t),
+  }];
+}
+
+/** The value is not searched, so the list never tells whether a secret holds a text. */
+function matchesVariable(variable: TenantVariable, { filter, search }: ListQueryState): boolean {
+  const scope = valueOfField(filter, 'scope');
+  if (scope !== null && variable.ownerScope !== scope) return false;
+  const wanted = search.trim().toLowerCase();
+  return variable.key.toLowerCase().includes(wanted) || (variable.description ?? '').toLowerCase().includes(wanted);
+}
+
 const inputCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
 /**
@@ -139,6 +181,8 @@ export default function TenantVariablesPage() {
   const claims = useJwtClaims();
   const isSystemScope = claims.status === 'resolved' && claims.claims.scope === 'system';
   const mayManagePartnerRows = isSystemScope || (isPartnerScope && mayManageAll);
+  // A session of one organization has no page for its record.
+  const mayOpenOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization' && can('organizations', 'read');
   const partnerOnly = isPartnerScope && orgScope.scope === 'all';
 
   const [variables, setVariables] = useState<TenantVariable[]>([]);
@@ -150,8 +194,12 @@ export default function TenantVariablesPage() {
   const [deleting, setDeleting] = useState<TenantVariable | null>(null);
   const [usage, setUsage] = useState<Usage>('loading');
   const [removing, setRemoving] = useState(false);
-  const [search, setSearch] = useState('');
-  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
+
+  const supports = useMemo(() => oneValuePerField(SCOPE_VALUES, t('common:longTail.psa.PsaConnectionList.filterNotHere')), [t]);
+  // The address holds the scope, never the search: that text can be a secret.
+  const allScopes = useUnlinkedSearch(useListFilterHash({ supports, legacyKeys: LEGACY_FILTER_KEYS }));
+  // With all organizations in view there is one scope only. The chosen one waits in the address.
+  const filterState = useMemo<ListFilterHashState>(() => (partnerOnly ? { ...allScopes, filter: null } : allScopes), [allScopes, partnerOnly]);
 
   const loadSeq = useRef(0);
   // The reload after a save or a delete leaves the list on screen.
@@ -331,24 +379,103 @@ export default function TenantVariablesPage() {
   const ownValues = new Map(variables.filter((v) => v.ownerScope === 'organization').map((v) => [v.key, v]));
   const replacedBy = (variable: TenantVariable) => (variable.ownerScope === 'partner' ? ownValues.get(variable.key) : undefined);
 
-  // Client-side: the endpoint already returns the whole list (#5354), so there
-  // is no page/query-param round trip to add for this.
-  const normalizedSearch = search.trim().toLowerCase();
-  const filteredVariables = variables.filter((variable) => {
-    if (!partnerOnly && scopeFilter !== 'all' && variable.ownerScope !== scopeFilter) return false;
-    if (!normalizedSearch) return true;
-    const matchesKey = variable.key.toLowerCase().includes(normalizedSearch);
-    const matchesDescription = (variable.description ?? '').toLowerCase().includes(normalizedSearch);
-    return matchesKey || matchesDescription;
-  });
-  const scopeFilters: { value: ScopeFilter; label: string; testId: string }[] = [
-    { value: 'all', label: t('tenantVariablesPage.filters.scopeAll'), testId: 'tenant-variable-filter-scope-all' },
-    { value: 'partner', label: t('tenantVariablesPage.editor.allOrgs'), testId: 'tenant-variable-filter-scope-partner' },
+  // The endpoint returns the whole list (#5354): the browser sorts, searches and pages it.
+  const source = useMemo<ListSource<TenantVariable, never>>(
+    () => ({ kind: 'static', whole: true, rows: variables, matches: matchesVariable, supports }),
+    [variables, supports],
+  );
+  const scopeLabels = scopeLabelsOf(t);
+  const fields = useMemo(() => tenantVariableFilterFields(t, partnerOnly), [t, partnerOnly]);
+  const scopeChips = SCOPES.map<QuickFilter>((scope) => ({
+    id: scope, label: scopeLabels[scope], condition: { field: 'scope', operator: 'equals', value: scope },
+  }));
+
+  const columns: ListColumn<TenantVariable>[] = [
     {
-      value: 'organization',
-      label: t('tenantVariablesPage.editor.thisOrg'),
-      testId: 'tenant-variable-filter-scope-organization'
-    }
+      id: 'key',
+      label: t('tenantVariablesPage.fields.key'),
+      locked: true,
+      card: 'title',
+      sortKey: 'key',
+      exportValue: variableKey,
+      cell: (variable) => (
+        <span className="break-all font-mono text-xs" data-testid={`tenant-variable-key-${variable.key}`}>{`{{var.${variable.key}}}`}</span>
+      ),
+    },
+    {
+      id: 'value',
+      label: t('tenantVariablesPage.fields.value'),
+      cell: (variable) => (variable.isSecret ? (
+        <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="tenant-variable-secret-mask">
+          <Lock className="h-3 w-3" aria-hidden="true" />
+          <span className="sr-only">{t('tenantVariablesPage.fields.isSecret')}</span>
+          <span aria-hidden="true">••••••••</span>
+        </span>
+      ) : variable.value === null ? (
+        <span className="text-xs text-destructive-ink">{t('tenantVariablesPage.valueUnreadable')}</span>
+      ) : (
+        <span className="break-all font-mono text-xs">{variable.value}</span>
+      )),
+    },
+    {
+      id: 'scope',
+      label: t('tenantVariablesPage.fields.scope'),
+      sortKey: 'scope',
+      exportValue: (variable) => (variable.ownerScope === 'partner' ? scopeLabels.partner : variable.orgName ?? null),
+      cell: (variable) => {
+        const own = replacedBy(variable);
+        return (
+          <div>
+            {variable.ownerScope === 'partner' ? (
+              <span
+                className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                data-testid="tenant-variable-all-orgs-badge"
+              >
+                {scopeLabels.partner}
+              </span>
+            ) : variable.orgId && variable.orgName && mayOpenOrg ? (
+              <EntityLink kind="org" id={variable.orgId} name={variable.orgName} tone="muted" className="text-xs" />
+            ) : (
+              <span className="text-xs text-muted-foreground">{variable.orgName ?? scopeLabels.organization}</span>
+            )}
+            {own && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid={`tenant-variable-replaced-${variable.id}`}>
+                {t('tenantVariablesPage.replacedByOwn', { organization: own.orgName ?? scopeLabels.organization })}
+              </p>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'description',
+      label: t('tenantVariablesPage.fields.description'),
+      sortKey: 'description',
+      exportValue: (variable) => variable.description || null,
+      cell: (variable) => <span className="text-muted-foreground">{variable.description || '—'}</span>,
+    },
+  ];
+
+  const action = (
+    id: string,
+    label: string,
+    act: (variable: TenantVariable) => void,
+    more: Pick<ObjectAction<TenantVariable, never>, 'primary' | 'confirm'>,
+  ): ObjectAction<TenantVariable, never> => ({
+    id,
+    label,
+    surfaces: ['row'],
+    visibleFor: canManage,
+    appliesTo: () => true,
+    run: async (targets) => {
+      const variable = targets.mode === 'ids' ? variables.find((v) => v.id === targets.ids[0]) : undefined;
+      if (variable) act(variable);
+    },
+    ...more,
+  });
+  const actions = [
+    action('edit', t('common:actions.edit'), openEdit, { primary: true }),
+    action('delete', t('common:actions.delete'), askDelete, { confirm: 'destructive' }),
   ];
 
   return (
@@ -375,41 +502,6 @@ export default function TenantVariablesPage() {
         </p>
       )}
 
-      {(!loading || background) && variables.length > 0 && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center" data-testid="tenant-variables-toolbar">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('tenantVariablesPage.filters.searchPlaceholder')}
-            aria-label={t('tenantVariablesPage.filters.searchLabel')}
-            className="h-9 min-w-48 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            data-testid="tenant-variable-search"
-          />
-          {!partnerOnly && (
-            <div
-              className="flex items-center gap-1 rounded-md border bg-muted/40 p-1"
-              role="group"
-              aria-label={t('tenantVariablesPage.filters.scopeGroupLabel')}
-            >
-              {scopeFilters.map((filter) => (
-                <button
-                  key={filter.value}
-                  type="button"
-                  onClick={() => setScopeFilter(filter.value)}
-                  aria-pressed={scopeFilter === filter.value}
-                  className={`rounded px-2.5 py-1 text-xs font-medium transition ${
-                    scopeFilter === filter.value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                  data-testid={filter.testId}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       <StateRegion label={t('tenantVariablesPage.title')}>
       {error && (
         <ErrorState
@@ -422,97 +514,44 @@ export default function TenantVariablesPage() {
       )}
       {error && variables.length === 0 ? null : loading && !(background && variables.length > 0) ? (
         <LoadingState layout="rows" columns={5} label={t('tenantVariablesPage.loading')} testId="tenant-variables-loading" />
-      ) : variables.length === 0 ? (
-        <div className="rounded-lg border border-dashed py-12 text-center" data-testid="tenant-variables-empty">
-          <KeyRound className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
-          <p className="text-sm font-medium">{t('tenantVariablesPage.empty.title')}</p>
-          <p className="text-sm text-muted-foreground">{t('tenantVariablesPage.empty.description')}</p>
-        </div>
-      ) : filteredVariables.length === 0 ? (
-        <div className="rounded-lg border border-dashed py-12 text-center" data-testid="tenant-variables-no-matches">
-          <KeyRound className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
-          <p className="text-sm font-medium">{t('tenantVariablesPage.noMatches.title')}</p>
-          <p className="text-sm text-muted-foreground">{t('tenantVariablesPage.noMatches.description')}</p>
-        </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.key')}</th>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.value')}</th>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.scope')}</th>
-                <th className="px-4 py-2">{t('tenantVariablesPage.fields.description')}</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {filteredVariables.map((variable) => (
-                <tr key={variable.id} className="border-t" data-testid={`tenant-variable-row-${variable.key}`}>
-                  <td className="px-4 py-2 font-mono text-xs">{`{{var.${variable.key}}}`}</td>
-                  <td className="px-4 py-2">
-                    {variable.isSecret ? (
-                      <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="tenant-variable-secret-mask">
-                        <Lock className="h-3 w-3" />
-                        ••••••••
-                      </span>
-                    ) : variable.value === null ? (
-                      <span className="text-xs text-destructive-ink">{t('tenantVariablesPage.valueUnreadable')}</span>
-                    ) : (
-                      <span className="font-mono text-xs">{variable.value}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    {variable.ownerScope === 'partner' ? (
-                      <span
-                        className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-                        data-testid="tenant-variable-all-orgs-badge"
-                      >
-                        {t('tenantVariablesPage.editor.allOrgs')}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        {variable.orgName ?? t('tenantVariablesPage.editor.thisOrg')}
-                      </span>
-                    )}
-                    {replacedBy(variable) && (
-                      <p className="mt-1 text-xs text-muted-foreground" data-testid={`tenant-variable-replaced-${variable.id}`}>
-                        {t('tenantVariablesPage.replacedByOwn', {
-                          organization: replacedBy(variable)?.orgName ?? t('tenantVariablesPage.editor.thisOrg')
-                        })}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-muted-foreground">{variable.description}</td>
-                  <td className="px-4 py-2 text-right">
-                    {canManage(variable) && (
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(variable)}
-                          className="rounded-md p-1.5 hover:bg-muted"
-                          aria-label={t('tenantVariablesPage.actions.edit')}
-                          data-testid={`tenant-variable-edit-${variable.key}`}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => askDelete(variable)}
-                          className="inline-flex items-center gap-1 rounded-md p-1.5 text-destructive hover:bg-destructive/10"
-                          aria-label={t('tenantVariablesPage.actions.delete')}
-                          data-testid={`tenant-variable-delete-${variable.key}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ObjectList<TenantVariable, never>
+          listId="settings.variables"
+          label={t('tenantVariablesPage.title')}
+          object={t('tenantVariablesPage.object')}
+          columns={columns}
+          defaultColumns={COLUMNS}
+          source={source}
+          filterState={filterState}
+          legacySortKeys={LEGACY_SORT_KEYS}
+          sortAllowed={sortAllowed}
+          getRowId={variableId}
+          getRowLabel={variableKey}
+          rowSelection={false}
+          actions={actions}
+          toolbar={(api) => (
+            <FilterBar
+              state={api}
+              fields={fields}
+              quickFilters={partnerOnly ? undefined : scopeChips}
+              supports={supports}
+              advanced={false}
+              search={{ scope: t('tenantVariablesPage.filters.searchPlaceholder'), wait: false }}
+              testId="tenant-variables-filter"
+            />
+          )}
+          states={{
+            empty: (
+              <EmptyState
+                icon={<KeyRound className="h-8 w-8" aria-hidden="true" />}
+                title={t('tenantVariablesPage.empty.title')}
+                description={t('tenantVariablesPage.empty.description')}
+                testId="tenant-variables-empty"
+              />
+            ),
+          }}
+          testId="tenant-variables"
+        />
       )}
       </StateRegion>
 
@@ -682,7 +721,7 @@ export default function TenantVariablesPage() {
         onConfirm={() => void remove()}
         title={t('tenantVariablesPage.delete.title', { name: deleting?.key ?? '' })}
         message={t('tenantVariablesPage.delete.message')}
-        confirmLabel={t('tenantVariablesPage.actions.delete')}
+        confirmLabel={t('common:actions.delete')}
         isLoading={removing}
         confirmDisabled={usage === 'loading'}
         confirmTestId="tenant-variable-delete-confirm"
@@ -699,7 +738,11 @@ export default function TenantVariablesPage() {
             <>
               <p className="font-medium">{t('tenantVariablesPage.delete.usedBy', { count: usage.totalScripts })}</p>
               <ul className="mt-1 list-disc pl-5">
-                {usage.scripts.map((script) => <li key={script.id}>{script.name}</li>)}
+                {usage.scripts.map((script) => (
+                  <li key={script.id}>
+                    {can('scripts', 'read') ? <EntityLink kind="script" id={script.id} name={script.name} /> : script.name}
+                  </li>
+                ))}
               </ul>
               {usage.totalScripts > usage.scripts.length && (
                 <p className="mt-1 text-muted-foreground">

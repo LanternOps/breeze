@@ -5,6 +5,8 @@ vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: v
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
+// The reads behind the extra fields of an Approve: softwareApproveHarmless.integration.test.ts.
+vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 import { Hono } from 'hono';
 import { inArray } from 'drizzle-orm';
 
@@ -35,6 +37,7 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.orgId',
   },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name',
@@ -102,7 +105,7 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
-vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
@@ -193,17 +196,19 @@ function mockSelectFromInnerJoinWhere(rows: any[]) {
 }
 
 /**
- * Mock helper: db.select().from().innerJoin().where().orderBy().limit().offset()
+ * Mock helper: db.select().from().innerJoin().leftJoin().where().orderBy().limit().offset()
  * Used by: /:name/devices data query
  */
 function mockSelectFromInnerJoinWhereOrderByLimitOffset(rows: any[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({
-            limit: vi.fn().mockReturnValue({
-              offset: vi.fn().mockResolvedValue(rows),
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue(rows),
+              }),
             }),
           }),
         }),
@@ -375,67 +380,18 @@ describe('software inventory routes', () => {
   // POST /approve
   // ============================================
   describe('POST /software-inventory/approve', () => {
-    it('creates new allowlist policy if none exists', async () => {
+    it('creates no allowlist if none exists: 409, nothing written or recorded', async () => {
       // Locked read of both defaults: neither exists.
       mockLockedDefaults([]);
-      // Insert new policy
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: POLICY_ID, name: 'Default Allowlist' }]),
-          }),
-        } as any);
-      // ensureDefaultConfigPolicyLink:
-      // Config policy select: db.select().from().where().limit(1)
-      mockSelectFromWhereLimit([]);
-      // Insert config policy
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: 'config-1' }]),
-          }),
-        } as any)
-        // Feature link upsert
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any)
-        // Assignment upsert
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any);
-
       const res = await app.request('/software-inventory/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
         body: JSON.stringify({ softwareName: 'Visual Studio Code', vendor: 'Microsoft' }),
       });
 
-      expect(res.status).toBe(201);
-      const body = await res.json();
-      expect(body.success).toBe(true);
-      expect(body.policyId).toBe(POLICY_ID);
-
-      // Audit chain must record the approval
-      expect(writeRouteAudit).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          orgId: ORG_ID,
-          action: 'software_policy.inventory_approve',
-          resourceType: 'software_policy',
-          resourceId: POLICY_ID,
-        }),
-      );
-      expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orgId: ORG_ID,
-          policyId: POLICY_ID,
-          action: 'inventory_approve',
-        }),
-      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: expect.stringContaining('has no "Default Allowlist"'), code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
+      for (const spy of [db.insert, db.update, writeRouteAudit, recordSoftwarePolicyAudit]) expect(spy).not.toHaveBeenCalled();
     });
 
     it('adds to existing allowlist if one exists', async () => {
@@ -446,22 +402,6 @@ describe('software inventory routes', () => {
       }]);
       // Update policy rules
       const approveSetSpy = mockUpdate();
-      // ensureDefaultConfigPolicyLink:
-      // Config policy select
-      mockSelectFromWhereLimit([{ id: 'config-1' }]);
-      // Feature link upsert
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any)
-        // Assignment upsert
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any);
 
       const res = await app.request('/software-inventory/approve', {
         method: 'POST',
@@ -505,14 +445,6 @@ describe('software inventory routes', () => {
       // Changed rows are written in lock order: allowlist, then blocklist.
       const allowSetSpy = mockUpdate();
       const blockSetSpy = mockUpdate();
-      mockSelectFromWhereLimit([{ id: 'config-1' }]);
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) }),
-        } as any)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockResolvedValue(undefined) }),
-        } as any);
 
       const res = await app.request('/software-inventory/approve', {
         method: 'POST',
@@ -521,7 +453,8 @@ describe('software inventory routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ success: true, policyId: POLICY_ID });
+      expect(await res.json()).toEqual({ success: true, policyId: POLICY_ID, approval: 'allowed' });
+      expect(db.insert).not.toHaveBeenCalled();
       expect(db.update).toHaveBeenCalledTimes(2);
       const allowRules = (allowSetSpy.mock.calls as any[])[0][0].rules;
       expect(allowRules.software).toContainEqual({ name: 'Chrome', vendor: 'Google', permittedOnly: true });

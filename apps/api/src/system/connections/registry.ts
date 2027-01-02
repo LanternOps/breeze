@@ -86,6 +86,7 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
     vars: [
       // Report presence without exposing internal mail server names.
       { name: 'TICKET_MAILBOX_IMAP_ALLOWED_HOSTS', required: true },
+      { name: 'TICKET_MAILBOX_IMAP_AUTHSERV_IDS' },
     ],
   }),
   defineEntry({

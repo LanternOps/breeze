@@ -31,6 +31,7 @@ import { pgErrorCode } from '../utils/pgErrors';
 import { assertCodeHandoffAllowed, ConfigPolicyCodeAuthoringError, type ConfigPolicyCodeAuthority } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, PamLinkWriteError } from './configPolicyPamLink';
 import { lockConfigPolicies } from './configPolicyRowLock';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 import { configPolicyAssignments, configurationPolicies, contracts, contractLines, deviceGroups, deviceGroupMemberships, groupMembershipLog, organizations, quotes, quoteLines } from '../db/schema';
 
 export type DeviceGroupDeleteCode = 'NOT_FOUND' | 'HAS_CHILDREN' | 'BILLED_BY_CONTRACTS' | 'QUOTED_BY_QUOTES' | 'HAS_OTHER_ASSIGNMENTS';
@@ -182,6 +183,7 @@ export async function deleteDeviceGroup(
     for (const { configPolicyId, ...scope } of removed) {
       await assertPamInEffectChangeAuthorized(tx, configPolicyId, options.codeAuthority);
       await assertCodeHandoffAllowed(tx, configPolicyId, { scopes: [scope] }, options.codeAuthority);
+      schedulePatchComplianceMarks({ kind: 'policy', configPolicyId, onlyIfPatchLinked: true });
     }
     if ('partnerId' in owner && removed.length > 0) {
       // The clock that the schedule look-backs read (services/scheduleLookback.ts)

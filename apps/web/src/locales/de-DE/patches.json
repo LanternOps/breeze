@@ -48,6 +48,7 @@
       "selectedRing": "(unbenannt)",
       "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
       "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingUncounted": "„{{patch}}“ für alle Geräte im Ring {{ring}} in allen Organisationen freigeben?",
       "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."
@@ -197,20 +198,18 @@
   "patchInstallHistory": {
     "title": "Verlauf der Patch-Vorgänge",
     "empty": "Keine Patch-Vorgänge gefunden.",
-    "emptyValue": "--",
+    "object": "Patch-Vorgänge",
+    "sortNotHere": "Die neuesten Vorgänge stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+    "filterNotHere": "Diese Liste nimmt jeweils einen Vorgang und einen Status an.",
+    "filterFailed": "Fehlgeschlagen oder keine Antwort",
+    "changedWhileRead": "Der Verlauf hat sich beim Lesen geändert, daher kann hier ein Vorgang fehlen. Aktualisieren Sie, um ihn erneut zu lesen.",
     "unknownPatch": "Unbekannter Patch",
-    "operationCountOne": "{{count}} Vorgang",
-    "operationCountMany": "{{count}} Vorgänge",
     "errors": {
       "fetchHistory": "Patch-Verlauf konnte nicht abgerufen werden"
     },
     "actions": {
       "refresh": "Aktualisieren",
       "refreshing": "Wird aktualisiert..."
-    },
-    "filters": {
-      "allTypes": "Alle Typen",
-      "allStatus": "Alle Statuswerte"
     },
     "operationTypes": {
       "install": "Installation",
@@ -222,10 +221,21 @@
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
+      "sent": "An das Gerät gesendet",
       "running": "Wird ausgeführt",
-      "timeout": "Zeitüberschreitung",
+      "timeout": "Keine Antwort rechtzeitig",
+      "notDelivered": "Nicht zugestellt",
+      "markedFailed": "Als fehlgeschlagen markiert",
       "cancelled": "Abgebrochen",
+      "unknownNamed": "Unbekannt ({{status}})",
       "unknown": "Unbekannt"
+    },
+    "updateSkips": {
+      "already_current": "Die neueste Version war bereits installiert.",
+      "already_installed": "Das Update war bereits installiert.",
+      "not_offered": "Das Update wurde dem Gerät nicht mehr angeboten. Es wurde ersetzt oder zurückgezogen.",
+      "version_held": "Die dem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert.",
+      "version_unreadable": "Für dieses Paket sind Versionen gesperrt, und das Gerät konnte nicht lesen, welche Version ihm angeboten wurde. Es hat daher nichts installiert."
     },
     "table": {
       "operation": "Vorgang",
@@ -234,23 +244,23 @@
       "duration": "Dauer",
       "date": "Datum"
     },
-    "pagination": {
-      "showing": "{{start}} bis {{end}} von {{total}} angezeigt",
-      "pageStatus": "Seite {{current}} von {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}} s",
       "minutesSeconds": "{{minutes}} Min. {{seconds}} Sek."
     },
-    "relative": {
-      "justNow": "Gerade eben",
-      "minutesAgo": "vor {{count}} Min.",
-      "hoursAgo": "vor {{count}} Std.",
-      "daysAgo": "vor {{count}} T."
-    },
     "detail": {
+      "object": "Vorgang",
+      "updates": "Updates ({{count}})",
+      "updatesObject": "Updates",
+      "notHere": "Dieser Vorgang ist weder auf dieser Seite des Verlaufs noch unter den neuesten 100 dieses Geräts. Er kann älter sein.",
+      "lastKnown": "Dies ist der letzte bekannte Stand des Vorgangs. Er konnte nicht erneut gelesen werden.",
+      "timeoutNote": "Das Gerät hat nicht rechtzeitig geantwortet, daher ist nicht bekannt, was es getan hat. Eine spätere Antwort ersetzt diesen Stand.",
+      "scanIncomplete": "Der Scan hat nicht alles erfasst",
       "installed": "Installiert",
+      "skipped": "Übersprungen",
+      "downloaded": "Heruntergeladen",
+      "rolledBack": "Zurückgesetzt",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
       "scanned": "Gescannt",
@@ -259,7 +269,6 @@
       "started": "Gestartet",
       "completed": "Abgeschlossen",
       "error": "Fehler",
-      "patchResults": "Patch-Ergebnisse",
       "reboot": "Neustart",
       "empty": "Keine detaillierten Patch-Ergebnisse verfügbar.",
       "table": {
@@ -302,8 +311,14 @@
       "derivedNote": "Abgeleitete Bewertung",
       "derivedTooltip": "Der Hersteller hat für dieses Update keine Bewertung veröffentlicht. Dieser Schweregrad wurde aus Klassifizierung und Titel abgeleitet."
     },
+    "needed": {
+      "only": "Nur Patches, die ein Gerät benötigt",
+      "emptyTitle": "Kein Gerät benötigt einen Patch",
+      "emptyDescription": "Alle gemeldeten Patches sind installiert oder werden nicht mehr angeboten.",
+      "showAll": "Nicht benötigte Patches anzeigen"
+    },
     "approval": {
-      "pending": "Ausstehend",
+      "pending": "Nicht freigegeben",
       "approved": "Freigegeben",
       "declined": "Abgelehnt",
       "deferred": "Zurückgestellt",
@@ -474,7 +489,7 @@
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
-      "ringCreated": "Updatering erstellt",
+      "ringCreatedNoPolicy": "Updatering erstellt. Er installiert nichts, bis eine Konfigurationsrichtlinie ihn als Genehmigungsring verwendet.",
       "ringDeleted": "Updatering gelöscht",
       "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus.",
       "bulkApproved_one": "{{count}} Patch freigegeben",
@@ -526,6 +541,9 @@
   },
   "patchJobsList": {
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
+    "object": "Patch-Jobs",
+    "sortNotHere": "Die neuesten Jobs stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
     "columns": {
       "name": "Job",
       "organization": "Organisation",
@@ -546,13 +564,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
-    "unknownOrganization": "Unbekannte Organisation",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Zurück",
-      "nextPage": "Weiter"
-    },
-    "pagination": "Seite {{page}} von {{totalPages}}"
+    "unknownOrganization": "Unbekannte Organisation"
   },
   "patchJobDetail": {
     "title": "Patch-Job",
@@ -560,45 +572,90 @@
     "notFound": "Dieser Patch-Job konnte nicht gefunden werden.",
     "summary": {
       "status": "Status",
-      "source": "Quelle",
       "scheduled": "Geplant",
       "started": "Gestartet",
       "completed": "Abgeschlossen",
       "createdBy": "Erstellt von"
     },
-    "resultsTitle": "Geräteergebnisse ({{count}})",
+    "resultsTitle": "Ergebnisse ({{count}})",
+    "resultsLabel": "Ergebnisse des Patch-Jobs",
+    "resultsObject": "Ergebnisse",
+    "searchScope": "Ergebnisse nach Gerät oder Patch durchsuchen",
+    "filterNotHere": "Danach lässt sich diese Liste nicht filtern.",
+    "restartNote": "Breeze hält hier nicht fest, wann ein Gerät neu startet. Ein Gerät, das einen Neustart brauchte, kann inzwischen neu gestartet sein.",
     "resultsEmpty": "Noch keine Ergebnisse pro Gerät.",
     "columns": {
       "device": "Gerät",
       "patch": "Patch",
       "status": "Status",
       "started": "Gestartet",
-      "completed": "Abgeschlossen",
-      "reboot": "Neustart"
+      "completed": "Abgeschlossen"
     },
-    "rebootRequired": "Erforderlich",
-    "rebootDone": "Abgeschlossen",
-    "rebootNotRequired": "—",
+    "devicePatches": "Patches",
+    "patchesOf": "Patches von {{device}}",
+    "noSinglePatch": "Kein einzelner Patch",
+    "states": {
+      "failed": "Fehlgeschlagen",
+      "restartHeld": "Neustart zurückgehalten",
+      "restartNeeded": "Abgeschlossen, Neustart nötig",
+      "other": "Unbekannt",
+      "otherNamed": "Unbekannt ({{status}})",
+      "running": "Wird installiert",
+      "queued": "Wartet auf das Gerät",
+      "pending": "Noch nicht gesendet",
+      "skipped": "Übersprungen",
+      "completed": "Abgeschlossen"
+    },
+    "dispatchFailed": "Breeze konnte die Installation auf diesem Gerät nicht starten: {{message}}",
+    "skipReasonNone": "Es wurde kein Grund festgehalten.",
+    "skipReasonUnknown": "Übersprungen aus einem Grund, für den es hier noch keinen Text gibt: {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Übersprungen: Keines der ausstehenden Updates dieses Geräts ist freigegeben.",
-      "ring_deleted": "Vor der Verteilung abgebrochen: Der Update-Ring wurde gelöscht.",
-      "ring_disabled": "Vor der Verteilung abgebrochen: Der Update-Ring wurde deaktiviert.",
-      "ring_unavailable": "Übersprungen: Der Update-Ring wurde gelöscht oder deaktiviert, bevor dieses Gerät an der Reihe war.",
-      "all_managed_by_vendor_updates": "Übersprungen: Alle ausstehenden Updates dieses Geräts werden von Hersteller-Updates verwaltet, eine Freigabe ist nicht nötig.",
-      "requested_patches_not_eligible": "Übersprungen: Keines der für diesen Job ausgewählten Updates kann nach der aktuellen Update-Richtlinie auf diesem Gerät installiert werden.",
-      "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert.",
-      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren.",
-      "held_version": "Übersprungen: Die diesem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert.",
-      "agent_too_old_for_held_package": "Übersprungen: Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts ist zu alt, um zu prüfen, welche Version installiert würde. Aktualisieren Sie den Agent, um es zu installieren.",
-      "all_patches_held": "Übersprungen: Alle für dieses Gerät genehmigten Updates sind gesperrt oder benötigen einen neueren Agent, um gesperrte Versionen zu prüfen.",
-      "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln.",
-      "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung.",
-      "declined": "Ausgelassen: Jemand hat diesen Patch abgelehnt.",
-      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert.",
+      "no_approved_patches": "Nichts zu installieren: Auf diesem Gerät stand kein Update aus, oder die Freigaben und die Regeln des Rings oder der Richtlinie ließen keines zu. Prüfen Sie die ausstehenden Updates und Freigaben.",
+      "ring_deleted": "Nicht an das Gerät gesendet: Der Update-Ring wurde gelöscht.",
+      "ring_disabled": "Nicht an das Gerät gesendet: Der Update-Ring wurde deaktiviert. Wird der Ring wieder aktiviert, kommt diese Installation nicht zurück; führen Sie sie erneut aus.",
+      "ring_unavailable": "Nicht an das Gerät gesendet: Der Update-Ring war gelöscht oder deaktiviert worden.",
+      "all_managed_by_vendor_updates": "Nichts zu installieren: Alle ausstehenden Updates dieses Geräts werden von Hersteller-Updates verwaltet, eine Freigabe ist nicht nötig.",
+      "requested_patches_not_eligible": "Keines der für diesen Job ausgewählten Updates konnte installiert werden: Sie waren bereits installiert, durch neuere ersetzt oder nach den aktuellen Freigaben und Regeln nicht erlaubt.",
+      "invalid_patch_ids": "Die mit diesem Job gespeicherte Liste der Updates war nicht lesbar, daher wurde nichts installiert. Erstellen Sie einen neuen Job.",
+      "requested_patches_no_longer_eligible": "Nicht an das Gerät gesendet: Mindestens ein Update dieser Installation war bereits installiert, ersetzt oder nicht mehr erlaubt. Führen Sie die Installation für die noch benötigten Updates erneut aus.",
+      "held_version": "Die diesem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert. Ein späterer Lauf kann das Update installieren, sobald die Sperre endet oder eine neuere Version angeboten wird.",
+      "agent_too_old_for_held_package": "Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts kann nicht prüfen, welche Version installiert würde: Er ist zu alt, oder seine Version ist nicht bekannt. Aktualisieren Sie den Agent oder heben Sie die Sperre auf.",
+      "all_patches_held": "Jedes Update, das dieser Job auf diesem Gerät installiert hätte, ist gesperrt oder braucht einen neueren Agent, der gesperrte Versionen prüft. Heben Sie die Sperre auf oder aktualisieren Sie den Agent.",
+      "held_versions_changed": "Nicht an das Gerät gesendet: Diese Installation passte nicht zu den jetzt gesperrten Versionen. Prüfen Sie die gesperrten Versionen und führen Sie die Installation erneut aus.",
+      "deferred_by_decision": "Dieses Update wurde zurückgestellt. Es wartet, bis die Zurückstellung endet oder jemand neu entscheidet.",
+      "declined": "Dieses Update wurde abgelehnt. Es wird nur installiert, wenn jemand es freigibt.",
+      "all_patches_left_out_by_decision": "Jedes Update, das installiert worden wäre, wurde abgelehnt oder zurückgestellt, daher wurde nichts installiert.",
       "run_not_started_in_time": "Nicht gesendet: Der Lauf hat nicht innerhalb von 30 Minuten nach seiner Zeit begonnen und wurde geschlossen.",
       "run_stopped_before_device": "Nicht gesendet: Der Lauf endete oder wurde unterbrochen, bevor dieses Gerät an der Reihe war. Ein Lauf startet bis zu 6 Stunden lang oder bis zum nächsten geplanten Lauf Installationen, an jedem Standort 10 gleichzeitig.",
-      "maintenance_window": "Übersprungen: Der Lauf begann verspätet, und ein Wartungsfenster hielt Patches auf diesem Gerät zurück.",
-      "policy_no_longer_applies": "Übersprungen: Als dieses Gerät an der Reihe war, galt die Patch-Richtlinie des Laufs nicht mehr für das Gerät."
+      "maintenance_window": "Der Lauf startete verspätet, und ein Wartungsfenster hielt Patches auf diesem Gerät zurück.",
+      "policy_no_longer_applies": "Als dieses Gerät an der Reihe war, galt die Patch-Richtlinie des Laufs nicht mehr für es.",
+      "invalid_patch_sources": "Die mit diesem Job gespeicherten Update-Quellen waren nicht lesbar, daher wurde nichts installiert. Prüfen Sie die Quellen in der Patch-Richtlinie und führen Sie den Job erneut aus.",
+      "invalid_patch_app_rules": "Die mit diesem Job gespeicherten App-Regeln waren nicht lesbar, daher wurde nichts installiert. Prüfen Sie die App-Regeln des Update-Rings und der Patch-Richtlinie und führen Sie den Job erneut aus.",
+      "invalid_patch_categories": "Die mit diesem Job gespeicherten Update-Kategorien waren nicht lesbar, daher wurde nichts installiert. Prüfen Sie die Kategorien des Update-Rings und führen Sie den Job erneut aus.",
+      "superseded_by_next_occurrence": "Nicht an das Gerät gesendet: Der nächste geplante Lauf hat übernommen, bevor das Gerät diese Installation abgeholt hat. Es ist nichts zu tun.",
+      "job_timed_out_device": "Nicht an das Gerät gesendet: Dieser Lauf wurde vorher geschlossen.",
+      "error_resolving_patches": "Breeze konnte nicht ermitteln, welche Updates auf diesem Gerät zu installieren sind. Führen Sie den Job erneut aus.",
+      "error_resolving_restore_point": "Breeze konnte nicht prüfen, ob zuerst ein Wiederherstellungspunkt nötig ist, daher wurde nichts installiert. Führen Sie den Job erneut aus.",
+      "command_creation_failed": "Nicht gesendet: Breeze konnte die Installation für dieses Gerät nicht anlegen. Führen Sie den Job erneut aus.",
+      "device_offline": "Das Gerät war nicht online, und dieser Job wartet nicht darauf. Führen Sie den Job erneut aus, wenn das Gerät online ist.",
+      "device_offline_deadline_stale": "Das Gerät war nicht online, und der nächste geplante Lauf war bereits fällig, daher hat dieser Lauf nicht gewartet.",
+      "device_not_found": "Das Gerät gehörte nicht mehr zur Organisation dieses Jobs. Installieren Sie seine Updates aus der Organisation, zu der es jetzt gehört.",
+      "device_decommissioned": "Nicht gesendet: Das Gerät war außer Betrieb genommen.",
+      "device_pending_assignment": "Nicht gesendet: Das Gerät war keiner Organisation zugewiesen. Weisen Sie es zu und führen Sie dies erneut aus.",
+      "tenant_inactive": "Nicht gesendet: Die Organisation des Geräts oder ihr Partnerkonto war nicht aktiv.",
+      "trust_denied": "Nicht gesendet: Der Vertrauensstatus Ihres Partnerkontos ließ dies auf Geräten nicht zu. Führen Sie es erneut aus, sobald das Konto als vertrauenswürdig gilt.",
+      "cancelled": "Diese Installation wurde abgebrochen. Hatte das Gerät sie bereits erhalten, ist nicht bekannt, was es getan hat. Der Patch-Verlauf des Geräts nennt den Grund.",
+      "user_cancelled": "Von einer Person abgebrochen, bevor das Gerät den Auftrag erhielt.",
+      "device_moved_org": "Nicht gesendet: Das Gerät wurde in eine andere Organisation verschoben. Führen Sie dies von dort erneut aus.",
+      "tenant_offboarding": "Abgebrochen: Die Organisation oder ihr Partnerkonto wurde gerade geschlossen. Hatte das Gerät dies bereits erhalten, ist nicht bekannt, was es getan hat.",
+      "partner_suspended_for_abuse": "Abgebrochen: Das Partnerkonto wurde gesperrt. Hatte das Gerät dies bereits erhalten, ist nicht bekannt, was es getan hat.",
+      "device_lifecycle": "Nicht gesendet: Das Gerät war außer Betrieb genommen oder in Quarantäne.",
+      "requester_inactive": "Nicht gesendet: Die Person, die dies angefordert hat, war nicht mehr aktiv oder hatte keinen Zugriff mehr. Jemand anderes kann es erneut ausführen.",
+      "authorization_revoked": "Nicht gesendet: Die Person, die dies angefordert hat, hatte auf diesem Gerät keine Berechtigung mehr dafür. Jemand mit dieser Berechtigung kann es erneut ausführen.",
+      "submitter_org_erased": "Nicht gesendet: Die Organisation, aus der dies angefordert wurde, wurde gelöscht.",
+      "scope_changed": "Nicht gesendet: Die Person, die dies angefordert hat, durfte es auf diesem Gerät nicht mehr ausführen. Jemand mit dieser Berechtigung kann es erneut ausführen.",
+      "authority_unavailable": "Nicht gesendet: Breeze konnte nicht prüfen, ob dies noch erlaubt war. Führen Sie es erneut aus.",
+      "superseded_by_reattach": "Abgebrochen: Der Agent wurde auf diesem Gerät neu installiert. Hatte das Gerät dies bereits erhalten, ist nicht bekannt, was es getan hat. Prüfen Sie seine Updates und führen Sie dies erneut aus."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",
@@ -616,6 +673,10 @@
     "allRings": "Alle Ringe",
     "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
     "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Keine Richtlinie verwendet diesen Ring, daher installiert er nichts.",
+    "link": "Richtlinie auswählen"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -734,15 +795,12 @@
   },
   "updateRingList": {
     "title": "Updateringe",
-    "summary": "{{shown}} von {{total}} Ringen",
     "searchPlaceholder": "Ringe suchen...",
     "empty": "Keine Updateringe gefunden.",
-    "emptyValue": "—",
     "none": "Keine",
     "days": "{{count}} Tage",
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
-    "pageStatus": "Seite {{current}} von {{total}}",
     "table": {
       "order": "Reihenfolge",
       "ring": "Updatering",
@@ -750,7 +808,6 @@
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",
       "heldIndefinitely": "Unbegrenzt zurückgehalten"
     },
@@ -793,6 +850,8 @@
     "heading": "Patchdetails",
     "object": "Patch",
     "loadFailed": "Der Patch konnte nicht geladen werden.",
+    "notInCatalog": "Dieser Patch ist nicht in Ihrem Katalog: Kein Gerät, das Sie sehen können, hat ihn gemeldet, oder der Link ist veraltet.",
+    "backToJob": "Zurück zum Patch-Job",
     "source": "Quelle",
     "packageId": "KB-/Paket-ID",
     "severity": "Schweregrad",
@@ -926,12 +985,12 @@
   "heldVersions": {
     "loading": "Gesperrte Versionen werden geladen",
     "loadFailed": "Die gesperrten Versionen konnten nicht geladen werden.",
-    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Es wird das letzte Ergebnis angezeigt.",
     "description": "Versionen, die Breeze nicht installiert. Eine Version gilt für alle Geräte Ihres Partnerkontos, sofern nicht angegeben ist, dass sie nur für eine Organisation gesperrt ist.",
+    "search": "Gesperrte Versionen suchen...",
+    "object": "gesperrte Versionen",
     "onlyFor": "Nur für {{organization}}. Wird für alle gesperrt, wenn eine zweite Organisation sie meldet.",
     "oneOrganization": "eine Organisation",
     "holdForAll": "Für alle sperren",
-    "holdForAllRow": "{{packageId}} {{version}} für alle Organisationen sperren",
     "holdButton": "Version sperren",
     "empty": "Keine Versionen gesperrt.",
     "release": "Freigeben",
@@ -942,7 +1001,7 @@
       "version": "Version",
       "why": "Grund",
       "until": "Bis",
-      "actions": "Aktionen"
+      "type": "Art"
     },
     "why": {
       "removesApp_one": "Hat die App auf {{count}} Ihrer Geräte entfernt",
@@ -958,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Diese Version freigeben?",
-      "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
+      "message": "{{packageId}} {{version}} kann auf allen Ihren Geräten in jeder Organisation wieder installiert werden."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} ist jetzt für alle Organisationen gesperrt, bis Sie die Version freigeben.",
@@ -983,7 +1042,12 @@
       "notePlaceholder": "Warum diese Version gesperrt ist",
       "submit": "Version sperren"
     },
-    "releaseRow": "{{packageId}} {{version}} freigeben"
+    "releaseRow": "{{packageId}} {{version}} freigeben",
+    "type": {
+      "auto": "Automatisch",
+      "manual": "Manuell",
+      "advisory": "Breeze-Hinweis"
+    }
   },
   "missingPatch": {
     "heading": "Geräte, denen {{patch}} fehlt",

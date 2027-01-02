@@ -304,8 +304,10 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         successMessage: t("accountingConnection.providerDisconnected", { provider: providerName }),
         onUnauthorized,
       });
-      await load();
+      // Also when the status cannot be read again, this is no connection to disconnect.
+      setStatus((shown) => shown && { ...shown, status: "disconnected" });
       onConnectionChanged?.();
+      await load();
     } catch (err) {
       if (isMfaError(err))
         setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
@@ -646,7 +648,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               {t("accountingConnection.reconnectKeepsOrganisation", { provider: providerName })}
             </p>
           )}
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <AccountingConnectButton
               provider={provider}
               reconnect={needsReauth}
@@ -926,7 +928,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             </p>
           )}
 
-          <div className="flex items-center gap-3 border-t pt-4">
+          <div className="flex flex-wrap items-center gap-3 border-t pt-4">
             <button
               type="button"
               onClick={() => void load()}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
@@ -26,6 +26,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import ApplicationDevicesDrawer from './ApplicationDevicesDrawer';
+import { versionDevicesHash } from './softwareDeviceList';
 
 const withSoftware = (n: number, versions: string[]) =>
   summary(n, { projections: { software: { installed: true, versions, lastSeen: '2026-12-01T10:00:00.000Z' } } });
@@ -62,6 +63,15 @@ describe('ApplicationDevicesDrawer', () => {
     expect(screen.getByRole('columnheader', { name: /version/i })).toBeInTheDocument();
     expect(screen.getAllByText('124.0.1, 123.0.9').length).toBeGreaterThan(0);
     expect(screen.getByTestId('software-app-devices-list')).toBeInTheDocument();
+  });
+
+  it('opened on a version, asks for the devices with that version and names it in the filter (F12)', async () => {
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['124.0.1'])], total: 1 }));
+    window.history.replaceState(null, '', `/software${versionDevicesHash('#inventory', { name: 'Chrome', vendor: 'Google LLC' }, '124.0.1')}`);
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(JSON.stringify(server.queries.at(-1)!.filter)).toContain('{"field":"software.app.version","operator":"equals","value":"124.0.1"}');
+    expect(screen.getByText(/^Version.*124\.0\.1$/)).toBeInTheDocument();
   });
 
   it('lists the selected organization\'s devices only (#14312)', async () => {
@@ -130,6 +140,21 @@ describe('ApplicationDevicesDrawer', () => {
     ]);
   });
 
+  // Devices knows neither field, so the link would open a list that cannot be read.
+  it.each([
+    ['one version', { field: 'software.app.version', operator: 'equals', value: '1.0' }],
+    ['a removal', { field: 'softwareRemoval.status', operator: 'in', value: ['failed'] }],
+  ])('offers no Open in Devices while the list is narrowed to %s, and offers it again without', async (_name, condition) => {
+    const filters = encodeListFilter({ operator: 'AND', conditions: [condition] } as never);
+    window.history.replaceState(null, '', `/software#inventory&app=Chrome&devices.filters=${filters}`);
+    serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    expect(screen.queryByTestId('software-app-devices-list-open-in-devices')).toBeNull();
+    act(() => { window.location.hash = '#inventory&app=Chrome'; });
+    expect(await screen.findByTestId('software-app-devices-list-open-in-devices')).toBeInTheDocument();
+  });
+
   it('select all matching on the software filter hands the query, projection included, to the deploy wizard', async () => {
     serveDeviceList(
       listFetch,
@@ -192,6 +217,61 @@ describe('ApplicationDevicesDrawer', () => {
     const link = screen.getByTestId('software-app-devices-list-open-in-devices') as HTMLAnchorElement;
     const encoded = /filters=([^&]+)/.exec(link.getAttribute('href') ?? '')?.[1] ?? '';
     expect(decodeListFilter(encoded)?.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: site });
+  });
+
+  it('names the application and its publisher in the title, and links each device to its page', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['15.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="TeamViewer" vendor="TeamViewer Germany GmbH" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    const title = screen.getByRole('heading', { name: /Devices with TeamViewer/ });
+    expect(within(title).getByText('Devices with TeamViewer')).toBeInTheDocument();
+    expect(within(title).getByText('by TeamViewer Germany GmbH')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'host-1' })[0]).toHaveAttribute('href', `/devices/${uuid(1)}`);
+  });
+
+  it('says so when no device has the application', async () => {
+    serveDeviceList(listFetch, () => ({ rows: [], total: 0 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" onClose={() => {}} />);
+    expect(await screen.findByText('No devices found with this software.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, 'software-app-devices-list-state-forbidden'],
+    [404, 'software-app-devices-list-state-error'],
+  ])('a list answered with %i shows a refusal, not "no devices", and is never asked again without the site', async (status, state) => {
+    const site = uuid(55);
+    const server = serveDeviceList(listFetch, () => json({ error: 'refused' }, status));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" siteId={site} onClose={() => {}} />);
+    expect(await screen.findByTestId(state)).toBeInTheDocument();
+    expect(screen.queryByText(/no devices found/i)).toBeNull();
+    expect(server.queries.length).toBeGreaterThan(0);
+    for (const query of server.queries) {
+      expect(query.filter?.conditions).toContainEqual({ field: 'siteId', operator: 'equals', value: site });
+    }
+  });
+
+  it('drops a late answer for the site that was shown before', async () => {
+    const answers = new Map<string, (r: Response) => void>();
+    const page = (n: number) => json({
+      data: [withSoftware(n, ['1.0'])],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      appliedSort: null,
+      evaluatedAt: new Date(0).toISOString(),
+    });
+    listFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== '/devices/query') return Promise.resolve(json({ error: 'not found' }, 404));
+      return new Promise<Response>((resolve) => {
+        answers.set([uuid(55), uuid(56)].find((id) => String(init?.body).includes(id))!, resolve);
+      });
+    });
+    const { rerender } = render(<ApplicationDevicesDrawer softwareName="Chrome" siteId={uuid(55)} onClose={() => {}} />);
+    await waitFor(() => expect(answers.has(uuid(55))).toBe(true));
+    rerender(<ApplicationDevicesDrawer softwareName="Chrome" siteId={uuid(56)} onClose={() => {}} />);
+    await waitFor(() => expect(answers.has(uuid(56))).toBe(true));
+    await act(async () => answers.get(uuid(56))!(page(2)));
+    await act(async () => answers.get(uuid(55))!(page(1)));
+    expect((await screen.findAllByText('host-2')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('host-1')).toBeNull();
   });
 
   describe('removal (#14640 W5)', () => {

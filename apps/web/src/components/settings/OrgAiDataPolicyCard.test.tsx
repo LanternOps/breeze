@@ -11,7 +11,9 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const handleSessionExpired = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth, handleSessionExpired }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth, handleSessionExpired, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+}));
 
 import OrgAiDataPolicyCard from './OrgAiDataPolicyCard';
 import { ActionError } from '@/lib/runAction';

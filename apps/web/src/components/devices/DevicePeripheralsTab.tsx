@@ -4,10 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchForOrg } from '@/lib/orgFetch';
+import { useJwtClaims } from '@/lib/authScope';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { policyHash } from '../peripherals/peripheralView';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { StateRegion } from '../shared/states/StateRegion';
 import { readBody, useRead, type Read } from '../shared/states/useRead';
+import { canOpenPolicy } from './effectiveConfigPrecedence';
 
 type PeripheralEvent = {
   id: string;
@@ -22,7 +27,8 @@ type PeripheralEvent = {
 
 type PeripheralPolicy = {
   id: string;
-  name: string;
+  name: string | null;
+  source: string;
   deviceClass: string;
   action: string;
   targetType: string;
@@ -90,7 +96,8 @@ async function readPolicies(deviceId: string, orgId?: string): Promise<Periphera
   if (!Array.isArray(body.data)) throw new Error('Unexpected policies response');
   return body.data.map((p) => ({
     id: p.id,
-    name: p.name ?? p.id.slice(0, 8),
+    name: p.name,
+    source: p.source,
     deviceClass: p.deviceClass,
     action: p.action,
     targetType: p.targetType ?? p.source,
@@ -136,6 +143,8 @@ function ReadList<T>({ read, label, errorTitle, emptyText, testId, children }: {
 
 export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePeripheralsTabProps) {
   const { t } = useTranslation('devices');
+  // A person of the organization cannot open a policy that is for all organizations.
+  const claims = useJwtClaims();
   const orgId = useRecordOrgId();
   const events = useRead(deviceId, (id) => readEvents(id, orgId));
   const blocked = useRead(deviceId, (id) => readEvents(id, orgId, 'blocked'));
@@ -263,7 +272,11 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
               <tbody className="divide-y">
                 {rows.map((p) => (
                   <tr key={p.id} className="text-sm">
-                    <td className="px-4 py-3 font-medium">{p.name}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {!p.name ? <MissingValue reason="unknown" /> : canOpenPolicy(p.id, { [p.id]: p.source === 'organization' ? 'organization' : 'partner' }, claims) ? (
+                        <a href={`/peripherals${policyHash(p.id)}`} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>{p.name}</a>
+                      ) : p.name}
+                    </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
                         {t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${p.deviceClass}`, { defaultValue: p.deviceClass.replace('_', ' ') })}

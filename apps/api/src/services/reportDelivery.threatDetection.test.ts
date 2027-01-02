@@ -25,6 +25,7 @@ vi.mock('./email', () => ({
 import { emailReportRun } from './reportDelivery';
 import type { ThreatDetectionSummary } from '@breeze/shared';
 import type { ReportBranding } from '@breeze/shared/reportPdf';
+import { pdfText } from '../__tests__/pdfText';
 
 const branding: ReportBranding = { name: 'Breeze', logoDataUrl: null, logoAspect: null };
 
@@ -93,7 +94,7 @@ describe('emailReportRun: threat_detection_review attachment', () => {
     expect(pdf?.filename).toMatch(/threat_detection_review/);
     expect(pdf?.content.byteLength).toBeGreaterThan(0);
 
-    const text = pdf!.content.toString('latin1');
+    const text = pdfText(pdf!.content);
     // Sections only the designed renderer draws.
     expect(text).toContain('Threat Detection Review');
     expect(text).toContain('What this covers');
@@ -102,7 +103,7 @@ describe('emailReportRun: threat_detection_review attachment', () => {
 
   it('carries the coverage disclosure into the emailed artifact', async () => {
     const sent = await deliver();
-    const text = sent!.attachments![0]!.content.toString('latin1');
+    const text = pdfText(sent!.attachments![0]!.content);
     expect(text).toContain('does not cover');
   });
 
@@ -119,7 +120,7 @@ describe('emailReportRun: threat_detection_review attachment', () => {
       dataGaps: ['Huntress is not connected for this partner.'],
     };
     const sent = await deliver({ summary: unmeasured as unknown as Record<string, unknown> });
-    const text = sent!.attachments![0]!.content.toString('latin1');
+    const text = pdfText(sent!.attachments![0]!.content);
     expect(text).toContain('not connected');
     expect(text).not.toMatch(/\b0 incidents\b/i);
   });

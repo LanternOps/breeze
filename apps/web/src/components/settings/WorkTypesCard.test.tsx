@@ -86,6 +86,41 @@ describe('WorkTypesCard', () => {
     ));
   });
 
+  it('keeps the rows when they cannot be read again after an archive, and says so with Retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rows = [{ id: 'wt-1', name: 'Remote', isActive: true }, { id: 'wt-2', name: 'On-site', isActive: true }];
+    let reads: 'ok' | 'fails' | 'waits' = 'ok';
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.method) { reads = 'fails'; return response({ workType: { ...rows[0], isActive: false } }); }
+      if (reads === 'fails') return response({ error: 'x' }, 503);
+      if (reads === 'waits') return new Promise<Response>((resolve) => { answer = resolve; });
+      return response({ workTypes: rows });
+    });
+    render(<WorkTypesCard />);
+    fireEvent.click(await screen.findByTestId('work-type-archive-wt-1'));
+    fireEvent.click(screen.getByTestId('work-type-archive-confirm'));
+    expect(await screen.findByTestId('work-types-load-error')).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(screen.getByTestId('work-type-row-wt-1')).toHaveTextContent('Archived');
+    expect(screen.getByTestId('work-type-row-wt-2')).toHaveTextContent('On-site');
+
+    // Retry reads behind the rows, and the line goes with a good answer.
+    reads = 'waits';
+    fireEvent.click(screen.getByTestId('work-types-load-error-retry'));
+    expect(screen.getByTestId('work-type-row-wt-2')).toBeInTheDocument();
+    await act(async () => { answer(response({ workTypes: [{ ...rows[0], isActive: false }, rows[1]] })); });
+    expect(screen.queryByTestId('work-types-load-error')).toBeNull();
+    expect(screen.getByTestId('work-type-row-wt-2')).toBeInTheDocument();
+  });
+
+  it('a first read that fails says that there is no list, without rows or an empty note', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockImplementation(async () => response({ error: 'x' }, 500));
+    render(<WorkTypesCard />);
+    expect(await screen.findByTestId('work-types-load-error')).toHaveTextContent('Could not load work types.');
+    expect(screen.queryByText(/No work types yet/)).toBeNull();
+  });
+
   it('restores an archived work type and says so', async () => {
     fetchMock.mockImplementation(async (_url, init) => init?.method
       ? mutationResponse

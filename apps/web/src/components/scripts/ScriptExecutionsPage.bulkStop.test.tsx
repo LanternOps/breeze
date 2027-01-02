@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { choose, openDetails } from './runListKit';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -11,6 +12,8 @@ const { fetchWithAuthMock, showToastMock, claims, ambientOrg } = vi.hoisted(() =
   fetchWithAuthMock: vi.fn(), showToastMock: vi.fn(), claims: { current: { scope: 'partner' } },
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// jsdom applies no CSS: with the phone cards each row would be there twice.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   registerOrgIdProvider: vi.fn(),
@@ -54,7 +57,7 @@ beforeEach(() => {
   useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }, { id: 'o2', name: 'Globex' }] } as never);
 });
 const show = async () => { render(<ScriptExecutionsPage scriptId="s1" />); await screen.findByTestId('execution-status-e1'); };
-const box = (n: number) => screen.getByTestId(`script-runs-select-e${n}`) as HTMLInputElement;
+const box = (n: number) => screen.getByTestId(`script-runs-table-select-e${n}`) as HTMLInputElement;
 const ask = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Stop runs' }));
   return screen.findByRole('dialog');
@@ -65,14 +68,14 @@ describe('Stopping several runs at once', () => {
     await show();
     expect(box(4)).toBeDisabled();
     expect(box(4)).toHaveAttribute('title', 'This run has ended.');
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     expect([1, 2, 3, 4].map((n) => box(n).checked)).toEqual([true, true, true, false]);
     expect(screen.getByTestId('script-runs-bulk')).toHaveTextContent('3 selected');
   });
 
   it('asks once, with the number, the script, the devices and how many have not started', async () => {
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     const dialog = await ask();
     expect(dialog).toHaveTextContent('Stop 3 runs?');
     expect(dialog).toHaveTextContent('Cleanup');
@@ -83,7 +86,7 @@ describe('Stopping several runs at once', () => {
 
   it('says what happens to a run that was not handed out, one that was, and one on an offline device', async () => {
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     const dialog = await ask();
     expect(dialog).toHaveTextContent('A run that the device has not received yet will not run.');
     expect(dialog).toHaveTextContent('Otherwise Breeze asks the device to stop it');
@@ -93,7 +96,7 @@ describe('Stopping several runs at once', () => {
   it('the question opens on Cancel: a second Enter stops nothing', async () => {
     const user = userEvent.setup();
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     screen.getByRole('button', { name: 'Stop runs' }).focus();
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog');
@@ -105,7 +108,7 @@ describe('Stopping several runs at once', () => {
 
   it('the question about one run opens on Cancel too', async () => {
     await show();
-    fireEvent.click(screen.getByTestId('cancel-execution-e1'));
+    await choose('e1', 'Stop');
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
     expect(dialog).toHaveTextContent('A run that the device has not received yet will not run.');
@@ -126,6 +129,8 @@ describe('Stopping several runs at once', () => {
     await show();
     fireEvent.click(box(1));
     fireEvent.click(box(3));
+    // As a person does: the button has the focus when the question opens.
+    screen.getByRole('button', { name: 'Stop runs' }).focus();
     await ask();
     cancel = (id) => { rows = rows.map((r) => (r.id === id ? { ...r, status: 'cancelling' } : r)); return json({ success: true }); };
     fireEvent.click(screen.getByTestId('confirm-stop-runs'));
@@ -133,8 +138,8 @@ describe('Stopping several runs at once', () => {
     expect(cancelled().sort()).toEqual([['e1', 5], ['e3', 5]]);
     await waitFor(() => expect(screen.queryByTestId('script-runs-bulk')).toBeNull());
     expect(screen.queryByRole('dialog')).toBeNull();
-    // The button that opened the question is gone: the keyboard goes on at the list.
-    await waitFor(() => expect(screen.getByTestId('script-runs-table')).toHaveFocus());
+    // The button that opened the question is gone: the keyboard goes on in the list.
+    await waitFor(() => expect(screen.getByTestId('script-runs')).toContainElement(document.activeElement as HTMLElement));
   });
 
   it('Force stop sends no grace period', async () => {
@@ -148,7 +153,7 @@ describe('Stopping several runs at once', () => {
 
   it('says in one message how many did not stop, and why', async () => {
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     await ask();
     cancel = (id) => (id === 'e1' ? json({ success: true })
       : id === 'e2' ? json({ error: 'Cannot cancel execution with status: completed' }, 409)
@@ -210,7 +215,7 @@ describe('Stopping several runs at once', () => {
     };
     cancel = (id) => answersOf[id]!();
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     await ask();
     fireEvent.click(screen.getByTestId('confirm-stop-runs'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
@@ -252,7 +257,7 @@ describe('Stopping several runs at once', () => {
       const open: Array<() => void> = [];
       cancel = () => new Promise<Response>((resolve) => { open.push(() => resolve(json({ success: true }))); });
       await show();
-      fireEvent.click(screen.getByTestId('script-runs-select-page'));
+      fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
       await ask();
       fireEvent.click(screen.getByTestId('confirm-stop-runs'));
       await waitFor(() => expect(open).toHaveLength(5));
@@ -274,7 +279,7 @@ describe('Stopping several runs at once', () => {
     cancel = () => new Promise<Response>((resolve) => { open.push(() => resolve(json({ success: true }))); });
     const { unmount } = render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByTestId('execution-status-e1');
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
     await ask();
     fireEvent.click(screen.getByTestId('confirm-stop-runs'));
     await waitFor(() => expect(open).toHaveLength(5));
@@ -296,8 +301,8 @@ describe('Stopping several runs at once', () => {
 
   it('a filter that hides a ticked run unticks it: the number is of what is shown', async () => {
     await show();
-    fireEvent.click(screen.getByTestId('script-runs-select-page'));
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pc-1' } });
+    fireEvent.click(screen.getByTestId('script-runs-table-select-page'));
+    fireEvent.change(screen.getByTestId('script-runs-search'), { target: { value: 'pc-1' } });
     await waitFor(() => expect(screen.getByTestId('script-runs-bulk')).toHaveTextContent('1 selected'));
   });
 
@@ -342,7 +347,7 @@ describe('Whose script and whose run', () => {
 
   it('the details of a run name the organization of its device', async () => {
     await show();
-    fireEvent.click(within(screen.getByTestId('execution-status-e1').closest('tr')!).getByTitle('View details'));
+    await openDetails('e1');
     expect(await screen.findByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/o2');
   });
 });

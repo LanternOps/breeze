@@ -136,7 +136,7 @@ describe('AnalyticsPage site-scoped trends', () => {
     render(<AnalyticsPage />);
     await waitForLoadedPage();
 
-    expect(screen.getByText('Unable to load: performance')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Performance history')).toBeInTheDocument();
     // A generic failure is not an authorization denial: the card stays put.
     expect(screen.getByText('Performance Trend')).toBeInTheDocument();
   });
@@ -149,7 +149,7 @@ describe('AnalyticsPage site-scoped trends', () => {
     render(<AnalyticsPage />);
     await waitForLoadedPage();
 
-    expect(screen.getByText('Unable to load: performance')).toBeInTheDocument();
+    expect(screen.getByText('Unable to load: Performance history')).toBeInTheDocument();
     expect(screen.getByText('Performance Trend')).toBeInTheDocument();
   });
 });

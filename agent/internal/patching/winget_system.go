@@ -478,7 +478,7 @@ func (p *SystemWingetProvider) GetInstalledWithCompleteness() ([]InstalledPatch,
 	switch {
 	case code != 0:
 		incomplete = fmt.Sprintf("winget list exited %d", code)
-	case findColumnBoundaries(stdout, []string{"Name", "Id", "Version"}) == nil:
+	case findColumnBoundaries(visibleWingetLines(stdout), []string{"Name", "Id", "Version"}) == nil:
 		incomplete = "winget list output has no readable table"
 	case len(rejected) > 0:
 		incomplete = fmt.Sprintf("winget list had %d unreadable row(s)", len(rejected))

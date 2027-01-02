@@ -1,155 +1,262 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+/** The search of the findings asks the server, and "select all" ticks what it answered (#809). */
+import '@/lib/i18n';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth,
+}));
+
+import { useAuthStore } from '../../stores/auth';
+import { answer, deferred, FAULTS, serve, settle, type Handler } from '../security/readStatesTestKit';
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
-  fetchWithAuth: vi.fn(),
-}));
+const finding = (id: string, filePath: string) => ({
+  id, deviceId: 'dev-1', deviceName: 'host-1', filePath, dataType: 'credential', patternId: 'aws_access_key', risk: 'high',
+  confidence: 0.9, status: 'open', lastSeenAt: '2026-05-21T00:00:00Z', createdAt: '2026-05-21T00:00:00Z',
+});
+const ALL = [
+  ...['cache/x', 'lock', 'log', 'registry', 'tmp'].map((name, i) => finding(`f${i}`, `/home/u/.npm/${name}`)),
+  ...Array.from({ length: 20 }, (_, i) => finding(`o${i}`, `/var/log/other-${i}.txt`)),
+];
+/** As the server does: a part of the path, over every finding. */
+const report: Handler = (url) => {
+  const search = new URL(url, 'http://x').searchParams.get('search') ?? '';
+  const rows = ALL.filter((f) => f.filePath.includes(search));
+  return answer({ data: rows, pagination: { page: 1, limit: 50, total: rows.length, totalPages: 1 } });
+};
 
-vi.mock('./RemediationModal', () => ({
-  default: ({ findingIds, onComplete }: { findingIds: string[]; onComplete: (doneIds: string[]) => void }) => (
-    <div data-testid="remediation-modal">
-      modal with {findingIds.length} findings
-      <button type="button" onClick={() => onComplete(findingIds)}>close</button>
-    </div>
-  ),
-}));
+let routes: Record<string, Handler>;
+const asked = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/sensitive-data/report'))
+  .map((url) => new URL(url, 'http://x').searchParams);
+const rows = () => screen.getAllByRole('row').slice(1);
+const box = () => screen.getByRole('textbox', { name: 'Search file paths and devices of all findings' });
+const type = (value: string) => fireEvent.change(box(), { target: { value } });
+const tickAll = () => fireEvent.click(within(screen.getByRole('table')).getAllByRole('checkbox')[0]!);
+const start = async (hash = '') => {
+  window.location.hash = hash;
+  const page = render(<FindingsTab />);
+  await screen.findByRole('table');
+  return page;
+};
 
-const fetchMock = vi.mocked(fetchWithAuth);
+beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] }, preferencesUnread: false } as never);
+  localStorage.clear();
+  routes = { '/sensitive-data/report': report };
+  serve(fetchWithAuth, routes);
+});
+afterEach(() => { window.location.hash = ''; });
 
-const makeFinding = (id: string, filePath: string) => ({
-  id,
-  deviceId: 'dev-1',
-  deviceName: 'host-1',
-  filePath,
-  dataType: 'credential',
-  patternId: 'aws_access_key',
-  risk: 'high',
-  confidence: 0.9,
-  status: 'open',
-  lastSeenAt: '2026-05-21T00:00:00Z',
-  createdAt: '2026-05-21T00:00:00Z',
+describe('the search of the findings', () => {
+  it('asks the server once, after a pause in typing, and shows what it found', async () => {
+    await start();
+    for (const text of ['.', '.n', '.np', '.npm']) type(text);
+    expect(asked()).toHaveLength(1);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(asked().slice(1).map((query) => query.get('search'))).toEqual(['.npm']);
+  });
+
+  it('goes back to page 1, and keeps the words in the address beside the filters', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: ALL, pagination: { total: 300 } });
+    await start('#findings&risk=high&page=3');
+    expect(asked()[0]!.get('page')).toBe('3');
+    type('cards');
+    await waitFor(() => expect(asked().at(-1)!.get('search')).toBe('cards'));
+    expect(asked().at(-1)!.get('page')).toBe('1');
+    expect(asked().at(-1)!.get('risk')).toBe('high');
+    expect(window.location.hash).toMatch(/^#findings&/);
+    expect(window.location.hash).toContain('&risk=high');
+    expect(window.location.hash).toContain('&q=cards');
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('comes back from the address after a reload, with filter, page and page size', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: ALL, pagination: { total: 300 } });
+    await start('#findings&risk=high&q=npm&page=3&size=25');
+    expect(asked().map(String)).toEqual(['page=3&limit=25&risk=high&search=npm']);
+    expect(box()).toHaveValue('npm');
+    await settle();
+    expect(window.location.hash).toContain('page=3');
+  });
+
+  it('shows the last search when the answer to an earlier one comes after it', async () => {
+    const slow = deferred<Response>();
+    routes['/sensitive-data/report'] = (url) => (url.includes('search=slow') ? slow.promise : report(url));
+    await start();
+    type('slow');
+    await waitFor(() => expect(asked().at(-1)!.get('search')).toBe('slow'));
+    type('.npm');
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    await act(async () => slow.resolve(answer({ data: [finding('late', '/late.txt')], pagination: { total: 1 } })));
+    await settle();
+    expect(screen.queryAllByText('/late.txt')).toHaveLength(0);
+    expect(rows()).toHaveLength(5);
+  });
+
+  it('says what was searched, and where, when nothing matches, and clears search and filters together', async () => {
+    await start('#findings&risk=high');
+    type('no-such-path');
+    const none = await screen.findByTestId('sensitive-findings-no-search-match');
+    expect(none).toHaveTextContent('No finding has “no-such-path” in its file path or in the name of its device.');
+    expect(screen.queryByTestId('sensitive-findings-clean')).toBeNull();
+    fireEvent.click(within(none).getByRole('button', { name: 'Clear search and filters' }));
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    expect(box()).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Risk' })).toHaveValue('');
+    expect(window.location.hash).not.toMatch(/q=|risk=/);
+  });
+
+  it.each([
+    ['another search', () => type('zyx'), /zyx/],
+    ['no search', () => fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' })), /No sensitive data found|Nothing has been scanned/],
+  ])('says nothing of %s before the server answered it', async (_name, change, claim) => {
+    const slow = deferred<Response>();
+    routes['/sensitive-data/report'] = (url) => (url.includes('search=zzz') ? answer({ data: [], pagination: { total: 0 } }) : slow.promise);
+    window.location.hash = '#findings&q=zzz';
+    const { container } = render(<FindingsTab />);
+    await screen.findByTestId('sensitive-findings-no-search-match');
+    change();
+    await settle();
+    expect(container.textContent).not.toMatch(claim);
+    await act(async () => { await new Promise((done) => setTimeout(done, 350)); });
+    await settle();
+    expect(container.textContent).not.toMatch(claim);
+    await act(async () => slow.resolve(answer({ data: [], pagination: { total: 0 } })));
+    await waitFor(() => expect(container.textContent).toMatch(claim));
+  });
+
+  it('takes spaces alone for no search', async () => {
+    await start();
+    type('   ');
+    await settle();
+    await new Promise((done) => setTimeout(done, 350));
+    expect(asked().filter((query) => query.has('search'))).toEqual([]);
+  });
+
+  it('says why there are none, not that nothing matches, when spaces are all that was typed', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: [], pagination: { total: 0 } });
+    routes['/sensitive-data/scans'] = () => answer({ data: [] });
+    window.location.hash = '#findings&q=%20%20';
+    render(<FindingsTab />);
+    expect(await screen.findByText('Nothing has been scanned yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('sensitive-findings-no-match')).toBeNull();
+  });
+
+  it('still says that nothing matches when a filter is set beside the spaces', async () => {
+    routes['/sensitive-data/report'] = () => answer({ data: [], pagination: { total: 0 } });
+    window.location.hash = '#findings&risk=low&q=%20%20';
+    render(<FindingsTab />);
+    expect(await screen.findByTestId('sensitive-findings-no-match')).toBeInTheDocument();
+  });
 });
 
-const FIVE_NPM_FINDINGS = [
-  makeFinding('f1', '/home/u/.npm/cache/x'),
-  makeFinding('f2', '/home/u/.npm/lock'),
-  makeFinding('f3', '/home/u/.npm/log'),
-  makeFinding('f4', '/home/u/.npm/registry'),
-  makeFinding('f5', '/home/u/.npm/tmp'),
-];
+describe('a page that cannot be read', () => {
+  it.each(FAULTS)('takes the rows away and keeps a way back after %s', async (_name, fault) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    routes['/sensitive-data/report'] = (url) => (url.includes('page=1&') ? answer({ data: ALL, pagination: { total: 300 } }) : fault(url));
+    const { container } = await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByTestId('sensitive-findings-state-error');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryAllByText(/other-1\.txt/)).toHaveLength(0);
+    expect(window.location.hash).toContain('page=2');
+    expect(container.textContent).not.toMatch(/No findings|No sensitive data found|Nothing has been scanned|\{\{/);
+    fireEvent.click(screen.getByRole('button', { name: 'First page' }));
+    await screen.findByRole('table');
+    expect(screen.queryByTestId('sensitive-findings-state-error')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'First page' })).toHaveLength(1);
+  });
+});
 
-const TWENTY_OTHER_FINDINGS = Array.from({ length: 20 }, (_, i) =>
-  makeFinding(`o${i}`, `/var/log/other-${i}.txt`)
-);
-
-const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
-  ({
-    ok,
-    status,
-    statusText: ok ? 'OK' : 'ERROR',
-    json: vi.fn().mockResolvedValue(payload),
-  }) as unknown as Response;
-
-describe('FindingsTab select-all (#809)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // Initial fetch returns 25 findings (5 .npm + 20 other) in one page.
-    fetchMock.mockImplementation(async () =>
-      makeJsonResponse({
-        data: [...FIVE_NPM_FINDINGS, ...TWENTY_OTHER_FINDINGS],
-        pagination: { page: 1, limit: 25, total: 25, totalPages: 1 },
-      })
-    );
+describe('a page that is left before it answers', () => {
+  it('still offers the first page when the one gone back to fails', async () => {
+    let reads = 0;
+    routes['/sensitive-data/report'] = (url) => {
+      if (url.includes('page=3&')) return new Promise<Response>(() => {});
+      reads += 1;
+      return reads === 1 ? answer({ data: ALL, pagination: { total: 300 } }) : answer({}, 500);
+    };
+    await start('#findings&page=2&size=50');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await screen.findByTestId('sensitive-findings-state-error');
+    expect(screen.getByRole('button', { name: 'First page' })).toBeInTheDocument();
   });
 
-  it('select-all without a filter selects every row on the page', async () => {
+  it('offers the first page when the page of a link cannot be read', async () => {
+    routes['/sensitive-data/report'] = (url) =>
+      url.includes('page=1&') ? answer({ data: ALL, pagination: { total: 300 } }) : answer({}, 500);
+    window.location.hash = '#findings&page=2&size=50';
     render(<FindingsTab />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-    });
+    await screen.findByTestId('sensitive-findings-state-error');
+    fireEvent.click(screen.getByRole('button', { name: 'First page' }));
+    await screen.findByRole('table');
+    expect(screen.queryByTestId('sensitive-findings-state-error')).toBeNull();
+  });
+});
 
-    const checkboxes = screen.getAllByRole('checkbox');
-    const headerCheckbox = checkboxes[0];
-    fireEvent.click(headerCheckbox);
-
-    expect(screen.getByText(/Remediate \(25\)/)).toBeInTheDocument();
+describe('"select all" of the findings', () => {
+  it('ticks every row of the page', async () => {
+    await start();
+    tickAll();
+    expect(screen.getByTestId('sensitive-findings-bulk')).toHaveTextContent('25 selected');
   });
 
-  it('select-all with a search filter selects ONLY the visible filtered rows (#809 fix)', async () => {
-    render(<FindingsTab />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-    });
-
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
-    fireEvent.change(searchInput, { target: { value: '.npm' } });
-
-    const checkboxes = screen.getAllByRole('checkbox');
-    const headerCheckbox = checkboxes[0];
-    fireEvent.click(headerCheckbox);
-
-    // Should be 5, not 25. The bug was that select-all included
-    // hidden/unfiltered rows.
-    expect(screen.getByText(/Remediate \(5\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/Remediate \(25\)/)).not.toBeInTheDocument();
+  it('ticks only what the search found', async () => {
+    await start();
+    type('.npm');
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    tickAll();
+    expect(screen.getByTestId('sensitive-findings-bulk')).toHaveTextContent(/^5 selected/);
+    tickAll();
+    expect(screen.queryByRole('button', { name: 'Remediate' })).toBeNull();
   });
 
-  it('clicking select-all a second time clears selection when all visible rows are already selected', async () => {
-    render(<FindingsTab />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-    });
+  it('ticks nothing among the old rows while a search is on its way', async () => {
+    await start();
+    type('.npm');
+    tickAll();
+    expect(screen.queryByRole('button', { name: 'Remediate' })).toBeNull();
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(screen.queryByRole('button', { name: 'Remediate' })).toBeNull();
+  });
+});
 
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
-    fireEvent.change(searchInput, { target: { value: '.npm' } });
-
-    const headerCheckbox = screen.getAllByRole('checkbox')[0];
-    fireEvent.click(headerCheckbox);
-    expect(screen.getByText(/Remediate \(5\)/)).toBeInTheDocument();
-
-    fireEvent.click(headerCheckbox);
-    expect(screen.queryByText(/Remediate \(/)).not.toBeInTheDocument();
+describe('the table of the findings', () => {
+  it('offers no order, since the server has only one, and lets a person choose the columns', async () => {
+    await start('#findings&sort=risk.asc');
+    for (const header of screen.getAllByRole('columnheader')) expect(within(header).queryByRole('button')).toBeNull();
+    fireEvent.click(screen.getByTestId('sensitive-findings-columns-trigger'));
+    fireEvent.click(within(screen.getByTestId('sensitive-findings-columns-option-pattern')).getByRole('checkbox'));
+    expect(screen.queryByRole('columnheader', { name: 'Pattern' })).toBeNull();
   });
 
-  // Adopted from saracmert@'s #811: changing the search term while a
-  // selection exists clears it, so the user can't bulk-remediate rows
-  // they're no longer looking at.
-  it('changing the search term clears the existing selection', async () => {
-    render(<FindingsTab />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-    });
-
-    // Select all 25 first.
-    const headerCheckbox = screen.getAllByRole('checkbox')[0];
-    fireEvent.click(headerCheckbox);
-    expect(screen.getByText(/Remediate \(25\)/)).toBeInTheDocument();
-
-    // Now type into search — selection should drop to zero.
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
-    fireEvent.change(searchInput, { target: { value: '.npm' } });
-
-    expect(screen.queryByText(/Remediate \(/)).not.toBeInTheDocument();
+  it('remembers the page size a person chose', async () => {
+    const first = await start();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Rows per page' }), { target: { value: '25' } });
+    await waitFor(() => expect(asked().at(-1)!.get('limit')).toBe('25'));
+    expect(window.location.hash).toContain('size=25');
+    first.unmount();
+    await start();
+    expect(asked().at(-1)!.get('limit')).toBe('25');
   });
+});
 
-  // Empty-state row must render when a search filters out every row on
-  // the page, not just when the raw page is empty. Otherwise a
-  // matches-nothing search yields a body with zero rows AND no message
-  // — looks like a broken render.
-  it('shows "no findings on this page match your search" when the search filters everything out', async () => {
-    render(<FindingsTab />);
-    await waitFor(() => {
-      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-    });
-
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
-    fireEvent.change(searchInput, { target: { value: 'no-such-path-anywhere' } });
-
-    expect(
-      screen.getByText('No findings on this page match your search.')
-    ).toBeInTheDocument();
+describe('a page past the end', () => {
+  it('goes back to the last page that is left, and never says that there is nothing', async () => {
+    routes['/sensitive-data/report'] = (url) => answer({ data: url.includes('page=2&') ? [] : ALL, pagination: { total: 25 } });
+    window.location.hash = '#findings&page=2&size=50';
+    const { container } = render(<FindingsTab />);
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(container.textContent ?? ''));
+    watch.observe(container, { childList: true, subtree: true, characterData: true });
+    await waitFor(() => expect(screen.getAllByText('/home/u/.npm/lock').length).toBeGreaterThan(0));
+    watch.disconnect();
+    expect(seen.filter((text) => /No sensitive data found|Nothing has been scanned|No findings/.test(text))).toEqual([]);
+    expect(asked().map((query) => query.get('page'))).toEqual(['2', '1']);
   });
 });

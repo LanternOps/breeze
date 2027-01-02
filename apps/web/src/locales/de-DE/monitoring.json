@@ -238,6 +238,7 @@
       "site": "Standort",
       "noSite": "Kein Standort",
       "sitesFailed": "Standorte konnten nicht geladen werden.",
+      "noSiteToTest": "Sie haben in dieser Organisation keinen Standort, daher gibt es keine Warnung zu testen.",
       "manage": "Zustellung verwalten",
       "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
       "skipped": "Übersprungen {{name}}: {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Ältere Alarmregeln",
     "description": "Eigenständige Alarmregeln, die nicht von einem Monitor verwaltet werden. Konvertieren Sie sie, um Reaktionen, Zustellung und Eskalation an einem Ort zu erhalten.",
     "empty": "Keine eigenständigen Alarmregeln müssen konvertiert werden.",
+    "object": "ältere Alarmregeln",
+    "searchScope": "Alarmregeln nach Name, Vorlage oder Organisation durchsuchen",
     "columns": {
       "name": "Name",
       "template": "Vorlage",
@@ -545,6 +548,8 @@
       "device": "Gerät"
     },
     "convert": "In Monitor umwandeln",
+    "convertNamed": "In Monitor umwandeln: {{name}}",
+    "partnerWideLocked": "Diese Regel gilt für jede Organisation. Nur eine Person mit Zugriff auf alle kann sie umwandeln.",
     "converted": "Umgewandelt",
     "notConvertible": "Die Bedingungen dieser Regel können nicht als einzelner Monitor ausgedrückt werden.",
     "systemManaged": "Systemverwaltete Regel. Breeze löst diesen Alarm selbst aus, daher gibt es nichts zu konvertieren.",
@@ -554,9 +559,17 @@
     },
     "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
+  "ruleLists": {
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Schweregrad und einem Status filtern.",
+    "cut": "Nicht alle integrierten Alarme werden aufgeführt. Wählen Sie eine Organisation, um alle ihre Alarme zu sehen.",
+    "noneInPart": "Keine der gelesenen Regeln passt. Es wurden nicht alle Regeln gelesen.",
+    "sortCut": "Es wurde nur ein Teil der Regeln gelesen, deshalb lassen sie sich nicht sortieren."
+  },
   "builtInRules": {
     "title": "Integrierte Alarme",
     "description": "Alarme, die Breeze selbst auslöst. Schalten Sie eine Regel aus, um diesen Alarm für ihre Organisation zu beenden; bereits offene Alarme bleiben offen, bis Sie sie auflösen.",
+    "object": "integrierte Alarme",
+    "searchScope": "Integrierte Alarme nach Name oder Organisation durchsuchen",
     "columns": {
       "name": "Bezeichnung",
       "organization": "Organisation",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Geräte",
+    "count": "Geräte ({{formatted}})",
+    "countAtLeast": "Geräte ({{formatted}} oder mehr)",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Für einen Monitor werden höchstens {{formatted}} Geräte geprüft, und es gibt weitere, die er abdecken kann. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "unavailable": "Entfernt oder nicht verfügbar",
+    "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
+    "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
+    "orgUnknown": "Organisation nicht bekannt",
     "columns": {
-      "device": "Gerät",
       "enabled": "Aktiviert",
       "overrides": "Überschreibungen",
       "source": "Quellrichtlinie"
     },
     "empty": "Diesem Monitor sind noch keine Geräte zugeordnet.",
+    "noneOfFirst": "Keines der ersten {{formatted}} Geräte wird von diesem Monitor abgedeckt. Es gibt weitere Geräte, die nicht geprüft wurden.",
     "openPolicy": "Richtlinie öffnen",
     "errors": {
       "fetch": "Geräte konnten nicht geladen werden"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "device": "Gerät",
       "state": "Status",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
@@ -613,13 +632,18 @@
       "success": "Eskalation zurückgesetzt",
       "error": "Eskalation konnte nicht zurückgesetzt werden"
     },
-    "empty": {
-      "title": "Noch keine Aktivität",
-      "body": "Dieser Monitor hat noch kein Gerät ausgewertet."
+    "filters": {
+      "search": "Geräte nach Name oder Standort suchen",
+      "responsesPaused": "Reaktionen pausiert",
+      "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
     },
     "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden. Bis dahin kann auf ihnen keine Aktion ausgeführt werden.",
+    "orgsFailed": "Die Organisationen der Geräte konnten nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
+      "titleOf": "Episoden auf {{device}}",
+      "show": "Episoden anzeigen",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
       "openAlert": "Alarm öffnen",
@@ -827,6 +851,7 @@
           "sync_disabled": "Zeitsynchronisierung ist deaktiviert",
           "sync_stale": "Keine aktuelle erfolgreiche Synchronisierung",
           "correction_refused": "Zeitkorrektur wurde abgelehnt",
+          "clock_offset": "Die Geräteuhr geht falsch",
           "timezone_mismatch": "Zeitzone weicht von der erwarteten Zeitzone ab",
           "policy_not_applied": "Zeitrichtlinie wurde nicht angewendet",
           "policy_conflict_gpo": "Gruppenrichtlinie steuert die Zeiteinstellungen"
@@ -874,21 +899,12 @@
     },
     "filters": {
       "allSites": "Alle Standorte",
-      "allStates": "Alle Drucker",
-      "search": "Drucker suchen",
       "clear": "Filter zurücksetzen",
-      "site": "Nach Standort filtern",
-      "state": "Nach Zustand filtern"
+      "site": "Nach Standort filtern"
     },
     "columns": {
       "printer": "Drucker",
-      "organization": "Organisation",
-      "site": "Standort",
-      "supplies": "Verbrauchsmaterial",
-      "lowest": "Niedrigster Stand",
-      "runsOut": "Leer in",
-      "pages30d": "Seiten, 30 Tage",
-      "lastReading": "Letzte Messung"
+      "site": "Standort"
     },
     "state": {
       "notMonitored": "Nicht überwacht",

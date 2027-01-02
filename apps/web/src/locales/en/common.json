@@ -151,8 +151,12 @@
     "bulletList": "Bulleted list",
     "orderedList": "Numbered list",
     "link": "Link",
-    "linkPrompt": "Enter a URL (http:// or https://)",
+    "linkAdd": "Add a link",
+    "linkChange": "Change the link",
+    "linkAddress": "Address",
+    "linkRemove": "Remove link",
     "linkInvalid": "Only http:// and https:// links are allowed",
+    "linkTooLong": "With this address the text is too long. Use a shorter one.",
     "insertTable": "Table",
     "addRow": "Add row",
     "deleteRow": "Delete row",
@@ -250,6 +254,20 @@
       "message": "You don't have permission to view this.",
       "contactAdmin": "If you believe you should have access, contact your administrator."
     },
+    "loadFailure": {
+      "reconnectingTitle": "Reconnecting",
+      "reconnecting": "Couldn't reach the server to renew your session. You're still signed in; try again in a moment.",
+      "connectionTitle": "Connection error",
+      "connection": "Unable to reach the server. Check your connection and try again.",
+      "sessionTitle": "Session expired",
+      "session": "Your session has expired. Please sign in again.",
+      "waitTitle": "Please wait",
+      "wait": "Too many requests right now. Please try again in a moment.",
+      "serverTitle": "Server error",
+      "server": "Something went wrong on our end. We're looking into it.",
+      "otherTitle": "Failed to load",
+      "other": "Couldn't load data. Try refreshing the page."
+    },
     "help": "Help",
     "more": "More",
     "mcp": {
@@ -271,7 +289,8 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "platform": "Platform"
     },
     "toast": {
       "undo": "Undo",
@@ -287,6 +306,22 @@
       "descending": "Descending",
       "sortBy": "Sort by {{label}}",
       "sortByWithDirection": "Sort by {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Your access is limited to some sites. Peripheral policies hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "ruleSets": "Your access is limited to some sites. Rule sets hold for the whole organization, so you can view and test them but not change them. Somebody whose access is not limited to sites can change them.",
+      "dnsSecurity": "Your access is limited to some sites. DNS integrations, policies and domain rules hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "alertDelivery": "Your access is limited to some sites. Channels and escalation policies hold for the whole organization, so you can view them but not change them. You can still change the routing rules of your sites. Somebody whose access is not limited to sites can change the rest.",
+      "customFields": "Your access is limited to some sites. Custom fields hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiForOffice": "Your access is limited to some sites. The AI for Office settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "promptTemplates": "Your access is limited to some sites. Prompt templates hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiAgents": "Your access is limited to some sites. AI agents hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "scriptAuthoring": "Your access is limited to some sites. The script authoring settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiDataPolicy": "Your access is limited to some sites. The settings for AI data and privacy hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "googleWorkspace": "Your access is limited to some sites. The Google Workspace connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "microsoft365": "Your access is limited to some sites. The Microsoft 365 connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "signerGroups": "Your access is limited to some sites. Signer groups hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "defaultVerdict": "Your access is limited to some sites. The default verdict holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it."
     },
     "siteScope": {
       "label": "Site: {{name}}",
@@ -619,6 +654,8 @@
       "isNotEmpty": "is not empty",
       "isNull": "is null",
       "isNotNull": "is not null",
+      "isUnknown": "is unknown",
+      "isKnown": "is known",
       "before": "before",
       "after": "after",
       "between": "between",
@@ -709,23 +746,23 @@
     "reason": "Reason (optional)",
     "revoke": "Revoke",
     "revoked": "Revoked",
-    "revoking": "Revoking…",
+    "never": "Never",
     "errors": {
-      "network": "Network error. Please try again.",
-      "revokeNetwork": "Network error during revoke"
+      "revoke": "The access could not be revoked. Please try again."
     },
     "approval": {
       "title": "Test the approval flow",
-      "description": "Send a sandbox approval push to your own Breeze Mobile devices. Tapping the push will take over your phone with the approval screen for 60 seconds. Approving or denying does not run any real action — it's purely for testing.",
+      "description": "Send a test approval to your own Breeze Mobile phones. Tapping the notification opens the approval screen. Approving or denying does not run any real action: it's purely for testing.",
       "sendTitle": "Send a test approval to your phone",
-      "sendDescription": "We'll deliver a push within a few seconds. The approval expires automatically after 60 seconds if you don't act on it.",
+      "sendDescription": "We hand a notification to the push service. The approval expires on its own after a short time if you don't act on it.",
       "sending": "Sending…",
       "send": "Send test approval to my phone",
-      "sent": "Sent. Check your phone within a few seconds.",
-      "delivered": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "delivered_one": "Push delivered to {{sent}} of {{count}} registered device. The approval expires in 60 seconds.",
-      "delivered_other": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "noDevices": "We don't see a registered Breeze Mobile device on your account. Sign in to the app at least once, then try again.",
+      "sent": "Handed to the push service. Check your phone.",
+      "accepted": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "accepted_one": "The push service accepted the notification to your phone. The approval expires at {{time}}.",
+      "accepted_other": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "noDevices": "We found no phone that can receive notifications: no phone is signed in to Breeze Mobile, or notifications are switched off. The test approval is waiting: open the app before {{time}} to see it.",
+      "notPushed": "No push notification could be sent to your phones. Open the Breeze Mobile app before {{time}} to see the test approval.",
       "tip": "Tip: this page is safe to share with App Store reviewers. They can sign in with the provided test account, click the button, and verify the approval takeover end-to-end.",
       "errors": {
         "send": "We could not send a test approval. Please try again."
@@ -744,14 +781,17 @@
       "submitting": "Submitting…",
       "submit": "Request account deletion",
       "received": "Deletion request received",
+      "approved": "Deletion request approved",
+      "approvedDescription": "An administrator approved your request. It can no longer be cancelled, and your account is being deleted.",
       "processedByPrefix": "We've notified an administrator on your organization. Your account will be processed by",
       "reference": "Reference",
       "submitted": "Submitted",
       "processesBy": "Processes by",
       "cancelling": "Cancelling…",
       "cancelRequest": "Cancel deletion request",
+      "cancelled": "Your deletion request was cancelled.",
       "errors": {
-        "load": "Unable to load your account status. Please refresh.",
+        "load": "Unable to load your account status.",
         "submit": "We could not submit your request. Please try again.",
         "cancel": "We could not cancel your request. Please try again."
       }
@@ -761,12 +801,15 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
+      "unknownDevice": "Unknown device",
       "blocked": "Blocked",
       "platform": "Platform",
+      "appVersion": "app {{version}}",
       "lastActive": "Last active",
       "revokeElsewhere": "Revoke from another device",
-      "revokedToast": "Device revoked.",
+      "revokedToast": "{{device}} revoked.",
       "revokeTitle": "Revoke {{device}}?",
       "revokeDescription": "The device's push tokens are wiped immediately and any in-flight approvals will fail. To use the app again you'll need to re-pair from a sign-in.",
       "onlyDeviceTitle": "This is your only trusted device.",
@@ -779,6 +822,7 @@
       "description": "AI clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
       "empty": "No connected apps",
       "emptyDescription": "When you authorize a Claude.ai chat, ChatGPT, Cursor, or any other MCP client, it will appear here so you can revoke it later.",
+      "loadFailed": "Your connected apps could not be loaded",
       "authorized": "Authorized",
       "lastUsed": "Last used",
       "lastDecision": "Last decision",
@@ -837,7 +881,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },
@@ -894,12 +938,16 @@
       "searching": "Searching…",
       "startTyping": "Start typing to search across devices, tickets, scripts, alerts, and settings.",
       "noResults": "No results found. Try a different query.",
+      "searchingIdentifiers": "Searching serial numbers and addresses…",
+      "identifiersFailed": "Serial numbers and addresses could not be searched.",
+      "flowsFailed": "Flows could not be searched.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
       "sections": {
         "quick-actions": "Quick actions",
         "recent": "Recent",
         "devices": "Devices",
+        "devices-by-identifier": "Devices by address or serial number",
         "scripts": "Scripts",
         "alerts": "Alerts",
         "pages": "Pages",
@@ -907,6 +955,11 @@
         "settings": "Settings",
         "recent-devices": "Recent devices",
         "recent-pages": "Recently visited"
+      },
+      "match": {
+        "serialNumber": "Serial number: {{value}}",
+        "macAddress": "MAC address: {{value}}",
+        "ipAddress": "IP address: {{value}}"
       },
       "actions": {
         "newDevice": "New device",
@@ -1162,10 +1215,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Run check now",
+          "runCheckNowNamed": "Run check now: {{name}}",
           "viewDetails": "View details",
           "newCheck": "New check"
         },
         "assetFilter": "Filtering monitors to the selected asset.",
+        "searchPlaceholder": "Search by name, target or asset",
+        "filterNotHere": "This list can only be filtered by one type and one status at a time.",
         "empty": {
           "action": "Create a monitor.",
           "prefix": "No network checks yet."
@@ -1178,10 +1234,6 @@
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
           "triggerCheck": "Failed to trigger check"
-        },
-        "filters": {
-          "allStatus": "All Status",
-          "allTypes": "All Types"
         },
         "headers": {
           "interval": "Interval",
@@ -1404,29 +1456,23 @@
         "actions": {
           "pause": "Pause",
           "resume": "Resume",
-          "syncNow": "Sync now",
           "importCompanies": "Import companies"
         },
-        "connectionCount": "{{filtered}} of {{total}} connections",
         "empty": {
           "noConnections": "Connect a PSA provider to test it and import its companies.",
-          "noMatches": "No connections match your search or filters.",
           "title": "No PSA connections configured"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "connection": "Connection",
-          "lastSync": "Last Sync",
           "provider": "Provider"
         },
-        "never": "Never",
+        "object": "PSA connections",
+        "cut": "Showing the first {{shown}} of {{total}} connections. Search and filters look only at these.",
+        "sortCut": "The list does not hold all connections, so it cannot be sorted.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search connections",
         "status": {
-          "paused": "Paused",
-          "syncing": "Syncing"
+          "paused": "Paused"
         },
         "title": "PSA Connections",
         "allOrgs": "All orgs",
@@ -1488,26 +1534,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No tickets match your search or filters.",
           "noMatchesOnPage": "No ticket on this page matches your search. Tickets on other pages are not searched.",
           "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
           "title": "No PSA tickets"
-        },
-        "filters": {
-          "allStatuses": "All statuses",
-          "statusFilterLabel": "Status"
         },
         "headers": {
           "linkedAlert": "Linked Alert",
           "ticket": "Ticket",
           "updated": "Updated"
         },
+        "sortNotHere": "The tickets with the newest changes come first. This list cannot be put in another order yet.",
+        "filterNotHere": "This list can only be filtered by one status at a time.",
         "searchPlaceholder": "Search tickets",
         "searchPagePlaceholder": "Search this page",
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} of {{shown}} tickets on this page",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} tickets",
         "title": "Alert tickets",
         "unlinked": "Unlinked",
         "notCreated": "Not created",
@@ -1564,7 +1605,6 @@
         "empty": "No delivery attempts yet.",
         "emptyAfterRetention": "No delivery attempts to show. Finished attempts are deleted after a while (90 days by default), so the counts in the list can include attempts that are no longer kept.",
         "headers": {
-          "action": "Action",
           "event": "Event",
           "response": "Response",
           "timestamp": "Timestamp"
@@ -2138,6 +2178,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
+          "approvalCheckFailed": "The chosen entries could not be read again, so nothing was approved. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
           "loadTimesheetFailed": "The timesheet could not be loaded.",
           "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
@@ -2147,6 +2188,9 @@
           "bulkSkipped": "{{updated}} updated, {{skipped}} skipped ({{reasons}})",
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
+          "leftOut_one": "{{count}} entry was left out, because it was changed, approved or deleted meanwhile: {{entries}}",
+          "leftOut_other": "{{count}} entries were left out, because they were changed, approved or deleted meanwhile: {{entries}}",
+          "andMore": "{{entries}} and {{count}} more",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
@@ -2163,6 +2207,24 @@
           "other_other": "{{count}} could not be changed"
         },
         "title": "Timesheet",
+        "views": {
+          "label": "Timesheet views",
+          "week": "Week",
+          "unapproved": "Not approved"
+        },
+        "unapproved": {
+          "intro": "Finished entries that are not approved yet, of every week.",
+          "introOwn": "The finished entries of your own that are not approved yet, of every week.",
+          "allTechnicians": "All technicians",
+          "oneTechnician": "One technician",
+          "count_one": "{{shown}} entry not approved",
+          "count_other": "{{shown}} entries not approved",
+          "selectPage": "Select all entries on this page",
+          "open": "Open in week",
+          "openEntry": "Open in week: {{entry}}",
+          "empty": "No entries wait for approval",
+          "loadFailed": "The entries could not be loaded."
+        },
         "selectTechnician": "Select technician",
         "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",
@@ -2178,7 +2240,6 @@
         "noEntries": "No entries",
         "billable": "Billable",
         "rate": "Rate",
-        "selectEntry": "Select entry {{entry}}",
         "selectDay": "Select all of {{day}}",
         "selectWeek": "Select all entries of the week that can be approved",
         "selectRunning": "This timer is still running. Stop it to approve the entry.",
@@ -2298,7 +2359,12 @@
           "templateDeleted": "Template \"{{name}}\" deleted"
         },
         "builtIn": "Built-in",
-        "loading": "Loading SNMP templates...",
+        "custom": "Custom",
+        "source": "Origin",
+        "builtInNote": "Built-in templates cannot be changed or deleted. Open one to see what it reads.",
+        "object": "SNMP templates",
+        "searchPlaceholder": "Search by name, vendor or device type",
+        "filterNotHere": "This list can only be filtered by one origin at a time.",
         "title": "SNMP Templates",
         "templatesAvailable": "{{count}} templates available",
         "addTemplate": "Add template",
@@ -2318,126 +2384,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Warning",
-          "offline": "Offline",
-          "maintenance": "Maintenance",
-          "unknown": "Unknown"
-        },
-        "errors": {
-          "fetchAssets": "Failed to fetch monitoring assets",
-          "loadDetails": "Failed to load monitoring details",
-          "update": "Failed to update",
-          "disableMonitoring": "Failed to disable monitoring",
-          "communityRequired": "Community string is required for SNMP v1/v2c",
-          "usernameRequired": "Username is required for SNMP v3",
-          "saveSettings": "Failed to save monitoring settings"
-        },
-        "configuredPaused": "Configured (Paused)",
-        "notConfigured": "Not configured",
-        "paused": "Paused",
-        "everyInterval": "every {{interval}}",
-        "lastPolled": "Last polled {{time}}",
-        "configureMonitoring": "Configure monitoring",
         "needsOrgSelection": "Network monitoring assets are scoped to a single organization.",
         "loadingAssets": "Loading monitoring assets...",
-        "showingAllDiscoveredAssets": "Showing all discovered assets",
-        "showingMonitoredAssets": "Showing monitored assets",
         "manageNetworkChecks": "Manage network checks",
-        "summary": {
-          "configured": "Configured",
-          "snmpWarnings": "SNMP Warnings",
-          "shown": "Without filters"
-        },
-        "assets": "Assets",
-        "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",
-        "search": "Search name or IP address",
-        "allTypes": "All types",
-        "allStates": "All statuses",
-        "table": {
-          "asset": "Asset",
-          "overall": "Overall",
-          "reachability": "Reachability",
-          "collection": "Collection"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Network checks",
-        "emptyAssets": "No assets found.",
         "emptySite": {
           "allTitle": "No network assets at this site",
           "monitoredHint": "Assets found at this site but not monitored are left out. Show all discovered assets to see them.",
           "monitoredTitle": "No monitored assets at this site"
-        },
-        "lastSeen": "Last seen {{time}}",
-        "activeRatio": "{{active}}/{{total}} active",
-        "loadingDetails": "Loading monitoring details...",
-        "statusLine": "Status: {{status}}",
-        "createManageChecks": "Create and manage checks per asset.",
-        "addNetworkCheck": "Add network check",
-        "openChecks": "Open checks",
-        "snmpPolling": "SNMP Polling",
-        "snmpPollingDescription": "Configure per-asset SNMP polling. Secrets are not shown; leave blank to keep existing values.",
-        "snmpVersion": "SNMP Version",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Polling Interval (seconds)",
-        "communityString": "Community String",
-        "leaveBlankToKeepCurrent": "(leave blank to keep current)",
-        "communityPlaceholder": "public",
-        "username": "Username",
-        "authProtocol": "Auth Protocol",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Auth Password",
-        "leaveBlankToKeep": "Leave blank to keep",
-        "privacyProtocol": "Privacy Protocol",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Privacy Password",
-        "template": "Template",
-        "noTemplate": "No template",
-        "recentSnmpMetrics": "Recent SNMP Metrics",
-        "oid": "OID",
-        "value": "Value",
-        "time": "Time",
-        "disableActiveMonitoring": "Disable active monitoring",
-        "areYouSure": "Are you sure?",
-        "disabling": "Disabling...",
-        "yesDisable": "Yes, disable",
-        "monitoringNotActive": "Monitoring is not active for this asset.",
-        "saving": "Saving...",
-        "reachability": {
-          "responding": "Responding",
-          "notResponding": "Not responding",
-          "unverified": "Unverified",
-          "sources": {
-            "networkCheck": "network check",
-            "probe": "check now",
-            "scan": "scan",
-            "unifi": "UniFi",
-            "snmp": "SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Collecting",
-          "partial": "Partial",
-          "no_template": "No template",
-          "no_agent": "No agent in the site",
-          "failing": "Failing",
-          "paused": "Paused",
-          "never_polled": "Never polled",
-          "not_configured": "Not configured"
         }
       },
       "MonitoringPage": {
@@ -2586,6 +2539,7 @@
         },
         "errors": {
           "loadFailed": "Failed to load finding",
+          "runsFailed": "The latest remediation runs could not be read.",
           "lifecycleFailed": "Failed to update finding"
         },
         "resolutionReasons": {
@@ -2596,6 +2550,20 @@
           "log_correlation": "Log correlation",
           "device_reliability": "Device reliability"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Devices",
+        "metric": "Metric",
+        "pattern": "Pattern",
+        "highestScore": "Highest score",
+        "occurrences": "Occurrences",
+        "belowScore": "Listed below a score of",
+        "sampleOccurrences_one": "{{formatted}} occurrence",
+        "sampleOccurrences_other": "{{formatted}} occurrences",
+        "sampleScore": "score {{score}}",
+        "sampleObserved": "{{observed}} (usual {{usual}})",
+        "examples": "{{shown}} of {{total}} devices as examples",
+        "showRaw": "Show the raw evidence"
       },
       "FixPicker": {
         "title": "Remediate finding",
@@ -2614,8 +2582,6 @@
         "serviceNamePlaceholder": "e.g. Spooler",
         "rebootWarning": "The selected devices restart immediately once this run dispatches. Active sessions end and unsaved work is lost.",
         "targetsHeading": "Devices to remediate",
-        "selectAll": "Select all",
-        "selectNone": "Clear selection",
         "selectedCount": "{{selected}} of {{total}} devices selected",
         "noTargets": "Select at least one device to continue.",
         "osIncompatibleNotice": "{{count}} devices can't run this script and were excluded. It only supports {{os}}.",
@@ -2652,6 +2618,7 @@
         "counts": "{{succeeded}} succeeded, {{failed}} failed, {{skipped}} skipped of {{targets}} targeted",
         "polling": "Refreshing while the run is active…",
         "targetsEmpty": "No devices on this run are visible to you.",
+        "wholeResult": "Show the whole result",
         "targetStatuses": {
           "pending": "Pending",
           "queued": "Queued",
@@ -2933,7 +2900,8 @@
           "timestamp": "Timestamp",
           "level": "Level",
           "category": "Category",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "Event ID"
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
@@ -3244,8 +3212,7 @@
           "upstreamInvalidResponse": "Support service returned an unexpected response. Please try again.",
           "rateLimited": "Too many requests. Please wait a few minutes and try again.",
           "invalidBody": "Please fill in subject and message.",
-          "sendFailed": "Failed to send support request. Please try again.",
-          "requestFailed": "Support request failed"
+          "sendFailed": "Failed to send support request. Please try again."
         },
         "title": "Contact support",
         "sendingAs": "Sending as",
@@ -3386,6 +3353,12 @@
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
   },
+  "fileField": {
+    "chosen": "Chosen file:",
+    "tooLarge": "{{name}} is larger than {{max}}. Choose a smaller file.",
+    "unreadable": "{{name}} could not be read. Choose it again.",
+    "wrongType": "{{name}} cannot be used here. Choose a file of this type: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
     "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
@@ -3473,7 +3446,9 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Select all",
       "selectPage": "Select all on this page",
+      "noneSelectable": "No row on this page can be selected",
       "selectRow": "Select {{name}}",
       "selectAllMatching": "Select all {{formatted}} matching",
       "selectAllMatching_one": "Select the {{formatted}} matching row",
@@ -3515,6 +3490,7 @@
       "showColumn": "Show {{column}}",
       "hideColumn": "Hide {{column}}",
       "alwaysShown": "Always shown",
+      "about": "About {{column}}",
       "moveUp": "Move {{column}} up",
       "moveDown": "Move {{column}} down",
       "reset": "Reset to defaults"
@@ -3548,7 +3524,8 @@
       "locked": "This filter is part of the list and cannot be removed."
     },
     "preferences": {
-      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser.",
+      "accountUnread": "Your saved list settings could not be read. This change only applies until you leave the page."
     },
     "actionFailed": "The action could not be completed.",
     "bulkResult": {
@@ -3666,6 +3643,10 @@
     "scrollLeft": "Scroll filters left",
     "scrollRight": "Scroll filters right",
     "remove": "Remove filter: {{filter}}",
+    "value": "{{field}}: value",
+    "valueUnit": "{{name}}, unit",
+    "valueFrom": "{{name}}, from",
+    "valueTo": "{{name}}, to",
     "operator": "How {{field}} is compared",
     "or": "or",
     "values_one": "{{formatted}} value",
@@ -3676,6 +3657,7 @@
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
     "noValue": "This condition has no value",
+    "implied": "The list starts with this filter.",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",

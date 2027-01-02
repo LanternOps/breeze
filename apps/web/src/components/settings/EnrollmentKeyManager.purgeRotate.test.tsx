@@ -9,11 +9,16 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(AUTH), { getState: () => AUTH }),
 }));
+// The phone cards draw every row a second time; here the table is enough.
+vi.mock('../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: Object.assign(() => store.state, { getState: () => store.state }),
+  useOrgStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(store.state) : store.state), { getState: () => store.state }),
 }));
 
 import EnrollmentKeyManager from './EnrollmentKeyManager';
@@ -143,7 +148,8 @@ describe('Rotate', () => {
   async function openRotate() {
     render(<EnrollmentKeyManager />);
     await screen.findByText('Prod key');
-    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Prod key' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rotate' }));
     return screen.findByTestId('rotate-key-dialog');
   }
 

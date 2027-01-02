@@ -28,13 +28,24 @@
         "failedToLoadAnalytics": "Impossible de charger les données analytiques",
         "unableToLoad": "Impossible de charger : {{sources}}"
       },
+      "sources": {
+        "metrics": "Chiffres clés",
+        "analytics": "Tendances",
+        "performance": "Historique des performances",
+        "os": "Systèmes d'exploitation",
+        "alerts": "Alertes",
+        "compliance": "Conformité",
+        "sla": "Niveaux de service",
+        "devices": "Appareils"
+      },
       "lastUpdated": "Mise à jour {{time}}",
       "subtitle": "Analyses sur votre flotte et vos services",
       "tilesAsOfNow": "Seules les sessions à distance suivent la plage de dates. Les autres chiffres indiquent la situation actuelle.",
       "title": "Analytique",
       "trend": {
         "operationalHealth": "Santé opérationnelle",
-        "weekOf": "Semaine du {{date}}"
+        "weekOf": "Semaine du {{date}}",
+        "weeklyEnrollments": "Inscriptions par semaine"
       },
       "widgets": {
         "alertTable": {
@@ -344,7 +355,30 @@
       "loading": "Chargement du rapport...",
       "notFound": "Rapport non trouvé",
       "reportsBreadcrumb": "Rapports",
-      "title": "Modifier le rapport"
+      "title": "Modifier le rapport",
+      "runs": {
+        "title": "Dernières exécutions",
+        "description": "« Générer maintenant » utilise la dernière version enregistrée, pas les modifications ci-dessous.",
+        "open": "Ouvrir l’exécution"
+      }
+    },
+    "reportActions": {
+      "menu": "Actions pour {{name}}",
+      "scopeDenied": "Votre accès ne couvre pas tout le contenu de ce rapport.",
+      "deleteTitle": "Supprimer le rapport ?",
+      "deleteMessage": "« {{name}} » est supprimé avec toutes ses exécutions. Cette action est irréversible.",
+      "locked": {
+        "aiSchedule": "La planification de l’IA gère ce rapport.",
+        "portal": "Les clients le voient dans le portail client. Il ne peut pas être modifié tant que Rapports est activé dans les paramètres du portail de l’organisation.",
+        "series": "Cette copie appartient à un rapport multi-organisations. Excluez plutôt l’organisation de ce rapport.",
+        "permission": "Votre rôle n’a pas l’autorisation nécessaire.",
+        "allOrganizations": "Seule une personne ayant accès à toutes les organisations peut modifier cela."
+      }
+    },
+    "createLost": {
+      "message": "La connexion a été interrompue avant la réponse du serveur. Le rapport a peut-être été créé. Vérifiez la liste avant de le créer de nouveau.",
+      "openList": "Ouvrir la liste des rapports dans un nouvel onglet",
+      "continue": "Il n’y est pas, continuer"
     },
     "reportPreview": {
       "charts": {
@@ -519,7 +553,6 @@
         "managedBySchedule": "Géré par l’horaire IA",
         "openLatest": "Ouvrir le plus récent"
       },
-      "confirmDelete": "Voulez-vous vraiment supprimer « {{name}} » ?",
       "createReport": "Créer un rapport",
       "description": "Générez et planifiez des rapports pour votre infrastructure.",
       "download": "Télécharger",
@@ -546,6 +579,10 @@
         "pdf": "PDF"
       },
       "loading": "Chargement des rapports...",
+      "search": "Rechercher par nom ou organisation",
+      "allTypes": "Tous les types",
+      "allSchedules": "Toutes les planifications",
+      "objects": "rapports",
       "never": "Jamais",
       "notGeneratedYet": "Pas encore généré",
       "success": {
@@ -636,7 +673,7 @@
       "nextZoneUnknown": "La prochaine exécution n'est pas affichée : son fuseau horaire ne vous est pas accessible.",
       "shownOfTotal": "{{shown}} affichés sur {{total}}.",
       "loadMore": "Charger plus",
-      "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
+      "filterOnShown": "La recherche, le tri et le filtre « Afficher » ne portent que sur les rapports affichés.",
       "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut.",
       "oneReport": {
         "note": "Uniquement les exécutions d’un rapport.",
@@ -653,7 +690,12 @@
         "updateReport": "Rapport de mise à jour"
       },
       "addRecipient": "Ajouter le destinataire",
+      "blocked": {
+        "options": "L’une des options ci-dessus n’est pas valide. Corrigez-la pour continuer.",
+        "period": "La période n’est pas valide. Corrigez-la pour continuer."
+      },
       "dayOfMonth": "Jour du mois",
+      "lastDayOfMonth": "Dernier jour du mois",
       "dayOfWeek": "Jour de la semaine",
       "emailDistributionList": "Liste de distribution par courriel",
       "errors": {
@@ -761,18 +803,20 @@
       },
       "recipients": {
         "contacts": "Contacts de l’organisation",
+        "whenSaved": "Votre choix est enregistré avec le rapport, pas avant.",
+        "limit": "Seuls les {{max}} premiers contacts et les destinataires actuels sont affichés. Ajoutez les autres par adresse courriel.",
         "legacy": "Anciennes adresses courriel",
         "convert": "Convertir en contact",
-        "added": "Destinataire du rapport ajouté",
-        "removed": "Destinataire du rapport supprimé",
         "converted": "Adresse courriel convertie en contact",
         "updateFailed": "Impossible de mettre à jour les destinataires du rapport",
+        "partFailed": "Le rapport a été enregistré, mais ces contacts n’ont pas pu être modifiés : {{names}}. {{reason}}",
         "convertFailed": "Impossible de convertir cette adresse courriel",
         "mfaRequired": "La conversion d’un destinataire exige l’authentification multifacteur. Activez la MFA dans votre profil, puis réessayez.",
         "loadFailed": "Impossible de charger les destinataires du rapport",
         "businessEmailOnly": "Les rapports d'affaires sont envoyés uniquement aux adresses courriel ci-dessous. Les contacts de l'organisation ne peuvent pas être ajoutés.",
         "partnerOwnedEmailOnly": "Ce rapport couvre toutes les organisations, il est donc envoyé uniquement aux adresses courriel ci-dessous. Les contacts de l'organisation ne peuvent pas être ajoutés.",
         "oneTimeNotEmailed": "Les rapports ponctuels ne sont pas envoyés par courriel. Choisissez une planification récurrente pour envoyer ce rapport aux contacts.",
+        "emailAddress": "Adresse courriel",
         "emailAddresses": "Adresses courriel"
       },
       "reportTypes": {
@@ -798,6 +842,12 @@
         }
       },
       "runTime": "Durée de fonctionnement",
+      "runTimeZone": {
+        "org": "L’heure est celle du fuseau horaire de l’organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
+        "series": "L’heure est celle du fuseau horaire de chaque organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
+        "partner": "L’heure est celle du fuseau horaire de votre entreprise. Si elle n’en a pas, UTC s’applique."
+      },
+      "storedTime": "La valeur enregistrée est « {{value}} ». Le rapport s’exécute à 09:00 jusqu’à ce que vous définissiez une heure.",
       "schedule": "Calendrier",
       "scheduleDetail": {
         "day": "Jour {{date}}",
@@ -914,6 +964,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configurez un rapport à partir de zéro ou commencez avec une configuration vide.",
       "newReport": "Nouveau rapport",
+      "copyLimited_one": "Cette copie couvre seulement le {{count}} site que couvre le rapport enregistré.",
+      "copyLimited_other": "Cette copie couvre seulement les {{count}} sites que couvre le rapport enregistré.",
       "custom": "Personnalisé",
       "description": "Commencez par des modèles sélectionnés et adaptez les détails avant de publier.",
       "errors": {
@@ -926,7 +978,6 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "last30Days": "Les 30 derniers jours",
       "previewAlt": "{{name}} aperçu",
       "reportTypes": {
         "ai_fleet_design": "Conception de flotte",
@@ -966,10 +1017,10 @@
         "asOfRunDate": "À la date d'exécution",
         "format": "Format"
       },
-      "success": {
-        "created": "Créé « {{name}} ». Générez-le à partir de la liste des Rapports."
-      },
       "syncing": "Synchronisation des modèles...",
+      "search": "Rechercher des modèles et des rapports enregistrés",
+      "searchOnShown": "La recherche et le filtre de type ne portent que sur les rapports enregistrés chargés jusqu'ici.",
+      "objects": "modèles",
       "template": "Modèle",
       "templates": {
         "alert_summary": {
@@ -1048,17 +1099,20 @@
       "title": "Modèles de rapports",
       "useTemplate": "Utiliser le modèle",
       "useTemplateTitle": "Utilisez {{name}}",
+      "savedReport": "Rapport enregistré",
+      "linkGone": "Impossible d’ouvrir le modèle de ce lien. Il a peut-être été supprimé, appartient à une autre organisation ou ne vous est pas accessible.",
       "groups": {
         "business": "Affaires",
         "general": "Général",
+        "saved": "Rapports enregistrés",
+        "savedDescription": "Commencez un nouveau rapport avec les options d'un rapport enregistré.",
         "businessDescription": "Chiffres sur l’activité du MSP lui-même, et non sur les appareils des clients — réservés au personnel."
       },
       "delivery": {
         "contactsLoading": "Chargement des contacts de l’organisation…",
         "contactsFailed": "Impossible de charger les contacts de cette organisation. Vous pouvez quand même ajouter des adresses courriel.",
         "noContacts": "Cette organisation n’a aucun contact avec une adresse courriel.",
-        "removeEmail": "Retirer {{email}}",
-        "recipientsFailed": "Le rapport « {{name}} » a été créé, mais tous ses destinataires n’ont pas pu être ajoutés. Ajoutez-les à partir du rapport."
+        "removeEmail": "Retirer {{email}}"
       },
       "standardRange": "Standard"
     },
@@ -1292,7 +1346,6 @@
           "single": "Organisation unique",
           "combined": "Combiné"
         },
-        "noMatches": "Aucun rapport ne correspond à ce filtre.",
         "loadFailed": "Impossible de charger les rapports multi-organisation. Les autres rapports sont affichés.",
         "multiOrgBadge": "Multi-organisation",
         "multiOrgBadgeTitle": "Fait partie du rapport multi-organisation « {{name}} »",
@@ -1412,6 +1465,8 @@
       "editPage": {
         "title": "Modifier le rapport multi-organisation",
         "description": "Les modifications s’appliquent à la copie de chaque organisation de « {{name}} ».",
+        "orgsTitle": "Organisations",
+        "orgsDescription": "L’état de la copie de chaque organisation. « Exécuter maintenant » utilise la dernière version enregistrée, pas les modifications ci-dessous.",
         "breadcrumb": "Rapports",
         "back": "Retour aux rapports",
         "loading": "Chargement du rapport multi-organisation…",

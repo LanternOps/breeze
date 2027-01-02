@@ -57,7 +57,9 @@ vi.mock('../services/commandQueue', () => ({
   queueCommand: vi.fn(),
   queueCommandForExecution: vi.fn(),
 }));
+const { findSettledMock } = vi.hoisted(() => ({ findSettledMock: vi.fn(async (_devices: unknown) => new Set<string>()) }));
 vi.mock('../services/peripheralPolicyState', () => ({
+  findSettledPolicyFreeDevices: findSettledMock,
   reconcilePeripheralPolicyDevice: vi.fn(),
 }));
 const { trustModeMock } = vi.hoisted(() => ({ trustModeMock: vi.fn(() => 'off') }));
@@ -145,7 +147,7 @@ describe('schedulePeripheralPolicyDevice', () => {
   });
 
   it('keyset-pages the fleet and lets reconciliation coalesce non-drifted devices', async () => {
-    const trusted = { partnerId: 'partner-1', trustState: 'trusted' as const };
+    const trusted = { orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1', trustState: 'trusted' as const };
     const loadPage = vi.fn()
       .mockResolvedValueOnce([{ id: 'device-1', ...trusted }, { id: 'device-2', ...trusted }])
       .mockResolvedValueOnce([{ id: 'device-3', ...trusted }]);
@@ -182,6 +184,8 @@ describe('schedulePeripheralPolicyDevice', () => {
 
     expect(selectMock).toHaveBeenCalledWith({
       id: devices.id,
+      orgId: devices.orgId,
+      siteId: devices.siteId,
       partnerId: organizations.partnerId,
       trustState: partners.trustState,
     });
@@ -205,9 +209,9 @@ describe('schedulePeripheralPolicyDevice', () => {
   it('skips (never reconciles) devices whose partner trust would deny the push in enforce mode (#10362)', async () => {
     trustModeMock.mockReturnValue('enforce');
     const loadPage = vi.fn().mockResolvedValueOnce([
-      { id: 'device-1', partnerId: 'partner-trusted', trustState: 'trusted' },
-      { id: 'device-2', partnerId: 'partner-probation', trustState: 'probation' },
-      { id: 'device-3', partnerId: 'partner-restricted', trustState: 'restricted' },
+      { id: 'device-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-trusted', trustState: 'trusted' },
+      { id: 'device-2', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-probation', trustState: 'probation' },
+      { id: 'device-3', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-restricted', trustState: 'restricted' },
     ]);
     const reconcile = vi.fn().mockResolvedValue('coalesced');
 
@@ -216,19 +220,22 @@ describe('schedulePeripheralPolicyDevice', () => {
     // Only the trusted device reaches reconcile, so the denied ones never hit
     // the trust gate and never write a capability_denied audit row per sweep.
     expect(reconcile.mock.calls).toEqual([['device-1', 'periodic_drift']]);
+    // Trust is judged before the bulk check, so a denied device is never offered to it.
+    expect(findSettledMock.mock.calls.map(([rows]) => (rows as Array<{ id: string }>).map(({ id }) => id)))
+      .toEqual([['device-1']]);
   });
 
   it('advances the keyset cursor past trust-denied rows, including a fully denied page', async () => {
     trustModeMock.mockReturnValue('enforce');
     const loadPage = vi.fn()
       .mockResolvedValueOnce([
-        { id: 'device-1', partnerId: 'partner-trusted', trustState: 'trusted' },
-        { id: 'device-2', partnerId: 'partner-probation', trustState: 'probation' },
+        { id: 'device-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-trusted', trustState: 'trusted' },
+        { id: 'device-2', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-probation', trustState: 'probation' },
       ])
       .mockResolvedValueOnce([
-        { id: 'device-3', partnerId: 'partner-probation', trustState: 'probation' },
+        { id: 'device-3', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-probation', trustState: 'probation' },
         // Unresolved trust row: denied in enforce, like the gate's partner_unresolved.
-        { id: 'device-4', partnerId: null, trustState: null },
+        { id: 'device-4', orgId: 'org-1', siteId: 'site-1', partnerId: null, trustState: null },
       ])
       .mockResolvedValueOnce([]);
     const reconcile = vi.fn().mockResolvedValue('coalesced');
@@ -242,7 +249,7 @@ describe('schedulePeripheralPolicyDevice', () => {
   it('never trust-skips in off mode, whatever the trust state', async () => {
     trustModeMock.mockReturnValue('off');
     const loadPage = vi.fn().mockResolvedValueOnce([
-      { id: 'device-1', partnerId: 'partner-restricted', trustState: 'restricted' },
+      { id: 'device-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-restricted', trustState: 'restricted' },
     ]);
     const reconcile = vi.fn().mockResolvedValue('queued');
 
@@ -253,7 +260,7 @@ describe('schedulePeripheralPolicyDevice', () => {
   it('still reconciles non-trusted partners in shadow mode (gate allows, audits once, then coalesces)', async () => {
     trustModeMock.mockReturnValue('shadow');
     const loadPage = vi.fn().mockResolvedValueOnce([
-      { id: 'device-1', partnerId: 'partner-probation', trustState: 'probation' },
+      { id: 'device-1', orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-probation', trustState: 'probation' },
     ]);
     const reconcile = vi.fn().mockResolvedValue('queued');
 

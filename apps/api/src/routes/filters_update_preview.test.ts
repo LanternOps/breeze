@@ -29,6 +29,9 @@ vi.mock('../services/filterEngine', () => ({
   FilterValueError: class FilterValueError extends Error {},
   // /preview now validates conditions up front (#1044); default to valid.
   validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
+  ALL_ORGS_PREVIEW_TIMEOUT_MS: 2000,
+  evaluateFilterInOrgs: vi.fn(),
+  evaluateFilterWithPreviewInOrgs: vi.fn(),
   // idsOnly path — returns the complete uncapped id set.
   evaluateFilter: vi.fn().mockResolvedValue({
     deviceIds: Array.from({ length: 250 }, (_, i) => `dev-${i}`),
@@ -92,7 +95,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, validateFilter } from '../services/filterEngine';
+import { evaluateFilter, evaluateFilterInOrgs, evaluateFilterWithPreview, evaluateFilterWithPreviewInOrgs, FilterQueryTimeoutError, FilterValueError, validateFilter } from '../services/filterEngine';
 import { writeRouteAudit } from '../services/auditEvents';
 
 function makeFilter(overrides: Record<string, unknown> = {}) {
@@ -618,6 +621,8 @@ describe('filter routes', () => {
         return next();
       });
 
+      // One query for both orgs ran out of time, so each org is asked in turn.
+      vi.mocked(evaluateFilterInOrgs).mockRejectedValueOnce(new FilterQueryTimeoutError());
       const res = await app.request('/filters/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
@@ -819,6 +824,7 @@ describe('filter routes', () => {
         });
         return next();
       });
+      vi.mocked(evaluateFilterInOrgs).mockRejectedValueOnce(new FilterQueryTimeoutError());
       vi.mocked(evaluateFilter)
         .mockResolvedValueOnce({ deviceIds: ['dev-a'], totalCount: 1, evaluatedAt: new Date('2026-01-01') } as any)
         .mockRejectedValueOnce(new FilterQueryTimeoutError());

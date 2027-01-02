@@ -82,19 +82,16 @@
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
     "newestShown": "Sono mostrati i {{shown}} ticket più recenti di {{count}}.",
-    "status": {
-      "new": "Nuovo",
-      "open": "Aperto",
-      "pending": "In attesa",
-      "on_hold": "In sospeso",
-      "resolved": "Risolto",
-      "closed": "Chiuso"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normale",
-      "low": "Bassa"
+    "newestMatching": "Sono mostrati i {{shown}} ticket più recenti dei {{count}} corrispondenti.",
+    "olderFailed": "Impossibile caricare i ticket meno recenti.",
+    "refreshFailed": "Impossibile aggiornare l’elenco.",
+    "incomplete": "Alcuni ticket sono cambiati durante la lettura dell’elenco, che potrebbe essere incompleto.",
+    "showMore": "Mostra altri",
+    "searchLabel": "Cerca nei ticket di questo dispositivo",
+    "statusFilter": {
+      "any": "Tutti gli stati",
+      "allOpen": "Tutti gli aperti",
+      "allClosed": "Tutti i chiusi"
     }
   },
   "ticketQueueList": {
@@ -531,12 +528,12 @@
       "viewClosed": "Visualizza i ticket chiusi"
     },
     "bulk": {
-      "assignToAria": "Assegna in blocco a",
-      "assignTo": "Assegna a...",
+      "fieldAria": "Campo da modificare",
+      "field": "Modifica…",
+      "valueAria": "Nuovo valore: {{field}}",
+      "value": "Scegli…",
       "unassign": "Rimuovi assegnazione",
-      "setStatusAria": "Imposta stato in blocco",
-      "setStatus": "Imposta stato...",
-      "chooseFirst": "Scegli prima una persona o uno stato.",
+      "chooseFirst": "Scegli prima un campo e il suo nuovo valore.",
       "tooMany": "Si possono modificare al massimo {{max}} ticket alla volta.",
       "running": "L’ultima modifica è ancora in corso.",
       "loading": "L’elenco è ancora in caricamento.",
@@ -550,6 +547,11 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} ignorati{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}}: {{outcome}}",
+      "allUnchanged_one": "Il ticket ha già questo valore. Non è stato modificato nulla.",
+      "allUnchanged_other": "I {{count}} ticket hanno già questo valore. Non è stato modificato nulla.",
+      "allMerged": "Non è stato eliminato nulla: un ticket unito non può essere ripristinato, quindi viene escluso.",
+      "categoryRefused": "Questa categoria non può più essere usata. Nessun ticket è stato modificato. Ricarica la pagina e scegli un’altra categoria.",
       "failedSuffix": ", {{failed}} non riusciti",
       "reasonsSuffix": " — {{reasons}}",
       "reason": {
@@ -557,23 +559,48 @@
         "invalidTransition": "cambio di stato non valido",
         "assigneeNotFound": "assegnatario non trovato",
         "assigneeWrongPartner": "l'assegnatario appartiene a un altro partner",
+        "categoryNotFound": "categoria non trovata",
+        "categoryWrongPartner": "la categoria appartiene a un altro partner",
         "concurrentModification": "modificato da qualcun altro",
         "ticketPartnerUnresolvable": "partner del ticket non risolvibile",
+        "ticketMerged": "unito a un altro ticket",
+        "unchanged": "già con questo valore",
+        "assigneeNotEligible": "la persona non può lavorare sul ticket",
         "other": "altri errori"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "Chiudere {{count}} ticket?",
-      "title_other": "Chiudere {{count}} ticket?",
-      "message_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
-      "message_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
-      "confirm": "Chiudi comunque"
+    "bulkQuestion": {
+      "close_one": "Chiudere {{count}} ticket?",
+      "close_other": "Chiudere {{count}} ticket?",
+      "status_one": "Impostare lo stato di {{count}} ticket su {{status}}?",
+      "status_other": "Impostare lo stato di {{count}} ticket su {{status}}?",
+      "assign_one": "Assegnare {{count}} ticket a {{name}}?",
+      "assign_other": "Assegnare {{count}} ticket a {{name}}?",
+      "unassign_one": "Rimuovere l’assegnazione di {{count}} ticket?",
+      "unassign_other": "Rimuovere l’assegnazione di {{count}} ticket?",
+      "priority_one": "Impostare la priorità di {{count}} ticket su {{priority}}?",
+      "priority_other": "Impostare la priorità di {{count}} ticket su {{priority}}?",
+      "category_one": "Impostare la categoria di {{count}} ticket su {{category}}?",
+      "category_other": "Impostare la categoria di {{count}} ticket su {{category}}?",
+      "noCategory_one": "Rimuovere la categoria da {{count}} ticket?",
+      "noCategory_other": "Rimuovere la categoria da {{count}} ticket?",
+      "type_one": "Impostare il tipo di {{count}} ticket su {{type}}?",
+      "type_other": "Impostare il tipo di {{count}} ticket su {{type}}?",
+      "targetsAgain": "Per i ticket ancora aperti e senza prima risposta, gli obiettivi di risposta e risoluzione vengono ricalcolati, tranne quelli impostati a mano.",
+      "targetsStay": "Gli obiettivi di risposta e risoluzione non cambiano.",
+      "openSteps_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
+      "openSteps_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
+      "unchanged_one": "{{count}} altro ticket ha già questo valore e resta com'è.",
+      "unchanged_other": "Altri {{count}} ticket hanno già questo valore e restano come sono.",
+      "closeAnyway": "Chiudi comunque"
     },
     "bulkDeleteDialog": {
       "title": "Eliminare {{count}} ticket?",
       "title_one": "Eliminare {{count}} ticket?",
       "title_other": "Eliminare {{count}} ticket?",
       "message": "Li nasconde da tutte le code; un amministratore può ripristinarli da Archiviati.",
+      "merged_one": "{{count}} ticket unito viene escluso, perché un ticket unito non può essere ripristinato.",
+      "merged_other": "{{count}} ticket uniti vengono esclusi, perché un ticket unito non può essere ripristinato.",
       "confirm": "Elimina ticket"
     },
     "rowDeleteDialog": {

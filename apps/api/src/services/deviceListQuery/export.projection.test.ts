@@ -5,13 +5,14 @@
  * server writes each row's value of that field.
  */
 import { describe, expect, it } from 'vitest';
-import type { DeviceSummary } from '@breeze/shared';
+import { DEVICE_FACT_KEYS, DEVICE_FACTS, DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS, type DeviceSummary } from '@breeze/shared';
 import {
   deviceListExportBodySchema,
   devicesToCsv,
   exportableColumns,
   exportProjectionColumns,
 } from './export';
+import { DEVICE_LIST_PROJECTIONS } from './projections';
 
 const agent = (projections: Record<string, unknown>): DeviceSummary =>
   ({
@@ -144,5 +145,26 @@ describe('export projection columns', () => {
   it('refuses a projection the query does not include and a field the projection does not read', () => {
     expect(() => exportProjectionColumns(include, [{ header: 'X', projection: 'patch', field: 'pending' }])).toThrow(/not included/);
     expect(() => exportProjectionColumns(include, [{ header: 'X', projection: 'onedrive', field: 'nope' }])).toThrow(/no field/);
+  });
+
+  it('takes 64 projection columns, not 65', () => {
+    const body = (count: number) => deviceListExportBodySchema.safeParse({
+      query: { scope: {}, class: 'agent', page: 1, pageSize: 50, include },
+      columns: ['hostname'],
+      projectionColumns: Array.from({ length: count }, (_, i) => ({ header: `Column ${i}`, projection: 'onedrive', field: 'signedIn' })),
+    });
+    expect(body(64).success).toBe(true);
+    expect(body(65).success).toBe(false);
+  });
+
+  it('64 holds every fact plus the largest page', () => {
+    const factProjections = new Set(Object.values(DEVICE_FACTS).map(({ projection }) => projection));
+    // A fact family's page can also show the values of its projection that are no facts.
+    const ownFactValues = Object.values(DEVICE_FACTS).map(({ projection, fields }) =>
+      Object.keys(DEVICE_LIST_PROJECTIONS[projection]?.select ?? {}).filter((name) => !fields.some(({ key }) => key === `${projection}.${name}`)).length);
+    const otherPages = Object.values(DEVICE_LIST_PROJECTIONS).filter(({ name }) => !factProjections.has(name)).map(({ select }) => Object.keys(select).length);
+    const largestPage = Math.max(...ownFactValues, ...otherPages);
+    expect(largestPage).toBeGreaterThan(0);
+    expect(DEVICE_FACT_KEYS.length + largestPage).toBeLessThanOrEqual(DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS);
   });
 });

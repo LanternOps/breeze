@@ -10,14 +10,17 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-import { friendlyFetchError } from "../../lib/utils";
+import { throwIfNotOk } from "../../lib/httpError";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { useOpensRecords } from "../../hooks/useOpensRecords";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "../shared/EntityLink";
 import { PageHeader } from "../shared/PageHeader";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
@@ -134,6 +137,7 @@ export default function FleetPostureReport() {
   const { t } = useTranslation("devices");
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const opens = useOpensRecords();
 
   // SSR-safe hash-derived tab state (#2421): starts from the default and
   // adopts the hash pre-paint. The category is the hash's tab: the drill-down
@@ -157,7 +161,7 @@ export default function FleetPostureReport() {
   const [remoteAccess, setRemoteAccess] = useState<Summary>();
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [openList, setOpenListState] = useHashState<OpenList | undefined>(
     undefined,
     (raw) => parseHashGrammar(raw, CATEGORY_ORDER).params.open,
@@ -179,7 +183,7 @@ export default function FleetPostureReport() {
   const fetchSummary = useCallback(async () => {
     const seq = ++requestSeq.current;
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const query = (cat: CategoryKey) =>
         `/devices/management-posture/summary?category=${cat}&stalenessDays=${stalenessDays}`;
@@ -193,7 +197,7 @@ export default function FleetPostureReport() {
           : fetchWithAuth(query("remoteAccess")).catch(() => undefined),
       ]);
       if (seq !== requestSeq.current) return;
-      if (!main.ok) throw new Error(`${main.status} ${main.statusText}`);
+      throwIfNotOk(main);
       const mainData = (await main.json()).data;
       const raData = ra && ra.ok ? (await ra.json()).data : undefined;
       if (seq !== requestSeq.current) return;
@@ -204,7 +208,7 @@ export default function FleetPostureReport() {
       setRaUnavailable(category !== "remoteAccess" && raData === undefined);
     } catch (err) {
       if (seq !== requestSeq.current) return;
-      setError(friendlyFetchError(err));
+      setError(loadErrorFromThrown(err));
       setSummary(undefined);
     } finally {
       if (seq === requestSeq.current) setLoading(false);
@@ -349,16 +353,12 @@ export default function FleetPostureReport() {
       )}
 
       {error && !loading && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm">
-          <p>{error}</p>
-          <button
-            type="button"
-            onClick={fetchSummary}
-            className="mt-2 rounded-md border border-border px-3 py-1 text-sm hover:bg-muted"
-          >
-            {t("fleetPosture.retry")}
-          </button>
-        </div>
+        <LoadErrorState
+          error={error}
+          title={t("fleetPosture.loadFailed")}
+          onRetry={() => void fetchSummary()}
+          testId="posture-error"
+        />
       )}
 
       {summary && !loading && !error && (
@@ -467,7 +467,7 @@ export default function FleetPostureReport() {
                     </span>
                     <span className="font-medium">{p.product}</span>
                     <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                      · <EntityLink kind="org" id={p.orgId} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
+                      · <EntityLink kind="org" id={opens.org ? p.orgId : ""} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
                       {t("fleetPosture.deviceCount", { count: p.deviceCount })}
                     </span>
                   </li>
@@ -480,7 +480,7 @@ export default function FleetPostureReport() {
             <div key={org.orgId} className="rounded-md border border-border" data-testid="posture-org-section">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <h2 className="min-w-0 font-medium">
-                  <EntityLink kind="org" id={org.orgId} name={orgNames.get(org.orgId) ?? org.orgId} />
+                  <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={orgNames.get(org.orgId) ?? org.orgId} />
                 </h2>
                 {/* Per-org migration progress. The three non-enrolled chips
                     PARTITION the fleet (fresh-detected + fresh-clean +
@@ -638,7 +638,20 @@ function FragmentRow({
         onClick={onToggle}
         data-testid="posture-product-row"
       >
-        <td className="p-3 font-medium">{product.product}</td>
+        <td className="p-3 font-medium">
+          {/* The way in without a mouse; the row stays the larger target for one. */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            aria-expanded={isOpen}
+            className="rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {product.product}
+          </button>
+        </td>
         <td className="p-3">
           <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(product.status)}`}>
             {postureStatusLabel(t, product.status)}
@@ -656,7 +669,11 @@ function FragmentRow({
           </span>
         </td>
         <td className="p-3 text-right text-muted-foreground">
-          {isOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
+          {isOpen ? (
+            <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4" />
+          ) : (
+            <ChevronRight aria-hidden="true" className="ml-auto h-4 w-4" />
+          )}
         </td>
       </tr>
       {isOpen && (

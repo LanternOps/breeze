@@ -19,13 +19,21 @@ export interface BillingTotals<T> {
  * up over every record of the organization in view, so they are read apart from
  * the rows and do not follow the list's filters. A failed read has NO figures:
  * the page shows a missing value, never a zero or an older amount.
+ *
+ * `scope` names whose records they are of (the organization in view): after a
+ * change the former figures are gone at once, and their late answer is dropped.
  */
-export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoices' | 'quotes' | 'contracts', orgId?: string): BillingTotals<T> {
-  const [state, setState] = useState<{ totals: T | null; failed: boolean; loading: boolean }>({ totals: null, failed: false, loading: true });
+export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoices' | 'quotes' | 'contracts', orgId?: string, scope = ''): BillingTotals<T> {
+  const [held, setState] = useState<{ scope: string; totals: T | null; failed: boolean; loading: boolean }>({ scope, totals: null, failed: false, loading: true });
+  const state = held.scope === scope ? held : { totals: null, failed: false, loading: true };
   const seq = useRef(0);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const reload = useCallback(async () => {
+    // Asked by an action that began in an organization since left: this one reads its own.
+    if (scopeRef.current !== scope) return;
     const mine = ++seq.current;
-    setState((s) => ({ ...s, loading: true }));
+    setState((s) => (s.scope === scope ? { ...s, loading: true } : { scope, totals: null, failed: false, loading: true }));
     let totals: T | null = null;
     let denied = false;
     try {
@@ -37,11 +45,11 @@ export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoice
     } catch {
       // Shown as a missing value with Retry.
     }
-    if (mine === seq.current) setState({ totals, failed: !totals && !denied, loading: false });
-  }, [resource, orgId]);
+    if (mine === seq.current) setState({ scope, totals, failed: !totals && !denied, loading: false });
+  }, [resource, orgId, scope]);
   useEffect(() => {
     void reload();
     return () => { seq.current += 1; };
   }, [reload]);
-  return { ...state, reload };
+  return { totals: state.totals, failed: state.failed, loading: state.loading, reload };
 }

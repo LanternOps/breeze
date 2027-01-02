@@ -147,6 +147,14 @@ describe('list reads', () => {
     expect(rendered()[0]).toContain('NOT EXISTS (SELECT 1 FROM "configuration_policies" "lf_child"');
   });
 
+  it('the read predicate stays the first condition beside the feature filter, for the rows and for the total', async () => {
+    queue.push([{ count: 0 }], []);
+    await listConfigPolicies(auth, { featureType: 'patch', sort: 'owner' }, { page: 1, limit: 25 });
+    const [total, rows] = rendered();
+    expect(total).toMatch(/^\(?READ_SENTINEL and EXISTS \(SELECT 1 FROM "config_policy_feature_links"/);
+    expect(rows).toBe(total);
+  });
+
   it('orgId keeps its existing meaning (own policies plus the partner-owned ones of its partner)', async () => {
     queue.push([{ partnerId: 'partner-1' }], [{ count: 0 }], []);
     await listConfigPolicies(auth, { orgId: 'org-a' }, { page: 1, limit: 25 });

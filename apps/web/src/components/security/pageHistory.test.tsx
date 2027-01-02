@@ -12,6 +12,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
 import EncryptionPage from './EncryptionPage';
+import FirewallPage from './FirewallPage';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RecommendationsPage from './RecommendationsPage';
 import UserRiskPage from './UserRiskPage';
@@ -35,6 +36,7 @@ afterEach(() => {
 describe('Back between two addresses of one page', () => {
   it.each<[string, ComponentType]>([
     ['/security/encryption', EncryptionPage],
+    ['/security/firewall', FirewallPage],
     ['/security/password-policy', PasswordPolicyPage],
     ['/security/antivirus', AntivirusPage],
     ['/security/admin-audit', AdminAuditPage],

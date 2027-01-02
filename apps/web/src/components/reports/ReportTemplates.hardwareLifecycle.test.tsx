@@ -8,7 +8,8 @@ const fetchWithAuth = vi.fn();
 // existing assertion here is about the General section only.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: { tokens?: unknown; user?: unknown }) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -51,7 +52,10 @@ async function clickUseTemplate(name: string) {
 }
 
 describe('ReportTemplates — Hardware Lifecycle card', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+  window.history.replaceState(null, '', '/reports/templates');
+  vi.clearAllMocks();
+});
 
   it('creates a hardware_lifecycle report directly with the default options', async () => {
     mockTemplatesFetch(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ data: { id: 'rep-1' } }) }));

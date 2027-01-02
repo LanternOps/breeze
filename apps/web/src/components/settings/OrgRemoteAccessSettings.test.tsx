@@ -7,6 +7,7 @@ import OrgRemoteAccessSettings from './OrgRemoteAccessSettings';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -261,7 +262,7 @@ describe('OrgRemoteAccessSettings: shows what the server sends', () => {
     mockRoutes([]);
     render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
     fireEvent.click(await screen.findByText('HQ'));
-    expect(await screen.findByTestId('remote-access-site-policies-site-1')).toHaveAttribute('href', '/settings/sites/site-1#policies');
+    expect(await screen.findByTestId('remote-access-site-policies-site-1')).toHaveAttribute('href', '/sites/site-1#policies');
     expect(screen.queryByText(/No remote access policy/)).toBeNull();
   });
 
@@ -275,7 +276,9 @@ describe('OrgRemoteAccessSettings: shows what the server sends', () => {
       return Promise.resolve(makeJsonResponse([]));
     });
     render(<OrgRemoteAccessSettings orgId="org-1" />);
-    expect(await screen.findByText('Site 119')).toBeInTheDocument();
+    await screen.findByText('Site 001');
+    fireEvent.click(screen.getByTestId('remote-access-sites-pager-page-3'));
+    expect(screen.getByText('Site 119')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('remote-access-site-search'), { target: { value: '117' } });
     expect(screen.getByText('Site 117')).toBeInTheDocument();
     expect(screen.queryByText('Site 001')).toBeNull();

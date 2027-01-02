@@ -15,6 +15,9 @@ type StreamConfig struct {
 	Quality     int     `json:"quality"`     // JPEG quality 1-100
 	ScaleFactor float64 `json:"scaleFactor"` // 0.1-1.0
 	MaxFPS      int     `json:"maxFps"`      // 1-30
+	// KeepWallpaper is the start payload's wallpaper choice, fixed for the
+	// stream's life.
+	KeepWallpaper bool `json:"-"`
 }
 
 // DefaultStreamConfig returns sensible defaults for streaming
@@ -53,6 +56,9 @@ type WsStreamSession struct {
 	leaseState *revocationLeaseState
 	// skipWallpaper leaves the host wallpaper alone (test streams only).
 	skipWallpaper bool
+	// keepWallpaper is the remote access policy's "don't black out" choice.
+	keepWallpaper bool
+	wallpaper     wallpaperClaim
 	// inputOrigin is the input offset last applied. Capture goroutine only.
 	inputOrigin image.Point
 }
@@ -60,26 +66,25 @@ type WsStreamSession struct {
 // newWsStreamSession creates a new streaming session (called by WsSessionManager)
 func newWsStreamSession(id string, capturer ScreenCapturer, inputHandler InputHandler, sendFrame SendFrameFunc, config StreamConfig) *WsStreamSession {
 	return &WsStreamSession{
-		id:           id,
-		capturer:     capturer,
-		inputHandler: inputHandler,
-		sendFrame:    sendFrame,
-		config:       config,
-		done:         make(chan struct{}),
-		isActive:     true,
-		differ:       newFrameDiffer(),
-		cursor:       newCursorOverlay(),
-		metrics:      newStreamMetrics(),
-		adaptive:     newAdaptiveQuality(config.Quality),
+		keepWallpaper: config.KeepWallpaper,
+		id:            id,
+		capturer:      capturer,
+		inputHandler:  inputHandler,
+		sendFrame:     sendFrame,
+		config:        config,
+		done:          make(chan struct{}),
+		isActive:      true,
+		differ:        newFrameDiffer(),
+		cursor:        newCursorOverlay(),
+		metrics:       newStreamMetrics(),
+		adaptive:      newAdaptiveQuality(config.Quality),
 	}
 }
 
 // Start begins the capture loop and metrics logger in goroutines
 func (s *WsStreamSession) Start() {
-	if !s.skipWallpaper {
-		if err := GetWallpaperManager().Suppress(); err != nil {
-			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
-		}
+	if err := s.wallpaper.acquire(s.skipWallpaper || s.keepWallpaper, sessionWallpaperManager); err != nil {
+		slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 	}
 	go rtcguard.Func("stream capture loop", s.captureLoop)()
 	go rtcguard.Func("stream metrics loop", s.metricsLogger)()
@@ -295,10 +300,8 @@ func (s *WsStreamSession) Stop() {
 		s.capturer.Close()
 	}
 
-	if !s.skipWallpaper {
-		if err := GetWallpaperManager().Restore(); err != nil {
-			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
-		}
+	if err := s.wallpaper.release(sessionWallpaperManager); err != nil {
+		slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
 	}
 
 	// Log final metrics

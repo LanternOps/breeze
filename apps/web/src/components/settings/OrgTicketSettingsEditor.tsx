@@ -5,12 +5,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
-import { fetchTicketConfig, priorityLabel } from '@/lib/ticketConfigApi';
+import { fetchTicketConfig } from '@/lib/ticketConfigApi';
 import type { TicketConfig } from '@/lib/ticketConfigApi';
 import { priorityConfig } from '../tickets/ticketConfig';
 import type { TicketPriority } from '../tickets/ticketConfig';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from './useReportDirty';
+import PermissionFieldset, { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import type { BusinessCalendarDto, ResolvedBusinessCalendarDto } from '@breeze/shared';
 
 const PRIORITIES = Object.keys(priorityConfig) as TicketPriority[];
@@ -96,6 +97,7 @@ type OrgTicketSettingsEditorProps = {
 
 export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgTicketSettingsEditorProps) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write');
   const [settings, setSettings] = useState<OrgTicketSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -291,6 +293,10 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
   // The inherited (partner-default) SLA number for a given priority+field, or
   // null when the partner has no value configured — feeds InheritedField's
   // inheritedValue prop (rule 4: always show the VALUE, not just the source).
+  /** The partner's own name for a priority, or its name in the language of the page. */
+  const priorityName = (priority: TicketPriority) =>
+    partnerConfig?.priorities[priority]?.label || t(/* i18n-dynamic */ `tickets:ticketsPage.priority.${priority}`);
+
   const partnerSlaValue = (priority: TicketPriority, field: 'response' | 'resolution'): string | null => {
     const pSetting = partnerConfig?.priorities[priority];
     if (!pSetting) return null;
@@ -401,6 +407,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
 
   return (
     <div className="space-y-6" data-testid="org-ticket-settings">
+      {/* One fieldset per form, so that the Retry buttons beside them keep working. */}
+      <ReadOnlyNote allowed={mayChange} className="" />
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgTicketSettingsEditor.sla.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -409,7 +417,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
         <p className="mt-1 text-xs text-amber-700" data-testid="org-ticket-sla-direction-note">
           {t('orgTicketSettingsEditor.sla.categoryOverridesNote')}
         </p>
-        <div className="mt-4 overflow-x-auto">
+        <PermissionFieldset allowed={mayChange} note={false} className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
@@ -421,13 +429,13 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             <tbody className="space-y-2">
               {PRIORITIES.map(p => (
                 <tr key={p}>
-                  <td className="py-1.5 pr-4 font-medium capitalize">
-                    {priorityLabel(partnerConfig, p)}
+                  <td className="py-1.5 pr-4 font-medium">
+                    {priorityName(p)}
                   </td>
                   <td className="py-1.5 pr-4">
                     <InheritedField
                       id={`org-ticket-sla-${p}-response`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.response')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.response')}`}
                       hideLabel
                       value={slaRows[p].responseMinutes}
                       onChange={(v) => updateSlaRow(p, 'responseMinutes', v)}
@@ -442,7 +450,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
                   <td className="py-1.5">
                     <InheritedField
                       id={`org-ticket-sla-${p}-resolution`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
                       hideLabel
                       value={slaRows[p].resolutionMinutes}
                       onChange={(v) => updateSlaRow(p, 'resolutionMinutes', v)}
@@ -458,7 +466,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
               ))}
             </tbody>
           </table>
-        </div>
+        </PermissionFieldset>
       </section>
 
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-approval-section">
@@ -472,7 +480,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             </button>
           </div>
         )}
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <PermissionFieldset allowed={mayChange} note={false} className="mt-4 grid gap-4 sm:grid-cols-2">
           {approvalSelect('enabled', t('orgTicketSettingsEditor.approval.enabled'), onOffOptions)}
           {approvalSelect('budgetTrigger', t('orgTicketSettingsEditor.approval.budgetTrigger'), onOffOptions)}
           {approvalSelect('afterHoursTrigger', t('orgTicketSettingsEditor.approval.afterHoursTrigger'), onOffOptions)}
@@ -496,7 +504,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             />
             {clearButton('requestTtlHours')}
           </div>
-        </div>
+        </PermissionFieldset>
         {approvalError && (
           <p className="mt-2 text-sm text-destructive" data-testid="org-approval-error">{approvalError}</p>
         )}
@@ -520,7 +528,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             data-testid="org-business-calendar"
             className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
             value={calendarDraft}
-            disabled={!calendarResolved}
+            disabled={!mayChange || !calendarResolved}
             onChange={(e) => setCalendarDraft(e.target.value)}
           >
             <option value="">{t('orgTicketSettingsEditor.businessCalendar.inherit')}</option>
@@ -547,7 +555,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving}
+          disabled={!mayChange || saving}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           data-testid="org-ticket-save"
         >

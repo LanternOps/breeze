@@ -134,14 +134,15 @@ describe('admin entitlements routes', () => {
       .mockResolvedValueOnce(resolvedWith('disabled'))
       .mockResolvedValueOnce(resolvedWith('enabled', 'manual'));
     const limits = { maxGrants: 3, budgetCentsPerDayCeiling: 100, minFloorTickMinutes: 30 };
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the route refuses a date that has passed
     const res = await buildApp().request(url(), json('PUT', {
-      state: 'enabled', limits, expiresAt: '2027-02-01T00:00:00.000Z', reason: REASON
+      state: 'enabled', limits, expiresAt, reason: REASON
     }));
     expect(res.status).toBe(200);
     expect((await res.json()).data).toMatchObject({ key: 'wisp', state: 'enabled', source: 'manual' });
     expect(h.upsertEntitlementRow).toHaveBeenCalledWith({
       partnerId: PARTNER_B, featureKey: 'wisp', source: 'manual', state: 'enabled', limits,
-      expiresAt: new Date('2027-02-01T00:00:00.000Z'), reason: REASON, updatedBy: ADMIN_ID
+      expiresAt: new Date(expiresAt), reason: REASON, updatedBy: ADMIN_ID
     });
     expect(h.invalidateEntitlementCache).toHaveBeenCalledWith(PARTNER_B);
     expect(h.writeRouteAudit).toHaveBeenCalledTimes(1);
@@ -151,7 +152,7 @@ describe('admin entitlements routes', () => {
       resourceType: 'partner_entitlement', resourceId: PARTNER_B,
       details: {
         partnerId: PARTNER_B, featureKey: 'wisp', from: 'disabled', to: 'enabled', source: 'manual',
-        reason: REASON, expiresAt: '2027-02-01T00:00:00.000Z', limitsPresent: true
+        reason: REASON, expiresAt, limitsPresent: true
       }
     });
     // Never the limits value itself (open container).

@@ -35,6 +35,17 @@ vi.mock('../../stores/auth', () => ({
 
 import AiForOfficePage, { getStateFromHash } from './AiForOfficePage';
 
+it.each([
+  ['orgs&orgs.sort=cost.desc', { tab: 'orgs' }],
+  ['orgs.size=25', { tab: 'orgs' }],
+  ['templates&templates.q=budget', { tab: 'templates' }],
+  ['sessions&sessions.page=2', { tab: 'sessions' }],
+  ['sessions/s-1&sessions.page=2', { tab: 'sessions', session: 's-1' }],
+  ['policy/ORG-1&x=1', { tab: 'policy', orgId: 'ORG-1' }],
+])('a link that also names the order or page of a list (#%s) opens its tab', (hash, state) => {
+  expect(getStateFromHash(hash)).toEqual(state);
+});
+
 describe('AiForOfficePage', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/ai-for-office');

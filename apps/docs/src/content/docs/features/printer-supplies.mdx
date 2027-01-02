@@ -25,13 +25,17 @@ A printer that is discovered but not monitored still appears, marked **Not monit
 
 ## Supplies tab
 
-One row per printer: name, site, a small bar per supply, the lowest supply, when it runs out, pages in the last 30 days and when it was last read.
+One row per printer: **Name**, **Site**, **Supplies** (a small bar per supply), **Lowest supply**, **Runs out**, **Pages in 30 days** and **Last reading**, and **Organization** with all organizations selected. **Columns** above the list hides and moves columns, and adds **IP address**, **Manufacturer** and **Model**. The list has numbered pages; you choose how many printers a page shows.
 
-Click a row to open the printer's page. **Open Web UI** on the row opens the printer's own web page through an agent on its network, or says that the network scan found none. The row menu holds the same action, a link to the printer's page and one to its monitoring settings; for a printer that is monitored it also pauses or resumes polling, and disables SNMP monitoring after a question that names the printer and its address.
+The printers that need attention come first. Click a column heading to sort by it, and again to turn the order around. Click **Supplies** to see the printers that need attention first again.
+
+The search box finds a name, organization, site, model, serial number or IP address. **Add filter** narrows the list by **Printer state**, **Runs out within (days)** or **Model**, by **Organization** with all organizations selected, and by **Site**; **Advanced** combines conditions with AND and OR.
+
+The printer's name opens its page. **Open Web UI** on the row opens the printer's own web page through an agent on its network, or says that the network scan found none. The row menu holds the same action, a link to the printer's page and one to its monitoring settings; for a printer that is monitored it also pauses polling or disables SNMP monitoring, the latter after a question that names the printer and its address, and for a paused one it resumes polling.
 
 ### Summary cards
 
-The five cards above the table count printers and filter the table when clicked, on both tabs. Click the same card again to clear the filter. On the Supplies tab the printers that need attention come first; click a column heading to sort by it, and a third time to go back to that order. The CSV export follows the order on the screen.
+The five cards above the list count printers and filter when clicked, on both tabs. A card takes the place of the filter and the search that were set, so the list holds the printers the card counts. Click the same card again to clear the filter.
 
 | Card | Counts |
 |------|--------|
@@ -41,7 +45,7 @@ The five cards above the table count printers and filter the table when clicked,
 | **Not reporting** | Monitored printers that have stopped answering. |
 | **Not monitored** | Discovered printers with no SNMP monitoring. |
 
-The filter is kept in the URL hash, so a filtered view can be bookmarked or shared.
+The filter, the search, the order and the page are kept in the address, so a view can be bookmarked or shared. Links and bookmarks from before the filter bar keep working.
 
 ### What each state means
 
@@ -68,7 +72,7 @@ The estimate is **withheld** and shown as a dash when there is not enough to go 
 
 Estimates beyond 180 days are shown as **180+ days**. Hover an estimate to see the two levels and the number of days it is based on.
 
-### Pages, 30 days
+### Pages in 30 days
 
 The page count is the difference between the printer's lifetime counter at the start and the end of the last 30 days. If the readings do not cover the whole 30 days, the number is shown with a leading **≥** and a note, because it is a minimum and not a total.
 
@@ -76,7 +80,7 @@ The page count is the difference between the printer's lifetime counter at the s
 
 ## Usage tab
 
-The Usage tab reports pages printed per printer over a period, grouped by organization. Choose **Last 30 days**, **This month**, **Last month**, **Last 90 days** or a custom range of at most 366 days. The cards, the state filter and the search narrow the report as they narrow the Supplies tab, and each organization's total counts the rows that are left. Printers without readings in the period are not listed; a line above the report says how many they are.
+The Usage tab reports pages printed per printer over a period, grouped by organization. Choose **Last 30 days**, **This month**, **Last month**, **Last 90 days** or a custom range of at most 366 days. The cards, the filter bar and the search narrow the report as they narrow the Supplies tab, and each organization's total counts the rows that are left. Printers without readings in the period are not listed; a line above the report says how many they are.
 
 Each row shows the serial number, the counter at the start and end of the period, pages printed, pages per day, the days covered and the supplies replaced. Each organization has a total line.
 
@@ -88,7 +92,7 @@ Each row shows the serial number, the counter at the start and end of the period
 
 ## Export
 
-**Export CSV** downloads what is on the screen: the filtered Supplies rows, or the filtered Usage rows for the selected period.
+**Export CSV** downloads the printers that match the filter and the search: on the Supplies tab those of every page, in the order of the list, and on the Usage tab the rows of the selected period.
 
 A day runs from 00:00 to 24:00 UTC, and the date in the file name, such as `printers-supplies-2026-12-03.csv`, is the UTC date. The Usage file name carries the period instead, for example `printers-usage-2026-11-04-to-2026-12-03.csv`.
 

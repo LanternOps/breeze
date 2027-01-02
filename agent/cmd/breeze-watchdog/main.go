@@ -658,6 +658,21 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	// difference between "waiting on purpose" and "process died".
 	var lastStandbyHoldLog time.Time
 
+	var selfStart failoverSelfStart
+	// Every select case below that keeps running calls noteStall first: after a
+	// doze any channel may be the one served, and the next pass loses the gap.
+	// noteStall gives the agent the same grace after an unannounced doze as
+	// after a resume event, which Modern Standby never sends.
+	noteStall := func(beforeWait time.Time) {
+		if now := time.Now(); loopStalled(beforeWait, now) {
+			healthChecker.NoteResume(now)
+			selfStart.reset()
+			journal.Log(watchdog.LevelInfo, "power.stall_detected", map[string]any{
+				"seconds": int(now.Round(0).Sub(beforeWait.Round(0)).Seconds()),
+			})
+		}
+	}
+
 	// agentLooksHealthy requires live IPC AND a fresh heartbeat — the same
 	// evidence the FAILOVER self-recovery block uses. IsConnected() alone is
 	// only a socket flag and can still describe the connection of an agent
@@ -766,15 +781,18 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	}
 
 	for {
+		beforeWait := time.Now()
 		select {
 		case <-runCtx.Done():
 			shutdown()
 			return
 
 		case n := <-powerCh:
+			noteStall(beforeWait)
 			applyPowerNotice(n, healthChecker, journal)
 
 		case <-processTicker.C:
+			noteStall(beforeWait)
 			// Re-read state file for fresh PID. Journal read failures on
 			// the transition only — this ticker runs every few seconds and
 			// a persistent failure would otherwise flood the journal; the
@@ -805,6 +823,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case <-ipcTicker.C:
+			noteStall(beforeWait)
 			if ipcClient.IsConnected() {
 				result := healthChecker.CheckIPC()
 				switch result {
@@ -844,6 +863,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case <-heartbeatTicker.C:
+			noteStall(beforeWait)
 			// Re-read state file for heartbeat staleness. Journal (not
 			// slog) the failure: this read feeds a restart decision, and
 			// as an SCM service stderr is discarded — the journal is what
@@ -920,6 +940,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case env := <-ipcMessages:
+			noteStall(beforeWait)
 			tokenBefore := tokenStore.Reveal()
 			intent := handleIPCMessage(env, wd, journal, cfg, tokenStore, healthChecker)
 			applyFailoverTokenUpdate(failoverClient, failoverAuthMon, tokenBefore, tokenStore.Reveal())
@@ -941,6 +962,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			}
 
 		case <-failoverTicker.C:
+			noteStall(beforeWait)
 			// Only poll in FAILOVER state.
 			if wd.State() != watchdog.StateFailover || failoverClient == nil {
 				continue
@@ -1122,10 +1144,18 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 				}
 			}
 
+			// The agent can stop after we gave up on it (a delayed Stop);
+			// nothing above brings it back.
+			if wd.State() == watchdog.StateFailover && selfStart.due(time.Now(), watchdog.QueryAgentService) {
+				journal.Log(watchdog.LevelWarn, "failover.agent_stopped_starting", nil)
+				ensureAgentStartedBeforeFailover(runCtx, recovery, journal)
+			}
+
 		case watchdog.StateStandby:
 			applyStandby()
 
 		case watchdog.StateMonitoring:
+			selfStart.reset()
 			// Reset per-window recovery counter when healthy. Note: restart history
 			// (24h window) is intentionally retained so flap detection stays armed.
 			recovery.Reset()

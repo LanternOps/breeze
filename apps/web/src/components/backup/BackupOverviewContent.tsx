@@ -51,8 +51,10 @@ import {
 } from './backupDashboardHelpers';
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { usePermissions } from '@/lib/permissions';
+import { mayReadTab } from './backupTabAccess';
+import { DeviceNameLink } from './DeviceNameLink';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
@@ -151,14 +153,14 @@ function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
 
 const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate', 'devices_covered', 'storage_used'];
 
-function NothingBackedUp() {
+function NothingBackedUp({ firstUnfinished }: { firstUnfinished: boolean }) {
   const { t } = useTranslation('backup');
   const { permissions, can } = usePermissions();
   const maySetUp = !permissions || can('backup', 'write');
   return (
     <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
-      <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
-      {maySetUp && (
+      <p>{firstUnfinished ? t('backupOverviewContent.firstBackupUnfinished') : t('backupOverviewContent.nothingBackedUpYet')}</p>
+      {maySetUp && !firstUnfinished && (
         <a
           href="/backup#profiles"
           onClick={(event) => claimSamePageHashClick(event, '/backup#profiles')}
@@ -182,8 +184,8 @@ export type BackupOverviewContentProps = {
   /** The list could not be worked out, so an empty one says nothing. */
   overdueUnknown: boolean;
   attentionUnknown: boolean;
-  /** Known to have no restore point at all, so an empty list is no all-clear. */
-  nothingBackedUp: boolean;
+  /** Known to have no complete restore point, so an empty list is no all-clear; `firstUnfinished`: there is a part of a first backup. */
+  nothingBackedUp: 'nothing' | 'firstUnfinished' | null;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
   /** Called with the card of the full list once that list was read and has its height. */
@@ -228,6 +230,18 @@ function backupFailingText(item: AttentionItem, t: TFunction<'backup'>): { title
   return { title: `${item.deviceName}: ${problem}`, description: [item.reason, when].filter(Boolean).join(' · ') };
 }
 
+/** The title of an entry; the name of its device, with which the title begins, opens the device. */
+function AttentionTitle({ item, children }: { item: AttentionItem; children: string }) {
+  const { deviceId, deviceName } = item;
+  const named = Boolean(deviceId && deviceName) && children.startsWith(`${deviceName}: `);
+  return (
+    <span data-attention-title className="min-w-0 break-words">
+      {named && <DeviceNameLink id={deviceId!} name={deviceName!} />}
+      {named ? children.slice(deviceName!.length) : children}
+    </span>
+  );
+}
+
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
   const { t } = useTranslation('backup');
   const {
@@ -239,7 +253,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
   // POST /backup/jobs/run/:deviceId and /backup/jobs/run-all ask for this one.
-  const canRun = usePermissions().can('devices', 'execute');
+  const { permissions, can } = usePermissions();
+  const canRun = can('devices', 'execute');
+  const maySeeSnapshots = !permissions || mayReadTab('snapshots', can);
   const jobsCard = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
@@ -326,11 +342,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   {STAT_IDS.includes(stat.id ?? '') ? t(/* i18n-dynamic */ `stats.${stat.id}`) : stat.name}
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
-                  {/* The only tile whose number a list shows row by row: every job there is. */}
-                  {stat.id === 'total_backups' && stat.value != null ? (
+                  {/* The tiles whose number a list shows row by row: every job, every snapshot. */}
+                  {stat.value != null && (stat.id === 'total_backups' || (stat.id === 'snapshots' && maySeeSnapshots)) ? (
                     <HashLink
-                      hash="overview&page=1"
-                      aria-label={t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
+                      hash={stat.id === 'snapshots' ? 'snapshots' : 'overview&page=1'}
+                      aria-label={stat.id === 'snapshots'
+                        ? t('backupOverviewContent.openSnapshots', { count: Number(stat.value) })
+                        : t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
                       className="text-2xl font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                     >
                       {stat.value}
@@ -404,9 +422,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
                 const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
                 const known = mapped ?? statusConfig.warning;
+                const interrupted = isInterruptedBackup(job);
                 const status = partLabel
                   ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
-                  : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
+                  : interrupted
+                    ? { ...known, label: t('backupJobList.interrupted'), className: INTERRUPTED_STATUS_CLASS }
+                    : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
                 const StatusIcon = status.icon;
                 const rawLog = job.errorLog ? stripInternalTagPrefix(job.errorLog) : job.warning;
                 const skipped = isSkippedBackupMessage(job.status, rawLog);
@@ -445,7 +466,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
                       <div data-testid="backup-recent-job-reason" className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
-                        job.status === 'cancelled'
+                        job.status === 'cancelled' || interrupted
                           ? 'text-muted-foreground'
                           : job.warning || job.status === 'completed'
                           ? 'border-warning/20 bg-warning/5 text-warning-ink'
@@ -551,7 +572,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 onRetry={fetchOverview}
               />
             )}
-            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
@@ -595,8 +616,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               />
             </div>
           )}
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+          <div data-testid="backup-attention-list" className="mt-4 grid gap-3 md:grid-cols-2">
+            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (
@@ -623,7 +644,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           severity === 'success' && 'text-success-ink'
                         )}
                       />
-                      {item.kind === 'destination_failing'
+                      <AttentionTitle item={item}>{item.kind === 'destination_failing'
                         ? t('failureCause.destination.title', {
                             name: item.destinationName ?? item.title,
                             failing: item.failingDevices ?? 0,
@@ -631,13 +652,14 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           })
                         : item.kind === 'large_backup_in_parts'
                           ? `${item.deviceName}: ${t('parts.title')}`
-                          : backupFailingText(item, t)?.title ?? item.title}
+                          : backupFailingText(item, t)?.title ?? item.title}</AttentionTitle>
                     </div>
                     {item.kind === 'destination_failing' ? (
                       <>
                         <BackupFailureCategoryHint
                           category={item.failureCategory ?? 'storage'}
                           cause={item.failureCause}
+                          hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
                           className="mt-1"
                         />
                         <a

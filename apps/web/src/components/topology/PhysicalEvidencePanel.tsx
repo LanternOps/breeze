@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { GraphRelationship, RelationshipDetailResponse, RelationshipEvidenceResponse } from '@breeze/shared';
+import { formatDateTime } from '../../lib/dateTimeFormat';
 
 type Detail = RelationshipDetailResponse;
 type Endpoint = Detail['endpoints']['source'];
@@ -13,7 +14,7 @@ function portRoleOf(relationship: GraphRelationship, detail?: Detail | null): Po
   if (!relationship.sourceInterfaceId) return 'unresolved';
   return relationship.evidence.methods.includes('fdb') ? 'learned' : 'identified';
 }
-const time = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : null;
+const time = (value: string | null | undefined) => value ? formatDateTime(value) : null;
 
 /**
  * Truthful physical evidence for one relationship (M2 D11). Meaning, directness

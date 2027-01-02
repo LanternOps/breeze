@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../middleware/auth';
 import { PartnerWideWriteDeniedError } from '../partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
@@ -126,6 +126,8 @@ vi.mock('./recipients', () => {
 // is isolated the same way ./recipients is above: a controllable stub whose
 // CONTRACT (called with exactly the keys this write is setting, before
 // anything is written) is what agentService.ts owns and this suite asserts.
+const entriesGrantingNothing = vi.hoisted(() => vi.fn((_entries: readonly string[]): string[] => []));
+vi.mock('./allowlistEntryCheck', () => ({ entriesGrantingNothing }));
 vi.mock('./scriptAuthorization', () => ({ assertScriptIdsAuthorizable: state.assertScriptIdsAuthorizable }));
 vi.mock('../actionIntents/policyDecidable', () => ({
   validateAuthorizationKeys: state.validateAuthorizationKeys,
@@ -180,6 +182,7 @@ import {
   InvalidSupervisedActionKeysError,
   ModeNotAllowedForKindError,
   SupervisedKeysGrantOnlyError,
+  UnknownAllowlistEntryError,
   UnknownToolCapabilityError,
   UnsupportedAgentModeError,
   assertOrgRowSupervisedKeysGrantOnly,
@@ -1510,6 +1513,43 @@ describe('research create pinning: offeringId (final fix F6)', () => {
       ...createInput, kind: 'research', mode: 'act', name: 'Org research', offeringId: 'opus',
     } as never);
     expect(bindAgentOffering).toHaveBeenCalledWith({ orgId: 'o1', partnerId: null }, null, { userId: 'u1' });
+  });
+});
+
+describe('added allowlist entries that would grant nothing (#13197)', () => {
+  beforeEach(() => {
+    entriesGrantingNothing.mockImplementation((entries) => entries.filter((e) => e.startsWith('gone')));
+  });
+  afterEach(() => {
+    entriesGrantingNothing.mockReset().mockReturnValue([]);
+  });
+
+  it('create refuses them and names them, before any write', async () => {
+    state.returnedRow = storedRow;
+    const err = await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolAllowlist: ['gone_tool', 'manage_services:restart', 'gone_tool'],
+    } as never).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownAllowlistEntryError);
+    expect((err as UnknownAllowlistEntryError).unknown).toEqual(['gone_tool']);
+    expect(state.insertedValues).toBeNull();
+  });
+
+  it('update refuses an added one, before any write', async () => {
+    state.currentRow = { ...storedRow, toolAllowlist: ['gone_before'] };
+    state.returnedRow = storedRow;
+    const err = await updateAgent(auth(), 'a1', { toolAllowlist: ['gone_before', 'gone_new'] } as never).catch((e) => e);
+    expect((err as UnknownAllowlistEntryError).unknown).toEqual(['gone_new']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('update keeps a stored one, and does not look at the list when it is not sent', async () => {
+    state.currentRow = { ...storedRow, toolAllowlist: ['gone_before'] };
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolAllowlist: ['gone_before', 'manage_services:restart'] } as never);
+    expect(state.updatedValues?.toolAllowlist).toEqual(['gone_before', 'manage_services:restart']);
+    entriesGrantingNothing.mockClear();
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+    expect(entriesGrantingNothing).not.toHaveBeenCalled();
   });
 });
 

@@ -7,9 +7,12 @@
  * times and parsed a command result for each.
  *
  * Seeded to that shape, against real Postgres as `breeze_app`: the page must
- * load inside the budget, read each device's commands once, and parse a
- * command result at most once per (device, outstanding patch). The bounds count
- * plan work, not time, as deviceListPatchQueryWork.integration.test.ts does.
+ * read each device's commands once, and parse a command result at most once per
+ * (device, outstanding patch). The bounds count plan work, not time, as
+ * deviceListPatchQueryWork.integration.test.ts does, so the counted requests get
+ * far more time than the product allows ({@link listWithTimeToSpare}): a slow
+ * machine must not end them. That the product's own limit still ends a request
+ * is a case of its own, on a read that cannot finish.
  *
  * #15466: that one pass over a device's attempts was itself run again for each
  * of the device's patch rows whenever the planner joined it with a nested loop
@@ -27,7 +30,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
-import type { DeviceListQueryInput } from '@breeze/shared';
+import type { DeviceListPage, DeviceListQueryInput } from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { deviceCommands, devicePatches, patchApprovals, patches, patchJobResults, patchJobs, patchPolicies } from '../../db/schema';
 import { buildOrgAccessClosures } from '../../middleware/auth';
@@ -55,6 +58,30 @@ vi.mock('postgres', async (importOriginal) => {
   Object.assign(wrapped, original);
   return { ...actual, default: wrapped };
 });
+
+/** While set, the time each list statement gets instead of what the product asks for. */
+const statementLimit = vi.hoisted(() => ({ ms: null as number | null }));
+
+vi.mock('../../services/filterEngine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/filterEngine')>();
+  const withFilterStatementTimeout: typeof actual.withFilterStatementTimeout = (run, options) =>
+    actual.withFilterStatementTimeout(run, statementLimit.ms === null ? options : { ...options, timeoutMs: statementLimit.ms });
+  return { ...actual, withFilterStatementTimeout };
+});
+
+/**
+ * The list request without its time limits: each statement gets a minute, and
+ * the clock stands still, so the deadline of the whole request does not pass.
+ */
+async function listWithTimeToSpare(auth: DeviceListAuth, query: DeviceListQueryInput): Promise<DeviceListPage> {
+  const now = Date.now();
+  statementLimit.ms = 60_000;
+  try {
+    return await runDeviceListQuery(auth, undefined, query, { clock: () => now });
+  } finally {
+    statementLimit.ms = null;
+  }
+}
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -238,13 +265,12 @@ function partner(f: TwoPartners): { auth: DeviceListAuth; context: DbAccessConte
 /** `name: n`, when `n` is over its bound; the tests expect the list of these to be empty. */
 const over = (name: string, n: number, bound: number): string[] => (n <= bound ? [] : [`${name}: ${n} > ${bound}`]);
 
-describe('POST /devices/query: the Compliance list inside its budget (#14489)', () => {
+describe('POST /devices/query: the plan work of the Compliance list (#14489)', () => {
   runDb('all rings: one pass over each device\'s install attempts, one parse per outstanding patch', async () => {
     const f = await seedReal();
     const { auth, context } = partner(f);
     const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args: {} }], sort: { key: 'patch.attention', dir: 'desc' } }) as DeviceListQueryInput;
-    const { value, plans } = await withDbAccessContext(context, () => plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_/));
-    // Inside the time budget: no LIST_QUERY_TIMEOUT.
+    const { value, plans } = await withDbAccessContext(context, () => plansOf(() => listWithTimeToSpare(auth, query), /WITH list_/));
     expect(value.data).toHaveLength(DEVICES);
     expect(plans).toHaveLength(1);
     const page = plans[0]!;
@@ -263,7 +289,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     const f = await seedReal(FEW_DEVICES, { jobs: true });
     const { auth, context } = partner(f);
     const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args: {} }] }) as DeviceListQueryInput;
-    const { plans } = await withDbAccessContext(context, () => plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_/));
+    const { plans } = await withDbAccessContext(context, () => plansOf(() => listWithTimeToSpare(auth, query), /WITH list_/));
     expect(plans).toHaveLength(1);
     expect(scansOf(plans[0]!, 'patch_job_results')).toBeGreaterThan(0);
     // The index finds the others by device and patch.
@@ -276,7 +302,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     const args = view === 'one ring' ? { ringId: f.ringId } : {};
     const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args }], sort: { key: 'patch.attention', dir: 'desc' } }) as DeviceListQueryInput;
     const { value, plans } = await withDbAccessContext(context, () =>
-      plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_/, useNestedLoopsOnly));
+      plansOf(() => listWithTimeToSpare(auth, query), /WITH list_/, useNestedLoopsOnly));
     expect(value.data).toHaveLength(FEW_DEVICES);
     expect(plans).toHaveLength(1);
     const page = plans[0]!;
@@ -323,7 +349,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
       for (const [name, request] of requests) {
         const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args }], ...request }) as DeviceListQueryInput;
         const { plans } = await withDbAccessContext(context, () =>
-          plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_|AS agent_count/, useNestedLoopsOnly));
+          plansOf(() => listWithTimeToSpare(auth, query), /WITH list_|AS agent_count/, useNestedLoopsOnly));
         expect(plans, name).toHaveLength(2);
         const [page, count] = plans;
         expectNestedLoopsOnly(page!);
@@ -338,6 +364,34 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
       }
     }
     expect(misses).toEqual([]);
+  }, 120_000);
+});
+
+describe('POST /devices/query: the time limit of the product (#14489)', () => {
+  runDb('ends a request whose page cannot be read, at the limit of one statement', async () => {
+    const f = await seedTwoPartners();
+    const { auth, context } = partner(f);
+    const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args: {} }] }) as DeviceListQueryInput;
+    const now = Date.now();
+    let request: Promise<unknown> | undefined;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    recorder.statements = [];
+    const outcome = await getTestDb().transaction(async (tx) => {
+      // The page waits for this lock on any machine, so only the limit can end it.
+      await tx.execute(sql`LOCK TABLE device_patches IN ACCESS EXCLUSIVE MODE`);
+      recorder.recording = true;
+      request = withDbAccessContext(context, () => runDeviceListQuery(auth, undefined, query, { clock: () => now }))
+        .catch((error: unknown) => error);
+      // Without a limit the request would wait for this transaction, and this transaction for the request.
+      const stillRunning = new Promise((resolve) => { giveUp = setTimeout(() => resolve('still running'), 20_000); });
+      return Promise.race([request, stillRunning]);
+    }).finally(() => { clearTimeout(giveUp); recorder.recording = false; });
+    await request;
+
+    expect(outcome).toMatchObject({ status: 503, errorCode: 'LIST_QUERY_TIMEOUT', read: 'page', cause: { errorCode: 'filter_query_timeout' } });
+    // The limit Postgres was given for the page.
+    const limits = recorder.statements.filter((s) => s.query.includes(`set_config('statement_timeout'`)).flatMap((s) => s.parameters);
+    expect(limits).toEqual(['500ms']);
   }, 120_000);
 });
 
@@ -417,7 +471,7 @@ describe('POST /devices/query: the patch counts follow the per-pair rule (#15466
       const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args }] }) as DeviceListQueryInput;
       const page = await withDbAccessContext(context, async () => {
         if (plan === 'nested loops only') await useNestedLoopsOnly();
-        return runDeviceListQuery(auth, undefined, query);
+        return listWithTimeToSpare(auth, query);
       });
       const counts = Object.fromEntries(page.data.map((row) => {
         const value = (row as { projections?: { patch?: PatchCounts } }).projections!.patch!;

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PAX8_BILLING_TERMS } from '@breeze/shared';
@@ -22,6 +22,7 @@ import {
   type Pax8ProvisionField,
   type ProvisioningValue,
 } from '../../lib/api/pax8Orders';
+import Pax8ProductPicker from './Pax8ProductPicker';
 import { Pax8ProvisioningForm } from './Pax8ProvisioningForm';
 import {
   PAX8_BILLING_TERM_I18N_KEYS,
@@ -33,13 +34,12 @@ import {
   type PreflightErrors,
 } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
 const authoringStatuses = new Set(['draft', 'awaiting_details']);
 const submittableStatuses = new Set(['draft', 'awaiting_details', 'ready']);
-
-/** The API answers with at most this many products, in order of name, and no total. */
-const PRODUCTS_READ = 200;
 
 function lineLabel(line: Pax8OrderLine, products: Pax8ProductOption[], fallback: string): string {
   const product = products.find((candidate) => candidate.pax8ProductId === line.pax8ProductId);
@@ -60,11 +60,13 @@ export default function Pax8OrderBuilder({
   onBack,
 }: {
   bundle: Pax8OrderBundle;
+  /** The products of the order's own lines, for their names. */
   products: Pax8ProductOption[];
   onReload: () => Promise<void>;
   onBack: () => void;
 }) {
   const { t } = useTranslation('settings');
+  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { order, lines } = bundle;
   const mutable = authoringStatuses.has(order.status);
@@ -76,7 +78,9 @@ export default function Pax8OrderBuilder({
     || (order.status === 'partially_failed' && hasNeedsReconcile);
   const canSubmit = submittableStatuses.has(order.status)
     && lines.every((line) => line.submitState === 'pending');
-  const [selectedProductId, setSelectedProductId] = useState('');
+  // The product itself: a later search does not hold it any more.
+  const [selectedProduct, setSelectedProduct] = useState<Pax8ProductOption | null>(null);
+  const selectedProductId = selectedProduct?.pax8ProductId ?? '';
   const [quantity, setQuantity] = useState('1');
   const [billingTerm, setBillingTerm] = useState<(typeof PAX8_BILLING_TERMS)[number]>('Monthly');
   const [commitmentTermId, setCommitmentTermId] = useState('');
@@ -93,11 +97,6 @@ export default function Pax8OrderBuilder({
   const [editCommitmentId, setEditCommitmentId] = useState('');
   const [editFields, setEditFields] = useState<Pax8ProvisionField[]>([]);
   const [editDependencies, setEditDependencies] = useState<Pax8ProductDependencies>({ commitments: [] });
-
-  const selectedProduct = useMemo(
-    () => products.find((product) => product.pax8ProductId === selectedProductId) ?? null,
-    [products, selectedProductId],
-  );
 
   useEffect(() => {
     if (!selectedProductId) {
@@ -159,7 +158,7 @@ export default function Pax8OrderBuilder({
       onUnauthorized,
     });
     if (result) {
-      setSelectedProductId('');
+      setSelectedProduct(null);
       setQuantity('1');
       setDetails([]);
       setPreflightErrors({ byLine: new Map(), order: [] });
@@ -261,6 +260,9 @@ export default function Pax8OrderBuilder({
           <h3 className="text-lg font-semibold">{t('pax8.order.title')}</h3>
           <p className="text-sm text-muted-foreground">
             {order.source === 'quote' ? t('pax8.order.quoteSource') : t('pax8.order.directSource')}
+            {order.source === 'quote' && order.sourceQuoteId && order.sourceQuoteNumber && (
+              <> <EntityLink kind="quote" id={can('quotes', 'read') ? order.sourceQuoteId : ''} name={order.sourceQuoteNumber} /></>
+            )}
           </p>
         </div>
         <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${statusClasses(order.status)}`}>
@@ -278,14 +280,10 @@ export default function Pax8OrderBuilder({
         <div className="rounded-lg border bg-card p-4">
           <h4 className="font-medium">{t('pax8.order.addProduct')}</h4>
           <div className="mt-3 grid gap-3 md:grid-cols-4">
-            <label className="space-y-1 text-sm md:col-span-2">
+            <div className="space-y-1 text-sm md:col-span-2">
               <span className="font-medium">{t('pax8.order.product')}</span>
-              <select data-testid="pax8-product-select" value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
-                <option value="">{t('pax8.order.chooseProduct')}</option>
-                {products.map((product) => <option key={`${product.pax8ProductId}:${product.catalogItemId}`} value={product.pax8ProductId}>{product.catalogName}{product.catalogSku ? ` · ${product.catalogSku}` : ''}</option>)}
-              </select>
-              {products.length >= PRODUCTS_READ && <span className="block text-xs text-muted-foreground" data-testid="pax8-products-shown">{t('pax8.products.shown', { shown: products.length })}</span>}
-            </label>
+              <Pax8ProductPicker value={selectedProduct} onChange={setSelectedProduct} />
+            </div>
             <label className="space-y-1 text-sm">
               <span className="font-medium">{t('pax8.order.billingTerm')}</span>
               <select value={billingTerm} onChange={(event) => setBillingTerm(event.target.value as typeof billingTerm)} className="h-10 w-full rounded-md border bg-background px-3">

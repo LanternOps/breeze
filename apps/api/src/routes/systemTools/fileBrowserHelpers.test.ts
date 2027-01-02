@@ -208,6 +208,16 @@ describe('mapCommandFailure', () => {
     expect(mapped.unverified).toBe(true);
   });
 
+  it('a change that was never sent is not said to have maybe happened (#15350)', () => {
+    const result = { status: 'timeout', error: 'Command timed out after 30000ms', neverSent: true, provenance: 'server_outcome' } as CommandResult;
+    const mapped = mapCommandFailure(result, 'fallback', { mutating: true });
+    expect(mapped).toMatchObject({ status: 503, code: 'DEVICE_UNREACHABLE' });
+    expect(mapped.message).toContain('never sent');
+    expect(mapped.unverified).toBeUndefined();
+    expect(auditErrorMessage(result)).not.toContain('[unverified]');
+    expect(mapCommandFailure(result, 'fallback').message).toBe(DEVICE_UNREACHABLE_ERROR);
+  });
+
   it('does not mark a read-only timeout as unverified', () => {
     const result: CommandResult = { status: 'timeout', error: 'Command timed out after 30000ms' };
     expect(mapCommandFailure(result, 'fallback').unverified).toBeUndefined();

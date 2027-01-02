@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, oppositeListRuleSchema, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -2065,6 +2065,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
     // One software rule schema for the route and this tool (#7947).
     software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
+    approved: z.array(oppositeListRuleSchema).max(1000).optional(),
+    denied: z.array(oppositeListRuleSchema).max(1000).optional(),
     allowUnknown: z.boolean().optional(),
     targetType: z.enum(['organization', 'site', 'device_group', 'devices']).optional(),
     targetIds: z.array(uuid).max(1000).optional(),
@@ -2767,6 +2769,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       // permittedOnly / literalName (the handler refuses a mode-only key under
       // another mode).
       software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
+      approved: z.array(oppositeListRuleSchema).max(1000).optional(),
+      denied: z.array(oppositeListRuleSchema).max(1000).optional(),
       allowUnknown: z.boolean().optional(),
     }).optional(),
     enforceMode: z.boolean().optional(),

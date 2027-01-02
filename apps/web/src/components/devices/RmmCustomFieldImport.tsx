@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { X } from 'lucide-react';
+import { useSiteLimit } from '../../lib/siteLimit';
 import { useHashState } from '../../lib/useHashState';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { Dialog } from '../shared/Dialog';
 import { dialogInHash, setDevicesDialogHash } from './devicesDialogHash';
 import CustomFieldDefinitionImportStep, { type ImportSystem } from './CustomFieldDefinitionImportStep';
 import CustomFieldValueImportStep from './CustomFieldValueImportStep';
@@ -20,6 +23,12 @@ import CustomFieldValueImportStep from './CustomFieldValueImportStep';
 const STEPS = ['import-definitions', 'import-values'] as const;
 type WizardStep = (typeof STEPS)[number];
 
+/** The step a hash names, if it names one. */
+function stepInHash(hash: string): WizardStep | undefined {
+  const token = dialogInHash(hash);
+  return (STEPS as readonly string[]).includes(token ?? '') ? (token as WizardStep) : undefined;
+}
+
 const IMPORT_SYSTEMS: ImportSystem[] = ['datto_rmm', 'ninjaone', 'cw_automate', 'n_central', 'csv'];
 
 interface Props {
@@ -30,33 +39,52 @@ interface Props {
 export default function RmmCustomFieldImport({ organizationId, onClose }: Props) {
   const { t } = useTranslation('devices');
   // The step is the Devices page's dialog token; the list's own hash keys stay beside it (#13862).
-  const [step, setStep] = useHashState<WizardStep>('import-definitions', (hash) => {
-    const token = dialogInHash(hash);
-    return (STEPS as readonly string[]).includes(token ?? '') ? (token as WizardStep) : undefined;
-  });
+  const [step, setStep] = useHashState<WizardStep>('import-definitions', stepInHash);
   const [source, setSource] = useState<ImportSystem>('datto_rmm');
 
+  // A field holds for the whole organization; its values are those of a device.
+  const definitionsLocked = useSiteLimit() === 'limited';
+
+  const titleId = useId();
+
+  // The step this wizard goes to by itself after an import. The browser reports
+  // the new hash before the finished step has gone: that is no reason to ask.
+  const ownStep = useRef<WizardStep | null>(null);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: step,
+    viewOf: (hash) => {
+      const next = stepInHash(hash);
+      return next === undefined ? 'closed' : next === ownStep.current ? step : next;
+    },
+  });
+  useEffect(() => {
+    if (step !== ownStep.current) ownStep.current = null;
+  }, [step]);
+  // While values are being written, closing would hide which rows failed.
+  const [importing, setImporting] = useState(false);
+  const requestClose = () => { if (!importing) leaveView(onClose); };
+
   function goToStep(next: WizardStep) {
+    ownStep.current = next;
     setDevicesDialogHash(next);
     setStep(next);
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-      <div
-        data-testid="rmm-import-wizard"
-        className="w-full max-w-3xl my-8 rounded-lg border bg-card p-6 shadow-lg"
-      >
+    <UnsavedFormsContext.Provider value={register}>
+      <Dialog open onClose={requestClose} title={t('rmmCustomFieldImport.title')} labelledBy={titleId} maxWidth="3xl" alignTop className="p-6">
+        <div data-testid="rmm-import-wizard">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{t('rmmCustomFieldImport.title')}</h2>
+            <h2 id={titleId} className="text-lg font-semibold">{t('rmmCustomFieldImport.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t('rmmCustomFieldImport.description')}</p>
           </div>
           <button
             type="button"
             data-testid="rmm-import-close"
-            onClick={onClose}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={requestClose}
+            disabled={importing}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             aria-label={t('rmmCustomFieldImport.close')}
           >
             <X className="h-4 w-4" />
@@ -92,10 +120,25 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
                 ))}
               </select>
             </label>
-            <CustomFieldDefinitionImportStep
+            {definitionsLocked ? (
+              <>
+                <p data-testid="rmm-import-definitions-locked" className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                  {t('rmmCustomFieldImport.definitionsLocked')}
+                </p>
+                <button
+                  type="button"
+                  data-testid="rmm-import-to-values"
+                  onClick={() => goToStep('import-values')}
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  {t('customFieldDefinitionImport.actions.skipToValues')}
+                </button>
+              </>
+            ) : <CustomFieldDefinitionImportStep
               source={source}
               organizationId={organizationId}
               onSkipToValues={() => goToStep('import-values')}
+              onBusyChange={setImporting}
               onCommitted={(summary) => {
                 // A definitions commit always leaves this step meaningfully
                 // done — created rows exist now, and any row that didn't
@@ -105,7 +148,7 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
                   goToStep('import-values');
                 }
               }}
-            />
+            />}
           </div>
         )}
 
@@ -114,15 +157,18 @@ export default function RmmCustomFieldImport({ organizationId, onClose }: Props)
             <button
               type="button"
               data-testid="rmm-import-back-to-definitions"
-              onClick={() => goToStep('import-definitions')}
+              onClick={() => leaveView(() => goToStep('import-definitions'))}
+              disabled={importing}
               className="text-xs font-medium text-primary hover:underline"
             >
               {t('rmmCustomFieldImport.backToDefinitions')}
             </button>
-            <CustomFieldValueImportStep organizationId={organizationId} source={source} />
+            <CustomFieldValueImportStep organizationId={organizationId} source={source} onBusyChange={setImporting} />
           </div>
         )}
-      </div>
-    </div>
+        </div>
+      </Dialog>
+      {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

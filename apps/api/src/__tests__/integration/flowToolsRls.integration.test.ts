@@ -17,10 +17,11 @@ vi.mock('../../jobs/flowRunQueue', () => ({ enqueueFlowRunSlice: vi.fn(async () 
 // The live tier recompute reads the core tool registry (as the running API
 // does): populate it.
 import '../../services/aiTools';
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { actionIntents, flowRuns, flows, type ActionIntent } from '../../db/schema';
 import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
 import { resolveFlowToolForCall, resolveFlowTools } from '../../services/flows/flowTools';
+import { draftFlowCatalogTools } from '../../services/flows/agentFlowTools';
 import { startToolRun } from '../../services/flows/toolRuns';
 import { releaseFlowToolIntent } from '../../services/flows/flowToolRelease';
 import { buildFlowToolApproverAuthContext } from '../../services/actionIntents/actorContext';
@@ -104,6 +105,35 @@ describe('flows as tools (real Postgres)', () => {
     expect(names).not.toContain(`flow__${await slugOf(sibling.flowId)}`);
     // The sibling's flow does not resolve by name either.
     expect(await resolveFlowToolForCall(orgAuth(t.userA, t.orgA, t.partnerId), `flow__${await slugOf(sibling.flowId)}`, t.orgA)).toBeNull();
+  });
+
+  runDb('the review card of an agent draft names the flows its runs could start, within the caller\'s organizations (#13749)', async () => {
+    const t = await tenant();
+    const other = await tenant();
+    const seed = async (owner: { orgId: string } | { owner: 'partner' }, name: string, partnerId = t.partnerId, user = t.userA) => {
+      const { flowId } = await seedEnabledFlow({ ...owner, partnerId, delegatorUserId: user, definition: manualDoc(name), pins: [PIN] });
+      return `flow__${await slugOf(flowId)}`;
+    };
+    const inA = await seed({ orgId: t.orgA }, 'In A');
+    const inB = await seed({ orgId: t.orgB }, 'In B');
+    const wide = await seed({ owner: 'partner' }, 'Wide');
+    const foreign = await seed({ orgId: other.orgA }, 'Foreign', other.partnerId, other.userA);
+    const toolAllowlist = [inA, inB, wide, foreign, 'flow__gone'];
+
+    const named = async (orgIds: string[], draft: { partnerWide: boolean; orgId: string | null }) => {
+      const auth = {
+        principal: { kind: 'user_session' }, scope: 'partner', orgId: null, partnerId: t.partnerId, partnerOrgAccess: 'selected',
+        accessibleOrgIds: orgIds, ...buildOrgAccessClosures(orgIds), user: { id: t.userA, email: 'p@flowtools.test' },
+      } as unknown as AuthContext;
+      const tools = await withDbAccessContext({
+        scope: 'partner', orgId: null, accessibleOrgIds: orgIds, accessiblePartnerIds: [t.partnerId], userId: t.userA, currentPartnerId: t.partnerId,
+      }, () => draftFlowCatalogTools(auth, { ...draft, toolAllowlist }));
+      return tools.map((tool) => tool.name).sort();
+    };
+    // A partner-wide agent runs in every organization, but the card shows only what the caller may read.
+    expect(await named([t.orgA, t.orgB], { partnerWide: true, orgId: null })).toEqual([inA, inB, wide].sort());
+    expect(await named([t.orgA], { partnerWide: true, orgId: null })).toEqual([inA, wide].sort());
+    expect(await named([t.orgA, t.orgB], { partnerWide: false, orgId: t.orgA })).toEqual([inA, wide].sort());
   });
 
   runDb('a partner-wide flow tool started by an org-B session runs in org B (tool / ai_tool, no pre-approvals)', async () => {

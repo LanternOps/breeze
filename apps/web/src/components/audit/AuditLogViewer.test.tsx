@@ -5,8 +5,9 @@ import AuditLogViewer from './AuditLogViewer';
 import { fireEvent } from '@testing-library/react';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -97,8 +98,8 @@ describe('AuditLogViewer', () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [searchEntry], pagination: { total: 1, totalPages: 1 } }));
     render(<AuditLogViewer />);
 
-    expect(await screen.findByText('WS-FRONTDESK-01')).toBeTruthy();
-    expect(screen.getByText('Dana Admin')).toBeTruthy();
+    expect(await tableScreen.findByText('WS-FRONTDESK-01')).toBeTruthy();
+    expect(tableScreen.getByText('Dana Admin')).toBeTruthy();
   });
   it('toasts the API error text when the export fails instead of failing silently', async () => {
     render(<AuditLogViewer />);
@@ -216,7 +217,7 @@ describe('AuditLogViewer', () => {
         jsonResponse({ entries: actions.map((action) => row(action)), pagination: { total: actions.length, totalPages: 1 } }),
       );
       render(<AuditLogViewer />);
-      const badges = await screen.findAllByTestId('audit-action-badge');
+      const badges = await tableScreen.findAllByTestId('audit-action-badge');
       expect(badges).toHaveLength(actions.length);
       expect(new Set(badges.map((badge) => badge.className)).size).toBe(1);
       expect(badges[0]).toHaveClass(
@@ -233,9 +234,9 @@ describe('AuditLogViewer', () => {
         }),
       );
       render(<AuditLogViewer />);
-      const [alertBadge, userBadge] = await screen.findAllByTestId('audit-action-badge');
+      const [alertBadge, userBadge] = await tableScreen.findAllByTestId('audit-action-badge');
       expect(alertBadge.className).toBe(userBadge.className);
-      const [success, failure] = screen.getAllByTestId('audit-result');
+      const [success, failure] = tableScreen.getAllByTestId('audit-result');
       expect(success).toHaveClass('border-success/30', 'bg-success/15', 'text-success-ink');
       expect(failure).toHaveClass('border-destructive/30', 'bg-destructive/15', 'text-destructive-ink');
     });
@@ -248,9 +249,9 @@ describe('AuditLogViewer', () => {
         }),
       );
       render(<AuditLogViewer />);
-      const badge = await screen.findByTestId('audit-action-badge');
+      const badge = await tableScreen.findByTestId('audit-action-badge');
       expect(badge.textContent).toBe('Registered UniFi controller');
-      expect(screen.getByText('UniFi controller')).toBeTruthy();
+      expect(tableScreen.getByText('UniFi controller')).toBeTruthy();
       expect(screen.queryByText('unifi_collector')).toBeNull();
     });
 
@@ -262,8 +263,8 @@ describe('AuditLogViewer', () => {
         }),
       );
       render(<AuditLogViewer />);
-      await screen.findByTestId('audit-action-badge');
-      expect(screen.getByText('Brand new type')).toBeTruthy();
+      await tableScreen.findByTestId('audit-action-badge');
+      expect(tableScreen.getByText('Brand new type')).toBeTruthy();
       expect(screen.queryByText('brand_new_type')).toBeNull();
     });
 
@@ -275,7 +276,7 @@ describe('AuditLogViewer', () => {
         }),
       );
       render(<AuditLogViewer />);
-      fireEvent.click((await screen.findAllByTestId('audit-row-toggle'))[0]);
+      fireEvent.click((await tableScreen.findAllByTestId('audit-row-toggle'))[0]);
       expect(screen.queryByText(/fields? updated/i)).toBeNull();
     });
 
@@ -287,8 +288,8 @@ describe('AuditLogViewer', () => {
         }),
       );
       render(<AuditLogViewer />);
-      fireEvent.click((await screen.findAllByTestId('audit-row-toggle'))[0]);
-      expect(screen.getByText(/2 fields updated/i)).toBeTruthy();
+      fireEvent.click((await tableScreen.findAllByTestId('audit-row-toggle'))[0]);
+      expect(tableScreen.getByText(/2 fields updated/i)).toBeTruthy();
     });
   });
 });

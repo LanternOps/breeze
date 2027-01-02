@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 
 // Mock fetchWithAuth — called directly for loadOrgs.
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -15,7 +15,6 @@ vi.mock('../../lib/api/contracts', async (importOriginal) => {
 });
 
 import { ContractsList } from './ContractsList';
-import { navigateTo } from '@/lib/navigation';
 
 const json = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -77,8 +76,7 @@ describe('ContractsList — search, sort & skeleton', () => {
     listContracts.mockReturnValue(new Promise(() => {}));
     render(<ContractsList />);
 
-    expect(await screen.findByTestId('table-skeleton')).toBeInTheDocument();
-    expect(screen.queryByTestId('contracts-loading')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('contracts-state-loading')).toBeInTheDocument();
   });
 
   it('discloses how many active contracts the monthly amount leaves out', async () => {
@@ -106,10 +104,10 @@ describe('ContractsList — search, sort & skeleton', () => {
     listContracts.mockResolvedValue(json({ data: [ALPHA, degraded] }));
     render(<ContractsList />);
 
-    await screen.findByTestId('contracts-list');
+    await screen.findByTestId('contracts-table');
     const explanation = 'Estimate unavailable: a device group on this contract could not be evaluated';
-    const degradedCell = screen.getByTestId(`contract-estimate-${degraded.id}`);
-    const healthyCell = screen.getByTestId(`contract-estimate-${ALPHA.id}`);
+    const degradedCell = within(screen.getByTestId('contracts-table')).getByTestId(`contract-estimate-${degraded.id}`);
+    const healthyCell = within(screen.getByTestId('contracts-table')).getByTestId(`contract-estimate-${ALPHA.id}`);
     expect(within(degradedCell).getByText(explanation)).toHaveClass('sr-only');
     expect(within(healthyCell).queryByText(explanation)).not.toBeInTheDocument();
   });
@@ -118,52 +116,38 @@ describe('ContractsList — search, sort & skeleton', () => {
     listContracts.mockResolvedValue(json({ data: [ALPHA] }));
     render(<ContractsList />);
 
-    await screen.findByTestId('contracts-list');
-    const link = screen.getByTestId(`contract-row-link-${ALPHA.id}`);
+    await screen.findByTestId('contracts-table');
+    const link = within(screen.getByTestId('contracts-table')).getByTestId(`contract-row-link-${ALPHA.id}`);
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', `/contracts/${ALPHA.id}`);
     expect(link).toHaveTextContent('Alpha Retainer');
     expect(link.getAttribute('tabindex')).not.toBe('-1');
-
-    const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
-    // Cancel the anchor's default action up front so jsdom doesn't attempt a real
-    // document navigation (unimplemented → console noise). Propagation behavior
-    // — the thing under test — is unaffected.
-    clickEvent.preventDefault();
-    const stop = vi.spyOn(clickEvent, 'stopPropagation');
-    link.dispatchEvent(clickEvent);
-    expect(stop).toHaveBeenCalled();
-    // The row's onClick (SPA navigateTo) must not fire — the anchor navigates natively.
-    expect(vi.mocked(navigateTo)).not.toHaveBeenCalled();
   });
 
   it('marks the active sort header with aria-sort', async () => {
     listContracts.mockResolvedValue(json({ data: [ALPHA, ZETA] }));
     render(<ContractsList />);
 
-    await screen.findByTestId('contracts-list');
-    const nameHeader = screen.getByTestId('contracts-sort-name').closest('th')!;
+    await screen.findByTestId('contracts-table');
+    const nameHeader = screen.getByTestId('contracts-table-sort-name').closest('th')!;
     expect(nameHeader).toHaveAttribute('aria-sort', 'none');
 
-    fireEvent.click(screen.getByTestId('contracts-sort-name'));
+    fireEvent.click(screen.getByTestId('contracts-table-sort-name'));
     await waitFor(() => {
-      expect(screen.getByTestId('contracts-sort-name').closest('th')).toHaveAttribute('aria-sort', 'ascending');
+      expect(screen.getByTestId('contracts-table-sort-name').closest('th')).toHaveAttribute('aria-sort', 'ascending');
     });
   });
 
   it('clears the URL fragment cleanly (no bare "#") when filters are reset', async () => {
-    // Regression for the shared writeHashFilters residue fix: setting a filter
-    // writes `#status=…`; clearing it must strip the fragment via replaceState,
-    // not leave a dangling `#` (quotes/invoices already had this; contracts now
-    // shares the helper).
     listContracts.mockResolvedValue(json({ data: [ALPHA, ZETA] }));
     render(<ContractsList />);
 
-    await screen.findByTestId('contracts-list');
-    fireEvent.change(screen.getByTestId('contracts-filter-status'), { target: { value: 'active' } });
-    expect(window.location.hash).toContain('status=active');
+    await screen.findByTestId('contracts-table');
+    fireEvent.click(screen.getByTestId('contracts-filter-quick-active'));
+    await waitFor(() => expect(listContracts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'active' })));
+    expect(window.location.hash).toContain('filters=');
 
-    fireEvent.change(screen.getByTestId('contracts-filter-status'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('contracts-filter-quick-active'));
     // Assert on the full href, NOT `location.hash`: jsdom reports `location.hash`
     // as '' even when a bare '#' dangles on the href, so a `.hash` check would
     // pass against the old buggy `location.hash = ''` clear too (vacuous). The
@@ -175,13 +159,13 @@ describe('ContractsList — search, sort & skeleton', () => {
   it.each(['name', 'org', 'status', 'start', 'estimate'])('asks the server for the %s order, A to Z first and then the other way', async (key) => {
     listContracts.mockResolvedValue(json({ data: [ZETA, ALPHA] }));
     render(<ContractsList />);
-    await screen.findByTestId('contracts-list');
+    await screen.findByTestId('contracts-table');
     for (const dir of ['asc', 'desc']) {
-      fireEvent.click(screen.getByTestId(`contracts-sort-${key}`));
+      fireEvent.click(screen.getByTestId(`contracts-table-sort-${key}`));
       await waitFor(() => expect(listContracts).toHaveBeenLastCalledWith(expect.objectContaining({ sort: key, dir })));
     }
     // Rows are shown in the order they came.
-    const ids = screen.getAllByTestId(/^contract-row-(?!link)/).map((r) => r.getAttribute('data-testid'));
-    expect(ids).toEqual([`contract-row-${ZETA.id}`, `contract-row-${ALPHA.id}`]);
+    const ids = screen.getAllByTestId(/^contracts-table-row-/).map((r) => r.getAttribute('data-testid'));
+    expect(ids).toEqual([`contracts-table-row-${ZETA.id}`, `contracts-table-row-${ALPHA.id}`]);
   });
 });

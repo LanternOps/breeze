@@ -2822,7 +2822,7 @@ describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent ga
     mockDeviceReads([winDevice('dev-old', OLD), winDevice('dev-dev', 'dev-1729000000')]);
     const result = await run({ ...baseVersion, installScriptsEnabled: true, preInstallScript: 'x' }, ['dev-old', 'dev-dev']);
     expect(result.status).toBe('failed');
-    expect(result.message).toMatch(/agent_update_required/);
+    expect(result.message).toMatch(/^No target device runs a new enough agent\. Update the agent to /);
     expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
   });
 
@@ -3031,7 +3031,7 @@ describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent ga
   it('every device too old → the batch message is the agent-update reason', async () => {
     mockDeviceReads([winDevice('dev-old', OLD)]);
     const result = await run({ ...baseVersion, installScriptsEnabled: true, postInstallScript: 'x' }, ['dev-old']);
-    expect(result.message).toBe(`No target device runs a new enough agent: agent_update_required (minimum agent ${NEW})`);
+    expect(result.message).toBe(`No target device runs a new enough agent. Update the agent to ${NEW} or newer.`);
   });
 
   it('a failed gate write for one device does not abort the fan-out for the rest', async () => {

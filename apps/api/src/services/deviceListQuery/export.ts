@@ -44,6 +44,7 @@ import { z } from 'zod';
 import {
   csvRow,
   DEVICE_LIST_COLUMN_IDS,
+  DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS,
   deviceListExportHeader,
   shownDeviceStatus,
   deviceListQuerySchema,
@@ -57,6 +58,7 @@ import {
 } from '@breeze/shared';
 import { customFieldDefinitions, devices, discoveredAssets, manualAssets, organizations } from '../../db/schema';
 import { invalidListQuery } from './errors';
+import { assertFactPermissions } from './factPermissions';
 import type { DeviceListField } from './rows';
 import { DEVICE_LIST_PROJECTIONS } from './projections';
 import {
@@ -88,9 +90,6 @@ export const DEVICE_LIST_EXPORT_MAX_ROW_IDS = 10_000;
 const CUSTOM_COLUMN_PATTERN = /^custom\.[a-z][a-z0-9_]{0,99}$/;
 
 const ROW_ID_PATTERN = /^(agent|network|manual):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-
-/** The most page-specific columns one export names. */
-export const DEVICE_LIST_EXPORT_MAX_PROJECTION_COLUMNS = 24;
 
 const exportProjectionColumnSchema = z
   .object({
@@ -461,6 +460,7 @@ export async function runDeviceListExport(
   const columns = exportableColumns(body.columns);
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
+  assertFactPermissions((body.projectionColumns ?? []).map((column) => column.projection), permissions);
   const projectionColumns = exportProjectionColumns(body.query.include, body.projectionColumns);
   const prepared = withoutVmGuestTotal(await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock));
   let compiled = projectionColumns.length > 0 ? prepared : withoutProjectionValues(prepared);

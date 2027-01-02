@@ -1282,6 +1282,8 @@ fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
     match WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Connecting...")
         .inner_size(1280.0, 800.0)
+        // The toolbar wraps down to this width, and the cards fit in this height.
+        .min_inner_size(640.0, 400.0)
         .build()
     {
         Ok(_window) => {

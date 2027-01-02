@@ -770,10 +770,15 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
 
   /** Sets up fetchWithAuth: ticket GET, triage-suggestion GET (disabled), and
    *  a stubbed ai-drafts GET returning `drafts`. Mutations return {success:true}
-   *  unless overridden by `extra`. */
-  function mockDraftsApi(drafts: unknown[], extra?: (url: string, init?: RequestInit) => Response | null) {
+   *  unless overridden by `extra`. As the real server, a draft that was sent or
+   *  discarded is not in the next read: the page reads the drafts again after a
+   *  send, and a server that still named it would bring its card back. */
+  function mockDraftsApi(drafts: Array<{ id: string; replyClass?: string | null }>, extra?: (url: string, init?: RequestInit) => Response | null) {
+    const gone = new Set<string>();
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
+      const taken = init?.method === 'POST' && /^\/tickets\/tk-1\/ai-drafts\/([^/]+)\/(?:send|discard)$/.exec(url);
+      if (taken) gone.add(taken[1]!);
       if (extra) {
         const res = extra(url, init);
         if (res) return res;
@@ -785,7 +790,7 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
         return makeJsonResponse({ enabled: false, flagSource: 'default', suggestion: null });
       }
       if (url === '/tickets/tk-1/ai-drafts' && (!init?.method || init.method === 'GET')) {
-        return makeJsonResponse({ data: drafts });
+        return makeJsonResponse({ data: drafts.filter((draft) => !gone.has(draft.id)) });
       }
       return makeJsonResponse({ success: true });
     });

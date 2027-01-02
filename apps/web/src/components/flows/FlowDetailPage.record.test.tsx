@@ -171,6 +171,26 @@ describe('states', () => {
   });
 });
 
+describe('a start kind that this version does not know', () => {
+  it('the flow opens, says so, and can be stopped', async () => {
+    const answer = flow({ status: 'enabled', triggerType: 'once' });
+    const { trigger: _v1, ...rest } = answer.flow.definition;
+    const definition = {
+      ...rest, version: 2, quietPeriodMinutes: 60,
+      triggers: [{ id: '11111111-1111-4111-8111-000000000001', kind: 'once', at: '2027-01-14T22:00', timezone: 'Europe/Paris' }],
+    };
+    api.getFlow.mockResolvedValue({ ...answer, flow: { ...answer.flow, definition } });
+    api.disableFlow.mockResolvedValue({ ok: true, cancelledRuns: 0 });
+    await open();
+    expect(screen.getByTestId('flow-trigger')).toHaveTextContent('A start this version does not know');
+    await openMore();
+    await userEvent.click(screen.getByTestId('flow-disable'));
+    await userEvent.click(screen.getByTestId('flow-disable-confirm'));
+    await waitFor(() => expect(api.disableFlow).toHaveBeenCalled());
+    expect(api.disableFlow.mock.calls[0]![0]).toBe(ID);
+  });
+});
+
 describe('the next flow, and an ended session', () => {
   it('a dialog of one flow is not open on the next', async () => {
     const next = '9f1c0f4e-0000-4000-8000-000000000002';

@@ -60,3 +60,19 @@ it('shows Group Policy conflict as skipped', () => {
     screen.getByText('Skipped because Group Policy takes precedence'),
   ).toBeTruthy();
 });
+
+it('writes the time of the result the German way when the console is German', () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    render(<TimeSyncEnforcement report={{
+      ntp: {
+        resultId: '11111111-1111-4111-8111-111111111111', fingerprint: 'sha256:test', at: '2026-09-28T12:00:00Z',
+        outcome: 'skipped', reason: 'conflict_gpo', before: {}, after: {}, error: null,
+      },
+      timezone: null,
+    }} />);
+    expect(screen.getByTestId('time-sync-enforcement-at-ntp')).toHaveTextContent(/^28\.9\.2026, \d{2}:\d{2}:\d{2}$/);
+  } finally {
+    localStorage.clear();
+  }
+});

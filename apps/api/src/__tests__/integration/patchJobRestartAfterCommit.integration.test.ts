@@ -22,7 +22,7 @@
  *     src/__tests__/integration/patchJobRestartAfterCommit.integration.test.ts
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface Sent {
@@ -333,6 +333,26 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     await runDeviceTask(fx.jobId, fx.deviceId);
     const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, stranded!.id));
     expect(row!.status).toBe(expected);
+  }, 30_000);
+
+  // #16022: of two queued in one transaction the newer is the one written later, as the claim has it, and not the one with the higher id.
+  it('a retried task leaves a stranded restart when one written after it at the same time is with the agent', async () => {
+    const fx = await fixture();
+    transport.restartPushThrows = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [stranded] = await getTestDb().update(deviceCommands).set({ executedAt: new Date(Date.now() - 5 * 60_000) })
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')))
+      .returning({ id: deviceCommands.id });
+    await getTestDb().insert(deviceCommands).values({
+      id: '00000000-0000-4000-8000-000000000001', deviceId: fx.deviceId, type: 'schedule_reboot', payload: { reason: 'other' },
+      status: 'sent', executedAt: new Date(),
+      createdAt: sql`(SELECT created_at FROM device_commands WHERE id = ${stranded!.id}::uuid)`,
+    });
+
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, stranded!.id));
+    expect(row!.status).toBe('sent');
   }, 30_000);
 
   // Only a restart the agent never answered, and only this job's.

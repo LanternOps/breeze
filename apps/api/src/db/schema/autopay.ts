@@ -160,6 +160,7 @@ export const billingNoticeOutbox = pgTable('billing_notice_outbox', {
   sentAt: timestamp('sent_at', { withTimezone: true }),
   providerMessageId: text('provider_message_id'),
   lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   check('billing_notice_outbox_seq_check', sql`${t.seq} >= 0`),
   check('billing_notice_outbox_attempts_check', sql`${t.attempts} >= 0`),

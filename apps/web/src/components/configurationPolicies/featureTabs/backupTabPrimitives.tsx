@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { coveredBackupPath } from "./coveredBackupPath";
 import { i18n } from "@/lib/i18n";
 
 export function ToggleRow({
@@ -67,6 +68,7 @@ export function PathList({
   emptyLabel,
   pendingValue,
   onPendingChange,
+  backupFolders = false,
 }: {
   items: string[];
   onAdd: (value: string) => void;
@@ -76,6 +78,8 @@ export function PathList({
   /** Optional controlled pending input so the parent can flush a typed-but-not-added value on save. */
   pendingValue?: string;
   onPendingChange?: (value: string) => void;
+  /** The items are folders to back up: say when one lies inside another (#13809). */
+  backupFolders?: boolean;
 }) {
   const [localInput, setLocalInput] = useState("");
   const input = pendingValue ?? localInput;
@@ -109,22 +113,31 @@ export function PathList({
       </div>
       {items.length > 0 && (
         <div className="mt-2 space-y-1.5">
-          {items.map((item) => (
-            <div
-              key={item}
-              className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-1.5 text-sm"
-            >
-              <span className="truncate font-mono text-xs">{item}</span>
-              <button
-                type="button"
-                onClick={() => onRemove(item)}
-                aria-label={i18n.t("common:actions.remove")}
-                className="ml-2 rounded p-1 hover:bg-muted"
-              >
-                <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-              </button>
-            </div>
-          ))}
+          {items.map((item) => {
+            const outer = backupFolders ? coveredBackupPath(item, items) : null;
+            return (
+              <div key={item}>
+                <div
+                  className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-1.5 text-sm"
+                >
+                  <span className="truncate font-mono text-xs">{item}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(item)}
+                    aria-label={i18n.t("common:actions.remove")}
+                    className="ml-2 rounded p-1 hover:bg-muted"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                  </button>
+                </div>
+                {outer !== null && (
+                  <p className="mt-1 text-xs text-warning-ink" data-testid="backup-path-covered">
+                    {i18n.t("policies:configurationPolicies.featureTabs.backupTab.pathCovered", { path: item, outer })}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       {items.length === 0 && (

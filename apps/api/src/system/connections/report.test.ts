@@ -215,3 +215,22 @@ describe('a throwing status function', () => {
     }
   });
 });
+
+describe('faults seen at run time (#12931)', () => {
+  const faults = { 'warranty-dell': 'The vendor rejects these credentials (HTTP 401)' };
+  const dell = (env: Record<string, string>) =>
+    buildConnectionsReport(env, undefined, faults).groups.flatMap((g) => g.entries).find((e) => e.id === 'warranty-dell');
+
+  it('marks an entry that is on as misconfigured, with the reason', () => {
+    expect(dell({ DELL_CLIENT_ID: 'id', DELL_CLIENT_SECRET: 'secret' })).toMatchObject({
+      status: 'misconfigured',
+      reason: faults['warranty-dell'],
+    });
+  });
+
+  it('says nothing about an entry that is off', () => {
+    const entry = dell({});
+    expect(entry?.status).toBe('disabled');
+    expect(entry?.reason).not.toBe(faults['warranty-dell']);
+  });
+});
