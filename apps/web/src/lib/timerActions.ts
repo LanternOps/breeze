@@ -43,15 +43,16 @@ export async function fetchRunningTimer(): Promise<RunningTimer | null> {
   return body?.data ?? null;
 }
 
-const FRIENDLY_MESSAGES: Record<string, string> = {
-  NO_RUNNING_TIMER: 'No timer is currently running.',
-  TICKET_NOT_FOUND: 'That ticket no longer exists.',
-  APPROVED_IMMUTABLE: 'Approved entries can only be changed by an admin.',
-  ENTRY_RUNNING: 'A timer is already running — stop it first.',
-  TICKET_WRONG_PARTNER: 'That ticket belongs to a different partner.',
+// Functions, so that each text is made in the language of the moment it is shown.
+const FRIENDLY_MESSAGES: Record<string, () => string> = {
+  NO_RUNNING_TIMER: () => i18n.t('tickets:timerActions.noRunningTimer'),
+  TICKET_NOT_FOUND: () => i18n.t('tickets:timerActions.ticketNotFound'),
+  APPROVED_IMMUTABLE: () => i18n.t('tickets:timerActions.approvedImmutable'),
+  ENTRY_RUNNING: () => i18n.t('tickets:timerActions.entryRunning'),
+  TICKET_WRONG_PARTNER: () => i18n.t('tickets:timerActions.ticketWrongPartner'),
 };
 
-const friendly = (code: string): string | undefined => FRIENDLY_MESSAGES[code];
+const friendly = (code: string): string | undefined => FRIENDLY_MESSAGES[code]?.();
 
 /** Subscribe to timer changes; returns an unsubscribe function for effect cleanup. */
 export function onTimerChanged(cb: () => void): () => void {
@@ -71,8 +72,8 @@ export async function startTimerAction(
   await runAction({
     toastText,
     request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
-    errorFallback: 'Failed to start timer',
-    successMessage: 'Timer started',
+    errorFallback: i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed'),
+    successMessage: i18n.t('tickets:timerActions.started'),
     friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
   });
   broadcastTimerChanged();
@@ -111,9 +112,9 @@ function saidLongTimer({ id, startedAt, endedAt }: StoppedEntry): boolean {
 export async function stopTimerAction(input: { description?: string; isBillable?: boolean } = {}): Promise<void> {
   await runAction<{ data?: StoppedEntry | null } | null>({
     request: () => fetchWithAuth('/time-entries/stop', { method: 'POST', body: JSON.stringify(input) }),
-    errorFallback: 'Failed to stop timer',
+    errorFallback: i18n.t('tickets:timerActions.stopFailed'),
     // Empty: `saidLongTimer` has said it already.
-    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : 'Time entry saved'),
+    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : i18n.t('tickets:timerActions.entrySaved')),
     friendly,
   });
   broadcastTimerChanged();

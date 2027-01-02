@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Elimina la voce di tempo di {{duration}} di {{tech}}: {{description}}",
     "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note."
   },
+  "timerActions": {
+    "noRunningTimer": "Nessun timer è in esecuzione.",
+    "ticketNotFound": "Questo ticket non esiste più.",
+    "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
+    "entryRunning": "Un timer è già in esecuzione: arrestalo prima.",
+    "ticketWrongPartner": "Questo ticket appartiene a un altro partner.",
+    "started": "Timer avviato",
+    "stopFailed": "Impossibile arrestare il timer",
+    "entrySaved": "Voce di tempo salvata"
+  },
   "inboundReviewQueue": {
     "title": "Coda di revisione",
     "description": "Email in quarantena (mittente sconosciuto) e email in ingresso non riuscite. Convertile in ticket o scartale.",

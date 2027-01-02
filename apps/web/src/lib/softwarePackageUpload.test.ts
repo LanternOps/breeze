@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 vi.mock('../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -580,5 +581,44 @@ describe('uploadPackageVersion', () => {
         uploadPackageVersion({ catalogId: CATALOG_ID, file: makeFile(10), metadata: baseMeta, signal: controller.signal }),
       ).rejects.toBe(abort);
     });
+  });
+});
+
+describe('an upload that cannot go on, in another language', () => {
+  // The language changes after the module was loaded, as on a page that is already drawn.
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const created = () => jsonResponse({ data: { uploadId: 'u-1', bytesReceived: 0, chunkSize: 4 } }, true, 201);
+  const upload = () => uploadPackageVersion({ catalogId: CATALOG_ID, file: makeFile(10), metadata: baseMeta });
+  /** The upload is created, every part gets `chunk`, and the release is answered. */
+  const answerChunks = (chunk: (n: number) => Response) => {
+    let n = 0;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'DELETE') return jsonResponse({});
+      return String(url).includes('/chunks') ? chunk(n++) : created();
+    });
+  };
+  const text = async () => ((await (await upload()).json()) as { error: string }).error;
+
+  it('says why in that language', async () => {
+    answerChunks(() => jsonResponse({}));
+    expect(await text()).toMatch(/^Ein Teil der Datei wurde mit einer unerwarteten Antwort bestätigt/);
+    answerChunks(() => jsonResponse({ error: 'upload_instance_mismatch' }, false, 409));
+    expect(await text()).toMatch(/^Der Upload kann nicht fortgesetzt werden: Er wurde auf einer anderen Instanz/);
+    answerChunks(() => jsonResponse({ bytesReceived: 0 }, false, 409));
+    expect(await text()).toBe('Der Upload kam nicht voran. Bitte versuchen Sie es erneut');
+    answerChunks((n) => jsonResponse({ bytesReceived: (n + 1) / 10 }, false, 409));
+    expect(await text()).toMatch(/^Der Upload kam auch nach mehreren Abgleichen/);
+  });
+
+  it('says that the server opened no upload', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(jsonResponse({ data: {} }, true, 201));
+    await expect(upload()).rejects.toThrow('Der Server hat für den Upload keine uploadId zurückgegeben');
   });
 });

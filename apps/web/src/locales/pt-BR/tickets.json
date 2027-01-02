@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Excluir a entrada de tempo de {{duration}} de {{tech}}: {{description}}",
     "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações."
   },
+  "timerActions": {
+    "noRunningTimer": "Nenhum cronômetro está em andamento.",
+    "ticketNotFound": "Esse chamado não existe mais.",
+    "approvedImmutable": "Entradas aprovadas só podem ser alteradas por um administrador.",
+    "entryRunning": "Já há um cronômetro em andamento. Pare-o primeiro.",
+    "ticketWrongPartner": "Esse chamado pertence a outro parceiro.",
+    "started": "Cronômetro iniciado",
+    "stopFailed": "Falha ao parar o cronômetro",
+    "entrySaved": "Entrada de tempo salva"
+  },
   "inboundReviewQueue": {
     "title": "Fila de revisão",
     "description": "E-mails em quarentena (remetente desconhecido) e e-mails de entrada com falha. Converta em chamado ou dispense.",

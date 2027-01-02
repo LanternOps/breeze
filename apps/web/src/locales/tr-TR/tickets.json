@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "{{tech}} tarafından girilen {{duration}} zaman girişini sil: {{description}}",
     "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür."
   },
+  "timerActions": {
+    "noRunningTimer": "Şu anda çalışan bir zamanlayıcı yok.",
+    "ticketNotFound": "Bu bilet artık mevcut değil.",
+    "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
+    "entryRunning": "Zaten çalışan bir zamanlayıcı var. Önce onu durdurun.",
+    "ticketWrongPartner": "Bu bilet başka bir iş ortağına ait.",
+    "started": "Zamanlayıcı başlatıldı",
+    "stopFailed": "Zamanlayıcı durdurulamadı",
+    "entrySaved": "Zaman girişi kaydedildi"
+  },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
     "description": "Karantinaya alındı (bilinmeyen gönderen) ve gelen e-postalar başarısız oldu. Bir bilete dönüştürün veya reddedin.",

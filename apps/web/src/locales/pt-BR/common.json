@@ -3779,6 +3779,15 @@
       "failed": "não foi possível descartar"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Descoberta reconhecida",
+    "dismissed": "Descoberta descartada",
+    "reopened": "Descoberta reaberta",
+    "acknowledgeFailed": "Falha ao reconhecer a descoberta",
+    "dismissFailed": "Falha ao descartar a descoberta",
+    "reopenFailed": "Falha ao reabrir a descoberta",
+    "mfaRequired": "A remediação requer autenticação multifator. Ative o MFA nas configurações de segurança do seu perfil e tente novamente."
+  },
   "recordPage": {
     "moreActions": "Mais ações",
     "tabsLabel": "Seções deste registro",
@@ -3794,7 +3803,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Este código está incorreto. Cada código vale uma única vez: aguarde o próximo no seu aplicativo autenticador e tente novamente."
+    "codeWrong": "Este código está incorreto. Cada código vale uma única vez: aguarde o próximo no seu aplicativo autenticador e tente novamente.",
+    "errors": {
+      "unexpectedResponse": "Resposta inesperada do servidor.",
+      "passkeyStart": "Não foi possível iniciar a verificação com chave de acesso.",
+      "failed": "A verificação falhou.",
+      "codeSend": "Não foi possível enviar um código."
+    }
   },
   "deviceConditionPicker": {
     "search": "Pesquisar dispositivos",

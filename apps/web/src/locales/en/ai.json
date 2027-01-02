@@ -1401,6 +1401,22 @@
     "tryAgain": "Try again",
     "conversationGone": "This conversation is no longer available. Start a new chat to continue."
   },
+  "errors": {
+    "noResponseBody": "No response body",
+    "approval": "Failed to process approval. It may have timed out.",
+    "planApproval": "Failed to process plan approval",
+    "closeSession": "Failed to close session"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Another response is still in progress.",
+      "streamCorrupted": "Stream became corrupted. Please try again.",
+      "send": "Failed to send message. Please try again.",
+      "editorNotReady": "Could not apply the changes: the script editor is not ready. Please try again.",
+      "nothingToApply": "Breeze AI ran an apply step but produced no changes to insert. Please try again.",
+      "applyFailed": "Failed to apply the generated changes to the editor."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Response ready",
     "needsApproval": "Needs your approval",

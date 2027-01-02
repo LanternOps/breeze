@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} başarısız oldu (HTTP {{status}})",
       "failedReason": "{{step}} başarısız oldu: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Dosyanın bir parçası beklenmeyen bir yanıtla onaylandı (beklenen: bytesReceived); yükleme devam edemiyor",
+        "otherInstance": "Yükleme devam edemiyor: farklı bir API sunucusu örneğinde başlatıldı (API yeniden başlatıldı veya istekler oturum benzeşimi olmadan kopyalar arasında dağıtılıyor). API için yapışkan oturumları etkinleştirin veya tek bir kopya çalıştırın, ardından yüklemeyi yeniden başlatın.",
+        "noUploadId": "Sunucu yükleme için bir uploadId döndürmedi",
+        "stalledResyncs": "Yükleme, tekrarlanan eşitlemelere rağmen ilerleyemedi; lütfen tekrar deneyin",
+        "stalled": "Yükleme ilerleyemedi; lütfen tekrar deneyin"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Paket oluşturulamadı",
       "addPackageError": "Paket eklenemedi",

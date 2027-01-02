@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} a échoué (HTTP {{status}})",
       "failedReason": "{{step}} a échoué : {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Une partie du fichier a été confirmée par une réponse inattendue (bytesReceived attendu) ; le téléversement ne peut pas continuer",
+        "otherInstance": "Le téléversement ne peut pas continuer : il a été lancé sur une autre instance du serveur API (l’API a redémarré, ou les requêtes sont réparties entre plusieurs réplicas sans affinité de session). Activez les sessions persistantes pour l’API, ou n’exécutez qu’un seul réplica, puis relancez le téléversement.",
+        "noUploadId": "Le serveur n’a renvoyé aucun uploadId pour le téléversement",
+        "stalledResyncs": "Le téléversement n’a pas progressé malgré plusieurs resynchronisations ; veuillez réessayer",
+        "stalled": "Le téléversement n’a pas progressé ; veuillez réessayer"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Impossible de créer un package",
       "addPackageError": "Impossible d’ajouter le package",

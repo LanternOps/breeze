@@ -462,6 +462,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Kilitlenemiyor: {{reasons}}",
+    "errors": {
+      "command": "Cihaz komutu gönderilemedi",
+      "wake": "Uyandırma komutu gönderilemedi",
+      "bulkCommand": "Toplu komut gönderilemedi",
+      "script": "Komut dosyası yürütülemedi",
+      "remove": "Cihaz çıkarılamadı",
+      "removalSettings": "Çıkarma ayarları yüklenemedi",
+      "link": "Cihazlar bağlanamadı",
+      "clearSessions": "Oturumlar temizlenemedi",
+      "listSessions": "Oturumlar listelenemedi",
+      "maintenance": "Bakım modu güncellenemedi",
+      "restore": "Cihazlar geri yüklenemedi",
+      "purgeStart": "Kalıcı silme başlatılamadı",
+      "purgeRead": "Kalıcı silme işleminin durumu okunamadı",
+      "forceReboot": "Cihaz zorla yeniden başlatılamadı"
+    },
     "moreActions": "Diğer işlemler",
     "unavailable": {
       "offline": "Cihaz çevrimdışı",

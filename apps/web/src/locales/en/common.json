@@ -3779,6 +3779,15 @@
       "failed": "it could not be dismissed"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Finding acknowledged",
+    "dismissed": "Finding dismissed",
+    "reopened": "Finding reopened",
+    "acknowledgeFailed": "Failed to acknowledge finding",
+    "dismissFailed": "Failed to dismiss finding",
+    "reopenFailed": "Failed to reopen finding",
+    "mfaRequired": "Remediation requires multi-factor authentication. Enable MFA in your profile security settings, then try again."
+  },
   "recordPage": {
     "moreActions": "More actions",
     "tabsLabel": "Sections of this record",
@@ -3794,7 +3803,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again.",
+    "errors": {
+      "unexpectedResponse": "Unexpected server response.",
+      "passkeyStart": "Could not start passkey verification.",
+      "failed": "Verification failed.",
+      "codeSend": "Could not send a code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Search devices",

@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} falló (HTTP {{status}})",
       "failedReason": "{{step}} falló: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Una parte del archivo se confirmó con una respuesta inesperada (se esperaba bytesReceived); la carga no puede continuar",
+        "otherInstance": "La carga no puede continuar: se inició en otra instancia del servidor de la API (la API se reinició o las solicitudes se reparten entre réplicas sin afinidad de sesión). Active las sesiones persistentes para la API, o ejecute una sola réplica, y vuelva a iniciar la carga.",
+        "noUploadId": "El servidor no devolvió un uploadId para la carga",
+        "stalledResyncs": "La carga no avanzó después de varias resincronizaciones; vuelva a intentarlo",
+        "stalled": "La carga no avanzó; vuelva a intentarlo"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "No se pudo crear el paquete",
       "addPackageError": "No se pudo agregar el paquete",

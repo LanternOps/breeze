@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} falhou (HTTP {{status}})",
       "failedReason": "{{step}} falhou: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Uma parte do arquivo foi confirmada com uma resposta inesperada (esperado: bytesReceived); o envio não pode continuar",
+        "otherInstance": "O envio não pode continuar: ele foi iniciado em outra instância do servidor da API (a API foi reiniciada ou as solicitações são distribuídas entre réplicas sem afinidade de sessão). Ative sessões persistentes para a API, ou execute uma única réplica, e inicie o envio novamente.",
+        "noUploadId": "O servidor não retornou um uploadId para o envio",
+        "stalledResyncs": "O envio não avançou após várias ressincronizações; tente novamente",
+        "stalled": "O envio não avançou; tente novamente"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Falha ao criar pacote",
       "addPackageError": "Falha ao adicionar o pacote",

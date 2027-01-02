@@ -1401,6 +1401,22 @@
     "tryAgain": "Intentar de nuevo",
     "conversationGone": "Esta conversación ya no está disponible. Inicia un chat nuevo para continuar."
   },
+  "errors": {
+    "noResponseBody": "La respuesta estaba vacía",
+    "approval": "No se pudo procesar la aprobación. Es posible que haya caducado.",
+    "planApproval": "No se pudo procesar la aprobación del plan",
+    "closeSession": "No se pudo cerrar la conversación"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Otra respuesta aún está en curso.",
+      "streamCorrupted": "La respuesta llegó dañada. Vuelva a intentarlo.",
+      "send": "No se pudo enviar el mensaje. Vuelva a intentarlo.",
+      "editorNotReady": "No se pudieron aplicar los cambios: el editor de scripts no está listo. Vuelva a intentarlo.",
+      "nothingToApply": "Breeze AI ejecutó el paso para aplicar cambios, pero no produjo ninguno. Vuelva a intentarlo.",
+      "applyFailed": "No se pudieron aplicar en el editor los cambios generados."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Respuesta lista",
     "needsApproval": "Necesita tu aprobación",

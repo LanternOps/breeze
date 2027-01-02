@@ -1401,6 +1401,22 @@
     "tryAgain": "Réessayer",
     "conversationGone": "Cette conversation n’est plus disponible. Démarrez une nouvelle discussion pour continuer."
   },
+  "errors": {
+    "noResponseBody": "La réponse était vide",
+    "approval": "Impossible de traiter l’approbation. Elle a peut-être expiré.",
+    "planApproval": "Impossible de traiter l’approbation du plan",
+    "closeSession": "Impossible de fermer la conversation"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Une autre réponse est encore en cours.",
+      "streamCorrupted": "La réponse est arrivée endommagée. Veuillez réessayer.",
+      "send": "Impossible d’envoyer le message. Veuillez réessayer.",
+      "editorNotReady": "Impossible d’appliquer les modifications : l’éditeur de scripts n’est pas prêt. Veuillez réessayer.",
+      "nothingToApply": "Breeze AI a lancé l’application des modifications, mais n’en a produit aucune. Veuillez réessayer.",
+      "applyFailed": "Impossible d’appliquer les modifications générées dans l’éditeur."
+    }
+  },
   "aiNotifications": {
     "responseReady": "Réponse prête",
     "needsApproval": "Votre approbation est requise",
