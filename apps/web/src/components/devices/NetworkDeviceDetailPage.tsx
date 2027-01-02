@@ -7,6 +7,7 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ApprovalBanner } from './networkDevice/ApprovalBanner';
@@ -52,6 +53,8 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
   usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
+  // As every route behind the settings asks. "Settings" itself is there for everybody, to read.
+  const mayChange = usePermissions().can('devices', 'write');
   const [approvalBusy, setApprovalBusy] = useState(false);
   const {
     asset,
@@ -197,7 +200,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
                     snmpEnabled={!!extras.snmpMonitoringEnabled}
                     hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
                     timezone={timezone}
-                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onSetUpMonitoring={mayChange ? () => openSettings('monitoring') : undefined}
                     onViewMonitoring={handleViewMonitoring}
                   />
                 ) : (
@@ -239,7 +242,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
               extras={extras}
               timezone={timezone}
               onAnnounce={announce}
-              onEditIdentity={() => openSettings('identity')}
+              onEditIdentity={mayChange ? () => openSettings('identity') : undefined}
             />
 
             <PhysicalPlacementCard
@@ -255,14 +258,14 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
                 {t('networkDeviceDetailPage.autoLinkSuppressed')}
               </p>
             )}
-            <button
+            {mayChange && <button
               type="button"
               data-testid="network-detail-edit-link"
               onClick={() => openSettings('link')}
               className="text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t('networkDeviceDetailPage.settings.openLinkSettings')}
-            </button>
+            </button>}
             <SnmpSection snmpData={snmpData} />
           </div>
 
@@ -306,7 +309,7 @@ function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
             assetId={asset.id}
             monitoring={monitoring}
             timezone={timezone}
-            onOpenMonitoringSettings={() => openSettings('monitoring')}
+            onOpenMonitoringSettings={mayChange ? () => openSettings('monitoring') : undefined}
           />
         </div>
       ),

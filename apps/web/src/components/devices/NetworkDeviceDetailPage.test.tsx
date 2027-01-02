@@ -22,6 +22,7 @@ const { fetchWithAuthMock, monitoringFetchMock, placementFetchMock, circuitsFetc
 }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
   // PhysicalPlacementCard's and AssetCircuitCard's GETs are routed away so it doesn't shift the Once queues or call counts.
   fetchWithAuth: (url: string, init?: RequestInit) =>
     url.endsWith('/placement') ? placementFetchMock(url, init)
@@ -2132,6 +2133,6 @@ describe('NetworkDeviceDetailPage', () => {
 // exercise the actions themselves, so grant everything; the role-aware
 // behaviour is covered in the *.permissions.test.tsx suites.
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
   hasPermission: () => true,
 }));

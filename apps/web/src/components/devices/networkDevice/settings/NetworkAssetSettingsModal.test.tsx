@@ -9,7 +9,9 @@ import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn().mockResolvedValue({
   ok: true, status: 200, json: vi.fn().mockResolvedValue({ data: [] }),
-}) }));
+}),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const asset: DiscoveredAsset = {

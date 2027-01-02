@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { extractApiError } from '@/lib/apiError';
 import { asList } from '@/lib/asList';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
 import { SettingsSectionShell } from './SettingsSectionShell';
@@ -65,6 +67,11 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { putSnmp, patchSnmp } = useNetworkAssetMutations();
+  // PUT and PATCH …/assets/:id/snmp; a check is made in the editor of monitors.
+  const unlocked = useMayChange('devices', 'write');
+  const { can } = usePermissions();
+  const mayChange = can('devices', 'write');
+  const mayAddCheck = can('alerts', 'write');
   const [detail, setDetail] = useState<AssetMonitoringDetail | null>(null);
   const [checks, setChecks] = useState<AssetNetworkCheck[]>([]);
   const [templates, setTemplates] = useState<SnmpTemplateOption[]>([]);
@@ -229,9 +236,9 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   return (
     <SettingsSectionShell section="monitoring"
       title={t('networkDeviceDetailPage.settings.sections.monitoring')}
-      description={t('networkDeviceDetailPage.settings.monitoring.description')}
+      description={mayChange ? t('networkDeviceDetailPage.settings.monitoring.description') : undefined}
       dirty={dirty} saving={saving} saveDisabled={loading || Boolean(detailError)}
-      onSave={handleSave}
+      onSave={mayChange ? handleSave : undefined}
       onCancel={() => { setDraft(baseline); setError(undefined); setConflict(false); }}>
       <div className="space-y-5">
         {loading && <p role="status" className="text-sm text-muted-foreground">{t('common:states.loading')}</p>}
@@ -244,12 +251,16 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
             </button>
           </div>
         )}
-        {!loading && detail && <SnmpConfigForm draft={draft} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
-          templates={templates} templatesError={templatesError} suggestion={suggestion}
+        {/* A form without a stored setup holds the defaults of a new one, which are nothing to read. */}
+        {!loading && detail && !snmp && !unlocked && (
+          <p className="text-sm text-muted-foreground" data-testid="network-settings-monitoring-unset">SNMP · {t('networkDeviceDetailPage.notConfigured')}</p>
+        )}
+        {!loading && detail && (snmp || unlocked) && <PermissionFieldset allowed={unlocked} note={false}><SnmpConfigForm draft={draft} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
+          templates={templates} templatesError={templatesError} suggestion={mayChange ? suggestion : null}
           onUseSuggestion={() => { if (suggestion) setDraft((value) => ({ ...value, templateId: suggestion.templateId })); }}
           hasStoredCommunity={hasStoredCommunity} hasStoredAuthPassword={Boolean(snmp?.authPassword)}
-          hasStoredPrivPassword={Boolean(snmp?.privPassword)} disabled={saving} />}
-        {!loading && suggestionsError && <p className="text-xs text-muted-foreground">
+          hasStoredPrivPassword={Boolean(snmp?.privPassword)} disabled={saving} readOnly={!unlocked} /></PermissionFieldset>}
+        {!loading && mayChange && suggestionsError && <p className="text-xs text-muted-foreground">
           {t('networkDeviceDetailPage.settings.monitoring.suggestionsUnavailable')}
         </p>}
         {error && <p role="alert" data-testid="network-settings-monitoring-error" className="text-sm text-destructive">{error}</p>}
@@ -259,7 +270,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
             <p data-testid="network-settings-monitoring-status" className="text-xs text-muted-foreground">
               {t(/* i18n-dynamic */ `networkDeviceDetailPage.settings.monitoring.collectionStatus.${collectionStatus}`)} · SNMP {age(snmp.lastPolled)}
             </p>
-            <button type="button" className={buttonClass} disabled={blocked}
+            {mayChange && <button type="button" className={buttonClass} disabled={blocked}
               data-testid={snmp.isActive ? 'network-settings-snmp-pause' : 'network-settings-snmp-resume'}
               onClick={() => void perform(async () => {
                 await patchSnmp(assetId, { isActive: !snmp.isActive });
@@ -268,7 +279,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
                 onAnnounce(snmp.isActive ? t('networkDeviceDetailPage.settings.toasts.pollingPaused') : t('networkDeviceDetailPage.settings.toasts.pollingResumed'));
               }, t('networkDeviceDetailPage.settings.toasts.snmpSaveFailed'))}>
               {snmp.isActive ? t('networkDeviceDetailPage.settings.monitoring.pause') : t('networkDeviceDetailPage.settings.monitoring.resume')}
-            </button>
+            </button>}
           </>
         )}
         <div className="space-y-3 border-t pt-4">
@@ -289,11 +300,13 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.monitoring.addCheckHint')}</p>
-          <button type="button" className={buttonClass} disabled={blocked}
-            data-testid="network-settings-check-add" onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`)}>
-            {t('networkDeviceDetailPage.settings.monitoring.addCheck')}
-          </button>
+          {mayAddCheck && <>
+            <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.monitoring.addCheckHint')}</p>
+            <button type="button" className={buttonClass} disabled={blocked}
+              data-testid="network-settings-check-add" onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`)}>
+              {t('networkDeviceDetailPage.settings.monitoring.addCheck')}
+            </button>
+          </>}
         </div>
       </div>
     </SettingsSectionShell>

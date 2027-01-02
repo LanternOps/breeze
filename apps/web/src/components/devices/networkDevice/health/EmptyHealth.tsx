@@ -39,8 +39,9 @@ export function EmptyHealth({ assetType, hasNetworkCheck, onSetUpMonitoring }: H
         testId="network-detail-health-empty"
         icon={<Activity aria-hidden="true" />}
         title={title}
-        description={description}
-        action={
+        // Both say what to do, which only helps a person who may.
+        description={onSetUpMonitoring && description}
+        action={onSetUpMonitoring && (
           <button
             type="button"
             data-testid="network-detail-setup-monitoring"
@@ -49,7 +50,7 @@ export function EmptyHealth({ assetType, hasNetworkCheck, onSetUpMonitoring }: H
           >
             {t('networkDeviceDetailPage.health.empty.action')}
           </button>
-        }
+        )}
       />
     </Section>
   );

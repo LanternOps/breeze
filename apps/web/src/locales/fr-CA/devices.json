@@ -3833,6 +3833,7 @@
     "settings": {
       "title": "Paramètres de {{name}}",
       "subtitle": "Gérez chaque section séparément.",
+      "readOnly": "Vous pouvez consulter ces paramètres. Les modifier nécessite l’autorisation de modifier des appareils.",
       "navLabel": "Sections des paramètres de l’actif",
       "unsavedChanges": "Modifications non enregistrées",
       "refreshFailed": "Enregistré, mais la page n’a pas pu être actualisée. Rechargez-la pour voir la modification.",
@@ -3879,6 +3880,7 @@
         "addCheck": "Ajouter une vérification",
         "never": "jamais",
         "leaveBlankToKeep": "Enregistré — laissez vide pour conserver la valeur actuelle",
+        "stored": "Enregistré",
         "snmpVersion": "Version SNMP",
         "pollingInterval": "Intervalle d’interrogation (secondes)",
         "community": "Chaîne de communauté",

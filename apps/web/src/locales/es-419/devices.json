@@ -3833,6 +3833,7 @@
     "settings": {
       "title": "Configuración de {{name}}",
       "subtitle": "Administra cada sección por separado.",
+      "readOnly": "Puede ver esta configuración. Cambiarla requiere permiso para editar dispositivos.",
       "navLabel": "Secciones de configuración del activo",
       "unsavedChanges": "Cambios sin guardar",
       "refreshFailed": "Se guardó, pero no se pudo actualizar la página. Vuelve a cargarla para ver el cambio.",
@@ -3879,6 +3880,7 @@
         "addCheck": "Agregar comprobación",
         "never": "nunca",
         "leaveBlankToKeep": "Guardado — deja el campo vacío para conservar el valor actual",
+        "stored": "Guardado",
         "snmpVersion": "Versión de SNMP",
         "pollingInterval": "Intervalo de sondeo (segundos)",
         "community": "Cadena de comunidad",

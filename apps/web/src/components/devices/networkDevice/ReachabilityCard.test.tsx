@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReachabilityCard } from './ReachabilityCard';
 import type { Collection, Reachability } from './types';
 
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const idleProbeState = {

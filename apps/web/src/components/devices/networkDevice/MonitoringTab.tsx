@@ -20,7 +20,8 @@ export function MonitoringTab({
   /** The page's own read: the health card and this tab show the same answer. */
   monitoring: ReturnType<typeof useAssetMonitoring>;
   timezone: string;
-  onOpenMonitoringSettings: () => void;
+  /** Left out for a person who may not change them. */
+  onOpenMonitoringSettings?: () => void;
 }) {
   const { t } = useTranslation('devices');
   const { collection, snmpDevice, templateName, checks, thresholds, checksError, thresholdsError, templateError, loading, error, reload } = monitoring;

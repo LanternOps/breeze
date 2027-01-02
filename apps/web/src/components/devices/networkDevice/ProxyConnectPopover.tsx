@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Globe, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchFromAgentOwner } from '../../../lib/agentOwnerFetch';
+import { usePermissions } from '../../../lib/permissions';
 import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { buildRemoteProxyPageUrl } from '@/lib/remoteTunnelUrls';
@@ -51,6 +52,12 @@ const otherPortTriggerId = (assetId: string) => `proxy-other-port-trigger-${asse
 
 const pageKey = (page: WebPage) => `${page.port}/${page.scheme}`;
 const pageLabel = (port: number, scheme: WebPage['scheme']) => `${port} · ${scheme.toUpperCase()}`;
+
+/** As POST /tunnels/proxy-connect asks. False until it is known. */
+export function useMayOpenWebUi(): boolean {
+  const { can } = usePermissions();
+  return can('devices', 'execute') && can('remote', 'access');
+}
 
 // Bridge default is `suggestedBridgeDeviceId` (the discovering agent) — NEVER
 // `linkedDeviceId` (identity link), which would be a loopback.
@@ -121,6 +128,7 @@ export function ProxyConnectPopover({
     setPickedId(null);
     setTypedAgent(null);
   }, [assetId]);
+  const mayConnect = useMayOpenWebUi();
   const portTyped = variant === 'other';
   // The pages as they were when the panel opened: a background refresh must
   // not change the choice under the operator's hands.
@@ -431,7 +439,7 @@ export function ProxyConnectPopover({
   }, [deviceId, assetId, assetIp, port, portValid, scheme, skipTlsVerify, t, onAnnounce]);
 
   // Nothing to offer. An open panel stays until it is closed, whatever a refresh brings.
-  if (!portTyped && !open && choices.current.length === 0) return null;
+  if (!mayConnect || (!portTyped && !open && choices.current.length === 0)) return null;
 
   return (
     <div className="relative inline-block" ref={containerRef}>
