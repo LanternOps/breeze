@@ -163,6 +163,13 @@ describe('ContractDetail — block hours (#4547 W03)', () => {
     expect(box).toContainElement(screen.getByTestId('hour-block-history'));
   });
 
+  it('the last column keeps room for its sentence: the box scrolls, the row does not grow', async () => {
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(3, { overageInvoiceId: null })], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    expect(await screen.findByTestId('hour-block-history-removed-hp3')).toBeInTheDocument();
+    expect(within(screen.getByTestId('hour-block-history')).getByRole('columnheader', { name: 'Invoice' })).toHaveClass('min-w-40');
+  });
+
   it('empty history and a failed history fetch are both explicit', async () => {
     renderDetail([blockLine()], hb());
     expect(await screen.findByTestId('hour-block-history-empty')).toBeInTheDocument();
