@@ -89,4 +89,16 @@ describe('SeriesRecipientsSection', () => {
     fireEvent.click(screen.getByTestId('series-cc-add'));
     expect(onChange).toHaveBeenCalledWith({ recipientRule: { primaryContact: false, roles: [] }, internalCc: ['ops@msp.example'] });
   });
+
+  it('the field for an internal copy has its label, its hint and its error', () => {
+    previewSeriesRecipients.mockReturnValue(new Promise(() => {}));
+    render(<SeriesRecipientsSection value={base} onChange={vi.fn()} targets={all} />);
+    const field = screen.getByRole('textbox', { name: 'Internal copies' });
+    expect(field).toHaveAccessibleDescription("Every organization's copy is also sent to these addresses on your team.");
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(field, { target: { value: 'nope' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/Enter a valid email address\.$/);
+  });
 });
