@@ -155,7 +155,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
                 <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
               </p>
             )}
-            <p>
+            <p className="wrap-anywhere">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.action')}</span>{' '}
               {formatAuditAction(entry.action)}{' '}
               <code className="font-mono text-xs text-muted-foreground">({entry.action})</code>
