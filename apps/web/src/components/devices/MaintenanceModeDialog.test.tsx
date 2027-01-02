@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { enterMock, bulkMock, mintMock, fetchMock } = vi.hoisted(() => ({
@@ -24,6 +24,7 @@ vi.mock('../../lib/mfaStepUp', () => ({
   },
 }));
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 
 const DEVICE = { id: 'd1', hostname: 'host-a' };
@@ -271,4 +272,36 @@ it('stays open on Escape while its request is under way', async () => {
   expect(enterMock).toHaveBeenCalled();
   await userEvent.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('the reason that was typed', () => {
+  it('is asked about once before Escape, Cancel or a link drops it', async () => {
+    const onClose = vi.fn();
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderDialog({ onClose });
+    await userEvent.type(screen.getByTestId('maintenance-reason'), 'Replacing the disks');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('maintenance-reason')).toHaveValue('Replacing the disks');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+  });
+
+  it('is not asked about when only the duration was chosen, nor while the dialog is closed', async () => {
+    const onClose = vi.fn();
+    const props = { devices: [DEVICE], onClose, onCompleted: vi.fn() };
+    const { rerender } = render(<MaintenanceModeDialog open {...props} />);
+    await userEvent.selectOptions(screen.getByTestId('maintenance-duration'), '8');
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.type(screen.getByTestId('maintenance-reason'), 'Replacing the disks');
+    rerender(<MaintenanceModeDialog open={false} {...props} />);
+    expect(confirmLeave()).toBe(true);
+  });
 });

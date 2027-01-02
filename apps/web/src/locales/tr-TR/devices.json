@@ -3859,6 +3859,7 @@
       "readOnly": "Bu ayarları görebilirsiniz. Değiştirmek için cihazları düzenleme izni gerekir.",
       "navLabel": "Varlık ayarları bölümleri",
       "unsavedChanges": "Kaydedilmemiş değişiklikler",
+      "discardMessage": "Bu bölümde girdikleriniz kaydedilmedi. Devam ederseniz kaybolur.",
       "refreshFailed": "Kaydedildi, ancak sayfa yenilenemedi. Değişikliği görmek için sayfayı yeniden yükleyin.",
       "sections": {
         "identity": "Kimlik",

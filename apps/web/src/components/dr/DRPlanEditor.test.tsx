@@ -1,8 +1,9 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
+import { confirmLeave } from '@/lib/unsavedWork';
 import DRPlanEditor from './DRPlanEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -855,4 +856,73 @@ it('stays open on Escape while its request is under way', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
   await user.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('what was entered', () => {
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+  const stored = {
+    id: 'plan-1', name: 'Plan A', description: null, status: 'draft', rpoTargetMinutes: 60, rtoTargetMinutes: 240,
+    groups: [{ id: 'g-1', name: 'Tier 1', sequence: 0, dependsOnGroupId: null, devices: ['d-99'], estimatedDurationMinutes: null, restoreConfig: { commandType: 'BARE_METAL_REBUILD' } }],
+  };
+  const open = async (planId: string | null, save: Response = makeJsonResponse({ data: stored })) => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init as RequestInit | undefined)?.method) return save;
+      return makeJsonResponse(String(url).startsWith('/dr/plans/') ? { data: stored } : deviceOptionsPayload);
+    });
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId={planId} onClose={onClose} onSaved={onSaved} />);
+    await screen.findByLabelText('Plan name');
+    await screen.findAllByText('zzz-dr-device');
+    return { user: userEvent.setup(), onClose, onSaved };
+  };
+
+  it.each([null, 'plan-1'])('plan %s closes without a question while nothing is changed', async (planId) => {
+    const { user, onClose } = await open(planId);
+    expect(confirmLeave()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it.each(['Escape', 'Cancel', 'Close'])('asks once before %s drops it, and holds the page', async (way) => {
+    const { user, onClose } = await open('plan-1');
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.type(screen.getByLabelText('Plan name'), ' 2');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+    if (way === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(screen.getByRole('button', { name: way }));
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change of a group asks too, and the same text typed again does not', async () => {
+    const { user, onClose } = await open('plan-1');
+    const group = screen.getByPlaceholderText('Core services');
+    await user.type(group, '!');
+    await user.keyboard('{Escape}');
+    const asked = screen.getByRole('dialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+    expect(question()).toBeNull();
+    await user.type(group, '{Backspace}');
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the text after a refusal, and asks', async () => {
+    const { user, onClose } = await open('plan-1', makeJsonResponse({ error: 'No' }, false, 400));
+    await user.type(screen.getByLabelText('Plan name'), ' 2');
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.keyboard('{Escape}');
+    expect(question()).toBeInTheDocument();
+    expect(screen.getByLabelText('Plan name')).toHaveValue('Plan A 2');
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

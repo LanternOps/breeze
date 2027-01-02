@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NETWORK_ISOLATION_TTL, startNetworkIsolationSchema, releaseNetworkIsolationSchema, extendNetworkIsolationSchema } from '@breeze/shared';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { runAction, handleActionError } from '../../../lib/runAction';
 import { fetchWithAuth } from '../../../stores/auth';
 import { isolationRefusalCopy } from './isolationEligibility';
@@ -28,6 +29,11 @@ export default function IsolationActionDialog({ deviceId, deviceName, isolationI
   const [remoteRelay, setRemoteRelay] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: [reason, incidentId, incidentTitle].some((text) => text.trim() !== '') || ttlHours !== NETWORK_ISOLATION_TTL.defaultHours,
+    busy,
+    onClose,
+  });
   const body = mode === 'start'
     ? { reason: reason.trim(), ttlHours, remoteRelay, ...(incidentId.trim() ? { incidentId: incidentId.trim() } : { createIncident: { title: incidentTitle.trim(), severity: 'p2' as const } }) }
     : mode === 'release' ? { reason: reason.trim() } : { ttlHours };
@@ -51,7 +57,7 @@ export default function IsolationActionDialog({ deviceId, deviceName, isolationI
     } catch (err) { handleActionError(err, t('networkIsolation.mutationError')); }
     finally { pending.current = false; setBusy(false); }
   }
-  return <Dialog open onClose={busy ? () => {} : onClose} title={title} maxWidth="lg" className="p-6">
+  return <><Dialog open onClose={requestClose} title={title} maxWidth="lg" className="p-6">
     <form onSubmit={submit} className="space-y-4" data-testid="isolation-dialog">
       <h2 className="text-lg font-semibold">{title}</h2>
       {deviceName && <p className="break-words text-sm font-medium">{deviceName}</p>}
@@ -66,9 +72,9 @@ export default function IsolationActionDialog({ deviceId, deviceName, isolationI
         <label className="flex items-center gap-2 text-sm"><input data-testid="isolation-remote-relay" type="checkbox" checked={remoteRelay} onChange={event => setRemoteRelay(event.target.checked)} disabled={busy} />{t('networkIsolation.remoteRelay')}</label>
       </>}
       <div className="flex flex-wrap justify-end gap-3 pt-2">
-        <button data-testid="isolation-cancel" type="button" onClick={onClose} disabled={busy} className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">{t('common:actions.cancel')}</button>
+        <button data-testid="isolation-cancel" type="button" onClick={requestClose} disabled={busy} className="rounded-md border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">{t('common:actions.cancel')}</button>
         <button data-testid="isolation-submit" type="submit" disabled={!valid || busy} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-50">{busy ? t('common:states.processing') : mode === 'start' ? t('networkIsolation.isolate') : mode === 'extend' ? t('networkIsolation.extend') : t(/* i18n-dynamic */ offline ? 'networkIsolation.release_queued' : 'networkIsolation.release')}</button>
       </div>
     </form>
-  </Dialog>;
+  </Dialog>{discardDialog}</>;
 }

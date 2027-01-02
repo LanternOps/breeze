@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { typeConfig, type DiscoveredAsset, type DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 import ChangeSiteModal from '@/components/devices/ChangeSiteModal';
 import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
+import { useUnsavedForm } from '@/components/settings/unsavedForms';
 import { showToast } from '@/components/shared/Toast';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import type { NetworkAssetExtras } from '../types';
+import { SettingsRequestContext } from './settingsRequest';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { ASSET_TYPE_GROUPS, isPatchableAssetType } from './assetTypeGroups';
 import { useNetworkAssetMutations, type IdentityPatch } from './useNetworkAssetMutations';
@@ -27,6 +29,7 @@ const fieldClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm foc
 export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }: IdentitySectionProps) {
   const { t } = useTranslation('devices');
   const { patchIdentity, changeSite } = useNetworkAssetMutations();
+  const countRequest = useContext(SettingsRequestContext);
   // PATCH /discovery/assets/:id. Without it the fields are there to read.
   const unlocked = useMayChange('devices', 'write');
   const mayChange = usePermissions().can('devices', 'write');
@@ -64,6 +67,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
   }), [asset.label, tags, asset.notes, asset.type]);
 
   const [draft, setDraft] = useState(baseline);
+  // The draft the server took. It still differs from the asset while that is read again, or when the read fails.
+  const [savedDraft, setSavedDraft] = useState<typeof draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const previousBaseline = useRef(baseline);
@@ -93,6 +98,7 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     || draft.notes !== baseline.notes
     || draft.tags !== baseline.tags
     || draft.type !== baseline.type;
+  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
 
   const handleSave = async () => {
     const patch: IdentityPatch = {};
@@ -107,7 +113,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     setSaving(true);
     setConflict(false);
     try {
-      await patchIdentity(assetId, patch);
+      await countRequest(patchIdentity(assetId, patch));
+      setSavedDraft(draft);
       if (await onSaved() === false) {
         showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
       }
@@ -138,7 +145,7 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     try {
       // Reset discards any pending type edit too — throwing away manual
       // overrides is its whole point, so a pending one must not survive it.
-      await patchIdentity(assetId, { resetTypeToAuto: true });
+      await countRequest(patchIdentity(assetId, { resetTypeToAuto: true }));
       setDraft((d) => ({ ...d, type: baseline.type }));
       if (await onSaved() === false) {
         showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
+import { useUnsavedForm } from '@/components/settings/unsavedForms';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { extractApiError } from '@/lib/apiError';
@@ -10,6 +11,7 @@ import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
+import { SettingsRequestContext } from './settingsRequest';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { SnmpConfigForm, type SnmpDraft, type SnmpTemplateOption } from './SnmpConfigForm';
 import { useNetworkAssetMutations, type SnmpUpsertInput, type TemplateSuggestion } from './useNetworkAssetMutations';
@@ -67,6 +69,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { putSnmp, patchSnmp } = useNetworkAssetMutations();
+  const countRequest = useContext(SettingsRequestContext);
   // PUT and PATCH …/assets/:id/snmp; a check is made in the editor of monitors.
   const unlocked = useMayChange('devices', 'write');
   const { can } = usePermissions();
@@ -85,6 +88,8 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [draft, setDraft] = useState<SnmpDraft>(() => draftFrom());
+  // The draft the server took. It still differs from the stored setup while that is read again, or when the read fails.
+  const [savedDraft, setSavedDraft] = useState<SnmpDraft | null>(null);
   const generation = useRef(0);
   const actionPending = useRef(false);
 
@@ -146,6 +151,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   const snmp = detail?.snmpDevice;
   const baseline = useMemo(() => draftFrom(snmp), [snmp]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
   const blocked = loading || saving || Boolean(detailError);
   const hasStoredCommunity = Boolean(snmp?.community);
 
@@ -219,7 +225,8 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
       payload.community = draft.community.trim();
     }
     void perform(async () => {
-      const result = await (snmp ? patchSnmp(assetId, payload) : putSnmp(assetId, payload));
+      const result = await countRequest(snmp ? patchSnmp(assetId, payload) : putSnmp(assetId, payload));
+      setSavedDraft(draft);
       await refresh();
       if (result && 'templateSuggestion' in result) setSuggestion(result.templateSuggestion ?? null);
       await notifySaved();
@@ -274,7 +281,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
             {mayChange && <button type="button" className={buttonClass} disabled={blocked}
               data-testid={snmp.isActive ? 'network-settings-snmp-pause' : 'network-settings-snmp-resume'}
               onClick={() => void perform(async () => {
-                await patchSnmp(assetId, { isActive: !snmp.isActive });
+                await countRequest(patchSnmp(assetId, { isActive: !snmp.isActive }));
                 await refresh();
                 await notifySaved();
                 onAnnounce(snmp.isActive ? t('networkDeviceDetailPage.settings.toasts.pollingPaused') : t('networkDeviceDetailPage.settings.toasts.pollingResumed'));

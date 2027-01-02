@@ -27,6 +27,7 @@ vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal
 const download = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => download);
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { openFindingHref } from '../security/threats/findingLinks';
@@ -604,5 +605,23 @@ describe('the finding that the incident came from', () => {
     expect(line()).toHaveTextContent('Found by SentinelOne: example.exe');
     expect(line()).toHaveTextContent('Choose that organization at the top of the page');
     expect(link()).toBeNull();
+  });
+});
+
+describe('leaving the page with a text that is not sent', () => {
+  it('is asked while the dialog is open; the dialog itself keeps the text and asks nothing', async () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await open();
+    await choose('note');
+    expect(confirmLeave()).toBe(true);
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'Seen on the server');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(confirmLeave()).toBe(true);
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('Seen on the server');
+    leave.mockRestore();
   });
 });

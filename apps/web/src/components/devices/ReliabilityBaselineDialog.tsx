@@ -3,6 +3,7 @@ import { AlertTriangle, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { browserTimezone } from '@/lib/defaultTimezone';
@@ -71,6 +72,12 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
   const trimmedNote = note.trim();
   const baselineAt = zoneInputToIso(localValue, zone);
   const canSave = !submitting && baselineAt !== '' && !(noteRequired && trimmedNote === '');
+  const { requestClose, discardDialog } = useDiscardGuard({
+    // `bounds.max` is the time that the dialog opened with.
+    dirty: open && (trimmedNote !== '' || localValue !== bounds.max),
+    busy: submitting,
+    onClose,
+  });
 
   const submit = async () => {
     if (!canSave) return;
@@ -124,7 +131,8 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
   const title = t('deviceReliabilityPanel.baseline.dialogTitle');
 
   return (
-    <Dialog open={open} onClose={() => { if (!submitting) onClose(); }} title={title} labelledBy={TITLE_ID} maxWidth="lg" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={title} labelledBy={TITLE_ID} maxWidth="lg" className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Wrench className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -210,7 +218,7 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={submitting}
           data-testid="baseline-cancel"
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
@@ -228,5 +236,7 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
