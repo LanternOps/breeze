@@ -1,3 +1,4 @@
+import { canonicalizeTimezone } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
@@ -55,6 +56,8 @@ export function toRecordDevice(data: Record<string, any>): Device {
     orgName: data.orgName ?? i18n.t("devices:devicesPage.unknownOrg"),
     siteId: data.siteId ?? "",
     siteName: data.siteName ?? i18n.t("devices:devicesPage.unknownSite"),
+    // The zone of every time on the record page. A name that no clock knows counts as none.
+    siteTimezone: canonicalizeTimezone(data.siteTimezone) ?? undefined,
     agentVersion: data.agentVersion ?? "",
     // Watchdog state for the "Restart agent" confirm (#9234). Same
     // whitelist hazard as the fields below: omit them and the confirm

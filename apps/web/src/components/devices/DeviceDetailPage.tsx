@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import IslandErrorBoundary from "../shared/IslandErrorBoundary";
 import { revealDeviceTab } from "./revealDeviceTab";
+import { DeviceTimezoneProvider } from "./deviceTimezone";
 
 type DeviceDetailPageProps = {
   deviceId: string;
@@ -317,6 +318,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     // follows the hash. Already on Details, no hashchange fires, so the
     // tab is also scrolled into view and focused.
     onEditDetails: () => revealDeviceTab("details"),
+    timezone: device?.siteTimezone,
   });
 
   if (!device || status !== "ready") {
@@ -336,7 +338,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   }
 
   return inRegion(
-    <>
+    <DeviceTimezoneProvider value={device.siteTimezone}>
       <Breadcrumbs
         items={[
           // #3839 (Discord ask): one-click jump to the device's Organization
@@ -368,6 +370,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       </RecordOrgProvider>
       <DeviceDetails
         device={device}
+        timezone={device.siteTimezone}
         metricsSampledAt={metricsSampledAt}
         workingOrgId={currentOrgId}
         onSwitchToDeviceOrg={handleSwitchToDeviceOrg}
@@ -378,6 +381,6 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         )}
       />
       {recordActions.dialogs}
-    </>,
+    </DeviceTimezoneProvider>,
   );
 }

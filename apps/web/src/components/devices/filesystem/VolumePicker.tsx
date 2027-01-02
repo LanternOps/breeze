@@ -6,6 +6,7 @@ import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import type { FilesystemVolume } from "./useFilesystemVolumes";
 import HashLink from "../../shared/HashLink";
+import { useDeviceTimezone } from "../deviceTimezone";
 import "../../../lib/i18n";
 
 type VolumePickerProps = {
@@ -23,10 +24,11 @@ function formatGb(value: number): string {
   return `${formatNumber(value, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} GB`;
 }
 
-function formatScannedAt(value: string): string {
+function formatScannedAt(value: string, timeZone: string | undefined): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return formatUserDateTime(parsed, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -48,6 +50,7 @@ export default function VolumePicker({
   onRetry,
 }: VolumePickerProps) {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
 
   if (loading) {
     return (
@@ -161,7 +164,7 @@ export default function VolumePicker({
               <span className="mt-1 block text-muted-foreground">
                 {volume.latestSnapshot
                   ? t("deviceFilesystemTab.volumeLastScanned", {
-                      when: formatScannedAt(volume.latestSnapshot.capturedAt),
+                      when: formatScannedAt(volume.latestSnapshot.capturedAt, timezone),
                     })
                   : t("deviceFilesystemTab.volumeNeverScanned")}
               </span>

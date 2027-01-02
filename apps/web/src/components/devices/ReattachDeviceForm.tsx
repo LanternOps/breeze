@@ -20,6 +20,7 @@ import {
   type ReattachRequestedIntent,
   type ReinstallCandidatesView,
 } from '../../lib/deviceReattach';
+import { useDeviceTimezone } from './deviceTimezone';
 import '../../lib/i18n';
 
 export interface ReattachDeviceFormProps {
@@ -107,6 +108,7 @@ export default function ReattachDeviceForm({
   fullAdminRequiredForHint = false,
 }: ReattachDeviceFormProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
 
   const live = useRef(false);
   useLayoutEffect(() => {
@@ -302,7 +304,7 @@ export default function ReattachDeviceForm({
   // The device did not report the fact, or the answer does not hold it (the place of a source that is not parked).
   const notReported = <MissingValue reason="notReported" />;
   const dateOr = (value: string | null) => (value
-    ? formatDateTime(value, { fallback: '' }) || <MissingValue reason="unknown" />
+    ? formatDateTime(value, { timeZone: timezone, fallback: '' }) || <MissingValue reason="unknown" />
     : notReported);
   const modelOf = (side: { manufacturer: string | null; model: string | null }) =>
     [side.manufacturer, side.model].filter(Boolean).join(' ') || notReported;
@@ -357,7 +359,7 @@ export default function ReattachDeviceForm({
               {t('reattachDialog.pendingMessage', {
                 source: source.hostname,
                 target: candidate.hostname,
-                expiresAt: formatDateTime(intent.expiresAt),
+                expiresAt: formatDateTime(intent.expiresAt, { timeZone: timezone }),
               })}
             </p>
           </div>

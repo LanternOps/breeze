@@ -15,6 +15,7 @@ import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
 import { EmptyState, MissingValue, StateRegion, readBody, useRead } from '../shared/states';
+import { useDeviceTimezone } from './deviceTimezone';
 
 interface ReportedConnection {
   id?: string;
@@ -151,6 +152,7 @@ export function connectionFilterFields(t: TFunction, rows: ReadonlyArray<{ proto
 /** The network connections a device reported last: the route sends every one, so the list searches, sorts and pages here. */
 export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConnectionsProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const read = useRead<ReportedConnection[]>(`/devices/${deviceId}/connections`, async (url, signal) => {
     const response = await fetchWithAuth(url);
     if (response.status === 401 && !signal.aborted) void navigateTo('/login', { replace: true });
@@ -190,7 +192,7 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
           </h3>
           {asOf && (
             <p className="mt-1 text-sm text-muted-foreground" data-testid="device-connections-reported">
-              {t('deviceNetworkConnections.reported', { time: formatDateTime(asOf) })}
+              {t('deviceNetworkConnections.reported', { time: formatDateTime(asOf, { timeZone: timezone }) })}
             </p>
           )}
         </div>

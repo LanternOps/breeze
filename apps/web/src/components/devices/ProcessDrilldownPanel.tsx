@@ -7,6 +7,7 @@ import { Dialog } from '../shared/Dialog';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '../../lib/permissions';
+import { useDeviceTimezone } from './deviceTimezone';
 
 type Row = { name: string; pid: number; cpu: number; ramMb: number; diskBps?: number; netBps?: number };
 type SortKey = 'cpu' | 'ramMb';
@@ -28,6 +29,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
   const fetchWithAuth = useRecordFetch();
   const recordOrgId = useRecordOrgId();
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
   const stableT = useStableT(t);
@@ -133,7 +135,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
             : live
               ? t('processDrilldownPanel.subtitle.liveNow')
               : sampleTime
-                ? t('processDrilldownPanel.subtitle.nearestSample', { time: formatDateTime(sampleTime) })
+                ? t('processDrilldownPanel.subtitle.nearestSample', { time: formatDateTime(sampleTime, { timeZone: timezone }) })
                 : emptyKind === 'none-recorded'
                   ? t('processDrilldownPanel.subtitle.noneRecorded')
                   : emptyKind === 'none-near-time'

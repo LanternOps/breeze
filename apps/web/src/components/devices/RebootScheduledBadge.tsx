@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { STATUS_PILL } from "../billing/shared/statusPillRoles";
 import type { Device } from "./deviceTypes";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 /**
  * Console visibility for a scheduled end-user restart (#3207 W5).
@@ -35,6 +36,7 @@ export default function RebootScheduledBadge({
   now,
 }: RebootScheduledBadgeProps) {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
 
   if (!rebootScheduledAt) return null;
   const scheduledAt = new Date(rebootScheduledAt);
@@ -70,15 +72,15 @@ export default function RebootScheduledBadge({
   const tooltip = [
     isRestarting
       ? t("deviceDetails.restartInProgressAt", {
-          time: formatDateTime(rebootScheduledAt),
+          time: formatDateTime(rebootScheduledAt, { timeZone: timezone }),
         })
       : t("deviceDetails.restartScheduledFor", {
-          time: formatDateTime(rebootScheduledAt),
+          time: formatDateTime(rebootScheduledAt, { timeZone: timezone }),
         }),
     sourceLabel,
     rebootDeadline
       ? t("deviceDetails.restartDeadline", {
-          time: formatDateTime(rebootDeadline),
+          time: formatDateTime(rebootDeadline, { timeZone: timezone }),
         })
       : null,
   ]

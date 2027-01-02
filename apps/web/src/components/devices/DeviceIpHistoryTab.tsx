@@ -15,6 +15,7 @@ import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
 import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
 import { readBody, useRead } from '@/components/shared/states/useRead';
+import { DeviceZoneNote, dayBound, isOtherZone, useDeviceTimezone } from "./deviceTimezone";
 
 type IPAssignmentType = "dhcp" | "static" | "vpn" | "link-local" | "unknown";
 type IPType = "ipv4" | "ipv6";
@@ -69,11 +70,13 @@ const ASSIGNMENT_TYPES: Array<"all" | IPAssignmentType> = [
 ];
 const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 300;
+const ZONE_NOTE_ID = "device-ip-history-time-zone-note";
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, timeZone: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -107,8 +110,8 @@ const NO_FILTERS = {
 };
 type Filters = typeof NO_FILTERS;
 
-/** The query of the filters that are set; the days are those of the viewer. */
-function filterQuery(filters: Filters, search: string): URLSearchParams {
+/** The query of the filters that are set; the days are those of the device, as the rows are, or else those of the viewer. */
+function filterQuery(filters: Filters, search: string, timezone: string | undefined): URLSearchParams {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (search) params.set("search", search);
   if (filters.assignment !== "all") params.set("assignment", filters.assignment);
@@ -116,8 +119,10 @@ function filterQuery(filters: Filters, search: string): URLSearchParams {
   if (filters.ipType !== "all") params.set("ip_type", filters.ipType);
   if (filters.activeOnly) params.set("active_only", "true");
   // Null for a day that is not one.
-  if (endOfLocalDayIso(filters.since)) params.set("from", new Date(`${filters.since}T00:00:00`).toISOString());
-  const until = endOfLocalDayIso(filters.until);
+  const from = endOfLocalDayIso(filters.since)
+    && (timezone ? dayBound(filters.since, "start", timezone) : new Date(`${filters.since}T00:00:00`).toISOString());
+  if (from) params.set("from", from);
+  const until = endOfLocalDayIso(filters.until) && (timezone ? dayBound(filters.until, "end", timezone) : endOfLocalDayIso(filters.until));
   if (until) params.set("to", until);
   return params;
 }
@@ -127,6 +132,7 @@ export default function DeviceIpHistoryTab({
 }: DeviceIpHistoryTabProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   // "Clear filters" and the last "Load more" go when they have done their work.
   const rootRef = useRef<HTMLDivElement>(null);
   useListFocus(rootRef, t("deviceIpHistoryTab.ipAssignmentHistory"));
@@ -139,7 +145,7 @@ export default function DeviceIpHistoryTab({
     return () => clearTimeout(timer);
   }, [filters.search]);
 
-  const url = `/devices/${deviceId}/ip-history?${filterQuery(filters, search)}`;
+  const url = `/devices/${deviceId}/ip-history?${filterQuery(filters, search, timezone)}`;
   const load = useCallback(
     async (path: string, signal?: AbortSignal) =>
       (await readBody<DeviceIpHistoryPage | null>(await fetchWithAuth(path, { signal }))) ?? {},
@@ -273,7 +279,7 @@ export default function DeviceIpHistoryTab({
       fixedOrder: "desc",
       cell: (row) => (
         <span className="text-muted-foreground">
-          {row.firstSeen ? formatDateTime(row.firstSeen) : missing}
+          {row.firstSeen ? formatDateTime(row.firstSeen, timezone) : missing}
         </span>
       ),
     },
@@ -282,7 +288,7 @@ export default function DeviceIpHistoryTab({
       label: t("deviceIpHistoryTab.lastSeen"),
       cell: (row) => (
         <span className="text-muted-foreground">
-          {row.lastSeen ? formatDateTime(row.lastSeen) : missing}
+          {row.lastSeen ? formatDateTime(row.lastSeen, timezone) : missing}
         </span>
       ),
     },
@@ -403,6 +409,7 @@ export default function DeviceIpHistoryTab({
           <input
             type="date"
             max="9999-12-31"
+            aria-describedby={isOtherZone(timezone) ? ZONE_NOTE_ID : undefined}
             value={filters.since}
             onChange={(event) => change({ since: event.target.value })}
             className="rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
@@ -413,6 +420,7 @@ export default function DeviceIpHistoryTab({
           <input
             type="date"
             max="9999-12-31"
+            aria-describedby={isOtherZone(timezone) ? ZONE_NOTE_ID : undefined}
             value={filters.until}
             onChange={(event) => change({ until: event.target.value })}
             className="rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
@@ -428,6 +436,7 @@ export default function DeviceIpHistoryTab({
             {t("deviceIpHistoryTab.clearFilters")}{" "}
           </button>
         )}
+        <DeviceZoneNote zone={timezone} id={ZONE_NOTE_ID} className="basis-full" />
       </div>
 
       {ofDevice?.cut && (

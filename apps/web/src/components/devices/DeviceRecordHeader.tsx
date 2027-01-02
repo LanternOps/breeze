@@ -18,6 +18,7 @@ import { connectionStatus, maintenanceEnd, showsMaintenance, useRedrawAtMaintena
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 // Record links in the location line: foreground colour plus a quiet resting
 // underline, so they are distinguishable from the plain text beside them
@@ -62,6 +63,7 @@ export function useDeviceHeader(
   { scopeMismatch, onSwitchToDeviceOrg, onDeviceChanged, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const opens = useOpensRecords();
   const orgLinkId = opens.org ? device.orgId : "";
   const siteLinkId = opens.site ? device.siteId : "";
@@ -133,7 +135,7 @@ export function useDeviceHeader(
       </p>,
       maintenanceUntil && (
         <p data-testid="device-maintenance-window" className="min-w-0 basis-full text-sm break-words text-muted-foreground">
-          {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil) })}
+          {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil, { timeZone: timezone }) })}
           {device.maintenanceReason && (
             <> {t("deviceRecord.maintenanceReason", { reason: device.maintenanceReason })}</>
           )}

@@ -23,6 +23,7 @@ import {
   type FilesystemSnapshot,
   type ThresholdEvent,
 } from './filesystemTabUtils';
+import { useDeviceTimezone } from '../deviceTimezone';
 
 const statusBadgeClasses: Record<string, string> = {
   pending: CHIP_TONE.neutral,
@@ -38,6 +39,7 @@ type Props = {
 
 export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
 
   const summary = snapshot.summary ?? {};
   const largestFiles = (snapshot.topLargestFiles ?? []).slice(0, 8);
@@ -70,7 +72,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-md border bg-muted/20 p-3">
           <p className="text-xs text-muted-foreground">{t('deviceFilesystemTab.lastScan')}</p>
-          <p className="mt-1 text-sm font-medium">{formatDateTime(snapshot.capturedAt)}</p>
+          <p className="mt-1 text-sm font-medium">{formatDateTime(snapshot.capturedAt, timezone)}</p>
         </div>
         <div className="rounded-md border bg-muted/20 p-3">
           <p className="text-xs text-muted-foreground">{t('deviceFilesystemTab.trigger')}</p>
@@ -200,7 +202,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium" title={event.path}>{event.path}</p>
-                    <p className="text-muted-foreground">{formatDateTime(event.createdAt)}</p>
+                    <p className="text-muted-foreground">{formatDateTime(event.createdAt, timezone)}</p>
                   </div>
                   <span
                     className={`inline-flex rounded-full border px-2 py-0.5 ${statusBadgeClasses[event.status] ?? CHIP_TONE.neutral}`}

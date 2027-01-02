@@ -81,10 +81,10 @@ function formatBootTime(seconds: number | null): string {
   return `${mins}m ${secs}s`;
 }
 
-function formatTimestampShort(value: string): string {
+function formatTimestampShort(value: string, timeZone?: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return formatDate(date, { month: "short", day: "numeric" });
+  return formatDate(date, { timeZone, month: "short", day: "numeric" });
 }
 
 function formatTimestampFull(value: string, timezone?: string): string {
@@ -414,7 +414,7 @@ export default function DeviceBootPerformanceTab({
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="bootTimestamp"
-                  tickFormatter={formatTimestampShort}
+                  tickFormatter={(value) => formatTimestampShort(String(value), timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -475,7 +475,7 @@ export default function DeviceBootPerformanceTab({
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="bootTimestamp"
-                  tickFormatter={formatTimestampShort}
+                  tickFormatter={(value) => formatTimestampShort(String(value), timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
