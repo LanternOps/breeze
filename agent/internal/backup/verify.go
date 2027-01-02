@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -34,8 +35,9 @@ type VerifyResult struct {
 	// that is knowingly missing data. Non-zero forces Status off `passed`.
 	FilesIncomplete int `json:"filesIncomplete,omitempty"`
 	// FilesUnchecked is the number of files the run never reached a verdict
-	// on because its time budget ran out (#6598) or its storage session ended
-	// (Code storage_session_lost). Non-zero means Status is never `passed`
+	// on because its time budget ran out (#6598), its storage session ended
+	// (Code storage_session_lost), or this computer had no room for them or
+	// blocked the temporary file. Non-zero means Status is never `passed`
 	// and Error says how far the run got and why.
 	FilesUnchecked     int      `json:"filesUnchecked,omitempty"`
 	SizeBytes          int64    `json:"sizeBytes"`
@@ -93,6 +95,17 @@ func VerifyIntegrityContext(ctx context.Context, provider providers.BackupProvid
 // deadline, so one stalled transfer fails only its own file (#6598).
 func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupProvider, snapshotID string, opts VerifyOptions) (*VerifyResult, error) {
 	start := time.Now()
+	result, err := verifyIntegrity(ctx, provider, snapshotID, opts)
+	if isNoRoom(err) { // for the manifest or the list of files, so before the first file
+		result = &VerifyResult{SnapshotID: snapshotID, Status: "partial", Error: nothingChecked(err, opts.WorkRoot, "the check"),
+			DurationMs: time.Since(start).Milliseconds()}
+		err = nil
+	}
+	return result, err
+}
+
+func verifyIntegrity(ctx context.Context, provider providers.BackupProvider, snapshotID string, opts VerifyOptions) (*VerifyResult, error) {
+	start := time.Now()
 	result := &VerifyResult{SnapshotID: snapshotID}
 
 	if err := ctx.Err(); err != nil {
@@ -117,9 +130,9 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		return result, err
 	}
 	defer release()
-	entries := entrySpool{dir: scratch}
+	entries := entrySpool{dir: scratch, room: listReserve.left}
 	defer entries.close()
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, &entries)
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, listReserve, &entries)
 	if err != nil {
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, err
@@ -143,6 +156,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	// manifest order so failed files and warnings are reported
 	// deterministically.
 	finished := 0
+	var left leftOut
 	err = entries.replay(func(files []SnapshotFile) error {
 		if runCtx.Err() != nil {
 			return runCtx.Err()
@@ -157,8 +171,8 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 				endRun(outcomes[i].endsRun)
 			}
 		}, func(i int) {
-			if outcomes[i].state == fileNotChecked {
-				return // interrupted by the run ending — not a finished entry
+			if outcomes[i].interrupted() {
+				return
 			}
 			finished++
 			if opts.Progress != nil {
@@ -180,6 +194,10 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 				result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
 				if result.Code == "" {
 					result.Code = o.code
+				}
+			case fileNotChecked:
+				if o.leftOut != nil {
+					left.add(o.leftOut, files[i].Size)
 				}
 			}
 		}
@@ -211,14 +229,14 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 			result.Status = "partial"
 		}
 		result.Code = ResultCodeStorageSessionLost
-		result.Error = sessionLostMessage("verification", sessionLost,
-			result.FilesVerified, result.FilesFailed, entries.content)
+		result.Error = joinSentences(sessionLostMessage("verification", sessionLost,
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(opts.WorkRoot, "the check", 0))
 		log.Warn("verification stopped: storage session ended; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked, "error", sessionLost.Error())
-	case result.FilesUnchecked > 0:
-		// Otherwise only the run's own time budget leaves files unchecked
+	case result.FilesUnchecked > left.total():
+		// Otherwise only the run's own time budget leaves more files unchecked
 		// without an error (a caller cancel returned above). Never `passed`:
 		// part of the snapshot was not looked at.
 		if result.FilesVerified == 0 {
@@ -226,12 +244,16 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		} else {
 			result.Status = "partial"
 		}
-		result.Error = timeBudgetMessage("verification", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, entries.content)
+		result.Error = joinSentences(timeBudgetMessage("verification", opts.TimeBudget,
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(opts.WorkRoot, "the check", 0))
 		log.Warn("verification stopped at its time budget; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked)
+	case left.total() > 0:
+		result.Status = left.status(result.FilesVerified, result.FilesFailed)
+		result.Error = left.message(opts.WorkRoot, "the check", result.FilesFailed)
+		left.log("verify", snapshotID, scratch)
 	case total == 0:
 		result.Status = "failed"
 		result.Error = "no files in snapshot"
@@ -262,10 +284,11 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	return result, nil
 }
 
-// verifySnapshotFile downloads one manifest entry to a temp file and checks
-// it against the manifest. Runs on a runFileChecks worker goroutine.
+// verifySnapshotFile checks one manifest entry's object against the manifest.
+// Runs on a runFileChecks worker goroutine. The bytes are measured as they
+// arrive; only a provider that cannot stream goes through a temporary file.
 //
-// Downloading proves presence; the content check catches SILENT corruption
+// Reading proves presence; the content check catches SILENT corruption
 // (bit-rot, truncation, substitution) too. Size is always checked and the
 // SHA-256 whenever the manifest carries one; an entry without one counts as
 // size-only via FilesSizeOnly. In attested mode (e) both are exact, a
@@ -277,30 +300,67 @@ func verifySnapshotFile(ctx context.Context, provider providers.BackupProvider, 
 		// verify — see SnapshotFile.HasContent's doc comment.
 		return fileCheckOutcome{state: fileSkipped}
 	}
-	failed := fileCheckOutcome{state: fileFailed}
-
-	tempFile, err := os.CreateTemp(scratch, "verify-file-*")
-	if err != nil {
-		log.Warn("temp file create failed", "phase", "verify", "backupPath", file.BackupPath, "error", err.Error())
-		return failed
+	if _, ok := providers.Streamer(provider); ok {
+		deadline := downloadDeadline(file.Size)
+		stream := func(ctx context.Context, p providers.ObjectStreamer, key string, start func() io.Writer) error {
+			return withDeadline(ctx, deadline, func(ctx context.Context) error { return p.StreamObject(ctx, key, start) })
+		}
+		check, size, warnings, err := integrity.StreamCheckedVia(ctx, stream, provider, file.BackupPath, storedBytes(file), e)
+		return checkedOutcome(ctx, "verify", file, check, size, warnings, err, e)
 	}
-	tempPath := tempFile.Name()
-	_ = tempFile.Close()
-	defer os.Remove(tempPath)
-
-	return checkedFileOutcome(ctx, "verify", provider, file, tempPath, e)
+	dest, err := integrity.StagingPath(scratch)
+	if err != nil {
+		log.Warn("temp file name failed", "phase", "verify", "backupPath", file.BackupPath, "error", err.Error())
+		return fileCheckOutcome{state: fileFailed}
+	}
+	return checkedFileOutcome(ctx, "verify", provider, file, dest, scratch, e)
 }
 
-// checkedFileOutcome downloads file's object into dest (bounded by the
-// per-file deadline) and checks it against the entry. A vault copy that
-// fails the check with an expectation present is replaced by primary
-// storage's copy, with a warning.
-func checkedFileOutcome(ctx context.Context, phase string, provider providers.BackupProvider, file SnapshotFile, dest string, e *integrity.Expectation) fileCheckOutcome {
-	deadline := downloadDeadline(file.Size)
-	dl := func(ctx context.Context, p providers.BackupProvider, key, local string) error {
-		return downloadWithDeadline(ctx, p, key, local, deadline)
+// checkedFileOutcome downloads file's object into dest, a new file somewhere
+// under root (bounded by the per-file deadline), checks it against the entry
+// and removes it again. A vault copy that fails the check with an expectation
+// present is replaced by primary storage's copy, with a warning.
+func checkedFileOutcome(ctx context.Context, phase string, provider providers.BackupProvider, file SnapshotFile, dest, root string, e *integrity.Expectation) fileCheckOutcome {
+	release, err := workDrive.take(ctx, root, dest, file.Size)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fileCheckOutcome{state: fileNotChecked}
+		}
+		return leftOutOutcome(phase, file, err)
 	}
-	check, warnings, err := integrity.DownloadCheckedVia(ctx, dl, provider, file.BackupPath, dest, storedBytes(file), e)
+	defer release()
+	defer func() { _ = os.Remove(dest) }() // the run removes root as well
+	deadline := downloadDeadline(file.Size)
+	var dlErr error // the last one: a failed vault copy's error can hide it
+	dl := func(ctx context.Context, p providers.BackupProvider, key, local string) error {
+		dlErr = downloadWithDeadline(ctx, p, key, local, deadline)
+		return dlErr
+	}
+	fileCtx, stop := fileReserve.watch(ctx, root)
+	defer stop()
+	check, warnings, err := integrity.DownloadCheckedVia(fileCtx, dl, provider, file.BackupPath, dest, storedBytes(file), e)
+	if ctx.Err() == nil && err != nil {
+		why := localCause(err, root)
+		if why == nil {
+			why = localCause(dlErr, root)
+		}
+		// A complete object has its verdict, however full the drive is now.
+		if integrity.FailureCode(err) == "" && isNoRoom(context.Cause(fileCtx)) {
+			why = errNoRoom
+		}
+		if why != nil {
+			return leftOutOutcome(phase, file, why)
+		}
+	}
+	size := file.Size
+	if info, statErr := os.Stat(dest); statErr == nil {
+		size = info.Size()
+	}
+	return checkedOutcome(ctx, phase, file, check, size, warnings, err, e)
+}
+
+// checkedOutcome is the outcome of one object's download and check.
+func checkedOutcome(ctx context.Context, phase string, file SnapshotFile, check integrity.CheckResult, size int64, warnings []string, err error, e *integrity.Expectation) fileCheckOutcome {
 	if ctx.Err() != nil {
 		// The run ended (caller cancel, time budget or a lost session)
 		// mid-download: no verdict on this file either way.
@@ -320,15 +380,19 @@ func checkedFileOutcome(ctx context.Context, phase string, provider providers.Ba
 			"code", integrity.FailureCode(err), "error", err.Error())
 		return fileCheckOutcome{state: fileFailed, code: integrityResultCode(e, err)}
 	}
-	outcome := fileCheckOutcome{state: fileVerified, size: file.Size, sizeOnly: check.SizeOnly, warnings: warnings}
-	if info, statErr := os.Stat(dest); statErr == nil {
-		outcome.size = info.Size()
-	}
+	outcome := fileCheckOutcome{state: fileVerified, size: size, sizeOnly: check.SizeOnly, warnings: warnings}
 	if check.Warning != "" {
 		outcome.warnings = append(outcome.warnings, fmt.Sprintf("%s: %s", file.BackupPath, check.Warning))
 		log.Warn("volatile file differs from its manifest entry (advisory, not a failure)", "phase", phase, "backupPath", file.BackupPath)
 	}
 	return outcome
+}
+
+// leftOutOutcome: the run logs the total once, a snapshot can have millions
+// of files.
+func leftOutOutcome(phase string, file SnapshotFile, why error) fileCheckOutcome {
+	log.Debug("file left unchecked because of this computer", "phase", phase, "backupPath", file.BackupPath, "error", why.Error())
+	return fileCheckOutcome{state: fileNotChecked, leftOut: why}
 }
 
 // unattestedVerifyLabel marks a verification or test restore whose bytes
@@ -345,13 +409,19 @@ func unattestedVerifyWarnings(e *integrity.Expectation) []string {
 // downloadVerifyManifest downloads and decodes the snapshot manifest for a
 // verify or test restore into workDir ("" = the OS temp dir). A problem that
 // ends the run with a failed result is returned as failure (the result's
-// Error); err is set only when the caller's ctx ended.
-func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions, sinks ...*entrySpool) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
+// Error); err is set only when the caller's ctx ended or when the drive has
+// no room for the manifest beside the reserve (isNoRoom).
+func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions, room reserve, sinks ...*entrySpool) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
 	if err := opts.Integrity.CheckSnapshot(snapshotID); err != nil {
 		return nil, nil, err.Error(), "", nil
 	}
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity)
+	if err := room.check(workDir, 0); err != nil {
+		return nil, nil, "", "", err
+	}
+	fetchCtx, stop := room.watch(runCtx, workDir)
+	defer stop()
+	src, warnings, dlErr := openVerifiedManifest(fetchCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity, room.check)
 	if dlErr == nil {
 		defer src.Close()
 		_, dlErr = src.File()
@@ -360,8 +430,12 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, "", "", ctxErr
 		}
-		if providers.IsManifestDiskFull(dlErr) {
-			return nil, nil, dlErr.Error(), "", nil
+		if isNoRoom(dlErr) {
+			return nil, nil, "", "", dlErr
+		}
+		damaged := integrity.FailureCode(dlErr) != "" || errors.Is(dlErr, manifestsource.ErrInvalid)
+		if cause := context.Cause(fetchCtx); runCtx.Err() == nil && !damaged && isNoRoom(cause) {
+			return nil, nil, "", "", cause
 		}
 		if endsVerifyRun(dlErr) {
 			return nil, nil, fmt.Sprintf("storage session ended before the snapshot manifest finished downloading: %v", dlErr), ResultCodeStorageSessionLost, nil
@@ -381,6 +455,10 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 	var keep func(*SnapshotFile) bool
 	var reset func()
 	if len(sinks) > 0 {
+		// The list of entries takes about as much room as the manifest.
+		if err := room.check(workDir, src.LogicalSize()); err != nil {
+			return nil, nil, "", "", err
+		}
 		keep, reset = sinks[0].add, sinks[0].reset
 	}
 	decoded, decodeErr := decodeManifestWithReset(src, keep, reset)
@@ -441,6 +519,15 @@ func TestRestoreContext(ctx context.Context, provider providers.BackupProvider, 
 // (see VerifyOptions). Like VerifyIntegrityWithOptions it downloads several
 // objects at once, each bounded by a per-file deadline (#6598).
 func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, opts VerifyOptions) (*TestRestoreResult, error) {
+	result, err := testRestore(ctx, provider, snapshotID, workRoot, opts)
+	if isNoRoom(err) { // see VerifyIntegrityWithOptions
+		result = &TestRestoreResult{SnapshotID: snapshotID, Status: "partial", CleanedUp: true, Error: nothingChecked(err, workRoot, "the test restore")}
+		err = nil
+	}
+	return result, err
+}
+
+func testRestore(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, opts VerifyOptions) (*TestRestoreResult, error) {
 	start := time.Now()
 	result := &TestRestoreResult{SnapshotID: snapshotID}
 	if err := ctx.Err(); err != nil {
@@ -466,9 +553,9 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		return result, err
 	}
 	defer release()
-	entries := entrySpool{dir: scratch}
+	entries := entrySpool{dir: scratch, room: fileReserve.left}
 	defer entries.close()
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, fileReserve, &entries)
 	if err != nil {
 		return result, err
 	}
@@ -484,10 +571,13 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	warnings.protected = len(result.Warnings)
 	defer func() { result.FailedFilesOmitted = failures.omitted; result.WarningsOmitted = warnings.omitted }()
 
-	// Create a fresh, unguessable directory for every run. The parent is
-	// restricted to the privileged agent account by prepareRestoreWorkRoot.
-	restoreDir, err := os.MkdirTemp(operationRoot, restoreTestPrefix+"-")
+	// Inside the run's own directory, so the sweep at helper start also finds
+	// what an interrupted test restore left behind.
+	restoreDir, err := os.MkdirTemp(scratch, restoreTestPrefix+"-")
 	if err != nil {
+		if isNoRoom(err) {
+			return result, err
+		}
 		result.Status = "failed"
 		result.Error = fmt.Sprintf("failed to create restore dir: %v", err)
 		return result, nil
@@ -512,6 +602,7 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	// case-only difference on a case-insensitive volume) would otherwise
 	// race on a single file and fail each other's checks.
 	finished := 0
+	var left leftOut
 	claims, err := newRestoreIndex(scratch)
 	if err != nil {
 		cleanup()
@@ -519,14 +610,30 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 	}
 	defer claims.close()
 	offset := 0
+	var claimErr error
 	err = entries.replay(func(files []SnapshotFile) error {
 		if runCtx.Err() != nil {
 			return runCtx.Err()
 		}
 
-		destPaths, pathErrs, err := claimDestinations(restoreDir, files, offset, claims)
-		if err != nil {
-			return err
+		var destPaths []string
+		var pathErrs []error
+		if claimErr == nil {
+			claimErr = fileReserve.left(scratch)
+		}
+		if claimErr == nil {
+			destPaths, pathErrs, claimErr = claimDestinations(restoreDir, files, offset, claims)
+		}
+		if isNoRoom(claimErr) { // for the list of destinations: leave out the rest
+			for _, f := range files {
+				if f.HasContent() {
+					left.add(errNoRoom, f.Size)
+				}
+			}
+			return nil
+		}
+		if claimErr != nil {
+			return claimErr
 		}
 		offset += len(files)
 		providers.PrepareDownloads(provider, contentKeys(files))
@@ -536,12 +643,12 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		outcomes := make([]fileCheckOutcome, len(files))
 
 		runFileChecks(runCtx, len(files), func(i int) {
-			outcomes[i] = restoreSnapshotFile(runCtx, provider, files[i], destPaths[i], pathErrs[i], opts.Integrity)
+			outcomes[i] = restoreSnapshotFile(runCtx, provider, files[i], destPaths[i], restoreDir, pathErrs[i], opts.Integrity)
 			if outcomes[i].endsRun != nil {
 				endRun(outcomes[i].endsRun)
 			}
 		}, func(i int) {
-			if outcomes[i].state == fileNotChecked {
+			if outcomes[i].interrupted() {
 				return
 			}
 			finished++
@@ -561,6 +668,10 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 				result.FailedFiles = append(result.FailedFiles, files[i].BackupPath)
 				if result.Code == "" {
 					result.Code = o.code
+				}
+			case fileNotChecked:
+				if o.leftOut != nil {
+					left.add(o.leftOut, files[i].Size)
 				}
 			}
 		}
@@ -592,13 +703,13 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 			result.Status = "partial"
 		}
 		result.Code = ResultCodeStorageSessionLost
-		result.Error = sessionLostMessage("test restore", sessionLost,
-			result.FilesVerified, result.FilesFailed, entries.content)
+		result.Error = joinSentences(sessionLostMessage("test restore", sessionLost,
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(workRoot, "the test restore", 0))
 		log.Warn("test restore stopped: storage session ended; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked, "error", sessionLost.Error())
-	case result.FilesUnchecked > 0:
+	case result.FilesUnchecked > left.total():
 		// Same rule as VerifyIntegrityWithOptions: otherwise only the run's
 		// own time budget gets here, and a partly-restored snapshot is never
 		// a pass.
@@ -607,12 +718,16 @@ func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvid
 		} else {
 			result.Status = "partial"
 		}
-		result.Error = timeBudgetMessage("test restore", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, entries.content)
+		result.Error = joinSentences(timeBudgetMessage("test restore", opts.TimeBudget,
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(workRoot, "the test restore", 0))
 		log.Warn("test restore stopped at its time budget; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked)
+	case left.total() > 0:
+		result.Status = left.status(result.FilesVerified, result.FilesFailed)
+		result.Error = left.message(workRoot, "the test restore", result.FilesFailed)
+		left.log("restore", snapshotID, scratch)
 	case result.FilesVerified+result.FilesFailed == 0:
 		result.Status = "failed"
 		result.Error = "no files in snapshot"
@@ -692,10 +807,11 @@ func claimDestinations(restoreDir string, files []SnapshotFile, offset int, inde
 	return dests, errs, nil
 }
 
-// restoreSnapshotFile downloads one manifest entry to destPath and checks it
-// against the manifest (see checkedFileOutcome). Runs on a runFileChecks
+// restoreSnapshotFile downloads one manifest entry to destPath, under root,
+// checks it against the manifest and removes it, which gives its room to the
+// next file (see checkedFileOutcome). Runs on a runFileChecks
 // worker goroutine.
-func restoreSnapshotFile(ctx context.Context, provider providers.BackupProvider, file SnapshotFile, destPath string, pathErr error, e *integrity.Expectation) fileCheckOutcome {
+func restoreSnapshotFile(ctx context.Context, provider providers.BackupProvider, file SnapshotFile, destPath, root string, pathErr error, e *integrity.Expectation) fileCheckOutcome {
 	if !file.HasContent() {
 		// Content-less entry (symlink/directory): no uploaded object to
 		// restore — see SnapshotFile.HasContent's doc comment. The real
@@ -709,10 +825,13 @@ func restoreSnapshotFile(ctx context.Context, provider providers.BackupProvider,
 		return failed
 	}
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		if why := localCause(err, root); why != nil {
+			return leftOutOutcome("restore", file, why)
+		}
 		log.Warn("create target dir failed", "phase", "restore", "destPath", destPath, "error", err.Error())
 		return failed
 	}
-	outcome := checkedFileOutcome(ctx, "restore", provider, file, destPath, e)
+	outcome := checkedFileOutcome(ctx, "restore", provider, file, destPath, root, e)
 	// A test restore reports no size-only count.
 	outcome.sizeOnly = false
 	return outcome
@@ -730,7 +849,9 @@ func CleanupRestoreDir(dirPath, workRoot string) error {
 		return errors.New("cleanup requires a configured restore work root")
 	}
 	relative, err := filepath.Rel(operationRoot, filepath.Clean(dirPath))
-	if err != nil || filepath.Dir(relative) != "." || !strings.HasPrefix(filepath.Base(relative), restoreTestPrefix+"-") {
+	parent := filepath.Dir(relative)
+	inRun := filepath.Dir(parent) == "." && strings.HasPrefix(parent, "restore-run-")
+	if err != nil || (parent != "." && !inRun) || !strings.HasPrefix(filepath.Base(relative), restoreTestPrefix+"-") {
 		return fmt.Errorf("path %q is outside the configured test-restore root", dirPath)
 	}
 	return os.RemoveAll(dirPath)

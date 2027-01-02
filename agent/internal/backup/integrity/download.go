@@ -3,12 +3,16 @@ package integrity
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -71,6 +75,10 @@ func (l laterSources) DownloadContext(ctx context.Context, key, dest string) err
 	return l.skipper.DownloadSkipping(ctx, key, dest, 1)
 }
 
+func (l laterSources) StreamObject(ctx context.Context, key string, start func() io.Writer) error {
+	return l.skipper.StreamSkipping(ctx, key, start, 1)
+}
+
 // firstSource is a provider view of a SourceSkipper that reads from its
 // first source only: the vault copy.
 type firstSource struct {
@@ -84,6 +92,10 @@ func (f firstSource) Download(key, dest string) error {
 
 func (f firstSource) DownloadContext(ctx context.Context, key, dest string) error {
 	return f.skipper.DownloadOnly(ctx, key, dest, 0)
+}
+
+func (f firstSource) StreamObject(ctx context.Context, key string, start func() io.Writer) error {
+	return f.skipper.StreamOnly(ctx, key, start, 0)
 }
 
 // splitVaultAndPrimary returns p's first source and the sources behind it,
@@ -110,6 +122,41 @@ func DownloadCheckedVia(ctx context.Context, dl Downloader, p providers.BackupPr
 	return downloadAndCheck(ctx, dl, p, key, dest, want.DownloadLimit(e), e, func(path string) (CheckResult, error) {
 		return CheckStoredBytes(path, want, e)
 	})
+}
+
+// measured keeps the size and SHA-256 of what is written to it, nothing else.
+type measured struct {
+	hash.Hash
+	size int64
+}
+
+func newMeasured() *measured { return &measured{Hash: sha256.New()} }
+
+func (m *measured) Write(b []byte) (int, error) {
+	m.size += int64(len(b))
+	return m.Hash.Write(b)
+}
+
+// StreamCheckedVia is DownloadCheckedVia for a provider that can stream (see
+// providers.Streamer): the same reads, order and rules, with the bytes
+// measured as they arrive instead of written to a file. stream reads key from
+// p with the caller's transfer policy. Also returns the object's size.
+func StreamCheckedVia(ctx context.Context, stream func(ctx context.Context, p providers.ObjectStreamer, key string, start func() io.Writer) error, p providers.BackupProvider, key string, want Stored, e *Expectation) (CheckResult, int64, []string, error) {
+	got := newMeasured()
+	dl := func(ctx context.Context, p providers.BackupProvider, key, _ string) error {
+		s, ok := providers.Streamer(p)
+		if !ok {
+			return fmt.Errorf("provider %T cannot stream objects", p)
+		}
+		return stream(ctx, s, key, func() io.Writer {
+			got = newMeasured()
+			return got
+		})
+	}
+	res, warnings, err := downloadAndCheck(ctx, dl, p, key, "", want.DownloadLimit(e), e, func(string) (CheckResult, error) {
+		return checkStored(got.size, func() (string, error) { return hex.EncodeToString(got.Sum(nil)), nil }, want, e)
+	})
+	return res, got.size, warnings, err
 }
 
 // downloadAndCheck runs one download + check, and with an expectation
@@ -152,6 +199,11 @@ func downloadAndCheck(ctx context.Context, dl Downloader, p providers.BackupProv
 		return res, nil, err
 	}
 	if dlErr := dl(ctx, primary, key, dest); dlErr != nil {
+		if ctx.Err() != nil || errors.Is(dlErr, providers.ErrStorageSessionUnavailable) || extsort.IsFull(dlErr) {
+			// Not about the object: the caller must not take the vault
+			// copy's result for a verdict on the backup.
+			return CheckResult{}, nil, fmt.Errorf("%w (vault copy: %v)", dlErr, err)
+		}
 		return CheckResult{}, nil, fmt.Errorf("%w; reading primary storage instead also failed: %v", err, dlErr)
 	}
 	res, err = check(dest)
