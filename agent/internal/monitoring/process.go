@@ -11,72 +11,123 @@ import (
 	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
-// checkProcess looks for a process by name and reports its status + resource usage.
-func checkProcess(name string, cpuThreshold, memThreshold float64) CheckResult {
-	procs, err := process.Processes()
+// maxProcessListAge bounds how old a list may be when a watch uses it. Watches
+// run one after the other and a service check can block for seconds, so without
+// it a late watch could miss a process that has come back since.
+const maxProcessListAge = time.Second
+
+// listPids is replaced in tests.
+var listPids = process.Pids
+
+// processList is the running processes by normalized name, read once and shared
+// by the process watches of one check cycle. The zero value reads on first use.
+//
+// It holds names only. process.Processes also reads every process's create
+// time, for which gopsutil rereads /proc/stat per process on Linux.
+type processList struct {
+	pids   map[string][]int32 // in pid order; nil when not read
+	readAt time.Time
+}
+
+func (l *processList) read() error {
+	l.pids = nil
+	pids, err := listPids()
 	if err != nil {
-		return CheckResult{
-			Status:  StatusError,
-			Details: map[string]any{"error": err.Error()},
-		}
+		return err
 	}
 
-	for _, p := range procs {
-		pName, err := p.Name()
+	byName := make(map[string][]int32, len(pids))
+	for _, pid := range pids {
+		name, err := (&process.Process{Pid: pid}).Name()
 		if err != nil {
-			log.Warn("failed to read process name", "pid", p.Pid, "error", err.Error())
+			// A process that has exited since it was listed is not worth a warning.
+			if exists, existsErr := process.PidExists(pid); existsErr == nil && exists {
+				log.Warn("failed to read process name", "pid", pid, "error", err.Error())
+			}
 			continue
 		}
+		key := normalizeProcessName(name)
+		byName[key] = append(byName[key], pid)
+	}
+	l.pids, l.readAt = byName, time.Now()
+	return nil
+}
 
-		if !matchesProcessName(pName, name) {
-			continue
+// check looks for a process by name and reports its status + resource usage.
+// A failed read is not kept, so it affects only the watch that met it.
+func (l *processList) check(name string) CheckResult {
+	fresh := l.pids == nil || time.Since(l.readAt) > maxProcessListAge
+	for {
+		if fresh {
+			if err := l.read(); err != nil {
+				return CheckResult{
+					Status:  StatusError,
+					Details: map[string]any{"error": err.Error()},
+				}
+			}
 		}
 
-		result := CheckResult{
-			Status: StatusRunning,
-			Pid:    int(p.Pid),
+		pids := l.pids[normalizeProcessName(name)]
+		for _, pid := range pids {
+			if p := openProcess(pid, name); p != nil {
+				return runningResult(p, name)
+			}
 		}
-
-		// Collect CPU usage (instantaneous — based on cumulative CPU time, not averaged over an interval)
-		cpu, err := p.CPUPercent()
-		if err != nil {
-			log.Warn("failed to read CPU percent for process", "name", name, "pid", p.Pid, "error", err.Error())
-		} else {
-			result.CpuPercent = cpu
+		// Every match has exited since the list was read. It may have been
+		// restarted under a new pid, so look once more before reporting it down.
+		if fresh || len(pids) == 0 {
+			return CheckResult{Status: StatusNotFound}
 		}
+		fresh = true
+	}
+}
 
-		// Collect memory usage
-		memInfo, err := p.MemoryInfo()
-		if err != nil {
-			log.Warn("failed to read memory info for process", "name", name, "pid", p.Pid, "error", err.Error())
-		} else if memInfo != nil {
-			result.MemoryMb = float64(memInfo.RSS) / (1024 * 1024)
-		}
+// openProcess returns the process if pid still runs under name, or nil if it has
+// exited or the pid now belongs to something else.
+func openProcess(pid int32, name string) *process.Process {
+	p, err := process.NewProcess(pid)
+	if err != nil {
+		return nil
+	}
+	if actual, err := p.Name(); err != nil || !matchesProcessName(actual, name) {
+		return nil
+	}
+	return p
+}
 
-		return result
+func runningResult(p *process.Process, name string) CheckResult {
+	result := CheckResult{
+		Status: StatusRunning,
+		Pid:    int(p.Pid),
 	}
 
-	return CheckResult{
-		Status: StatusNotFound,
+	// Collect CPU usage (instantaneous — based on cumulative CPU time, not averaged over an interval)
+	cpu, err := p.CPUPercent()
+	if err != nil {
+		log.Warn("failed to read CPU percent for process", "name", name, "pid", p.Pid, "error", err.Error())
+	} else {
+		result.CpuPercent = cpu
 	}
+
+	// Collect memory usage
+	memInfo, err := p.MemoryInfo()
+	if err != nil {
+		log.Warn("failed to read memory info for process", "name", name, "pid", p.Pid, "error", err.Error())
+	} else if memInfo != nil {
+		result.MemoryMb = float64(memInfo.RSS) / (1024 * 1024)
+	}
+
+	return result
 }
 
 // matchesProcessName checks if a running process name matches the watch pattern.
 // Supports exact match and .exe-agnostic match (e.g., "nginx" matches "nginx.exe" on Windows).
 func matchesProcessName(actual, pattern string) bool {
-	actual = strings.ToLower(actual)
-	pattern = strings.ToLower(pattern)
+	return normalizeProcessName(actual) == normalizeProcessName(pattern)
+}
 
-	if actual == pattern {
-		return true
-	}
-
-	// Match without .exe suffix
-	if strings.TrimSuffix(actual, ".exe") == strings.TrimSuffix(pattern, ".exe") {
-		return true
-	}
-
-	return false
+func normalizeProcessName(name string) string {
+	return strings.TrimSuffix(strings.ToLower(name), ".exe")
 }
 
 // killProcess kills a process by name. For processes managed by a service manager

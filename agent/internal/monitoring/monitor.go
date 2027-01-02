@@ -11,6 +11,12 @@ import (
 
 var log = logging.L("monitoring")
 
+// Replaced in tests.
+var (
+	serviceCheck   = checkService
+	serviceRestart = restartService
+)
+
 // SendResultsFunc is a callback that ships check results to the API.
 type SendResultsFunc func(results []CheckResult)
 
@@ -247,15 +253,16 @@ func (m *Monitor) runChecksUntil(stopCh <-chan struct{}) {
 	}
 
 	var results []CheckResult
+	var procs processList // this cycle only
 
 	for _, w := range watches {
 		var result CheckResult
 
 		switch w.WatchType {
 		case WatchTypeService:
-			result = checkService(w.Name)
+			result = serviceCheck(w.Name)
 		case WatchTypeProcess:
-			result = checkProcess(w.Name, w.CpuThresholdPercent, w.MemoryThresholdMb)
+			result = procs.check(w.Name)
 		default:
 			result = CheckResult{
 				WatchType: w.WatchType,
@@ -280,6 +287,9 @@ func (m *Monitor) runChecksUntil(stopCh <-chan struct{}) {
 				return
 			}
 			result.AutoRestartAttempted = attempted
+			if attempted {
+				procs = processList{} // a restart changes what is running
+			}
 		}
 
 		// Track consecutive failures
@@ -352,7 +362,7 @@ func (m *Monitor) maybeAutoRestartUntil(stopCh <-chan struct{}, w WatchConfig, r
 	var err error
 	switch w.WatchType {
 	case "service":
-		err = restartService(w.Name)
+		err = serviceRestart(w.Name)
 	case "process":
 		err = killProcess(w.Name)
 	}
