@@ -631,10 +631,24 @@ describe('BillingRatesTab: a later read keeps the table', () => {
     await user.click(screen.getByTestId('billing-profile-menu-p2'));
     await press(user, 'billing-profile-archive-p2');
     await within(await screen.findByTestId('billing-profile-archive-dialog')).findByText(/No organization uses it/);
-    rows = [profile, silver, { ...gold, isActive: false }];
+    // Without the archived profile: a browser cannot focus its button in the closed list below, jsdom can.
+    rows = [profile, silver];
     await press(user, 'billing-profile-archive-confirm');
     await waitFor(() => expect(screen.queryByTestId('billing-profile-row-p2')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('billing-profile-row-p3')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('after a restore: the focus follows the profile, and "Restore" says which one', async () => {
+    rows = [profile, gold, { ...silver, isActive: false }, { ...silver, id: 'p4', name: 'Bronze', isActive: false }];
+    const user = await open();
+    await user.click(screen.getByText('Archived billing profiles'));
+    act(() => screen.getByRole('button', { name: 'Restore: Silver' }).focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expectReady(screen.getByTestId('billing-profile-restore-confirm')));
+    rows = [profile, gold, silver, { ...silver, id: 'p4', name: 'Bronze', isActive: false }];
+    await press(user, 'billing-profile-restore-confirm');
+    const row = await screen.findByTestId('billing-profile-row-p3');
+    await waitFor(() => expect(row).toContainElement(document.activeElement as HTMLElement));
   });
 
   it('keeps the table when a later read fails, and says so with a Retry that keeps the focus', async () => {
@@ -644,6 +658,10 @@ describe('BillingRatesTab: a later read keeps the table', () => {
     await press(user, 'billing-profile-default-p2');
     expect(await screen.findByTestId('billing-rates-load-error')).toHaveTextContent('This could not be refreshed.');
     expect(screen.getByTestId('billing-profile-row-p2')).toBeInTheDocument();
+    // The row can be older than what was just saved: a form filled from it would save the old values again.
+    await press(user, 'billing-cell-p2-base');
+    await press(user, 'billing-profile-archive-p2');
+    expect(screen.queryByRole('dialog')).toBeNull();
     const read = held<Response>();
     nextRead = read.promise;
     await press(user, 'billing-rates-retry');

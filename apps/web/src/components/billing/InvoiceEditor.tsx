@@ -25,7 +25,7 @@ import {
   computeInvoiceProfit,
 } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
-import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import CatalogItemPicker, { type CatalogItemPickerHandle } from '../catalog/CatalogItemPicker';
 import PolishButton from '../catalog/PolishButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -287,7 +287,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // The first field of the add form is always the one to go on with: the search, the
   // quantity of the picked product, or the name of a line written by hand.
   const addFormRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<CatalogItemPickerHandle>(null);
   const focusAddForm = useCallback(() => {
+    if (searchRef.current) { searchRef.current.focus(); return; }
     const field = addFormRef.current?.querySelector<HTMLInputElement>('input');
     (field ?? addFormRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
   }, []);
@@ -903,6 +905,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               </p>
             ) : (
               <CatalogItemPicker
+                ref={searchRef}
                 items={catalog}
                 currencyCode={currency}
                 onSelect={(it) => { choose(it); setPickQty('1'); }}

@@ -2988,7 +2988,8 @@
     "restoreTitle": "Restore billing profile?",
     "restoreConfirm": "“{{name}}” can be chosen again.",
     "restoreUsedBy_one": "{{count}} organization still has it and gets its rates again:",
-    "restoreUsedBy_other": "{{count}} organizations still have it and get its rates again:"
+    "restoreUsedBy_other": "{{count}} organizations still have it and get its rates again:",
+    "restoreNamed": "Restore: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",

@@ -71,6 +71,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   /** Reads that failed since the last answer; each is said anew. */
   const [failed, setFailed] = useState(0);
   const [busy, setBusy] = useState(false);
+  // After a read that failed the rows can be older than what was just saved: a form
+  // filled from one would save the old values again. The notice above has the Retry.
+  const held = busy || failed > 0;
   const [draft, setDraft] = useState<Profile | null>(null);
   // The drawer's form as it was opened.
   const [opened, setOpened] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     setOriginal(source); setDraft(form); setOpened(formKey(form));
   };
   const edit = (p: Profile, clone = false) => {
-    if (busy) return;
+    if (held) return;
     openForm(p, { ...p, name: clone ? '' : p.name, rules: p.rules.map(rule => ({ ...rule })), aiRates: p.aiRates.map(rate => ({ ...rate })) });
     setCloneId(clone ? p.id : null);
   };
@@ -163,7 +166,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     } finally { setBusy(false); }
   }
   async function rowAction(p: Profile, action: 'default' | 'archive' | 'restore') {
-    if (!canWrite || busy || (action === 'default' && p.isDefault)) return;
+    if (!canWrite || held || (action === 'default' && p.isDefault)) return;
     setBusy(true);
     try {
       const url = `/billing-profiles/${p.id}`;
@@ -235,14 +238,14 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
         <th scope="col" className="p-3" data-testid="billing-ai-column-header">{t('rates.ai.column')}</th>
         {canWrite && <th scope="col" className="p-3">{t('rates.actions')}</th>}
       </tr></thead><tbody className="divide-y">{profiles.filter(p => p.isActive).map(p => <tr key={p.id} data-testid={`billing-profile-row-${p.id}`} data-focus-row={p.id}>
-        <th scope="row" className="p-3"><button className="text-left font-medium hover:underline" data-testid={`billing-profile-edit-${p.id}`} data-focus-first="" aria-disabled={busy} onClick={() => edit(p)}>{p.name}</button>{p.isDefault && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs font-normal">{t('rates.default')}</span>}<p className="mt-1 text-xs font-normal text-muted-foreground">{p.currencyCode}{p.roundingIncrementMinutes ? ` · ${t('rates.roundingSummary', { minutes: p.roundingIncrementMinutes })}` : ''}</p></th>
-        <td className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-base`} aria-disabled={busy} onClick={() => edit(p)}>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}</button></td>
-        {activeTypes.map(type => { const rule = p.rules.find(row => row.workTypeId === type.id); return <td key={type.id} className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-${type.id}`} aria-disabled={busy} onClick={() => edit(p)}>{rule ? outcome(rule.coverage, rule.hourlyRate, rule.minimumMinutes, p.currencyCode) : <>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}<span className="mt-1 block text-xs font-normal text-muted-foreground">{t('rates.inherits')}</span></>}</button></td>; })}
-        <td className="p-3"><button className={buttonClass} data-testid={`billing-ai-cell-${p.id}`} aria-disabled={busy} onClick={() => edit(p)}>{aiSummary(p)}</button></td>
+        <th scope="row" className="p-3"><button className="text-left font-medium hover:underline" data-testid={`billing-profile-edit-${p.id}`} data-focus-first="" aria-disabled={held} onClick={() => edit(p)}>{p.name}</button>{p.isDefault && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs font-normal">{t('rates.default')}</span>}<p className="mt-1 text-xs font-normal text-muted-foreground">{p.currencyCode}{p.roundingIncrementMinutes ? ` · ${t('rates.roundingSummary', { minutes: p.roundingIncrementMinutes })}` : ''}</p></th>
+        <td className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-base`} aria-disabled={held} onClick={() => edit(p)}>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}</button></td>
+        {activeTypes.map(type => { const rule = p.rules.find(row => row.workTypeId === type.id); return <td key={type.id} className="p-3"><button className={buttonClass} data-testid={`billing-cell-${p.id}-${type.id}`} aria-disabled={held} onClick={() => edit(p)}>{rule ? outcome(rule.coverage, rule.hourlyRate, rule.minimumMinutes, p.currencyCode) : <>{outcome(p.baseCoverage, p.baseHourlyRate, p.baseMinimumMinutes, p.currencyCode)}<span className="mt-1 block text-xs font-normal text-muted-foreground">{t('rates.inherits')}</span></>}</button></td>; })}
+        <td className="p-3"><button className={buttonClass} data-testid={`billing-ai-cell-${p.id}`} aria-disabled={held} onClick={() => edit(p)}>{aiSummary(p)}</button></td>
         {canWrite && <td className="p-3"><details onToggle={event => { const { open } = event.currentTarget; setMenuOpen(current => ({ ...current, [p.id]: open })); }}><summary className="cursor-pointer rounded px-2 py-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`billing-profile-menu-${p.id}`}>{t('rates.actions')}</summary><div className="flex min-w-40 flex-col gap-2 py-2">
-          <button className={buttonClass} data-testid={`billing-profile-clone-${p.id}`} aria-disabled={busy} onClick={() => edit(p, true)}>{t('rates.clone')}</button>
-          <button className={buttonClass} data-testid={`billing-profile-default-${p.id}`} aria-disabled={busy || p.isDefault} onClick={() => void rowAction(p, 'default')}>{t('rates.setDefault')}</button>
-          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={p.isDefault} aria-disabled={busy} aria-describedby={p.isDefault ? `billing-profile-no-archive-${p.id}` : undefined} onClick={() => { if (!busy) setSwitching(p); }}>{t('rates.archive')}</button>
+          <button className={buttonClass} data-testid={`billing-profile-clone-${p.id}`} aria-disabled={held} onClick={() => edit(p, true)}>{t('rates.clone')}</button>
+          <button className={buttonClass} data-testid={`billing-profile-default-${p.id}`} aria-disabled={held || p.isDefault} onClick={() => void rowAction(p, 'default')}>{t('rates.setDefault')}</button>
+          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={p.isDefault} aria-disabled={held} aria-describedby={p.isDefault ? `billing-profile-no-archive-${p.id}` : undefined} onClick={() => { if (!held) setSwitching(p); }}>{t('rates.archive')}</button>
           {p.isDefault && <p id={`billing-profile-no-archive-${p.id}`} className="max-w-xs text-xs font-normal text-muted-foreground">{t('rates.defaultNoArchive', { currency: p.currencyCode })}</p>}
           {menuOpen[p.id] && <ProfileMenuUsage profile={p} />}
         </div></details></td>}
@@ -250,9 +253,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     </div>}
     {profiles.some(p => !p.isActive) && <details className="mt-4 text-sm" data-testid="billing-profiles-archived">
       <summary className="cursor-pointer rounded py-2 font-medium focus-visible:ring-2 focus-visible:ring-ring">{t('rates.archivedTitle')}</summary>
-      <ul className="divide-y">{profiles.filter(p => !p.isActive).map(p => <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+      <ul className="divide-y">{profiles.filter(p => !p.isActive).map(p => <li key={p.id} data-focus-row={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
         <span className="min-w-0 break-words">{p.name} <span className="text-xs text-muted-foreground">{p.currencyCode}</span></span>
-        {canWrite && <button type="button" className={buttonClass} data-testid={`billing-profile-restore-${p.id}`} aria-disabled={busy} onClick={() => { if (!busy) setSwitching(p); }}>{t('rates.restore')}</button>}
+        {canWrite && <button type="button" className={buttonClass} data-testid={`billing-profile-restore-${p.id}`} aria-label={t('rates.restoreNamed', { name: p.name })} aria-disabled={held} onClick={() => { if (!held) setSwitching(p); }}>{t('rates.restore')}</button>}
       </li>)}</ul>
     </details>}
     </div>

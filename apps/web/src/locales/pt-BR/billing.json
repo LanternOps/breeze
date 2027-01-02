@@ -2988,7 +2988,8 @@
     "restoreTitle": "Restaurar o perfil de faturamento?",
     "restoreConfirm": "“{{name}}” pode ser escolhido novamente.",
     "restoreUsedBy_one": "{{count}} organização ainda o tem atribuído e volta às tarifas dele:",
-    "restoreUsedBy_other": "{{count}} organizações ainda o têm atribuído e voltam às tarifas dele:"
+    "restoreUsedBy_other": "{{count}} organizações ainda o têm atribuído e voltam às tarifas dele:",
+    "restoreNamed": "Restaurar: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pagamento automático",

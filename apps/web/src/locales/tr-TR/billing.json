@@ -2988,7 +2988,8 @@
     "restoreTitle": "Faturalandırma profili geri yüklensin mi?",
     "restoreConfirm": "“{{name}}” yeniden seçilebilir.",
     "restoreUsedBy_one": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
-    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:"
+    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
+    "restoreNamed": "Geri yükle: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",

@@ -2988,7 +2988,8 @@
     "restoreTitle": "Abrechnungsprofil wiederherstellen?",
     "restoreConfirm": "„{{name}}“ kann wieder ausgewählt werden.",
     "restoreUsedBy_one": "{{count}} Organisation ist ihm noch zugeordnet und erhält seine Sätze wieder:",
-    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:"
+    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:",
+    "restoreNamed": "Wiederherstellen: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",

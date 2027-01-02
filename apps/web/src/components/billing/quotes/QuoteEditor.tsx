@@ -3185,7 +3185,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   </>
                 )}
                 {/* Always there, so that the text that comes into it is read out; empty it takes no room. */}
-                <div role="alert" className={depositPctError ? undefined : '-mt-2'}>
+                <div role="alert" className={depositPctError ? undefined : 'last:-mt-2'}>
                   {depositPctError && (
                     <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
                       {depositPctError}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { formatMoney } from '../billing/shared/format';
 import { navigateTo } from '@/lib/navigation';
@@ -12,7 +12,13 @@ import {
 } from '../../lib/api/catalog';
 import { useTranslation } from 'react-i18next';
 
+export interface CatalogItemPickerHandle {
+  /** Focus for the search without its list: the person did not ask for it yet. */
+  focus(): void;
+}
+
 interface Props {
+  ref?: Ref<CatalogItemPickerHandle>;
   /** Active catalog items to offer before anything is typed. A typed query is
    *  searched on the server, over the whole catalog, not in these. */
   items: CatalogItem[];
@@ -69,7 +75,7 @@ const NOTE_TEST_ID = { idle: 'noresults', ready: 'noresults', searching: 'search
  * was read out.
  */
 export default function CatalogItemPicker({
-  items, onSelect, currencyCode, includeBundles = true, placeholder, disabled, testId = 'catalog-picker',
+  ref, items, onSelect, currencyCode, includeBundles = true, placeholder, disabled, testId = 'catalog-picker',
 }: Props) {
   const { t } = useTranslation('common');
   const resolvedPlaceholder = placeholder ?? t('longTail.catalog.CatalogItemPicker.placeholder');
@@ -79,6 +85,11 @@ export default function CatalogItemPicker({
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<HTMLElement | null>(null);
+  // Focused by the host: the list waits for a click, a key or a letter.
+  const quiet = useRef(false);
+  useImperativeHandle(ref, () => ({
+    focus: () => { quiet.current = true; inputRef.current?.focus(); },
+  }), []);
   const listId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
   const [popupStyle, setPopupStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0 });
@@ -202,6 +213,7 @@ export default function CatalogItemPicker({
     if (popupRef.current?.contains(e.relatedTarget)) return;
     // The window lost the focus, not the field.
     if (document.activeElement === e.currentTarget) return;
+    quiet.current = false;
     setOpen(false);
   };
 
@@ -223,7 +235,8 @@ export default function CatalogItemPicker({
         placeholder={resolvedPlaceholder}
         aria-label={resolvedPlaceholder}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => { if (!quiet.current) setOpen(true); }}
+        onClick={() => { if (quiet.current) { quiet.current = false; setOpen(true); } }}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-disabled:opacity-50"

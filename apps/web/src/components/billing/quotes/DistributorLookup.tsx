@@ -68,7 +68,7 @@ export function SearchOutcome({ error, note, found }: {
   found: string | null;
 }) {
   return (
-    <div className={`relative ${error || note ? '' : '-mt-3'}`}>
+    <div className={`relative ${error || note ? '' : 'last:-mt-3'}`}>
       <div role="alert">
         {error && <p className="text-xs text-destructive" data-testid={error.testId}>{error.text}</p>}
       </div>

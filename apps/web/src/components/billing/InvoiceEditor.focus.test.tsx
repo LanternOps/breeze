@@ -100,6 +100,10 @@ describe('InvoiceEditor: focus while lines are added', () => {
     await act(async () => { answer.answer(json({ data: {} })); });
     expect(await search()).toHaveFocus();
     expect(posts()).toHaveLength(1);
+    // The person did not ask for the list: it opens with a click, a key or a letter.
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.click(await search());
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 
   it('stays on Add when the line was refused', async () => {
@@ -183,6 +187,9 @@ describe('InvoiceEditor: focus after a line was removed', () => {
     act(() => screen.getByTestId('invoice-line-remove-b').focus());
     await user.keyboard('{Enter}');
     expect(await search()).toHaveFocus();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 
   it('goes to what stands in for the search when the catalog is empty', async () => {
