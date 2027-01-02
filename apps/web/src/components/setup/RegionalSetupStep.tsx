@@ -402,7 +402,7 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 pt-2">
           {onBack ? (
             <button
               type="button"
@@ -414,7 +414,8 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
               {t('auth:setup.common.back')}
             </button>
           ) : <span />}
-          <div className="flex items-center gap-2">
+          {/* From zero: the two go to a line of their own only when they do not fit at their narrowest. */}
+          <div className="flex flex-1 items-center justify-end gap-2">
             <button
               type="button"
               onClick={onNext}
