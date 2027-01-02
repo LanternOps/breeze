@@ -130,7 +130,7 @@ export default function AlertsFeed({
             {counts.map((entry) => (
               <span key={entry.key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <span className={cn('h-2 w-2 rounded-full', severityConfig[entry.key].dotColor)} aria-hidden="true" />
-                <DashboardMetric metric={entry.metric} label={entry.label}>{entry.count}</DashboardMetric>
+                <DashboardMetric metric={entry.metric} label={entry.label}>{formatNumber(entry.count)}</DashboardMetric>
               </span>
             ))}
           </span>

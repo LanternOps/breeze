@@ -7,6 +7,7 @@ import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import { scoreBand, scoreWord } from '../security/scoreBand';
 import type { SecurityOverview } from './types';
+import { formatNumber } from '@/lib/i18n/format';
 
 /**
  * Fleet security score with its 30-day trend. Hidden entirely when the
@@ -115,13 +116,13 @@ export default function SecurityPostureCard({
         {securityScore !== null && (
           <span className={cn(data.atRiskDevices > 0 && 'text-warning-strong')}>
             <DashboardMetric metric="security.atRisk">
-              {t('dashboard.security.atRiskCount', { count: data.atRiskDevices })}
+              {t('dashboard.security.atRiskCount', { count: data.atRiskDevices, formatted: formatNumber(data.atRiskDevices) })}
             </DashboardMetric>
           </span>
         )}
         <span className={cn(data.activeThreats > 0 && 'font-medium text-destructive')}>
           <DashboardMetric metric="security.threats">
-            {t('dashboard.security.threatsCount', { count: data.activeThreats })}
+            {t('dashboard.security.threatsCount', { count: data.activeThreats, formatted: formatNumber(data.activeThreats) })}
           </DashboardMetric>
         </span>
       </div>

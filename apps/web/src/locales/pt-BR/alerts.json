@@ -135,8 +135,8 @@
     "filterActive": "Só alertas sem verificação enquanto offline",
     "yes": "sim",
     "no": "não",
-    "summary_one": "{{count}} em um dispositivo offline",
-    "summary_other": "{{count}} em dispositivos offline",
+    "summary_one": "{{formatted}} em um dispositivo offline",
+    "summary_other": "{{formatted}} em dispositivos offline",
     "notStaleCount_one": "{{count}} continua aberto porque o dispositivo não está mais offline",
     "notStaleCount_other": "{{count}} continuam abertos porque os dispositivos não estão mais offline",
     "bulkResolve": "Um alerta cujo dispositivo já tiver voltado a ficar online continua aberto. Uma condição que ainda for verdadeira quando o dispositivo voltar gera um novo alerta após o intervalo de espera. Um alerta sobre um evento só volta quando ele acontecer de novo."
@@ -518,7 +518,7 @@
     "alerts": "Alertas",
     "noActiveAlerts": "Nenhum alerta ativo",
     "viewSeverityAlerts": "Ver alertas de {{severity}}",
-    "severityAlertCount": "{{count}} alertas de {{severity}}",
+    "severityAlertCount": "{{formatted}} alertas de {{severity}}",
     "severity": {
       "critical": "Crítico",
       "high": "Alta",
@@ -526,8 +526,8 @@
       "low": "Baixa",
       "info": "Informativo"
     },
-    "severityAlertCount_one": "{{count}} alerta de {{severity}}",
-    "severityAlertCount_other": "{{count}} alertas de {{severity}}",
+    "severityAlertCount_one": "{{formatted}} alerta de {{severity}}",
+    "severityAlertCount_other": "{{formatted}} alertas de {{severity}}",
     "activeAndAcknowledged": "Alertas ativos e reconhecidos"
   },
   "alertsTabStrip": {

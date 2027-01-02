@@ -1822,10 +1822,10 @@
       "groupPrecedence": "Eine Gerätegruppen-Zuweisung hat Vorrang vor Standort- und Organisationszuweisungen, auch vor Zuweisungen anderer Richtlinien, für die Funktionen, die diese Richtlinie festlegt. Zwischen zwei Gruppen gewinnt die niedrigere Prioritätsnummer."
     },
     "reachCount": {
-      "devices_one": "{{count}} Gerät",
-      "devices_other": "{{count}} Geräte",
-      "atLeastDevices_one": "Mindestens {{count}} Gerät",
-      "atLeastDevices_other": "Mindestens {{count}} Geräte",
+      "devices_one": "{{formatted}} Gerät",
+      "devices_other": "{{formatted}} Geräte",
+      "atLeastDevices_one": "Mindestens {{formatted}} Gerät",
+      "atLeastDevices_other": "Mindestens {{formatted}} Geräte",
       "noneVisible": "Keine Geräte, die Sie sehen können"
     },
     "featureStates": {
@@ -1899,10 +1899,10 @@
       }
     },
     "reachLine": {
-      "deviceCount_one": "{{count}} Gerät",
-      "deviceCount_other": "{{count}} Geräte",
-      "atLeastDeviceCount_one": "mindestens {{count}} Gerät",
-      "atLeastDeviceCount_other": "mindestens {{count}} Geräte",
+      "deviceCount_one": "{{formatted}} Gerät",
+      "deviceCount_other": "{{formatted}} Geräte",
+      "atLeastDeviceCount_one": "mindestens {{formatted}} Gerät",
+      "atLeastDeviceCount_other": "mindestens {{formatted}} Geräte",
       "noVisibleDevices": "keine Geräte, die Sie sehen können",
       "policyCount_one": "{{count}} Richtlinie",
       "policyCount_other": "{{count}} Richtlinien",

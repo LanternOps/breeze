@@ -26,6 +26,7 @@ import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
 import { PATCH_CHIP } from './patchChips';
+import { formatNumber } from '@/lib/i18n/format';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -198,8 +199,8 @@ function statusCell(row: DeviceRow, t: T): ReactNode {
     <Pill tone={patch.critical > 0 ? 'red' : 'orange'} testId={testId}>
       {/* A device can be non-compliant for a container image alone, with no patch outstanding. */}
       {patch.pending > 0
-        ? t('patches:patchComplianceView.status.outstanding', { count: patch.pending })
-        : t('patches:patchComplianceView.status.imagesBehind', { count: patch.staleImages })}
+        ? t('patches:patchComplianceView.status.outstanding', { count: patch.pending, formatted: formatNumber(patch.pending) })
+        : t('patches:patchComplianceView.status.imagesBehind', { count: patch.staleImages, formatted: formatNumber(patch.staleImages) })}
     </Pill>
   );
 }

@@ -29,6 +29,13 @@ describe('RecordJumpOffs', () => {
     expect(screen.getByTestId('record-jump-off-gated')).toBeInTheDocument();
   });
 
+  it('writes a large count with its groups', () => {
+    const subCounts = [{ id: 'offline', label: 'offline', count: 1378, href: '/x#offline' }];
+    render(<RecordJumpOffs entries={[{ ...base, count: 5000, subCounts }]} couldNotLoadLabel="Could not load" />);
+    expect(screen.getByTestId('record-jump-off-devices-count')).toHaveTextContent('5,000');
+    expect(screen.getByTestId('record-jump-off-devices-offline')).toHaveTextContent('1,378 offline');
+  });
+
   it('renders a count only when given one', () => {
     render(
       <RecordJumpOffs

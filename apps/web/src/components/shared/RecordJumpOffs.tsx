@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { formatNumber } from '@/lib/i18n/format';
 
 export interface SubCount {
   /** Becomes the `record-jump-off-<entry id>-<id>` test id. */
@@ -80,7 +81,7 @@ export default function RecordJumpOffs({
             </span>
             {!entry.countFailed && typeof entry.count === 'number' && (
               <span data-testid={`record-jump-off-${entry.id}-count`} className={entry.count === 0 && entry.zeroLabel ? 'mt-2 block text-sm text-muted-foreground' : 'mt-2 block text-2xl font-semibold'}>
-                {entry.count === 0 && entry.zeroLabel ? entry.zeroLabel : entry.count}
+                {entry.count === 0 && entry.zeroLabel ? entry.zeroLabel : formatNumber(entry.count)}
               </span>
             )}
           </a>
@@ -96,7 +97,7 @@ export default function RecordJumpOffs({
                     data-testid={`record-jump-off-${entry.id}-${sub.id}`}
                     className="underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {sub.count === 0 && sub.zeroLabel ? sub.zeroLabel : `${sub.count} ${sub.label}`}
+                    {sub.count === 0 && sub.zeroLabel ? sub.zeroLabel : `${formatNumber(sub.count)} ${sub.label}`}
                   </a>
                 ))}
             </div>

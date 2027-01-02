@@ -13,6 +13,7 @@ import SegmentedBar from './SegmentedBar';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsSummary, DeviceStats, OfflineDevice } from './types';
+import { formatNumber } from '@/lib/i18n/format';
 
 /** The Offline count leaves out a device in maintenance and one that was removed. */
 const countsAsGone = (device: Device) => isInMaintenance(device) || device.status === 'decommissioned';
@@ -94,14 +95,14 @@ export default function FleetStatusCard({
         </DashboardMetric>
         <span className="text-xs font-medium tabular-nums text-muted-foreground">
           <DashboardMetric metric="fleet.headerOnline">
-            {t('dashboard.fleetStatus.onlineCount', { online: stats.online, total: stats.total })}
+            {t('dashboard.fleetStatus.onlineCount', { online: formatNumber(stats.online), total: formatNumber(stats.total) })}
           </DashboardMetric>
         </span>
       </div>
 
       <SegmentedBar
         data={{ devices: stats }}
-        ariaLabel={t('dashboard.fleetStatus.onlineCount', { online: stats.online, total: stats.total })}
+        ariaLabel={t('dashboard.fleetStatus.onlineCount', { online: formatNumber(stats.online), total: formatNumber(stats.total) })}
         segments={[
           { key: 'online', metric: 'fleet.legend.online', label: t('states.online'), count: stats.online, colorClass: 'bg-success' },
           { key: 'offline', metric: 'fleet.legend.offline', label: t('states.offline'), count: offlineExact, colorClass: 'bg-chart-neutral' },
@@ -173,7 +174,7 @@ export default function FleetStatusCard({
           {offlineExact > offlineDevices.length && (
             <div className="pt-2 text-center text-xs font-medium text-primary">
               <DashboardMetric metric="fleet.viewOffline" data={{ devices: stats }}>
-                {t('dashboard.fleetStatus.viewOffline', { count: offlineExact })}
+                {t('dashboard.fleetStatus.viewOffline', { count: offlineExact, formatted: formatNumber(offlineExact) })}
               </DashboardMetric>
             </div>
           )}

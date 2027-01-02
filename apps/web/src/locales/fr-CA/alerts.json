@@ -135,8 +135,8 @@
     "filterActive": "Alertes non vérifiées tant que hors ligne uniquement",
     "yes": "oui",
     "no": "non",
-    "summary_one": "{{count}} sur un appareil hors ligne",
-    "summary_other": "{{count}} sur des appareils hors ligne",
+    "summary_one": "{{formatted}} sur un appareil hors ligne",
+    "summary_other": "{{formatted}} sur des appareils hors ligne",
     "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
     "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
     "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
@@ -518,7 +518,7 @@
     "alerts": "Alertes",
     "noActiveAlerts": "Aucune alerte active",
     "viewSeverityAlerts": "Voir les alertes {{severity}}",
-    "severityAlertCount": "{{count}} {{severity}} alertes",
+    "severityAlertCount": "{{formatted}} {{severity}} alertes",
     "severity": {
       "critical": "Critique",
       "high": "Élevée",
@@ -526,8 +526,8 @@
       "low": "Faible",
       "info": "Information"
     },
-    "severityAlertCount_one": "{{count}} {{severity}} alerte",
-    "severityAlertCount_other": "{{count}} {{severity}} alertes",
+    "severityAlertCount_one": "{{formatted}} {{severity}} alerte",
+    "severityAlertCount_other": "{{formatted}} {{severity}} alertes",
     "activeAndAcknowledged": "Alertes actives et acquittées"
   },
   "alertsTabStrip": {

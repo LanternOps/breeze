@@ -135,8 +135,8 @@
     "filterActive": "Solo avvisi non verificati mentre il dispositivo è offline",
     "yes": "sì",
     "no": "no",
-    "summary_one": "{{count}} su un dispositivo offline",
-    "summary_other": "{{count}} su dispositivi offline",
+    "summary_one": "{{formatted}} su un dispositivo offline",
+    "summary_other": "{{formatted}} su dispositivi offline",
     "notStaleCount_one": "{{count}} resta aperto perché il dispositivo non è più offline",
     "notStaleCount_other": "{{count}} restano aperti perché i dispositivi non sono più offline",
     "bulkResolve": "Un avviso il cui dispositivo è nel frattempo tornato online resta aperto. Una condizione ancora vera al ritorno del dispositivo genera un nuovo avviso dopo il periodo di cooldown. Un avviso su un evento ritorna solo se l’evento si verifica di nuovo."
@@ -518,7 +518,7 @@
     "alerts": "Avvisi",
     "noActiveAlerts": "Nessun avviso attivo",
     "viewSeverityAlerts": "Visualizza avvisi {{severity}}",
-    "severityAlertCount": "{{count}} avvisi {{severity}}",
+    "severityAlertCount": "{{formatted}} avvisi {{severity}}",
     "severity": {
       "critical": "Critica",
       "high": "Alta",
@@ -526,8 +526,8 @@
       "low": "Bassa",
       "info": "Info"
     },
-    "severityAlertCount_one": "{{count}} avviso {{severity}}",
-    "severityAlertCount_other": "{{count}} avvisi {{severity}}",
+    "severityAlertCount_one": "{{formatted}} avviso {{severity}}",
+    "severityAlertCount_other": "{{formatted}} avvisi {{severity}}",
     "activeAndAcknowledged": "Avvisi attivi e confermati"
   },
   "alertsTabStrip": {

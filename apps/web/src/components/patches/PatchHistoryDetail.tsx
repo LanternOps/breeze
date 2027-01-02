@@ -13,6 +13,7 @@ import {
 } from './patchHistory';
 import { patchSkipReasonText } from './patchSkipReasons';
 import '../../lib/i18n';
+import { formatNumber } from '@/lib/i18n/format';
 
 type T = TFunction<'patches'>;
 type UpdateRow = PatchResult & { rowId: string };
@@ -98,12 +99,12 @@ export function PatchHistoryDetail({ entry }: { entry: PatchHistoryEntry }) {
       {ended === 'timeout' && <p className="text-sm">{t('patchInstallHistory.detail.timeoutNote')}</p>}
       {cancelReason && <p className="text-sm">{cancelReason}</p>}
       <dl className="grid gap-3 sm:grid-cols-2">
-        {result?.installedCount != null && <Fact label={doneText} className="text-success-ink">{result.installedCount}</Fact>}
-        {result?.failedCount != null && <Fact label={t('patchInstallHistory.detail.failed')} className="text-destructive-ink">{result.failedCount}</Fact>}
-        {answer.skippedCount ? <Fact label={t('patchInstallHistory.detail.skipped')}>{answer.skippedCount}</Fact> : null}
-        {answer.downloadedCount != null && <Fact label={t('patchInstallHistory.detail.downloaded')}>{answer.downloadedCount}</Fact>}
-        {scan && result?.pendingCount != null && <Fact label={t('patchInstallHistory.detail.pending')} className="text-warning-ink">{result.pendingCount}</Fact>}
-        {scan && result?.scannedCount != null && <Fact label={t('patchInstallHistory.detail.scanned')}>{result.scannedCount}</Fact>}
+        {result?.installedCount != null && <Fact label={doneText} className="text-success-ink">{formatNumber(result.installedCount)}</Fact>}
+        {result?.failedCount != null && <Fact label={t('patchInstallHistory.detail.failed')} className="text-destructive-ink">{formatNumber(result.failedCount)}</Fact>}
+        {answer.skippedCount ? <Fact label={t('patchInstallHistory.detail.skipped')}>{formatNumber(answer.skippedCount)}</Fact> : null}
+        {answer.downloadedCount != null && <Fact label={t('patchInstallHistory.detail.downloaded')}>{formatNumber(answer.downloadedCount)}</Fact>}
+        {scan && result?.pendingCount != null && <Fact label={t('patchInstallHistory.detail.pending')} className="text-warning-ink">{formatNumber(result.pendingCount)}</Fact>}
+        {scan && result?.scannedCount != null && <Fact label={t('patchInstallHistory.detail.scanned')}>{formatNumber(result.scannedCount)}</Fact>}
         {result?.rebootRequired && <Fact label={t('patchInstallHistory.detail.rebootRequired')} className="text-warning-ink">{t('patchInstallHistory.detail.yes')}</Fact>}
         <Fact label={t('patchInstallHistory.detail.started')}>{formatDateTime(entry.createdAt)}</Fact>
         {entry.completedAt && <Fact label={t('patchInstallHistory.detail.completed')}>{formatDateTime(entry.completedAt)}</Fact>}

@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { AlertTriangle, TrendingUp, TrendingDown, Minus, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { severityConfig, severityOrder, type AlertSeverity } from './alertConfig';
+import { formatNumber } from '@/lib/i18n/format';
 
 type AlertCount = {
   severity: AlertSeverity;
@@ -91,10 +92,10 @@ export default function AlertsSummary({
               )}
             >
               <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
-              {t('alertStale.summary', { count: staleCount })}
+              {t('alertStale.summary', { count: staleCount, formatted: formatNumber(staleCount) })}
             </button>
           )}
-          <span className="text-3xl font-bold tracking-tight">{totalActive}</span>
+          <span className="text-3xl font-bold tracking-tight">{formatNumber(totalActive)}</span>
           {totalTrend.direction !== 'stable' && (
             <div
               className={cn(
@@ -109,7 +110,7 @@ export default function AlertsSummary({
               ) : (
                 <TrendingDown className="h-3 w-3" />
               )}
-              {totalTrend.change}
+              {formatNumber(totalTrend.change)}
             </div>
           )}
         </div>
@@ -146,7 +147,7 @@ export default function AlertsSummary({
                 hasAlerts ? config.color : 'text-foreground/70',
                 isUrgent ? 'text-2xl' : 'text-xl'
               )}>
-                {alert.count}
+                {formatNumber(alert.count)}
               </span>
               <span className={cn(
                 'chart-legend-xs mt-0.5 text-foreground/70',
@@ -166,7 +167,7 @@ export default function AlertsSummary({
                   ) : (
                     <TrendingDown className="h-2.5 w-2.5" />
                   )}
-                  {trend.change}
+                  {formatNumber(trend.change)}
                 </div>
               )}
               {trend.direction === 'stable' && alert.previousCount !== undefined && (
@@ -182,7 +183,7 @@ export default function AlertsSummary({
 
       {totalPrevious !== undefined && (
         <p className="chart-legend-xs text-muted-foreground/70 text-center mt-3">
-          {t('alertsSummary.vsYesterday')} {totalPrevious} {t('alertsSummary.total')}
+          {t('alertsSummary.vsYesterday')} {formatNumber(totalPrevious)} {t('alertsSummary.total')}
         </p>
       )}
     </div>
@@ -219,7 +220,7 @@ export function AlertsSummaryCompact({
           <AlertTriangle className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-medium">{t('alertsSummary.alerts')}</span>
         </div>
-        <span className="text-lg font-bold">{totalActive}</span>
+        <span className="text-lg font-bold">{formatNumber(totalActive)}</span>
       </div>
 
       <div className="flex items-center gap-1 mt-3">
@@ -239,9 +240,9 @@ export function AlertsSummaryCompact({
                 config.color,
                 'cursor-pointer'
               )}
-              title={t('alertsSummary.severityAlertCount', { count: alert.count, severity: t(/* i18n-dynamic */ `alertsSummary.severity.${alert.severity}`).toLowerCase() })}
+              title={t('alertsSummary.severityAlertCount', { count: alert.count, formatted: formatNumber(alert.count), severity: t(/* i18n-dynamic */ `alertsSummary.severity.${alert.severity}`).toLowerCase() })}
             >
-              {alert.count}
+              {formatNumber(alert.count)}
             </button>
           );
         })}

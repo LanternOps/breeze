@@ -61,6 +61,11 @@ describe('AlertList — Organization column follows fleet view', () => {
     expect(link.parentElement).not.toHaveClass('truncate');
   });
 
+  it('writes the number of all alerts with its groups', () => {
+    render(<AlertList alerts={[baseAlert]} total={3000} />);
+    expect(screen.getByTestId('alert-list-count')).toHaveTextContent('1 of 3,000');
+  });
+
   it('renders an em-dash for an alert with no org name in fleet view', () => {
     render(<AlertList alerts={[{ ...baseAlert, orgName: null }]} showOrgColumn />);
     expect(screen.getAllByText('—')).toHaveLength(1);

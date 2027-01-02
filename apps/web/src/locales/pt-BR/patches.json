@@ -83,18 +83,18 @@
     "summary": {
       "compliantPercent": "{{percent}}% em conformidade",
       "devices": "{{compliant}} de {{total}} dispositivos verificados",
-      "pendingDevices": "{{count}} com patches pendentes",
-      "approved": "{{count}} aprovados",
-      "pendingApproval": "{{count}} aguardando aprovação",
-      "failedInstalls_one": "{{count}} instalação com falha",
-      "failedInstalls_other": "{{count}} instalações com falha",
-      "critical": "{{count}} críticos",
-      "reboot": "{{count}} reinicialização",
-      "imagesNotChecked_one": "{{count}} imagem de contêiner não verificada",
-      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas",
+      "pendingDevices": "{{formatted}} com patches pendentes",
+      "approved": "{{formatted}} aprovados",
+      "pendingApproval": "{{formatted}} aguardando aprovação",
+      "failedInstalls_one": "{{formatted}} instalação com falha",
+      "failedInstalls_other": "{{formatted}} instalações com falha",
+      "critical": "{{formatted}} críticos",
+      "reboot": "{{formatted}} reinicialização",
+      "imagesNotChecked_one": "{{formatted}} imagem de contêiner não verificada",
+      "imagesNotChecked_other": "{{formatted}} imagens de contêiner não verificadas",
       "noneScanned": "Nenhum dispositivo foi verificado em busca de patches ainda",
-      "notScanned_one": "{{count}} dispositivo não verificado",
-      "notScanned_other": "{{count}} dispositivos não verificados"
+      "notScanned_one": "{{formatted}} dispositivo não verificado",
+      "notScanned_other": "{{formatted}} dispositivos não verificados"
     },
     "table": {
       "status": "Status",
@@ -110,9 +110,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} pendentes",
-      "imagesBehind_one": "{{count}} imagem desatualizada",
-      "imagesBehind_other": "{{count}} imagens desatualizadas",
+      "outstanding": "{{formatted}} pendentes",
+      "imagesBehind_one": "{{formatted}} imagem desatualizada",
+      "imagesBehind_other": "{{formatted}} imagens desatualizadas",
       "notScanned": "Não verificado"
     },
     "reboot": {
@@ -191,10 +191,10 @@
     "held": {
       "heading": "Versões retidas não são instaladas:",
       "deferredHeading": "Patches adiados não são instalados:",
-      "item_one": "{{title}} (em {{count}} dispositivo)",
-      "item_other": "{{title}} (em {{count}} dispositivos)",
-      "more_one": "e mais {{count}}",
-      "more_other": "e mais {{count}}",
+      "item_one": "{{title}} (em {{formatted}} dispositivo)",
+      "item_other": "{{title}} (em {{formatted}} dispositivos)",
+      "more_one": "e mais {{formatted}}",
+      "more_other": "e mais {{formatted}}",
       "checking": "Verificando versões retidas e patches adiados...",
       "failed": "Não foi possível verificar as versões retidas e os patches adiados. O trabalho os deixa de fora e informa quais são.",
       "matching": "Versões retidas e patches adiados não são instalados. O trabalho informa cada um que deixa de fora."
@@ -337,21 +337,21 @@
       "review": "Revisar",
       "unapprove": "Remover aprovação",
       "details": "Detalhes",
-      "approveCount": "Aprovar {{count}}",
-      "declineCount": "Recusar {{count}}",
+      "approveCount": "Aprovar {{formatted}}",
+      "declineCount": "Recusar {{formatted}}",
       "clearSelection": "Limpar seleção",
       "tryAgain": "Tentar novamente",
       "change": "Alterar"
     },
     "selection": {
-      "selected": "{{count}} selecionados",
+      "selected": "{{formatted}} selecionados",
       "selectAll": "Selecionar todos",
       "deselectAll": "Desmarcar todos",
       "selectAllPatches": "Selecionar todos os patches",
       "deselectAllPatches": "Desmarcar todos os patches",
       "selectPatch": "Selecionar {{title}}",
       "deselectPatch": "Desmarcar {{title}}",
-      "selectAllMatching": "Selecionar os {{count}} correspondentes"
+      "selectAllMatching": "Selecionar os {{formatted}} correspondentes"
     },
     "table": {
       "patch": "Patch",
@@ -365,14 +365,14 @@
     },
     "releaseUnknown": "Desconhecida",
     "installFailure": {
-      "badgeDevices_one": "Falha na instalação em {{count}} dispositivo",
-      "badgeDevices_other": "Falha na instalação em {{count}} dispositivos",
+      "badgeDevices_one": "Falha na instalação em {{formatted}} dispositivo",
+      "badgeDevices_other": "Falha na instalação em {{formatted}} dispositivos",
       "noReason": "Nenhum motivo informado pelo agente",
       "failedAt": "Última tentativa de instalação falhou: {{when}}"
     },
     "outstandingDevices": {
-      "badge_one": "{{count}} dispositivo",
-      "badge_other": "{{count}} dispositivos",
+      "badge_one": "{{formatted}} dispositivo",
+      "badge_other": "{{formatted}} dispositivos",
       "none": "Nenhum dispositivo no escopo ainda precisa deste patch",
       "open": "Mostrar os dispositivos que ainda precisam de {{title}}",
       "heading": "Dispositivos que ainda precisam de {{title}}",
@@ -398,14 +398,14 @@
     },
     "bulkDecline": {
       "titleOne": "Recusar {{count}} patch?",
-      "titleMany": "Recusar {{count}} patches?",
+      "titleMany": "Recusar {{formatted}} patches?",
       "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
       "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
       "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
     },
     "bulkApprove": {
-      "title_one": "Aprovar {{count}} patch?",
-      "title_other": "Aprovar {{count}} patches?",
+      "title_one": "Aprovar {{formatted}} patch?",
+      "title_other": "Aprovar {{formatted}} patches?",
       "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações. Ela também permite a instalação manual em todos os dispositivos do seu parceiro, mesmo que outro anel tenha recusado o patch.",
       "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual.",
       "deferredUntil_one": "{{count}} destes patches está adiado, no máximo até {{date}}. A aprovação encerra o adiamento.",
@@ -902,8 +902,8 @@
     "never": "Nunca",
     "scheduleNotHandedBack": "O Breeze não conseguiu devolver o agendamento da ferramenta do fabricante",
     "pendingRefreshHint": "O Breeze ainda não determinou a política de atualizações do fabricante deste dispositivo. O estado aparece quando a atualização terminar.",
-    "pendingNotice_one": "{{count}} dispositivo ainda está em avaliação e aparece como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
-    "pendingNotice_other": "{{count}} dispositivos ainda estão em avaliação e aparecem como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "pendingNotice_one": "{{formatted}} dispositivo ainda está em avaliação e aparece como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
+    "pendingNotice_other": "{{formatted}} dispositivos ainda estão em avaliação e aparecem como Em avaliação até terminar. Clique em Atualizar para ver o restante quando terminar.",
     "refresh": "Atualizar",
     "actions": {
       "view": "Ver atualizações do fabricante"

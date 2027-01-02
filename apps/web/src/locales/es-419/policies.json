@@ -1822,10 +1822,10 @@
       "groupPrecedence": "Una asignación de grupo de dispositivos tiene prioridad sobre las asignaciones de sitio y de organización, incluidas las asignaciones de otras políticas, para las funciones que define esta política. Entre dos grupos, gana el número de prioridad más bajo."
     },
     "reachCount": {
-      "devices_one": "{{count}} dispositivo",
-      "devices_other": "{{count}} dispositivos",
-      "atLeastDevices_one": "Al menos {{count}} dispositivo",
-      "atLeastDevices_other": "Al menos {{count}} dispositivos",
+      "devices_one": "{{formatted}} dispositivo",
+      "devices_other": "{{formatted}} dispositivos",
+      "atLeastDevices_one": "Al menos {{formatted}} dispositivo",
+      "atLeastDevices_other": "Al menos {{formatted}} dispositivos",
       "noneVisible": "Ningún dispositivo que usted pueda ver"
     },
     "featureStates": {
@@ -1899,10 +1899,10 @@
       }
     },
     "reachLine": {
-      "deviceCount_one": "{{count}} dispositivo",
-      "deviceCount_other": "{{count}} dispositivos",
-      "atLeastDeviceCount_one": "al menos {{count}} dispositivo",
-      "atLeastDeviceCount_other": "al menos {{count}} dispositivos",
+      "deviceCount_one": "{{formatted}} dispositivo",
+      "deviceCount_other": "{{formatted}} dispositivos",
+      "atLeastDeviceCount_one": "al menos {{formatted}} dispositivo",
+      "atLeastDeviceCount_other": "al menos {{formatted}} dispositivos",
       "noVisibleDevices": "ningún dispositivo que usted pueda ver",
       "policyCount_one": "{{count}} política",
       "policyCount_other": "{{count}} políticas",

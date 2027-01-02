@@ -135,8 +135,8 @@
     "filterActive": "Nur offline nicht geprüfte Alarme",
     "yes": "ja",
     "no": "nein",
-    "summary_one": "{{count}} auf einem Offline-Gerät",
-    "summary_other": "{{count}} auf Offline-Geräten",
+    "summary_one": "{{formatted}} auf einem Offline-Gerät",
+    "summary_other": "{{formatted}} auf Offline-Geräten",
     "notStaleCount_one": "{{count}} bleibt offen, weil das Gerät nicht mehr offline ist",
     "notStaleCount_other": "{{count}} bleiben offen, weil die Geräte nicht mehr offline sind",
     "bulkResolve": "Ein Alarm, dessen Gerät bis dahin wieder online ist, bleibt offen. Eine Bedingung, die bei der Rückkehr des Geräts noch zutrifft, löst nach der Abklingzeit einen neuen Alarm aus. Ein Alarm zu einem Ereignis kommt nur wieder, wenn es erneut eintritt."
@@ -518,7 +518,7 @@
     "alerts": "Warnungen",
     "noActiveAlerts": "Keine aktiven Warnungen",
     "viewSeverityAlerts": "{{severity}}-Warnungen anzeigen",
-    "severityAlertCount": "{{count}} {{severity}} Warnungen",
+    "severityAlertCount": "{{formatted}} {{severity}} Warnungen",
     "severity": {
       "critical": "Kritisch",
       "high": "Hoch",
@@ -526,8 +526,8 @@
       "low": "Niedrig",
       "info": "Infos"
     },
-    "severityAlertCount_one": "{{count}} {{severity}} Warnung",
-    "severityAlertCount_other": "{{count}} {{severity}} Warnungen",
+    "severityAlertCount_one": "{{formatted}} {{severity}} Warnung",
+    "severityAlertCount_other": "{{formatted}} {{severity}} Warnungen",
     "activeAndAcknowledged": "Aktive und anerkannte Warnungen"
   },
   "alertsTabStrip": {

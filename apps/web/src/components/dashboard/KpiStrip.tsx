@@ -189,7 +189,7 @@ export default function KpiStrip({
       value: formatNumber(tickets.data.open),
       sub:
         tickets.data.unassigned > 0
-          ? t('dashboard.stats.unassignedCount', { count: tickets.data.unassigned })
+          ? t('dashboard.stats.unassignedCount', { count: tickets.data.unassigned, formatted: formatNumber(tickets.data.unassigned) })
           : undefined,
       subTone: 'muted',
       icon: Ticket,
@@ -258,7 +258,7 @@ export default function KpiStrip({
           className="group block rounded-lg border bg-card px-4 py-3 no-underline transition-colors hover:border-primary/40 hover:bg-muted/30"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
+            <span className="min-w-0 break-words text-xs font-medium text-muted-foreground">{tile.label}</span>
             <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">

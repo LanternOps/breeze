@@ -25,6 +25,7 @@ import {
   vendorUpdatesFilterFields,
   vendorUpdatesQuickFilters,
 } from './vendorUpdatesList';
+import { formatNumber } from '@/lib/i18n/format';
 
 const LIST_TEST_ID = 'vendor-updates-list';
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -267,7 +268,7 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
       )}
       {!triggerFailed && stillPending > 0 && (
         <div role="status" data-testid="vendor-updates-pending-notice" className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
-          {t('vendorUpdates.pendingNotice', { count: stillPending })}
+          {t('vendorUpdates.pendingNotice', { count: stillPending, formatted: formatNumber(stillPending) })}
         </div>
       )}
 

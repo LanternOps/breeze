@@ -15,6 +15,7 @@ import { showToast } from '../shared/Toast';
 import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { useOrgStore } from '../../stores/orgStore';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
+import { formatNumber } from '@/lib/i18n/format';
 
 export interface DashboardGroupsCardProps {
   /** `GET /users/me/preferences/dashboard-groups`: the groups the user shows, readable ones only. */
@@ -191,7 +192,7 @@ export default function DashboardGroupsCard({ groups, counts, currentOrgId, onGr
                   className="text-sm"
                   valueClassName="font-semibold tabular-nums"
                 >
-                  {count ?? <span className="skeleton inline-block h-3 w-6 rounded align-middle" aria-hidden="true" />}
+                  {count !== undefined ? formatNumber(count) : <span className="skeleton inline-block h-3 w-6 rounded align-middle" aria-hidden="true" />}
                 </DashboardMetric>
                 <div className="mt-0.5 flex flex-col gap-1 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
                   {group.ownerScope === 'partner' && <AllOrgsBadge groupId={group.id} />}

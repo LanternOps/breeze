@@ -301,7 +301,7 @@ export default function AlertList({
             data-total={total ?? undefined}
             className="text-xs text-muted-foreground whitespace-nowrap"
           >
-            {alerts.length} {t('alertList.of')} {total ?? alerts.length}
+            {formatNumber(alerts.length)} {t('alertList.of')} {formatNumber(total ?? alerts.length)}
           </span>
         </div>
       )}

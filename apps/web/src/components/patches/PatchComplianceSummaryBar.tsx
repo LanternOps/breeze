@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { patchDevicePercent } from '../dashboard/PatchComplianceCard';
 import { toNumber } from './patchHelpers';
+import { formatNumber } from '@/lib/i18n/format';
 
 /**
  * Every number here comes from GET /patches/compliance (#9791 C), computed over
@@ -112,10 +113,10 @@ export function PatchComplianceSummaryBar({ summary, loading, exporting, canExpo
           <>
             <span className="flex items-center gap-1.5 font-semibold" data-testid="patch-compliance-device-percent">
               <Shield className="h-4 w-4 text-muted-foreground" />
-              {t('patchComplianceView.summary.compliantPercent', { percent: summary.devicePercent })}
+              {t('patchComplianceView.summary.compliantPercent', { percent: formatNumber(summary.devicePercent) })}
             </span>
             <span className="text-muted-foreground">
-              {t('patchComplianceView.summary.devices', { compliant: summary.compliantDevices, total: measuredDevices })}
+              {t('patchComplianceView.summary.devices', { compliant: formatNumber(summary.compliantDevices), total: formatNumber(measuredDevices) })}
             </span>
           </>
         )}
@@ -124,34 +125,34 @@ export function PatchComplianceSummaryBar({ summary, loading, exporting, canExpo
         )}
         {notScanned > 0 && (
           <span className="text-muted-foreground" data-testid="patch-compliance-not-scanned">
-            {t('patchComplianceView.summary.notScanned', { count: notScanned })}
+            {t('patchComplianceView.summary.notScanned', { count: notScanned, formatted: formatNumber(notScanned) })}
           </span>
         )}
         {nonCompliantCount > 0 && (
           <span className="flex items-center gap-1 text-warning-ink">
             <AlertTriangle className="h-3.5 w-3.5" />
-            {t('patchComplianceView.summary.pendingDevices', { count: nonCompliantCount })}
+            {t('patchComplianceView.summary.pendingDevices', { count: nonCompliantCount, formatted: formatNumber(nonCompliantCount) })}
           </span>
         )}
         {summary.approvedPatches > 0 && (
-          <span className="text-success-ink font-medium">{t('patchComplianceView.summary.approved', { count: summary.approvedPatches })}</span>
+          <span className="text-success-ink font-medium">{t('patchComplianceView.summary.approved', { count: summary.approvedPatches, formatted: formatNumber(summary.approvedPatches) })}</span>
         )}
         {summary.unapprovedPatches > 0 && (
-          <span className="text-warning-ink font-medium">{t('patchComplianceView.summary.pendingApproval', { count: summary.unapprovedPatches })}</span>
+          <span className="text-warning-ink font-medium">{t('patchComplianceView.summary.pendingApproval', { count: summary.unapprovedPatches, formatted: formatNumber(summary.unapprovedPatches) })}</span>
         )}
         {summary.failedPatches > 0 && (
-          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.failedInstalls', { count: summary.failedPatches })}</span>
+          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.failedInstalls', { count: summary.failedPatches, formatted: formatNumber(summary.failedPatches) })}</span>
         )}
         {summary.criticalPatches > 0 && (
-          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.critical', { count: summary.criticalPatches })}</span>
+          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.critical', { count: summary.criticalPatches, formatted: formatNumber(summary.criticalPatches) })}</span>
         )}
         {summary.imagesNotChecked > 0 && (
-          <span className="text-muted-foreground">{t('patchComplianceView.summary.imagesNotChecked', { count: summary.imagesNotChecked })}</span>
+          <span className="text-muted-foreground">{t('patchComplianceView.summary.imagesNotChecked', { count: summary.imagesNotChecked, formatted: formatNumber(summary.imagesNotChecked) })}</span>
         )}
         {summary.counts.reboot > 0 && (
           <span className="flex items-center gap-1 text-warning-ink">
             <RotateCcw className="h-3.5 w-3.5" />
-            {t('patchComplianceView.summary.reboot', { count: summary.counts.reboot })}
+            {t('patchComplianceView.summary.reboot', { count: summary.counts.reboot, formatted: formatNumber(summary.counts.reboot) })}
           </span>
         )}
       </div>

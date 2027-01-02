@@ -135,8 +135,8 @@
     "filterActive": "Yalnızca çevrimdışıyken denetlenmeyen uyarılar",
     "yes": "evet",
     "no": "hayır",
-    "summary_one": "{{count}} çevrimdışı cihazlarda",
-    "summary_other": "{{count}} çevrimdışı cihazlarda",
+    "summary_one": "{{formatted}} çevrimdışı cihazlarda",
+    "summary_other": "{{formatted}} çevrimdışı cihazlarda",
     "notStaleCount_one": "{{count}} uyarı, cihaz artık çevrimdışı olmadığı için açık kaldı",
     "notStaleCount_other": "{{count}} uyarı, cihazlar artık çevrimdışı olmadığı için açık kaldı",
     "bulkResolve": "Bu sırada cihazı yeniden çevrimiçi olan bir uyarı açık kalır. Cihaz döndüğünde hâlâ geçerli olan bir koşul, bekleme süresinden sonra yeni bir uyarı oluşturur. Bir olayla ilgili uyarı yalnızca olay yeniden gerçekleşirse geri gelir."
@@ -518,7 +518,7 @@
     "alerts": "Uyarılar",
     "noActiveAlerts": "Etkin uyarı yok",
     "viewSeverityAlerts": "{{severity}} uyarılarını görüntüle",
-    "severityAlertCount": "{{count}} {{severity}} uyarıları",
+    "severityAlertCount": "{{formatted}} {{severity}} uyarıları",
     "severity": {
       "critical": "Kritik",
       "high": "Yüksek",
@@ -526,8 +526,8 @@
       "low": "Düşük",
       "info": "Bilgi"
     },
-    "severityAlertCount_one": "{{count}} {{severity}} uyarısı",
-    "severityAlertCount_other": "{{count}} {{severity}} uyarıları",
+    "severityAlertCount_one": "{{formatted}} {{severity}} uyarısı",
+    "severityAlertCount_other": "{{formatted}} {{severity}} uyarıları",
     "activeAndAcknowledged": "Aktif ve onaylanan uyarılar"
   },
   "alertsTabStrip": {

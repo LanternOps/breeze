@@ -5,6 +5,7 @@ import SegmentedBar from './SegmentedBar';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { PatchCompliance } from './types';
+import { formatNumber } from '@/lib/i18n/format';
 
 type DeviceShare = Pick<PatchCompliance, 'devicePercent' | 'compliantDevices' | 'totalDevices' | 'notScannedDevices'>;
 
@@ -90,7 +91,7 @@ export default function PatchComplianceCard({
           ) : (
             <div className="flex items-baseline gap-1.5">
               <DashboardMetric metric="patch.headline" className="text-3xl font-semibold tracking-tight">
-                {percent}%
+                {formatNumber(percent)}%
               </DashboardMetric>
             </div>
           )}
@@ -98,26 +99,26 @@ export default function PatchComplianceCard({
             {percent !== null && (
               <DashboardMetric metric="patch.devicesCompliant">
                 {t('dashboard.patch.devicesCompliant', {
-                  compliant: data.compliantDevices,
-                  total: measuredDevices,
+                  compliant: formatNumber(data.compliantDevices),
+                  total: formatNumber(measuredDevices),
                 })}
               </DashboardMetric>
             )}
             {notScannedDevices > 0 && (
               <DashboardMetric metric="patch.devicesNotScanned">
-                {t('dashboard.patch.devicesNotScanned', { count: notScannedDevices })}
+                {t('dashboard.patch.devicesNotScanned', { count: notScannedDevices, formatted: formatNumber(notScannedDevices) })}
               </DashboardMetric>
             )}
             {nonCompliantDevices > 0 && (
               <DashboardMetric metric="patch.devicesNonCompliant">
-                {t('dashboard.patch.devicesNeedPatches', { count: nonCompliantDevices })}
+                {t('dashboard.patch.devicesNeedPatches', { count: nonCompliantDevices, formatted: formatNumber(nonCompliantDevices) })}
               </DashboardMetric>
             )}
           </p>
           {(data.containerImages?.unknown ?? 0) > 0 && (
             <p className="mt-0.5 text-xs text-muted-foreground">
               <DashboardMetric metric="patch.imagesNotChecked">
-                {t('dashboard.patch.imagesNotChecked', { count: data.containerImages!.unknown })}
+                {t('dashboard.patch.imagesNotChecked', { count: data.containerImages!.unknown, formatted: formatNumber(data.containerImages!.unknown) })}
               </DashboardMetric>
             </p>
           )}
@@ -149,7 +150,7 @@ export default function PatchComplianceCard({
           {data.criticalSummary.pending > 0 && (
             <p className="mt-3 flex flex-wrap gap-x-3 border-t border-border/60 pt-3 text-xs font-medium text-destructive">
               <DashboardMetric metric="patch.criticalPending">
-                {t('dashboard.patch.criticalPending', { count: data.criticalSummary.pending })}
+                {t('dashboard.patch.criticalPending', { count: data.criticalSummary.pending, formatted: formatNumber(data.criticalSummary.pending) })}
               </DashboardMetric>
               <DashboardMetric metric="patch.viewCriticalDevices" className="font-normal text-muted-foreground">
                 {t('dashboard.patch.viewCriticalDevices')}
@@ -164,7 +165,7 @@ export default function PatchComplianceCard({
               )}
             >
               <DashboardMetric metric="patch.unratedPending">
-                {t('dashboard.patch.unratedPending', { count: data.unratedSummary.pending })}
+                {t('dashboard.patch.unratedPending', { count: data.unratedSummary.pending, formatted: formatNumber(data.unratedSummary.pending) })}
               </DashboardMetric>
               <DashboardMetric metric="patch.viewUnratedPatches" className="font-normal text-muted-foreground">
                 {t('dashboard.patch.viewUnratedPatches')}
