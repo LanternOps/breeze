@@ -1242,9 +1242,11 @@ describe('search routes', () => {
       const res = await app.request('/search?q=x');
 
       expect(res.status).toBe(200);
-      // Every category, organizations included, asks for ceil(20 / 4) = 5.
-      expect(captured.limit).toEqual([5, 5, 5, 5, 5]);
+      // Every category, organizations included, gives ceil(20 / 4) = 5 and reads one more to know whether there is one.
+      expect(captured.limit).toEqual([6, 6, 6, 6, 6]);
       const body = await res.json();
+      // Exactly five of each: nothing was left out, and the answer has no new field.
+      expect(Object.keys(body)).toEqual(['results']);
       const count = (type: string) => body.results.filter((r: { type: string }) => r.type === type).length;
       expect(count('devices')).toBe(5);
       expect(count('sites')).toBe(5);
@@ -1270,13 +1272,37 @@ describe('search routes', () => {
       const res = await app.request('/search?q=x&limit=10');
 
       expect(res.status).toBe(200);
-      expect(captured.limit).toEqual([3, 3, 3, 3, 3]);
+      expect(captured.limit).toEqual([4, 4, 4, 4, 4]);
       const body = await res.json();
       const types = body.results.map((r: { type: string }) => r.type);
       // The four record categories: 12 rows cut to 10, as before (alerts lose two).
       expect(types.filter((t: string) => t !== 'organizations')).toHaveLength(10);
       expect(types.filter((t: string) => t === 'alerts')).toHaveLength(1);
       expect(types.filter((t: string) => t === 'organizations')).toHaveLength(3);
+      // Two alerts that were read are not in the answer, and it says so.
+      expect(body.more).toEqual(['alerts']);
+    });
+
+    it('names each kind of which there is more than it gives, and never gives the row it read for that', async () => {
+      partnerCaller();
+      permsWith();
+      const rows = (type: string, n: number) =>
+        Array.from({ length: n }, (_, i) => ({ id: `${type}-${i}`, orgId: ORG_A, title: `${type} ${i}` }));
+      stubSelects([
+        rows('device', 6),
+        rows('site', 5),
+        rows('script', 6),
+        rows('alert', 0),
+        rows('org', 6).map(({ id, title }) => ({ id, title })),
+      ]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const body = await (await app.request('/search?q=x')).json();
+
+      expect(body.more).toEqual(['devices', 'scripts', 'organizations']);
+      const ids = body.results.map((r: { id: string }) => r.id);
+      expect(ids).toHaveLength(20);
+      expect(ids.filter((id: string) => id.endsWith('-5'))).toEqual([]);
     });
   });
 
@@ -1493,7 +1519,7 @@ describe('search routes', () => {
       const res = await app.request('/search?q=x&limit=10');
 
       expect(res.status).toBe(200);
-      expect(captured.limit).toEqual([3, 3, 3, 3, 3, 3]);
+      expect(captured.limit).toEqual([4, 4, 4, 4, 4, 4]);
       const types = (await res.json()).results.map((r: { type: string }) => r.type);
       const count = (type: string) => types.filter((t: string) => t === type).length;
       expect(count('tickets')).toBe(3);

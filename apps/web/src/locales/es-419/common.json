@@ -933,6 +933,15 @@
         "macAddress": "Dirección MAC: {{value}}",
         "ipAddress": "Dirección IP: {{value}}"
       },
+      "more": {
+        "devices": "Todos los dispositivos que coinciden con \"{{text}}\"",
+        "organizations": "Todas las organizaciones que coinciden con \"{{text}}\"",
+        "sites": "Todos los sitios que coinciden con \"{{text}}\"",
+        "scripts": "Todos los scripts que coinciden con \"{{text}}\"",
+        "alerts": "Todas las alertas que coinciden con \"{{text}}\"",
+        "tickets": "Tickets abiertos que coinciden con \"{{text}}\"",
+        "first": "Se muestran los primeros {{shown}}"
+      },
       "actions": {
         "newDevice": "Nuevo dispositivo",
         "newDeviceDescription": "Agregar un dispositivo a tu flota",

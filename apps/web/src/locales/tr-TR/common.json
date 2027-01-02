@@ -933,6 +933,15 @@
         "macAddress": "MAC adresi: {{value}}",
         "ipAddress": "IP adresi: {{value}}"
       },
+      "more": {
+        "devices": "\"{{text}}\" ile eşleşen tüm cihazlar",
+        "organizations": "\"{{text}}\" ile eşleşen tüm kuruluşlar",
+        "sites": "\"{{text}}\" ile eşleşen tüm siteler",
+        "scripts": "\"{{text}}\" ile eşleşen tüm komut dosyaları",
+        "alerts": "\"{{text}}\" ile eşleşen tüm uyarılar",
+        "tickets": "\"{{text}}\" ile eşleşen açık biletler",
+        "first": "İlk {{shown}} sonuç gösteriliyor"
+      },
       "actions": {
         "newDevice": "Yeni cihaz",
         "newDeviceDescription": "Filonuza bir cihaz ekleyin",

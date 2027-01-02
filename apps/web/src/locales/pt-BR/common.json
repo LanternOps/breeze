@@ -933,6 +933,15 @@
         "macAddress": "Endereço MAC: {{value}}",
         "ipAddress": "Endereço IP: {{value}}"
       },
+      "more": {
+        "devices": "Todos os dispositivos que correspondem a \"{{text}}\"",
+        "organizations": "Todas as organizações que correspondem a \"{{text}}\"",
+        "sites": "Todos os locais que correspondem a \"{{text}}\"",
+        "scripts": "Todos os scripts que correspondem a \"{{text}}\"",
+        "alerts": "Todos os alertas que correspondem a \"{{text}}\"",
+        "tickets": "Chamados abertos que correspondem a \"{{text}}\"",
+        "first": "Mostrando os primeiros {{shown}}"
+      },
       "actions": {
         "newDevice": "Novo dispositivo",
         "newDeviceDescription": "Adicionar um dispositivo à sua frota",
